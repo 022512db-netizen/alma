@@ -95,7 +95,25 @@ export function getPostHogConfig() {
             api_host: import.meta.env.VITE_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com',
             capture_pageview: false,
             capture_pageleave: false,
+            // Autocapture (every click / change / submit across the whole app) was
+            // the single biggest event-volume driver and is ON by default. We only
+            // care about the explicit custom events declared in useAnalytics, so
+            // turn it off entirely to cut PostHog billable events.
+            autocapture: false,
+            // The following are autocapture-style features that PostHog can silently
+            // (re-)enable via the remote /flags config, each generating its own
+            // high-volume billable events. Pin them OFF client-side so cost can't
+            // creep back up from the dashboard side.
+            capture_performance: false, // $web_vitals + network performance events
+            capture_dead_clicks: false, // $dead_click events
+            enable_heatmaps: false, // $$heatmap events
+            capture_exceptions: false, // $exception autocapture (Sentry already covers errors)
             disable_session_recording: !enableSessionRecording,
+            // We use neither feature flags nor surveys anywhere in the app. Disabling
+            // them avoids the separate billable feature-flag/survey requests and the
+            // background polling they perform.
+            advanced_disable_feature_flags: true,
+            disable_surveys: true,
             persistence: 'localStorage' as const,
             loaded: (posthogInstance: typeof posthog) => {
                 // Register app version as a super property so it's included in all events

@@ -72,7 +72,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
-import { useI18n, useAnalytics, AnalyticsEvents, usePendingToolApprovalsByThread, useResolvedToolApprovalsByThread, useSkills } from '@/hooks';
+import { useI18n, usePendingToolApprovalsByThread, useResolvedToolApprovalsByThread, useSkills } from '@/hooks';
 import type { PendingToolApproval, ResolvedToolApproval } from '@/hooks/usePendingToolApprovals';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
@@ -2318,7 +2318,6 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     const showHoverToolbar = !messageIsStreaming;
     const isUser = message.message.role === 'user';
     const { t } = useI18n();
-    const { track } = useAnalytics();
     const modelForGeneration = selectedModel || threadModel;
 
     // Lazy-init so the value is computed once per message instance and locked
@@ -2682,20 +2681,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         if (!hasMemories) return;
         cancelScheduledHideMemoryDetail();
         computeMemoryPopoverPosition();
-        track(AnalyticsEvents.MEMORY_CARD_VIEWED, {
-            used_memories_count: usedMemories.length,
-            created_memories_count: createdMemories.length,
-            deleted_memories_count: deletedMemories.length,
-        });
-    }, [
-        hasMemories,
-        cancelScheduledHideMemoryDetail,
-        computeMemoryPopoverPosition,
-        track,
-        usedMemories.length,
-        createdMemories.length,
-        deletedMemories.length,
-    ]);
+    }, [hasMemories, cancelScheduledHideMemoryDetail, computeMemoryPopoverPosition]);
 
     const handleMemoryMouseLeave = useCallback(() => {
         if (!hasMemories) return;
