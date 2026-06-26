@@ -1,5 +1,5 @@
 import { databaseService } from './database-sqlite';
-import { Agent, ProxyAgent, buildConnector, type Dispatcher } from 'undici';
+import { Agent, ProxyAgent, buildConnector, Dispatcher, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import * as dns from 'dns';
 import { SocksClient } from 'socks';
 import { HttpsProxyAgent } from 'https-proxy-agent';
@@ -349,6 +349,11 @@ function isAbortError(error: unknown): boolean {
     return Boolean(error && typeof error === 'object' && 'name' in error && (error as { name: string }).name === 'AbortError');
 }
 
+function isLoopbackHost(host: string): boolean {
+    const h = host.toLowerCase();
+    return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
+}
+
 function isLoopbackTarget(input: RequestInfo | URL): boolean {
     let host: string | undefined;
     try {
@@ -363,8 +368,7 @@ function isLoopbackTarget(input: RequestInfo | URL): boolean {
         return false;
     }
     if (!host) return false;
-    const h = host.toLowerCase();
-    return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
+    return isLoopbackHost(host);
 }
 
 export const networkFetch: typeof fetch = async (input, init = {}) => {
@@ -461,6 +465,90 @@ export function wrapFetchWithProxy(customFetch?: typeof fetch): typeof fetch {
             dispatcher,
         } as InternalRequestInit);
     };
+}
+
+/**
+ * A global undici Dispatcher that routes *every* main-process `globalThis.fetch`
+ * call through the configured network proxy — including plugins' **bare** fetches
+ * (e.g. OpenAI Codex Auth's fetchModels / OAuth / quota refresh). Those calls
+ * never pass through networkFetch / wrapFetchWithProxy, so without this they would
+ * bypass `network.proxy` entirely and hit the upstream directly.
+ *
+ * Behavior:
+ *  - Per-request dispatchers (set explicitly by networkFetch / wrapFetchWithProxy)
+ *    take precedence over the global dispatcher, so existing wrapped fetches are
+ *    unaffected — this only catches fetches that set no dispatcher of their own.
+ *  - Loopback targets (local API server, plugin auth proxies) are never proxied;
+ *    they fall through to the original default dispatcher.
+ *  - Proxy / IPv4 settings are resolved lazily per dispatch via getDispatcher(),
+ *    so toggling the proxy in Settings takes effect immediately (and reuses the
+ *    same cached dispatcher as every other fetch path).
+ */
+class GlobalProxyRoutingDispatcher extends Dispatcher {
+    private readonly fallback: Dispatcher;
+
+    constructor(fallback: Dispatcher) {
+        super();
+        this.fallback = fallback;
+    }
+
+    private route(origin: string | URL | undefined): Dispatcher {
+        let host: string | undefined;
+        try {
+            const url = typeof origin === 'string' ? new URL(origin) : origin instanceof URL ? origin : undefined;
+            host = url?.hostname;
+        } catch {
+            host = undefined;
+        }
+        if (host && isLoopbackHost(host)) {
+            return this.fallback;
+        }
+        return getDispatcher(getNetworkSettings()) ?? this.fallback;
+    }
+
+    dispatch(options: Dispatcher.DispatchOptions, handler: Dispatcher.DispatchHandler): boolean {
+        return this.route(options.origin).dispatch(options, handler);
+    }
+
+    close(): Promise<void>;
+    close(callback: () => void): void;
+    close(callback?: () => void): Promise<void> | void {
+        return callback ? this.fallback.close(callback) : this.fallback.close();
+    }
+
+    destroy(): Promise<void>;
+    destroy(err: Error | null): Promise<void>;
+    destroy(callback: () => void): void;
+    destroy(err: Error | null, callback: () => void): void;
+    destroy(errOrCallback?: Error | null | (() => void), callback?: () => void): Promise<void> | void {
+        if (typeof errOrCallback === 'function') {
+            return this.fallback.destroy(errOrCallback);
+        }
+        if (callback) {
+            return this.fallback.destroy(errOrCallback ?? null, callback);
+        }
+        return this.fallback.destroy(errOrCallback ?? null);
+    }
+}
+
+let globalDispatcherInstalled = false;
+
+/**
+ * Install the global proxy routing dispatcher so that *all* main-process fetches
+ * — including plugin-internal bare `globalThis.fetch` calls — honor the configured
+ * network proxy. Idempotent; call once during startup before plugins activate.
+ */
+export function installGlobalProxyDispatcher(): void {
+    if (globalDispatcherInstalled) return;
+    globalDispatcherInstalled = true;
+    try {
+        const fallback = getGlobalDispatcher();
+        setGlobalDispatcher(new GlobalProxyRoutingDispatcher(fallback));
+        console.log('[Network] Global proxy routing dispatcher installed — plugin fetches now honor network.proxy');
+    } catch (error) {
+        globalDispatcherInstalled = false;
+        console.warn('[Network] Failed to install global proxy routing dispatcher:', error);
+    }
 }
 
 export interface ProxyTestResult {

@@ -94,6 +94,7 @@ import fontList from 'font-list';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import {
     networkFetch,
+    installGlobalProxyDispatcher,
     invalidateNetworkSettingsCache,
     testProxyConnection,
     normalizeProxySettings,
@@ -20015,6 +20016,11 @@ Never:
         logServer('Initializing database...');
         await databaseService.initialize();
         logServer('Database initialized');
+
+        // Install the global proxy routing dispatcher before any plugins load, so
+        // that plugin-internal bare globalThis.fetch calls (fetchModels / OAuth /
+        // quota refresh) honor network.proxy instead of connecting directly.
+        installGlobalProxyDispatcher();
 
         // Initialize default workspace after database is ready
         logServer('Initializing default workspace...');
