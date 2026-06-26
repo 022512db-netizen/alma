@@ -23,6 +23,11 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
     const { t } = useI18n();
     const { models } = useModels();
 
+    // Defensive default: older/migrated settings objects may lack `soundEffects`.
+    // It was accessed unguarded below (e.g. soundEffects.enabled),
+    // so a missing object would throw during render and blank the settings window.
+    const soundEffects = settings.chat.soundEffects ?? { enabled: false, volume: 1, synthPreset: 'classic' as const };
+
     const handleChatUpdate = (field: keyof AppSettings['chat'], value: string | number | boolean | object) => {
         onUpdate({
             chat: {
@@ -34,7 +39,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
 
     const handleSoundConfigUpdate = (newConfig: Partial<AppSettings['chat']['soundEffects']>) => {
         handleChatUpdate('soundEffects', {
-            ...settings.chat.soundEffects,
+            ...soundEffects,
             ...newConfig,
         });
     };
@@ -55,7 +60,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
 
     const handlePlayDemo = async (preset: string) => {
         await chatSynthManager.initialize();
-        chatSynthManager.setVolume(settings.chat.soundEffects.volume);
+        chatSynthManager.setVolume(soundEffects.volume);
         chatSynthManager.setPreset(preset);
         // Play a sequence of demo notes
         for (let i = 0; i < 5; i++) {
@@ -270,17 +275,17 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                 </div>
                 <div className="space-y-6">
                     <label className="flex items-center gap-3">
-                        <Checkbox checked={settings.chat.soundEffects.enabled} onCheckedChange={checked => handleSoundConfigUpdate({ enabled: !!checked })} />
+                        <Checkbox checked={soundEffects.enabled} onCheckedChange={checked => handleSoundConfigUpdate({ enabled: !!checked })} />
                         <span className="text-sm font-medium">Enable streaming sound effects</span>
                     </label>
                     <p className="text-xs text-muted-foreground ml-7">Play synthesized sounds during AI response streaming</p>
 
-                    {settings.chat.soundEffects.enabled && (
+                    {soundEffects.enabled && (
                         <div className="space-y-4 ml-7">
                             <div>
                                 <label className="block text-sm font-medium mb-2">Sound Preset</label>
                                 <RadioGroup
-                                    value={settings.chat.soundEffects.synthPreset}
+                                    value={soundEffects.synthPreset}
                                     onValueChange={value =>
                                         handleSoundConfigUpdate({ synthPreset: value as 'classic' | 'ethereal' | 'digital' | 'retro' | 'off' })
                                     }
@@ -313,7 +318,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                                     size="sm"
                                                     onClick={() => handlePlayDemo(key)}
                                                     className="flex items-center gap-1 px-3 py-1"
-                                                    disabled={!settings.chat.soundEffects.enabled}
+                                                    disabled={!soundEffects.enabled}
                                                 >
                                                     <Play className="w-3 h-3" />
                                                     {t('settings.preview')}
@@ -326,14 +331,14 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
 
                             <div>
                                 <div className="flex items-center justify-between mb-6">
-                                    <label className="text-sm font-medium">Volume: {Math.round(settings.chat.soundEffects.volume * 100)}%</label>
+                                    <label className="text-sm font-medium">Volume: {Math.round(soundEffects.volume * 100)}%</label>
                                     <Button
                                         type="button"
                                         variant="outline"
                                         size="sm"
-                                        onClick={() => handlePlayDemo(settings.chat.soundEffects.synthPreset)}
+                                        onClick={() => handlePlayDemo(soundEffects.synthPreset)}
                                         className="flex items-center gap-1 px-2 py-1 text-xs"
-                                        disabled={!settings.chat.soundEffects.enabled}
+                                        disabled={!soundEffects.enabled}
                                     >
                                         <Play className="w-3 h-3" />
                                         {t('settings.preview')}
@@ -343,7 +348,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                     min={0}
                                     max={1}
                                     step={0.05}
-                                    value={[settings.chat.soundEffects.volume]}
+                                    value={[soundEffects.volume]}
                                     onValueChange={value => handleSoundConfigUpdate({ volume: value[0] })}
                                     className="w-full"
                                 />
@@ -413,9 +418,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                 <label className="block text-sm font-medium mb-2">{t('settings.chat.autoCompact.summaryModel')}</label>
                                 <Select
                                     value={settings.chat.autoCompact?.summaryModel || COMPACT_MODEL_DEFAULT}
-                                    onValueChange={value =>
-                                        handleAutoCompactUpdate({ summaryModel: value === COMPACT_MODEL_DEFAULT ? '' : value })
-                                    }
+                                    onValueChange={value => handleAutoCompactUpdate({ summaryModel: value === COMPACT_MODEL_DEFAULT ? '' : value })}
                                 >
                                     <SelectTrigger className="w-full max-w-md">
                                         <SelectValue />

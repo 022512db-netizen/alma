@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
+import * as Sentry from '@sentry/electron/renderer';
 import { Button } from '@/components/ui/button';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { AppSettings } from '@/types';
 import { GeneralSettings } from '@/components/settings/GeneralSettings';
@@ -482,7 +484,27 @@ export function SettingsWindow() {
                     ) : (
                         ActiveComponent &&
                         localSettings && (
-                            <ActiveComponent settings={localSettings} onUpdate={handleSettingsUpdate} onNavigateToProviders={() => setActiveTab('providers')} />
+                            // Per-tab error boundary: a render crash in one settings tab must
+                            // never black out the whole settings window (previously there was no
+                            // boundary, so any throw left an unrecoverable blank screen). Keyed by
+                            // activeTab so the boundary resets when the user switches tabs, and the
+                            // caught error is reported so the underlying cause is diagnosable.
+                            <ErrorBoundary
+                                key={activeTab}
+                                message={t('settings.tabRenderError', 'This settings page failed to load. The error has been reported.')}
+                                onError={(error, info) => {
+                                    Sentry.captureException(error, {
+                                        tags: { area: 'settings-tab', settingsTab: activeTab },
+                                        extra: { componentStack: info.componentStack },
+                                    });
+                                }}
+                            >
+                                <ActiveComponent
+                                    settings={localSettings}
+                                    onUpdate={handleSettingsUpdate}
+                                    onNavigateToProviders={() => setActiveTab('providers')}
+                                />
+                            </ErrorBoundary>
                         )
                     )}
                 </div>
