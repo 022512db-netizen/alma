@@ -246,16 +246,8 @@ export class SettingsAPIService {
                     return this.migrateFromLocalStorage({ ...defaultSettings });
                 }
 
-                // Merge with default settings to ensure all fields exist
-                const mergedSettings = this.deepMerge(defaultSettings, settings);
-                this.normalizeUIFontSize(mergedSettings);
-                mergedSettings.agents = normalizeManagedAgentsSettings(mergedSettings.agents);
-                // Sanitize deprecated sound presets to supported ones
-                const preset = mergedSettings.chat?.soundEffects?.synthPreset;
-                const allowedPresets = ['classic', 'ethereal', 'digital', 'retro', 'off'];
-                if (!allowedPresets.includes(preset)) {
-                    mergedSettings.chat.soundEffects.synthPreset = 'classic';
-                }
+                // Merge with defaults + normalize every field to its canonical type.
+                const mergedSettings = this.applyDefaultsAndNormalize(settings);
                 return this.migrateFromLocalStorage(mergedSettings);
             } catch (error) {
                 lastError = error;
@@ -462,16 +454,57 @@ export class SettingsAPIService {
     }
 
     // Deep merge utility method (same as the original SettingsManager)
+    /**
+     * Apply default settings + normalize the result so every field has its
+     * canonical type. This is the single entry point that ALL settings must pass
+     * through before reaching the UI — both the GET load path and the WebSocket
+     * `settings_updated` broadcast path (which previously bypassed normalization
+     * entirely and could deliver corrupted values straight into the renderer,
+     * e.g. an object where a number was expected → React error #31 "Objects are
+     * not valid as a React child", crashing a settings tab).
+     */
+    applyDefaultsAndNormalize(rawSettings: Partial<AppSettings>): AppSettings {
+        const merged = this.deepMerge(defaultSettings, rawSettings ?? {});
+        this.normalizeUIFontSize(merged);
+        merged.agents = normalizeManagedAgentsSettings(merged.agents);
+        // Sanitize deprecated sound presets to supported ones
+        const preset = merged.chat?.soundEffects?.synthPreset;
+        const allowedPresets = ['classic', 'ethereal', 'digital', 'retro', 'off'];
+        if (!allowedPresets.includes(preset)) {
+            merged.chat.soundEffects.synthPreset = 'classic';
+        }
+        return merged;
+    }
+
     private deepMerge(target: AppSettings, source: Partial<AppSettings>): AppSettings {
         const result = JSON.parse(JSON.stringify(target)) as AppSettings;
+
+        const isPlainObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const merge = (obj1: any, obj2: any): any => {
             for (const key in obj2) {
-                if (obj2[key] && typeof obj2[key] === 'object' && !Array.isArray(obj2[key])) {
-                    obj1[key] = merge(obj1[key] || {}, obj2[key]);
+                const sv = obj2[key];
+                const tv = obj1[key];
+                if (isPlainObject(sv)) {
+                    if (isPlainObject(tv)) {
+                        // Both are objects — deep-merge.
+                        obj1[key] = merge(tv, sv);
+                    } else if (tv === undefined || tv === null) {
+                        // No canonical type from defaults — accept the stored object (deep clone).
+                        obj1[key] = merge({}, sv);
+                    }
+                    // else: default is a primitive but the stored value is an object —
+                    // corrupted data. Keep the canonical default. This avoids both
+                    // (a) a TypeError from assigning properties onto a primitive during
+                    // merge, and (b) an object reaching the UI as a React child (#31).
+                } else if (isPlainObject(tv) && sv !== undefined && sv !== null) {
+                    // Default is an object but the stored value is a non-null primitive/array —
+                    // corrupted data (older builds / bad imports). Keep the default object so
+                    // downstream code that expects an object (e.g. soundEffects.synthPreset)
+                    // doesn't crash.
                 } else {
-                    obj1[key] = obj2[key];
+                    obj1[key] = sv;
                 }
             }
             return obj1;

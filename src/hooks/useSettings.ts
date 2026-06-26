@@ -44,8 +44,11 @@ export function useSettings() {
         const unsubscribeWs = settingsSyncClient.addSettingsListener(message => {
             if (message.type === 'settings_updated') {
                 if (!initialLoadSettledRef.current) return;
-                // Update SWR cache with synchronized settings
-                mutate(message.data, false);
+                // Normalize before caching: broadcast data has NOT gone through the
+                // load path's defaults/type coercion, so a corrupted field (e.g. an
+                // object where a number is expected) would otherwise reach the UI raw
+                // and crash a settings tab with React error #31.
+                mutate(settingsApiService.applyDefaultsAndNormalize(message.data), false);
             }
         });
 

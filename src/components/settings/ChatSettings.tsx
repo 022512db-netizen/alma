@@ -28,6 +28,15 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
     // so a missing object would throw during render and blank the settings window.
     const soundEffects = settings.chat.soundEffects ?? { enabled: false, volume: 1, synthPreset: 'classic' as const };
 
+    // Defense-in-depth: coerce any value rendered directly as a React child to a
+    // finite number. Settings are normalized upstream, but a corrupted value (an
+    // object where a number is expected) reaching here would otherwise crash the
+    // whole tab with React error #31 ("Objects are not valid as a React child").
+    const safeNum = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+    const temperature = safeNum(settings.chat.temperature, 0.7);
+    const soundVolume = safeNum(soundEffects.volume, 1);
+    const compactThreshold = safeNum(settings.chat.autoCompact?.threshold, 80);
+
     const handleChatUpdate = (field: keyof AppSettings['chat'], value: string | number | boolean | object) => {
         onUpdate({
             chat: {
@@ -60,7 +69,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
 
     const handlePlayDemo = async (preset: string) => {
         await chatSynthManager.initialize();
-        chatSynthManager.setVolume(soundEffects.volume);
+        chatSynthManager.setVolume(soundVolume);
         chatSynthManager.setPreset(preset);
         // Play a sequence of demo notes
         for (let i = 0; i < 5; i++) {
@@ -78,13 +87,13 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                 <div className="space-y-6">
                     <div>
                         <label className="block text-sm font-medium mb-2">
-                            {t('settings.chat.temperature')}: {settings.chat.temperature}
+                            {t('settings.chat.temperature')}: {temperature}
                         </label>
                         <Slider
                             min={0}
                             max={2}
                             step={0.1}
-                            value={[settings.chat.temperature]}
+                            value={[temperature]}
                             onValueChange={value => handleChatUpdate('temperature', value[0])}
                             className="w-full"
                         />
@@ -331,7 +340,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
 
                             <div>
                                 <div className="flex items-center justify-between mb-6">
-                                    <label className="text-sm font-medium">Volume: {Math.round(soundEffects.volume * 100)}%</label>
+                                    <label className="text-sm font-medium">Volume: {Math.round(soundVolume * 100)}%</label>
                                     <Button
                                         type="button"
                                         variant="outline"
@@ -348,7 +357,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                     min={0}
                                     max={1}
                                     step={0.05}
-                                    value={[soundEffects.volume]}
+                                    value={[soundVolume]}
                                     onValueChange={value => handleSoundConfigUpdate({ volume: value[0] })}
                                     className="w-full"
                                 />
@@ -379,13 +388,13 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                         <div className="space-y-6 ml-7">
                             <div>
                                 <label className="block text-sm font-medium mb-2">
-                                    {t('settings.chat.autoCompact.threshold')}: {settings.chat.autoCompact?.threshold ?? 80}%
+                                    {t('settings.chat.autoCompact.threshold')}: {compactThreshold}%
                                 </label>
                                 <Slider
                                     min={5}
                                     max={95}
                                     step={5}
-                                    value={[settings.chat.autoCompact?.threshold ?? 80]}
+                                    value={[compactThreshold]}
                                     onValueChange={value => handleAutoCompactUpdate({ threshold: value[0] })}
                                     className="w-full"
                                 />
@@ -429,7 +438,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                             const value = `${m.providerId}:${m.id}`;
                                             return (
                                                 <SelectItem key={value} value={value}>
-                                                    {m.name || m.id}
+                                                    {typeof m.name === 'string' && m.name ? m.name : m.id}
                                                 </SelectItem>
                                             );
                                         })}
