@@ -676,7 +676,7 @@ function ModelCombobox({ models, value, onChange, placeholder }: ModelComboboxPr
                                     }}
                                 >
                                     <Check className={cn('mr-2 h-4 w-4', value === model.id ? 'opacity-100' : 'opacity-0')} />
-                                    <span className="truncate">{model.name || model.id}</span>
+                                    <span className="truncate">{getModelDisplayName(model)}</span>
                                 </CommandItem>
                             ))}
                         </CommandGroup>
@@ -951,20 +951,26 @@ function TestConnectionButton({ provider, testingProvider, testResult, onTest, d
                     <CommandList key={allModels.length}>
                         <CommandEmpty>{t('providers.noModelsFound')}</CommandEmpty>
                         <CommandGroup>
-                            {allModels.map(model => (
-                                <CommandItem
-                                    key={model.id}
-                                    value={`${model.name || ''} ${model.id}`}
-                                    onSelect={() => {
-                                        setOpen(false);
-                                        setSearch('');
-                                        onTest(provider.id, model.id);
-                                    }}
-                                >
-                                    <span className="truncate">{model.name || model.id}</span>
-                                    {model.name && model.name !== model.id && <span className="ml-2 text-xs text-muted-foreground truncate">{model.id}</span>}
-                                </CommandItem>
-                            ))}
+                            {allModels.map(model => {
+                                // id/name may be objects from some provider APIs — coerce to
+                                // strings before rendering, else React error #31 crashes the tab.
+                                const modelId = extractModelId(model.id);
+                                const displayName = getModelDisplayName(model);
+                                return (
+                                    <CommandItem
+                                        key={modelId}
+                                        value={`${displayName} ${modelId}`}
+                                        onSelect={() => {
+                                            setOpen(false);
+                                            setSearch('');
+                                            onTest(provider.id, modelId);
+                                        }}
+                                    >
+                                        <span className="truncate">{displayName}</span>
+                                        {displayName !== modelId && <span className="ml-2 text-xs text-muted-foreground truncate">{modelId}</span>}
+                                    </CommandItem>
+                                );
+                            })}
                         </CommandGroup>
                     </CommandList>
                 </Command>
@@ -1056,7 +1062,18 @@ export function NewProvidersSettings() {
         try {
             const response = await apiClient.fetchProviderModels(providerId);
             const modelsWithCapabilities: ModelWithCapabilities[] =
-                response.models || response.data.map(id => ({ id, name: id, capabilities: {}, isManual: false }));
+                response.models ||
+                // `data` is typed string[], but some providers actually return an
+                // array of model OBJECTS here. Treating each entry as a raw id then
+                // left `id`/`name` holding an object, which later crashed the render
+                // with React error #31 ("Objects are not valid as a React child").
+                // Normalize every entry to a string id/name up front.
+                response.data.map((item: unknown) => {
+                    const id = extractModelId(item);
+                    const rawName = item && typeof item === 'object' ? (item as Record<string, unknown>).name : undefined;
+                    const name = extractModelId(rawName) || id;
+                    return { id, name, capabilities: {}, isManual: false };
+                });
 
             setProviders(prev =>
                 prev.map(p =>
@@ -4211,7 +4228,10 @@ export function NewProvidersSettings() {
                     </DialogHeader>
                     <div className="space-y-6 px-6 pb-6">
                         <p className="text-sm text-muted-foreground">
-                            Configure options for <code className="text-foreground bg-muted px-1 rounded">{editingModelOptions?.model.id}</code>
+                            Configure options for{' '}
+                            <code className="text-foreground bg-muted px-1 rounded">
+                                {editingModelOptions ? extractModelId(editingModelOptions.model.id) : ''}
+                            </code>
                         </p>
 
                         {/* Model Capabilities Section */}
