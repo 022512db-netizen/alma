@@ -438,7 +438,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                             const value = `${m.providerId}:${m.id}`;
                                             return (
                                                 <SelectItem key={value} value={value}>
-                                                    {typeof m.name === 'string' && m.name ? m.name : m.id}
+                                                    {typeof m.name === 'string' && m.name ? m.name : typeof m.id === 'string' ? m.id : value}
                                                 </SelectItem>
                                             );
                                         })}
