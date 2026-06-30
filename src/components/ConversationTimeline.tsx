@@ -1,7 +1,7 @@
 import { useCallback, useState, useMemo, useEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import type { ChatMessage } from '@/types/chat';
-import { ChevronUp, ChevronDown } from 'lucide-react';
+import { ChevronUp, ChevronDown, User, Bot } from 'lucide-react';
 import type { TextUIPart } from 'ai';
 import twemoji from 'twemoji';
 
@@ -23,7 +23,7 @@ function isTextPart(part: unknown): part is TextUIPart {
     return typeof part === 'object' && part !== null && (part as { type?: string }).type === 'text';
 }
 
-function getMessagePreview(message: ChatMessage, maxLength: number = 50): string {
+function getMessagePreview(message: ChatMessage, maxLength: number = 90): string {
     const parts = message.message.parts || [];
     const textParts = parts.filter(isTextPart);
     const fullText = textParts
@@ -32,20 +32,21 @@ function getMessagePreview(message: ChatMessage, maxLength: number = 50): string
         .trim();
 
     if (!fullText) {
-        return message.message.role === 'assistant' ? 'AI response...' : 'Message';
+        return message.message.role === 'assistant' ? 'AI response…' : 'Message';
     }
 
     if (fullText.length <= maxLength) {
         return fullText;
     }
 
-    return fullText.slice(0, maxLength).trim() + '...';
+    return fullText.slice(0, maxLength).trim() + '…';
 }
 
 const MIN_MARKER_WIDTH = 8;
 const MAX_MARKER_WIDTH = 20;
 const MAX_TIMELINE_HEIGHT = 300; // Maximum height in pixels
 const MIN_MARKER_SPACING = 4; // Minimum spacing between markers
+const CLOSE_DELAY = 140; // ms grace period so crossing the gap to the panel doesn't close it
 
 function getMessageContentLength(message: ChatMessage): number {
     const parts = message.message.parts || [];
@@ -56,6 +57,10 @@ function getMessageContentLength(message: ChatMessage): number {
 export function ConversationTimeline({ messages, currentMessageId, onMessageClick, className, style }: ConversationTimelineProps) {
     const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
     const [isHovered, setIsHovered] = useState(false);
+
+    const listRef = useRef<HTMLDivElement>(null);
+    const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
+    const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const visibleMessages = useMemo(() => {
         return messages.filter(m => m.message.role === 'user' || m.message.role === 'assistant');
@@ -112,28 +117,57 @@ export function ConversationTimeline({ messages, currentMessageId, onMessageClic
         }
     }, [canGoNext, currentIndex, visibleMessages, onMessageClick]);
 
-    const previewRef = useRef<HTMLParagraphElement>(null);
-    const previewMessage = hoveredIndex !== null ? visibleMessages[hoveredIndex] : null;
-
-    useEffect(() => {
-        if (previewRef.current && previewMessage) {
-            twemoji.parse(previewRef.current, TWEMOJI_OPTIONS);
+    const open = useCallback(() => {
+        if (closeTimer.current) {
+            clearTimeout(closeTimer.current);
+            closeTimer.current = null;
         }
-    }, [previewMessage]);
+        setIsHovered(true);
+    }, []);
+
+    const close = useCallback(() => {
+        if (closeTimer.current) clearTimeout(closeTimer.current);
+        closeTimer.current = setTimeout(() => {
+            setIsHovered(false);
+            setHoveredIndex(null);
+        }, CLOSE_DELAY);
+    }, []);
+
+    // Clean up any pending close timer on unmount
+    useEffect(
+        () => () => {
+            if (closeTimer.current) clearTimeout(closeTimer.current);
+        },
+        []
+    );
+
+    // Render twemoji inside the expanded list once it's open / changes
+    useEffect(() => {
+        if (isHovered && listRef.current) {
+            twemoji.parse(listRef.current, TWEMOJI_OPTIONS);
+        }
+    }, [isHovered, visibleMessages]);
+
+    // When the panel opens, bring the current message's row into view
+    useEffect(() => {
+        if (isHovered) {
+            rowRefs.current[currentIndex]?.scrollIntoView({ block: 'nearest' });
+        }
+    }, [isHovered, currentIndex]);
+
+    // Hovering a marker scrolls its corresponding row into view
+    useEffect(() => {
+        if (isHovered && hoveredIndex !== null) {
+            rowRefs.current[hoveredIndex]?.scrollIntoView({ block: 'nearest' });
+        }
+    }, [hoveredIndex, isHovered]);
 
     if (visibleMessages.length === 0) {
         return null;
     }
 
-    const previewY = hoveredIndex !== null ? hoveredIndex * markerSpacing : 0;
-
     return (
-        <div
-            className={cn('flex flex-col items-end', className)}
-            style={style}
-            onMouseEnter={() => setIsHovered(true)}
-            onMouseLeave={() => setIsHovered(false)}
-        >
+        <div className={cn('flex flex-col items-end', className)} style={style} onMouseEnter={open} onMouseLeave={close}>
             {/* Up arrow - show on hover, disabled at boundary */}
             <div className="h-5 flex items-center justify-end">
                 {isHovered && (
@@ -161,7 +195,6 @@ export function ConversationTimeline({ messages, currentMessageId, onMessageClic
                             key={message.id}
                             onClick={() => onMessageClick(message.id)}
                             onMouseEnter={() => setHoveredIndex(index)}
-                            onMouseLeave={() => setHoveredIndex(null)}
                             className="absolute left-0 right-0 h-4 flex items-center justify-end"
                             style={{ top: `${y}px`, transform: 'translateY(-50%)' }}
                         >
@@ -176,18 +209,46 @@ export function ConversationTimeline({ messages, currentMessageId, onMessageClic
                     );
                 })}
 
-                {/* Preview bubble */}
-                {previewMessage && (
+                {/* Expanded message list - appears on hover, anchored to the left of the track */}
+                {isHovered && (
                     <div
-                        className="absolute right-full mr-1 flex items-center pointer-events-none"
-                        style={{ top: `${previewY + 4}px`, transform: 'translateY(-50%)' }}
+                        ref={listRef}
+                        onMouseEnter={open}
+                        onMouseLeave={close}
+                        className="absolute right-full top-1/2 mr-1.5 -translate-y-1/2 flex max-h-[70vh] w-72 flex-col gap-0.5 overflow-y-auto rounded-xl border border-border bg-popover/95 p-1.5 shadow-lg backdrop-blur-sm"
                     >
-                        <div className="bg-muted dark:bg-zinc-700 rounded-2xl px-3 py-2 shadow-md max-w-[160px]">
-                            <p ref={previewRef} className="text-sm text-foreground leading-snug line-clamp-2">
-                                {getMessagePreview(previewMessage)}
-                            </p>
-                        </div>
-                        <div className="w-0 h-0 border-t-[5px] border-t-transparent border-b-[5px] border-b-transparent border-l-[5px] border-l-muted dark:border-l-zinc-700 shrink-0" />
+                        {visibleMessages.map((message, index) => {
+                            const isCurrent = index === currentIndex;
+                            const isRowHovered = index === hoveredIndex;
+                            const isUser = message.message.role === 'user';
+
+                            return (
+                                <button
+                                    key={message.id}
+                                    ref={el => {
+                                        rowRefs.current[index] = el;
+                                    }}
+                                    onClick={() => onMessageClick(message.id)}
+                                    onMouseEnter={() => setHoveredIndex(index)}
+                                    className={cn(
+                                        'flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors',
+                                        isCurrent ? 'bg-muted' : isRowHovered ? 'bg-muted/60' : 'hover:bg-muted/60'
+                                    )}
+                                >
+                                    <span
+                                        className={cn(
+                                            'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full',
+                                            isUser ? 'bg-primary/15 text-primary' : 'bg-muted-foreground/15 text-muted-foreground'
+                                        )}
+                                    >
+                                        {isUser ? <User className="h-3 w-3" /> : <Bot className="h-3 w-3" />}
+                                    </span>
+                                    <span className="min-w-0 flex-1 text-left">
+                                        <span className="line-clamp-2 text-left text-[13px] leading-snug text-foreground">{getMessagePreview(message)}</span>
+                                    </span>
+                                </button>
+                            );
+                        })}
                     </div>
                 )}
             </div>
