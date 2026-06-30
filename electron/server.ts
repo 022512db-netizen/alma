@@ -126,6 +126,7 @@ import {
 } from './model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { parseModelString, extractModelId } from './model-utils';
+import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
@@ -8427,8 +8428,37 @@ export class APIServer {
                 if (fileUrl && !fileUrl.startsWith('data:')) {
                     const inlined = await this.inlineLocalFileUrl(fileUrl, filePart.mediaType);
                     if (inlined) {
-                        newContent.push({ ...filePart, data: inlined } as FilePart);
+                        // inlineLocalFileUrl may correct the media type from the
+                        // actual bytes; keep the part's declared mediaType in sync
+                        // with the data-URL header so providers that read either
+                        // one agree (Anthropic rejects a header/type mismatch).
+                        const semi = inlined.indexOf(';');
+                        const inlinedType = inlined.startsWith('data:') && semi > 5 ? inlined.slice(5, semi) : filePart.mediaType;
+                        newContent.push({ ...filePart, mediaType: inlinedType, data: inlined } as FilePart);
                         continue;
+                    }
+                }
+
+                // Correct a mislabeled image data URL against its actual bytes.
+                // The declared media type frequently comes from an empty
+                // `file.type` on clipboard paste (defaulted to image/png) or a
+                // file extension, so a JPEG can arrive declared as image/png.
+                // Anthropic sniffs the bytes and rejects the mismatch, so rewrite
+                // both the part's mediaType and the data-URL header to the truth.
+                if (typeof filePart.data === 'string' && filePart.data.startsWith('data:image/') && filePart.mediaType?.startsWith('image/')) {
+                    const comma = filePart.data.indexOf(',');
+                    const header = comma >= 0 ? filePart.data.slice(0, comma) : '';
+                    if (comma >= 0 && /;base64/i.test(header)) {
+                        const b64 = filePart.data.slice(comma + 1);
+                        const sniffed = sniffImageMediaTypeFromBase64(b64);
+                        if (sniffed && sniffed !== filePart.mediaType) {
+                            newContent.push({
+                                ...filePart,
+                                mediaType: sniffed,
+                                data: `data:${sniffed};base64,${b64}`,
+                            } as FilePart);
+                            continue;
+                        }
                     }
                 }
 
@@ -8464,7 +8494,11 @@ export class APIServer {
                     const cachePath = path.join(this.galleryCacheDir, decodeURIComponent(cacheName));
                     if (fs.existsSync(cachePath)) {
                         const buf = fs.readFileSync(cachePath);
-                        return `data:${mediaType || 'image/png'};base64,${buf.toString('base64')}`;
+                        // Prefer the actual bytes over the declared/stored media type:
+                        // the cache filename's extension can disagree with the content
+                        // (e.g. a JPEG saved as .png), and Anthropic rejects the mismatch.
+                        const resolvedType = sniffImageMediaType(buf) || mediaType || 'image/png';
+                        return `data:${resolvedType};base64,${buf.toString('base64')}`;
                     }
                 }
             }
@@ -8487,7 +8521,9 @@ export class APIServer {
                 return undefined;
             }
             const buf = Buffer.from(await resp.arrayBuffer());
-            const resolvedType = mediaType || resp.headers.get('content-type')?.split(';')[0]?.trim() || 'image/png';
+            // Sniff the real bytes first; the declared type and the served
+            // content-type can both be wrong (see sniffImageMediaType).
+            const resolvedType = sniffImageMediaType(buf) || mediaType || resp.headers.get('content-type')?.split(';')[0]?.trim() || 'image/png';
             return `data:${resolvedType};base64,${buf.toString('base64')}`;
         } catch (e) {
             console.error('[processFilePartsToText] Failed to inline local file url:', e);

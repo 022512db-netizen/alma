@@ -14,6 +14,7 @@ import type {
     SharedV3Warning,
 } from '@ai-sdk/provider';
 import { MCP_SERVER_NAME, writeMcpBridgeScript } from './claude-mcp-bridge';
+import { sniffImageMediaTypeFromBase64 } from './image-utils';
 
 /**
  * Claude Subscription provider backed by the local `claude` CLI binary, driven
@@ -176,6 +177,18 @@ function fileToBlock(part: { data: unknown; mediaType: string; filename?: string
         });
         return null;
     }
+
+    // The declared media type comes from a file extension / data-URL header and
+    // is not guaranteed to match the actual bytes. Anthropic sniffs the bytes
+    // and rejects a mismatch ("specified image/png but appears to be
+    // image/jpeg"), so sniff the magic bytes and correct the label ourselves.
+    if (isImage && source.type === 'base64') {
+        const sniffed = sniffImageMediaTypeFromBase64(source.data);
+        if (sniffed && sniffed !== source.media_type) {
+            source.media_type = sniffed;
+        }
+    }
+
     return isImage ? { type: 'image', source } : { type: 'document', source };
 }
 
