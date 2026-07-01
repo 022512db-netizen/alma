@@ -1445,7 +1445,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     />
 
                     {!isSelectionMode && (
-                        <div className="group/header mb-2 flex items-end justify-between px-2 py-0.5">
+                        <div className="group/header mb-2 flex items-center justify-between px-2 py-0.5">
                             <div className="flex items-center gap-1">
                                 <span className="text-[10.5px] font-semibold uppercase tracking-widest text-muted-foreground/70">
                                     {t('settings.appearance.sidebarProject', { defaultValue: 'Projects' })}
