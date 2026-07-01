@@ -1,9 +1,10 @@
 import { useCallback, useState, useMemo, useEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import type { ChatMessage } from '@/types/chat';
-import { ChevronUp, ChevronDown, User, Bot } from 'lucide-react';
 import type { TextUIPart } from 'ai';
 import twemoji from 'twemoji';
+import { getFileResourceKind, fileBasename } from '@/components/ChatMessageEndResources/fileResourceKind';
+import { FILE_TYPE_ICONS, FileIcon } from '@/components/ChatMessageEndResources/fileTypeIcons';
 
 const TWEMOJI_OPTIONS = {
     className: 'twemoji',
@@ -23,99 +24,150 @@ function isTextPart(part: unknown): part is TextUIPart {
     return typeof part === 'object' && part !== null && (part as { type?: string }).type === 'text';
 }
 
-function getMessagePreview(message: ChatMessage, maxLength: number = 90): string {
+function getMessageText(message: ChatMessage): string {
     const parts = message.message.parts || [];
-    const textParts = parts.filter(isTextPart);
-    const fullText = textParts
+    return parts
+        .filter(isTextPart)
         .map(p => p.text)
         .join(' ')
         .trim();
-
-    if (!fullText) {
-        return message.message.role === 'assistant' ? 'AI response…' : 'Message';
-    }
-
-    if (fullText.length <= maxLength) {
-        return fullText;
-    }
-
-    return fullText.slice(0, maxLength).trim() + '…';
 }
 
-const MIN_MARKER_WIDTH = 8;
-const MAX_MARKER_WIDTH = 20;
-const MAX_TIMELINE_HEIGHT = 300; // Maximum height in pixels
-const MIN_MARKER_SPACING = 4; // Minimum spacing between markers
-const CLOSE_DELAY = 140; // ms grace period so crossing the gap to the panel doesn't close it
+/** Flatten a chunk of message text into a clean single-flow preview (drops markdown scaffolding). */
+function toPreview(text: string): string {
+    return text
+        .replace(/```[\s\S]*?```/g, ' ') // fenced code blocks
+        .replace(/`([^`]+)`/g, '$1') // inline code
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1') // links / images → their label
+        .replace(/^#{1,6}\s+/gm, '') // headings
+        .replace(/^\s*>\s?/gm, '') // blockquotes
+        .replace(/^\s*[-*+]\s+/gm, '') // bullet lists
+        .replace(/^\s*\d+\.\s+/gm, '') // numbered lists
+        .replace(/[*_~]{1,3}/g, '') // emphasis markers
+        .replace(/\s+/g, ' ')
+        .trim();
+}
 
-function getMessageContentLength(message: ChatMessage): number {
+/** Files this assistant message wrote/edited — mirrors deriveEndResourcesFromMessage, but keeps the raw path for display. */
+function getMessageFiles(message: ChatMessage): string[] {
     const parts = message.message.parts || [];
-    const textParts = parts.filter(isTextPart);
-    return textParts.reduce((acc, p) => acc + p.text.length, 0);
+    const files: string[] = [];
+    for (const part of parts) {
+        if (part.type !== 'tool-Write' && part.type !== 'tool-Edit') continue;
+        const tp = part as { state?: string; input?: { file_path?: unknown }; output?: { file_path?: unknown } };
+        // Both 'done' (built-in tools) and 'output-available' (ACP providers) signal completion.
+        if (tp.state !== 'done' && tp.state !== 'output-available') continue;
+        const outputPath = typeof tp.output?.file_path === 'string' ? tp.output.file_path : null;
+        const inputPath = typeof tp.input?.file_path === 'string' ? tp.input.file_path : null;
+        const p = outputPath ?? inputPath;
+        if (p) files.push(p);
+    }
+    return files;
 }
+
+/** One conversation turn: a user prompt plus the assistant work it triggered. */
+interface Turn {
+    id: string; // anchor message to scroll to (turn start)
+    title: string; // the user prompt
+    body: string; // the assistant's response
+    files: string[]; // files the turn wrote/edited
+    contentLength: number; // drives marker width
+    messageIds: Set<string>; // every message that belongs to this turn
+}
+
+const MIN_MARKER_WIDTH = 10;
+const MAX_MARKER_WIDTH = 22;
+const MAX_TIMELINE_HEIGHT = 320; // Maximum track height in pixels
+const MIN_MARKER_SPACING = 7; // Minimum vertical spacing between markers
+const MAX_CHIPS = 6; // File chips shown before collapsing into "+N"
+const CLOSE_DELAY = 140; // ms grace period so crossing the gap to the card doesn't close it
 
 export function ConversationTimeline({ messages, currentMessageId, onMessageClick, className, style }: ConversationTimelineProps) {
     const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
     const [isHovered, setIsHovered] = useState(false);
 
-    const listRef = useRef<HTMLDivElement>(null);
-    const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
+    const cardRef = useRef<HTMLDivElement>(null);
     const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const visibleMessages = useMemo(() => {
-        return messages.filter(m => m.message.role === 'user' || m.message.role === 'assistant');
+    // Group the flat message list into prompt → response turns (Codex-style entries).
+    const turns = useMemo<Turn[]>(() => {
+        const result: Turn[] = [];
+        let current: Turn | null = null;
+
+        for (const m of messages) {
+            const role = m.message.role;
+            if (role !== 'user' && role !== 'assistant') continue;
+
+            const text = getMessageText(m);
+
+            if (role === 'user') {
+                current = {
+                    id: m.id,
+                    title: text,
+                    body: '',
+                    files: [],
+                    contentLength: text.length,
+                    messageIds: new Set([m.id]),
+                };
+                result.push(current);
+                continue;
+            }
+
+            // assistant
+            const files = getMessageFiles(m);
+            if (!current) {
+                // A response with no preceding user prompt (rare) becomes its own turn.
+                current = { id: m.id, title: '', body: text, files, contentLength: text.length, messageIds: new Set([m.id]) };
+                result.push(current);
+                continue;
+            }
+            current.body = current.body ? `${current.body} ${text}`.trim() : text;
+            current.files.push(...files);
+            current.contentLength += text.length;
+            current.messageIds.add(m.id);
+        }
+
+        for (const t of result) {
+            if (t.files.length > 1) t.files = Array.from(new Set(t.files));
+        }
+        return result;
     }, [messages]);
 
-    // Calculate marker widths based on content length
+    // Marker widths scale with each turn's total content length.
     const markerWidths = useMemo(() => {
-        if (visibleMessages.length === 0) return [];
-
-        const contentLengths = visibleMessages.map(getMessageContentLength);
-        const maxLen = Math.max(...contentLengths, 1);
-        const minLen = Math.min(...contentLengths);
-
-        return contentLengths.map(len => {
+        if (turns.length === 0) return [];
+        const lengths = turns.map(t => t.contentLength);
+        const maxLen = Math.max(...lengths, 1);
+        const minLen = Math.min(...lengths);
+        return lengths.map(len => {
             if (maxLen === minLen) return (MIN_MARKER_WIDTH + MAX_MARKER_WIDTH) / 2;
             const ratio = (len - minLen) / (maxLen - minLen);
             return MIN_MARKER_WIDTH + ratio * (MAX_MARKER_WIDTH - MIN_MARKER_WIDTH);
         });
-    }, [visibleMessages]);
+    }, [turns]);
 
     const currentIndex = useMemo(() => {
         if (!currentMessageId) return 0;
-        const idx = visibleMessages.findIndex(m => m.id === currentMessageId);
+        const idx = turns.findIndex(t => t.messageIds.has(currentMessageId));
         return idx >= 0 ? idx : 0;
-    }, [currentMessageId, visibleMessages]);
+    }, [currentMessageId, turns]);
 
-    // Calculate dynamic marker spacing to fit within max height
+    // The card follows whichever marker is hovered, falling back to the current turn.
+    const activeIndex = hoveredIndex ?? currentIndex;
+    const activeTurn = turns[activeIndex];
+
+    // Distribute markers within the max track height, tightening spacing only when needed.
     const { totalMarkersHeight, markerSpacing } = useMemo(() => {
-        if (visibleMessages.length <= 1) {
+        if (turns.length <= 1) {
             return { totalMarkersHeight: 0, markerSpacing: MIN_MARKER_SPACING };
         }
-        const naturalHeight = (visibleMessages.length - 1) * MIN_MARKER_SPACING;
+        const naturalHeight = (turns.length - 1) * MIN_MARKER_SPACING;
         if (naturalHeight <= MAX_TIMELINE_HEIGHT) {
-            // Use minimum spacing if it fits within max height
             return { totalMarkersHeight: naturalHeight, markerSpacing: MIN_MARKER_SPACING };
         }
-        // Calculate spacing to fit within max height
-        const spacing = MAX_TIMELINE_HEIGHT / (visibleMessages.length - 1);
+        const spacing = MAX_TIMELINE_HEIGHT / (turns.length - 1);
         return { totalMarkersHeight: MAX_TIMELINE_HEIGHT, markerSpacing: Math.max(spacing, 1) };
-    }, [visibleMessages.length]);
-
-    const canGoPrev = currentIndex > 0;
-    const canGoNext = currentIndex < visibleMessages.length - 1;
-
-    const handlePrev = useCallback(() => {
-        if (canGoPrev) {
-            onMessageClick(visibleMessages[currentIndex - 1].id);
-        }
-    }, [canGoPrev, currentIndex, visibleMessages, onMessageClick]);
-
-    const handleNext = useCallback(() => {
-        if (canGoNext) {
-            onMessageClick(visibleMessages[currentIndex + 1].id);
-        }
-    }, [canGoNext, currentIndex, visibleMessages, onMessageClick]);
+    }, [turns.length]);
 
     const open = useCallback(() => {
         if (closeTimer.current) {
@@ -133,6 +185,32 @@ export function ConversationTimeline({ messages, currentMessageId, onMessageClic
         }, CLOSE_DELAY);
     }, []);
 
+    // The whole track is one hover surface: map the cursor's Y to the nearest marker.
+    // This avoids the overlapping per-marker hit targets that made hovering imprecise.
+    const nearestIndexAt = useCallback(
+        (clientY: number, top: number) => {
+            const rel = clientY - top - 4;
+            return Math.max(0, Math.min(turns.length - 1, Math.round(rel / markerSpacing)));
+        },
+        [turns.length, markerSpacing]
+    );
+
+    const handleTrackMove = useCallback(
+        (e: React.MouseEvent<HTMLDivElement>) => {
+            setHoveredIndex(nearestIndexAt(e.clientY, e.currentTarget.getBoundingClientRect().top));
+        },
+        [nearestIndexAt]
+    );
+
+    const handleTrackClick = useCallback(
+        (e: React.MouseEvent<HTMLDivElement>) => {
+            const idx = nearestIndexAt(e.clientY, e.currentTarget.getBoundingClientRect().top);
+            const turn = turns[idx];
+            if (turn) onMessageClick(turn.id);
+        },
+        [nearestIndexAt, turns, onMessageClick]
+    );
+
     // Clean up any pending close timer on unmount
     useEffect(
         () => () => {
@@ -141,128 +219,93 @@ export function ConversationTimeline({ messages, currentMessageId, onMessageClic
         []
     );
 
-    // Render twemoji inside the expanded list once it's open / changes
+    // Render twemoji inside the card whenever it opens or its content changes.
     useEffect(() => {
-        if (isHovered && listRef.current) {
-            twemoji.parse(listRef.current, TWEMOJI_OPTIONS);
+        if (isHovered && cardRef.current) {
+            twemoji.parse(cardRef.current, TWEMOJI_OPTIONS);
         }
-    }, [isHovered, visibleMessages]);
+    }, [isHovered, activeIndex, activeTurn]);
 
-    // When the panel opens, bring the current message's row into view
-    useEffect(() => {
-        if (isHovered) {
-            rowRefs.current[currentIndex]?.scrollIntoView({ block: 'nearest' });
-        }
-    }, [isHovered, currentIndex]);
-
-    // Hovering a marker scrolls its corresponding row into view
-    useEffect(() => {
-        if (isHovered && hoveredIndex !== null) {
-            rowRefs.current[hoveredIndex]?.scrollIntoView({ block: 'nearest' });
-        }
-    }, [hoveredIndex, isHovered]);
-
-    if (visibleMessages.length === 0) {
+    if (turns.length === 0 || !activeTurn) {
         return null;
     }
 
+    // A leading assistant-only turn has no prompt — promote its first line to the title.
+    const previewBody = toPreview(activeTurn.body);
+    const rawTitle = activeTurn.title.trim() || previewBody;
+    const cardTitle = toPreview(rawTitle) || 'Message';
+    const cardBody = activeTurn.title.trim() ? previewBody : '';
+    const cardFiles = activeTurn.files;
+
+    // Vertically anchor the card to the active marker, like Codex.
+    const activeY = activeIndex * markerSpacing + 4;
+
     return (
         <div className={cn('flex flex-col items-end', className)} style={style} onMouseEnter={open} onMouseLeave={close}>
-            {/* Up arrow - show on hover, disabled at boundary */}
-            <div className="h-5 flex items-center justify-end">
-                {isHovered && (
-                    <button
-                        onClick={handlePrev}
-                        disabled={!canGoPrev}
-                        className="text-muted-foreground/60 hover:text-muted-foreground disabled:opacity-30 disabled:cursor-default"
-                    >
-                        <ChevronUp className="w-4 h-4 -mr-1" />
-                    </button>
-                )}
-            </div>
-
-            {/* Track with markers */}
-            <div className="relative w-6" style={{ height: `${totalMarkersHeight + 8}px` }}>
-                {visibleMessages.map((message, index) => {
+            {/* Track — one continuous hover/click surface; markers are purely visual so the
+                nearest marker to the cursor is always selected (no overlapping hit targets). */}
+            <div
+                className="relative w-8 cursor-pointer"
+                style={{ height: `${totalMarkersHeight + 8}px` }}
+                onMouseMove={handleTrackMove}
+                onClick={handleTrackClick}
+            >
+                {turns.map((turn, index) => {
+                    const isActive = index === activeIndex;
                     const isCurrent = index === currentIndex;
-                    const isMarkerHovered = index === hoveredIndex;
                     const y = index * markerSpacing + 4;
                     const baseWidth = markerWidths[index] || MIN_MARKER_WIDTH;
-                    const width = isCurrent || isMarkerHovered ? baseWidth : baseWidth * 0.6;
+                    const width = isActive || isCurrent ? baseWidth : baseWidth * 0.55;
 
                     return (
-                        <button
-                            key={message.id}
-                            onClick={() => onMessageClick(message.id)}
-                            onMouseEnter={() => setHoveredIndex(index)}
-                            className="absolute left-0 right-0 h-4 flex items-center justify-end"
+                        <div
+                            key={turn.id}
+                            className="pointer-events-none absolute inset-x-0 flex items-center justify-end"
                             style={{ top: `${y}px`, transform: 'translateY(-50%)' }}
                         >
                             <div
                                 className={cn(
-                                    'h-[1.5px] transition-all duration-200 ease-out',
-                                    isCurrent || isMarkerHovered ? 'bg-foreground/70' : 'bg-muted-foreground/40'
+                                    'rounded-full transition-all duration-200 ease-out',
+                                    isActive ? 'h-[2px] bg-foreground' : isCurrent ? 'h-[2px] bg-foreground/70' : 'h-[1.5px] bg-muted-foreground/30'
                                 )}
                                 style={{ width: `${width}px` }}
                             />
-                        </button>
+                        </div>
                     );
                 })}
 
-                {/* Expanded message list - appears on hover, anchored to the left of the track */}
+                {/* Codex-style preview card — a single turn, anchored to the active marker. */}
                 {isHovered && (
                     <div
-                        ref={listRef}
+                        ref={cardRef}
                         onMouseEnter={open}
                         onMouseLeave={close}
-                        className="absolute right-full top-1/2 mr-1.5 -translate-y-1/2 flex max-h-[70vh] w-72 flex-col gap-0.5 overflow-y-auto rounded-xl border border-border bg-popover/95 p-1.5 shadow-lg backdrop-blur-sm"
+                        onClick={() => onMessageClick(activeTurn.id)}
+                        className="absolute right-full mr-2 w-80 cursor-pointer overflow-hidden rounded-2xl border border-border/70 bg-popover/95 p-3.5 text-left shadow-xl backdrop-blur-md"
+                        style={{ top: `${activeY}px`, transform: 'translateY(-50%)' }}
                     >
-                        {visibleMessages.map((message, index) => {
-                            const isCurrent = index === currentIndex;
-                            const isRowHovered = index === hoveredIndex;
-                            const isUser = message.message.role === 'user';
-
-                            return (
-                                <button
-                                    key={message.id}
-                                    ref={el => {
-                                        rowRefs.current[index] = el;
-                                    }}
-                                    onClick={() => onMessageClick(message.id)}
-                                    onMouseEnter={() => setHoveredIndex(index)}
-                                    className={cn(
-                                        'flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors',
-                                        isCurrent ? 'bg-muted' : isRowHovered ? 'bg-muted/60' : 'hover:bg-muted/60'
-                                    )}
-                                >
-                                    <span
-                                        className={cn(
-                                            'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full',
-                                            isUser ? 'bg-primary/15 text-primary' : 'bg-muted-foreground/15 text-muted-foreground'
-                                        )}
-                                    >
-                                        {isUser ? <User className="h-3 w-3" /> : <Bot className="h-3 w-3" />}
-                                    </span>
-                                    <span className="min-w-0 flex-1 text-left">
-                                        <span className="line-clamp-2 text-left text-[13px] leading-snug text-foreground">{getMessagePreview(message)}</span>
-                                    </span>
-                                </button>
-                            );
-                        })}
+                        <div className="line-clamp-2 text-[13px] font-semibold leading-snug text-foreground">{cardTitle}</div>
+                        {cardBody && <div className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-muted-foreground">{cardBody}</div>}
+                        {cardFiles.length > 0 && (
+                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                                {cardFiles.slice(0, MAX_CHIPS).map(path => {
+                                    const Icon = FILE_TYPE_ICONS[getFileResourceKind(path)] ?? FileIcon;
+                                    return (
+                                        <span
+                                            key={path}
+                                            className="inline-flex max-w-[9rem] items-center gap-1 rounded-md border border-border/60 bg-foreground/[0.04] px-1.5 py-0.5 text-[11px] font-medium leading-none text-muted-foreground"
+                                        >
+                                            <Icon className="size-3.5 shrink-0" />
+                                            <span className="truncate">{fileBasename(path)}</span>
+                                        </span>
+                                    );
+                                })}
+                                {cardFiles.length > MAX_CHIPS && (
+                                    <span className="text-[11px] font-medium leading-none text-muted-foreground/70">+{cardFiles.length - MAX_CHIPS}</span>
+                                )}
+                            </div>
+                        )}
                     </div>
-                )}
-            </div>
-
-            {/* Down arrow - show on hover, disabled at boundary */}
-            <div className="h-5 flex items-center justify-end">
-                {isHovered && (
-                    <button
-                        onClick={handleNext}
-                        disabled={!canGoNext}
-                        className="text-muted-foreground/60 hover:text-muted-foreground disabled:opacity-30 disabled:cursor-default"
-                    >
-                        <ChevronDown className="w-4 h-4 -mr-1" />
-                    </button>
                 )}
             </div>
         </div>
