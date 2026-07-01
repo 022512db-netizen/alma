@@ -291,7 +291,7 @@ const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className,
             data-streamdown="code-block"
         >
             <div
-                className="flex items-center justify-between bg-muted px-3 py-1 text-muted-foreground text-xs"
+                className="flex items-center justify-between bg-muted pl-3 pr-1 py-1 text-muted-foreground text-xs"
                 data-language={language}
                 data-streamdown="code-block-header"
             >
