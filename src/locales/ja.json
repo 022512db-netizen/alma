@@ -159,6 +159,7 @@
             "inputTokens": "入力トークン",
             "outputTokens": "出力トークン",
             "cacheRead": "キャッシュ読取",
+            "cacheHitRate": "キャッシュヒット率",
             "cacheWrite": "キャッシュ書込",
             "totalTokens": "トークン合計",
             "timeToFirstToken": "最初のトークンまでの時間",

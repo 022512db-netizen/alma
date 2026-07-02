@@ -2708,6 +2708,16 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         }
         return value >= 10 ? value.toFixed(1) : value.toFixed(2);
     };
+    // Cache hit rate = provider-reported cached input tokens / total input tokens.
+    // Shown even when it's 0% (a cache miss / first turn is informative), but hidden
+    // when the provider didn't report cache reads at all.
+    const formatCacheHitRateValue = (cached?: number | null, input?: number | null) => {
+        if (typeof cached !== 'number' || typeof input !== 'number' || Number.isNaN(cached) || Number.isNaN(input) || input <= 0 || cached < 0) {
+            return 'N/A';
+        }
+        const rate = Math.min(100, (cached / input) * 100);
+        return `${rate.toFixed(1)}%`;
+    };
 
     const turnEndReason = !isUser ? message.metadata?.turnEndReason : undefined;
 
@@ -2716,6 +2726,11 @@ export const ChatMessageCard = memo(function ChatMessageCard({
               { key: 'inputTokens', label: t('chat.messageMenu.inputTokens'), value: formatTokenValue(usageStats.inputTokens) },
               { key: 'outputTokens', label: t('chat.messageMenu.outputTokens'), value: formatTokenValue(usageStats.outputTokens) },
               { key: 'cacheRead', label: t('chat.messageMenu.cacheRead'), value: formatTokenValue(usageStats.cachedInputTokens) },
+              {
+                  key: 'cacheHitRate',
+                  label: t('chat.messageMenu.cacheHitRate'),
+                  value: formatCacheHitRateValue(usageStats.cachedInputTokens, usageStats.inputTokens),
+              },
               { key: 'cacheWrite', label: t('chat.messageMenu.cacheWrite'), value: formatTokenValue(usageStats.cacheWriteInputTokens) },
               { key: 'totalTokens', label: t('chat.messageMenu.totalTokens'), value: formatTokenValue(usageStats.totalTokens) },
               { key: 'ttft', label: t('chat.messageMenu.timeToFirstToken'), value: formatDurationValue(usageStats.timeToFirstTokenMs) },

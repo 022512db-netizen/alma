@@ -189,6 +189,7 @@
             "inputTokens": "输入 Token",
             "outputTokens": "输出 Token",
             "cacheRead": "缓存读取",
+            "cacheHitRate": "缓存命中率",
             "cacheWrite": "缓存写入",
             "totalTokens": "总 Token",
             "timeToFirstToken": "首个 Token 时间",
