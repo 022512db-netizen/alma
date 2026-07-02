@@ -136,8 +136,47 @@ const getTaskAgentName = (input: unknown): string | null => {
     return null;
 };
 
-// Extract result from Task tool output
+// Extract plain text from a single ACP content block. ACP (Claude Code) tool
+// results are arrays of these; tolerate both the rawOutput shape ({type:'text',text})
+// and the content shape ({type:'content',content:{type:'text',text}}).
+const acpBlockText = (block: unknown): string | null => {
+    if (typeof block === 'string') return block;
+    if (block !== null && typeof block === 'object') {
+        const b = block as Record<string, unknown>;
+        if (b.type === 'text' && typeof b.text === 'string') return b.text;
+        if (b.type === 'content' && b.content !== null && typeof b.content === 'object') {
+            const inner = b.content as Record<string, unknown>;
+            if (inner.type === 'text' && typeof inner.text === 'string') return inner.text;
+        }
+        if (typeof b.text === 'string') return b.text;
+    }
+    return null;
+};
+
+// claude-code-acp appends a subagent resume/usage trailer block
+// ("agentId: … <usage>…</usage>") to Task results — pure metadata, not worth showing.
+const isSubagentMetaText = (t: string): boolean => /^agentId:\s/.test(t.trim());
+
+const joinAcpBlocks = (blocks: unknown[]): string | null => {
+    const text = blocks
+        .map(acpBlockText)
+        .filter((t): t is string => !!t && !isSubagentMetaText(t))
+        .join('\n\n')
+        .trim();
+    return text || null;
+};
+
+// Extract displayable result text from a Task tool output. Handles:
+//  - Alma-native shapes: { result | output | message: string }
+//  - ACP (Claude Code) shape: an array of content blocks, or { content: [...] }
+//  - a plain string
 const getTaskResult = (output: unknown): string | null => {
+    if (typeof output === 'string') {
+        return output.trim() ? output : null;
+    }
+    if (Array.isArray(output)) {
+        return joinAcpBlocks(output);
+    }
     if (typeof output === 'object' && output !== null) {
         const outputObj = output as Record<string, unknown>;
         if (typeof outputObj.result === 'string' && outputObj.result) {
@@ -148,6 +187,10 @@ const getTaskResult = (output: unknown): string | null => {
         }
         if (typeof outputObj.message === 'string') {
             return outputObj.message;
+        }
+        // ACP content-block wrapper: { content: [...] }
+        if (Array.isArray(outputObj.content)) {
+            return joinAcpBlocks(outputObj.content);
         }
     }
     return null;

@@ -1,0 +1,356 @@
+/**
+ * ACP Launch Resolution & Environment
+ *
+ * Centralised, Lody-style resolution of how an ACP (Agent Client Protocol)
+ * agent process is launched. This is the single source of truth for:
+ *   - which npm package / binary backs each built-in ACP agent
+ *   - how a command resolves to something spawnable (installed binary → npx auto-fetch)
+ *   - the environment the agent process runs under (PATH augmentation, isolated
+ *     npm cache for `npx`, auth-env scrubbing)
+ *
+ * Why this exists (the bug it fixes): Alma previously resolved an ACP command
+ * (e.g. `claude-code-acp`) purely via `which -a`. When the binary was not
+ * globally installed, resolution failed and the whole provider was unusable
+ * (`[ACP] Could not resolve 'claude-code-acp' via which`). Mirroring Lody, we
+ * now fall back to `npx -y <package>` so the agent is fetched on demand, and we
+ * augment PATH / login-shell dirs so `npx`, `node` and the agent bin resolve
+ * even under the stripped environment a GUI Electron app inherits.
+ *
+ * Design mirrors Lody's `resolveBuiltinACPSetting` / `resolveACPProcessLaunch`
+ * (see postmortem/reverse-engineering notes), adapted to Alma:
+ *   - Alma's "installed" agents are GLOBAL npm installs whose bin lands on PATH,
+ *     so the on-PATH check (`which`/`where`) is the local-install detection.
+ *   - The npx fallback uses an isolated cache dir (`~/.alma/npm-cache`) so a
+ *     corrupt user npm cache can't wedge ACP, and can be purged and retried.
+ */
+
+import { execSync } from 'node:child_process';
+import { existsSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { resolveSpawnableCommand, type SpawnableCommand } from './windows-spawn-utils';
+
+/**
+ * Resolve the actual executable path for an ACP command using `which` (Unix) or
+ * `where` (Windows).
+ *
+ * On Unix, uses `which -a` to find ALL matches and prefers an npm/node-managed
+ * path over a standalone binary (Electron's PATH may differ from the user's shell,
+ * and an older binary in `~/.local/bin` may shadow a newer npm-installed one).
+ *
+ * On Windows, npm creates `.cmd` wrappers; some packages (e.g. @zed-industries/codex-acp)
+ * also ship a native binary that can be spawned directly, avoiding the timeouts
+ * seen when spawning through the batch wrapper.
+ *
+ * @returns the resolved executable path, or the original command if resolution fails.
+ */
+export function resolveAcpCommand(command: string): string {
+    // If command is already an absolute path, return as-is
+    if (path.isAbsolute(command)) {
+        return command;
+    }
+
+    // Unix (macOS/Linux): use `which -a` to resolve, preferring npm-managed paths.
+    if (process.platform !== 'win32') {
+        try {
+            const allPaths = execSync(`which -a ${command}`, {
+                encoding: 'utf-8',
+                timeout: 5000,
+                stdio: ['pipe', 'pipe', 'pipe'],
+            })
+                .trim()
+                .split('\n')
+                .filter(p => p && existsSync(p));
+
+            if (allPaths.length > 0) {
+                const npmPath = allPaths.find(
+                    p => p.includes('/node_modules/') || p.includes('/npm/') || p.includes('/node/') || p.includes('/pnpm/') || p.includes('/mise/')
+                );
+                const resolvedPath = npmPath || allPaths[0];
+                console.log(`[ACP] Resolved '${command}' to: ${resolvedPath}` + (allPaths.length > 1 ? ` (from ${allPaths.length} candidates)` : ''));
+                return resolvedPath;
+            }
+        } catch (error) {
+            console.log(`[ACP] Could not resolve '${command}' via which:`, error instanceof Error ? error.message : error);
+        }
+        return command;
+    }
+
+    // Windows: map known commands to their native binary (avoids .cmd wrapper timeouts).
+    const nativeBinaryPaths: Record<string, string> = {
+        'codex-acp': 'node_modules/@zed-industries/codex-acp/node_modules/@zed-industries/codex-acp-win32-x64/bin/codex-acp.exe',
+    };
+
+    const relativePath = nativeBinaryPaths[command];
+    if (!relativePath) {
+        return command;
+    }
+
+    try {
+        const whereOutput = execSync(`where ${command}`, { encoding: 'utf-8', timeout: 5000 }).trim();
+        const cmdPath = whereOutput.split('\n')[0]?.trim();
+
+        if (cmdPath && cmdPath.endsWith('.cmd')) {
+            const npmDir = path.dirname(cmdPath);
+            const nativeExePath = path.join(npmDir, relativePath);
+            if (existsSync(nativeExePath)) {
+                console.log(`[ACP] Resolved ${command} to native binary: ${nativeExePath}`);
+                return nativeExePath;
+            }
+        }
+
+        const npmRoot = execSync('npm root -g', { encoding: 'utf-8', timeout: 5000 }).trim();
+        if (npmRoot) {
+            const nativeExePath = path.join(npmRoot, relativePath.replace('node_modules/', ''));
+            if (existsSync(nativeExePath)) {
+                console.log(`[ACP] Resolved ${command} to native binary via npm root: ${nativeExePath}`);
+                return nativeExePath;
+            }
+        }
+    } catch (error) {
+        console.log(`[ACP] Could not resolve native binary for ${command}, using original:`, error instanceof Error ? error.message : error);
+    }
+
+    return command;
+}
+
+/**
+ * How the agent is being launched. Purely informational for logging + choosing
+ * cold-start timeouts / retry behaviour.
+ */
+export type AcpLauncher = 'local' | 'npx';
+
+/**
+ * Definition of a built-in ACP agent: which npm package provides it, the bin it
+ * installs on PATH, default CLI args to enter ACP mode, and how to install it.
+ *
+ * Keyed in {@link BUILTIN_ACP_AGENTS} by the `acpCommand` stored on the provider
+ * (the historical command name), so this is drop-in with existing provider rows.
+ */
+export interface AcpAgentSetting {
+    /** npm package that provides the ACP agent (used for the `npx -y` fallback). */
+    packageName: string;
+    /** Executable name placed on PATH by a global install. */
+    binName: string;
+    /** Args appended after the package spec to run the agent in ACP mode. */
+    defaultArgs: string[];
+    /** Human-facing install command shown when the agent can't be launched. */
+    installHint: string;
+}
+
+/**
+ * Built-in ACP agents Alma ships UI for. `acpCommand` (the map key) is the value
+ * persisted on the provider row; e.g. `claude-code-acp`, `codex-acp`, `gemini`.
+ */
+export const BUILTIN_ACP_AGENTS: Record<string, AcpAgentSetting> = {
+    // The provider row still stores acpCommand='claude-code-acp' for compatibility, but we
+    // launch `acp-extension-claude` — a fork of Zed's claude-code-acp (same ACP interface)
+    // that forwards `parent_tool_use_id` on subagent tool calls as
+    // `_meta.claudeCode.parentToolUseId`. Zed's upstream drops that field, which makes
+    // subagent (Task) inner tool calls impossible to nest reliably. The fork also ships
+    // "improved timeout handling and logging". This is the same agent Lody uses.
+    'claude-code-acp': {
+        packageName: 'acp-extension-claude',
+        binName: 'acp-extension-claude',
+        defaultArgs: [],
+        installHint: 'npm install -g acp-extension-claude',
+    },
+    'codex-acp': {
+        packageName: '@zed-industries/codex-acp',
+        binName: 'codex-acp',
+        defaultArgs: [],
+        installHint: 'npm install -g @zed-industries/codex-acp',
+    },
+    gemini: {
+        packageName: '@google/gemini-cli',
+        binName: 'gemini',
+        defaultArgs: ['--experimental-acp'],
+        installHint: 'npm install -g @google/gemini-cli',
+    },
+};
+
+/** Isolated npm cache for `npx`-launched ACP agents (separate from the user's global cache). */
+export const ACP_NPM_CACHE_DIR = path.join(os.homedir(), '.alma', 'npm-cache');
+
+/** A resolved, directly-spawnable launch for an ACP agent. */
+export interface ResolvedAcpLaunch extends SpawnableCommand {
+    /** Whether we're launching a local binary or fetching via `npx`. */
+    launcher: AcpLauncher;
+    /** Short description of how the command was resolved (for logs). */
+    source: string;
+}
+
+/**
+ * Extra directories prepended to PATH so `npx`, `node` and agent binaries resolve
+ * under the minimal environment a packaged GUI Electron app inherits. Mirrors
+ * Alma's existing `claude-cli-model.buildEnv` plus Lody's `~/.claude/local` / `~/bin`.
+ */
+function acpExtraPathDirs(): string[] {
+    const home = os.homedir();
+    return [
+        path.join(home, '.local', 'bin'),
+        path.join(home, 'bin'),
+        path.join(home, '.claude', 'local'),
+        '/usr/local/bin',
+        '/opt/homebrew/bin',
+        '/opt/homebrew/sbin',
+        path.join(home, '.bun', 'bin'),
+        path.join(home, '.cargo', 'bin'),
+        path.join(home, '.npm-global', 'bin'),
+    ];
+}
+
+/** Case-correct PATH key (Windows uses `Path`; env access is case-insensitive but object keys are not). */
+function pathEnvKey(): string {
+    if (process.platform !== 'win32') {
+        return 'PATH';
+    }
+    return Object.keys(process.env).find(k => k.toLowerCase() === 'path') ?? 'Path';
+}
+
+/** True if `command`'s basename is `npx` (with or without a `.cmd`/path prefix). */
+export function isNpxCommand(command: string): boolean {
+    const base = path.basename(command.trim().replace(/\\/g, '/')).toLowerCase();
+    return base === 'npx' || base === 'npx.cmd';
+}
+
+/**
+ * Whether `binName` is discoverable on the current PATH via `which`/`where`.
+ * Used to decide between launching an installed binary vs. the `npx` fallback.
+ */
+function isCommandOnPath(binName: string): boolean {
+    try {
+        const probe = process.platform === 'win32' ? `where ${binName}` : `which ${binName}`;
+        const out = execSync(probe, { encoding: 'utf-8', timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+        return out.length > 0;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Resolve an ACP `command` + `args` into a directly-spawnable launch, mirroring
+ * Lody's precedence:
+ *   1. absolute path            → run as-is
+ *   2. installed on PATH        → resolve to the full binary path (local install)
+ *   3. known built-in agent     → `npx -y <package> <args>` auto-fetch fallback
+ *   4. unknown & not found      → best-effort passthrough (surfaces a clear ENOENT)
+ *
+ * `args` from the provider row already carry the ACP-mode flags (e.g. gemini's
+ * `--experimental-acp`); when empty we fall back to the agent's `defaultArgs`.
+ * The result is always run through {@link resolveSpawnableCommand} so a Windows
+ * `.cmd` (including `npx.cmd`) is routed via `cmd.exe /c` without a shell.
+ */
+export function resolveAcpLaunch(command: string, args: string[] = []): ResolvedAcpLaunch {
+    const agent = BUILTIN_ACP_AGENTS[command];
+    const finalArgs = args.length > 0 ? args : (agent?.defaultArgs ?? []);
+
+    // 1. Absolute path — trust the caller.
+    if (path.isAbsolute(command)) {
+        return { ...resolveSpawnableCommand(command, finalArgs), launcher: 'local', source: 'absolute-path' };
+    }
+
+    // 2. Installed on PATH (global npm install / version manager) — this is Alma's
+    //    "local install detection". For a known agent we probe the agent's real binName
+    //    (e.g. acp-extension-claude), NOT the historical acpCommand (claude-code-acp) —
+    //    otherwise a different package sharing that command name (Zed's claude-code-acp)
+    //    could shadow the package we actually want to launch. resolveAcpCommand also
+    //    applies the npm-managed preference and the Windows native-binary mapping.
+    const binName = agent?.binName ?? command;
+    if (isCommandOnPath(binName)) {
+        const resolved = resolveAcpCommand(binName);
+        return { ...resolveSpawnableCommand(resolved, finalArgs), launcher: 'local', source: 'path' };
+    }
+
+    // 3. Known agent, not installed — fetch on demand via npx.
+    if (agent) {
+        const npxArgs = ['-y', agent.packageName, ...finalArgs];
+        return { ...resolveSpawnableCommand('npx', npxArgs), launcher: 'npx', source: `npx:${agent.packageName}` };
+    }
+
+    // 4. Unknown command that isn't installed — pass through; the spawn will
+    //    fail with a clear ENOENT the caller can surface.
+    return { ...resolveSpawnableCommand(command, finalArgs), launcher: 'local', source: 'unresolved' };
+}
+
+/**
+ * Build the environment override object handed to the ACP provider for a spawn.
+ *
+ * The provider merges this over `process.env`, so we only return overrides:
+ *   - augmented PATH (extra login-shell / package-manager dirs that exist)
+ *   - an isolated npm cache dir when launching via `npx`
+ *   - the external API-provider env (ANTHROPIC_* / OPENAI_* ...) merged last
+ *   - a scrub of inherited `ANTHROPIC_API_KEY` when we supply `ANTHROPIC_AUTH_TOKEN`,
+ *     which otherwise conflict and make Claude Code reject auth
+ *
+ * @param resolvedCommand the resolved launch command (used to detect `npx`)
+ * @param apiProviderEnv  external API-provider env vars (may contain undefined values)
+ */
+export function buildAcpEnv(resolvedCommand: string, apiProviderEnv?: Record<string, string | undefined>): Record<string, string> {
+    const overrides: Record<string, string> = {};
+
+    // PATH augmentation — prepend existing extra dirs not already present.
+    const key = pathEnvKey();
+    const currentPath = process.env[key] || '';
+    const parts = currentPath.split(path.delimiter);
+    const toAdd = acpExtraPathDirs().filter(dir => existsSync(dir) && !parts.includes(dir));
+    overrides[key] = toAdd.length > 0 ? `${toAdd.join(path.delimiter)}${path.delimiter}${currentPath}` : currentPath;
+
+    // Isolated npm cache so a corrupt global cache can't wedge npx cold starts.
+    if (isNpxCommand(resolvedCommand)) {
+        overrides.npm_config_cache = ACP_NPM_CACHE_DIR;
+        overrides.NPM_CONFIG_CACHE = ACP_NPM_CACHE_DIR;
+    }
+
+    const api = apiProviderEnv ?? {};
+
+    // Scrub a conflicting inherited API key: when we authenticate via
+    // ANTHROPIC_AUTH_TOKEN, a stray ANTHROPIC_API_KEY (from the user's shell)
+    // makes Claude Code error on "both set". Empty string reads as unset.
+    if (api.ANTHROPIC_AUTH_TOKEN && !api.ANTHROPIC_API_KEY && process.env.ANTHROPIC_API_KEY) {
+        overrides.ANTHROPIC_API_KEY = '';
+    }
+
+    for (const [k, v] of Object.entries(api)) {
+        if (typeof v === 'string') {
+            overrides[k] = v;
+        }
+    }
+
+    return overrides;
+}
+
+/**
+ * Backward-compatible `{command, args}` resolver used by existing call sites.
+ * Delegates to {@link resolveAcpLaunch} so every caller transparently gains the
+ * npx auto-fetch fallback + Windows spawn normalisation.
+ */
+export function resolveAcpSpawn(command: string, args: string[] = []): SpawnableCommand {
+    const launch = resolveAcpLaunch(command, args);
+    return { command: launch.command, args: launch.args };
+}
+
+/** Install instruction for a given ACP command (falls back to a generic hint). */
+export function getAcpInstallHint(command: string): string {
+    return BUILTIN_ACP_AGENTS[command]?.installHint ?? `Install the "${command}" CLI and ensure it is on your PATH`;
+}
+
+/**
+ * A generous cold-start timeout for `npx`-launched agents (first run downloads
+ * the package), vs. a snappy timeout for an already-installed local binary.
+ */
+export function acpInitTimeoutMs(launcher: AcpLauncher): number {
+    return launcher === 'npx' ? 90_000 : 15_000;
+}
+
+/**
+ * Purge Alma's isolated npx cache so a broken/partial install can be re-fetched
+ * cleanly on the next attempt. Best-effort; mirrors Lody's cache-recovery step.
+ */
+export function purgeAcpNpxCache(): void {
+    try {
+        rmSync(path.join(ACP_NPM_CACHE_DIR, '_npx'), { recursive: true, force: true });
+    } catch {
+        // best-effort
+    }
+}

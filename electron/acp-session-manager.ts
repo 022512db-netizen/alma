@@ -6,6 +6,7 @@
  */
 
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
+import { buildAcpEnv } from './acp-launch';
 import type { MCPServer } from './database-schema';
 import { isMCPStdioConfig } from './database-schema';
 import { requestToolApproval } from './tool-approval';
@@ -30,6 +31,10 @@ export interface ACPToolExecutionResult {
     threadId: string;
     providerId: string;
     approvalDecision?: PersistedApprovalDecision;
+    // Parent Task tool-call id for a subagent tool call (from acp-extension-claude's
+    // forwarded parent_tool_use_id). Lets the update path nest a subagent tool call
+    // even when its completion arrives after the stream ended (background/async agents).
+    parentToolCallId?: string;
 }
 
 export type ACPToolExecutionResultCallback = (result: ACPToolExecutionResult) => void;
@@ -217,6 +222,11 @@ function convertMcpServersToACPFormat(mcpServers: MCPServer[]): ACPMcpServer[] {
 class ACPSessionManager {
     private sessions: Map<string, ACPSession> = new Map();
     private commandUpdateListeners: Map<string, Set<(commands: ACPAvailableCommand[]) => void>> = new Map();
+    // Maps an ACP tool call id → its parent Task's tool call id, captured from
+    // `_meta.claudeCode.parentToolUseId` on subagent tool_call / tool_call_update
+    // notifications (forwarded by acp-extension-claude; Zed's claude-code-acp drops it).
+    // The stream layer reads this to nest subagent tool calls under their Task.
+    private acpToolParents: Map<string, string> = new Map();
     // Map from linkedProviderId to targetModelId (for Codex ACP Responses API proxy)
     private linkedProviderModelMap: Map<string, string> = new Map();
     // Callback for tool_call_update session updates
@@ -282,6 +292,24 @@ class ACPSessionManager {
                         // Log all session updates for debugging
                         console.log(`[ACP] Session update for ${sessionKey}:`, notification.update?.sessionUpdate);
 
+                        // Capture subagent parentage: acp-extension-claude forwards the SDK's
+                        // parent_tool_use_id as `_meta.claudeCode.parentToolUseId` on every
+                        // subagent tool_call / tool_call_update. Record it (runs BEFORE the
+                        // wrapped provider handler emits the stream part, so the stream layer
+                        // can look it up when it creates the child tool part).
+                        const rawUpdate = notification.update as {
+                            toolCallId?: string;
+                            _meta?: { claudeCode?: { parentToolUseId?: string } };
+                        };
+                        const parentToolUseId = rawUpdate?._meta?.claudeCode?.parentToolUseId;
+                        if (typeof parentToolUseId === 'string' && parentToolUseId && typeof rawUpdate.toolCallId === 'string' && rawUpdate.toolCallId) {
+                            // Bound the map so a very long session can't grow it unbounded.
+                            if (this.acpToolParents.size > 5000) {
+                                this.acpToolParents.clear();
+                            }
+                            this.acpToolParents.set(rawUpdate.toolCallId, parentToolUseId);
+                        }
+
                         // Handle available_commands_update before passing to original handler
                         if (notification.update?.sessionUpdate === 'available_commands_update') {
                             const commands = notification.update.availableCommands || [];
@@ -330,6 +358,8 @@ class ACPSessionManager {
                                     status,
                                     threadId: session.config.requestThreadId || session.threadId,
                                     providerId,
+                                    // Nesting: parent Task id for a subagent tool call (captured above).
+                                    parentToolCallId: this.acpToolParents.get(toolCallId),
                                 });
                             }
                         }
@@ -572,45 +602,15 @@ class ACPSessionManager {
             (providerOptions as unknown as Record<string, unknown>).authMethodId = config.authMethodId;
         }
 
-        // Add environment variables for external API provider if provided
-        if (config.apiProviderEnv) {
-            const env: Record<string, string> = {};
-            // Anthropic-compatible API env vars (for Claude Code ACP)
-            if (config.apiProviderEnv.ANTHROPIC_BASE_URL) {
-                env.ANTHROPIC_BASE_URL = config.apiProviderEnv.ANTHROPIC_BASE_URL;
-            }
-            if (config.apiProviderEnv.ANTHROPIC_AUTH_TOKEN) {
-                env.ANTHROPIC_AUTH_TOKEN = config.apiProviderEnv.ANTHROPIC_AUTH_TOKEN;
-            }
-            // Note: Do NOT set ANTHROPIC_API_KEY when using ANTHROPIC_AUTH_TOKEN - causes auth conflict
-            // Model mapping env vars (for third-party providers like Moonshot)
-            if (config.apiProviderEnv.ANTHROPIC_MODEL) {
-                env.ANTHROPIC_MODEL = config.apiProviderEnv.ANTHROPIC_MODEL;
-            }
-            if (config.apiProviderEnv.ANTHROPIC_DEFAULT_OPUS_MODEL) {
-                env.ANTHROPIC_DEFAULT_OPUS_MODEL = config.apiProviderEnv.ANTHROPIC_DEFAULT_OPUS_MODEL;
-            }
-            if (config.apiProviderEnv.ANTHROPIC_DEFAULT_SONNET_MODEL) {
-                env.ANTHROPIC_DEFAULT_SONNET_MODEL = config.apiProviderEnv.ANTHROPIC_DEFAULT_SONNET_MODEL;
-            }
-            if (config.apiProviderEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL) {
-                env.ANTHROPIC_DEFAULT_HAIKU_MODEL = config.apiProviderEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL;
-            }
-            if (config.apiProviderEnv.CLAUDE_CODE_SUBAGENT_MODEL) {
-                env.CLAUDE_CODE_SUBAGENT_MODEL = config.apiProviderEnv.CLAUDE_CODE_SUBAGENT_MODEL;
-            }
-            // OpenAI-compatible API env vars (for Codex ACP)
-            if (config.apiProviderEnv.OPENAI_BASE_URL) {
-                env.OPENAI_BASE_URL = config.apiProviderEnv.OPENAI_BASE_URL;
-            }
-            if (config.apiProviderEnv.OPENAI_API_KEY) {
-                env.OPENAI_API_KEY = config.apiProviderEnv.OPENAI_API_KEY;
-            }
-            if (Object.keys(env).length > 0) {
-                (providerOptions as unknown as Record<string, unknown>).env = env;
-                console.log(`[ACP] Setting environment variables: ${Object.keys(env).join(', ')}`);
-            }
-        }
+        // Build the launch environment (Lody-style, centralised in acp-launch):
+        // PATH augmentation so npx/node/agent bins resolve under a stripped GUI
+        // Electron env, an isolated npm cache for npx cold starts, the external
+        // API-provider env, and a scrub of conflicting inherited auth keys.
+        // Applies to EVERY session (not just ones with a linked API provider),
+        // which is what makes an un-installed agent (npx fallback) actually launch.
+        const env = buildAcpEnv(config.command, config.apiProviderEnv);
+        (providerOptions as unknown as Record<string, unknown>).env = env;
+        console.log(`[ACP] Launch env overrides: ${Object.keys(env).join(', ')}`);
 
         const provider = createACPProvider(providerOptions);
 
@@ -793,6 +793,16 @@ class ACPSessionManager {
      */
     getTargetModelForLinkedProvider(linkedProviderId: string): string | undefined {
         return this.linkedProviderModelMap.get(linkedProviderId);
+    }
+
+    /**
+     * Get the parent Task tool-call id for an ACP subagent tool call, if known.
+     * Populated from `_meta.claudeCode.parentToolUseId` on subagent notifications
+     * (see {@link acpToolParents}). Used by the stream layer to nest subagent tool
+     * calls under their Task card.
+     */
+    getAcpToolParent(toolCallId: string): string | undefined {
+        return this.acpToolParents.get(toolCallId);
     }
 }
 

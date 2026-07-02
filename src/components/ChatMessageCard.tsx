@@ -322,13 +322,91 @@ function parseThinkTags(parts: UIPart[]): UIPart[] {
     return transformed;
 }
 
-function groupPartsForRendering(originalParts: NonNullable<ChatMessage['message']['parts']>): GroupedPart[] {
+type AcpChildrenByTask = Map<string, Array<{ part: UIPart; index: number }>>;
+
+function getPartToolCallId(part: unknown): string | undefined {
+    const id = (part as { toolCallId?: unknown })?.toolCallId;
+    return typeof id === 'string' && id ? id : undefined;
+}
+
+/**
+ * ACP subagent nesting: tool parts tagged with `parentToolCallId` (from
+ * acp-extension-claude's forwarded parent_tool_use_id) belong INSIDE their parent
+ * Task card. Compute the message-wide map (parent Task id → child parts) and the set
+ * of child tool call ids so they can be excluded from top-level grouping. Message-wide
+ * (not per-group) because an async/background subagent's tool calls are interleaved
+ * with agent text and land in different tool groups than the Task.
+ */
+function buildAcpChildMap(parts: NonNullable<ChatMessage['message']['parts']>): {
+    acpChildrenByTask: AcpChildrenByTask;
+    childToolCallIds: Set<string>;
+} {
+    const taskToolCallIds = new Set<string>();
+    for (const part of parts) {
+        if (isToolUIPart(part) || isDynamicToolPart(part)) {
+            if (extractRawToolName(part as ToolUIPart | DynamicToolUIPart) === 'Task') {
+                const id = getPartToolCallId(part);
+                if (id) taskToolCallIds.add(id);
+            }
+        }
+    }
+    const acpChildrenByTask: AcpChildrenByTask = new Map();
+    const childToolCallIds = new Set<string>();
+    parts.forEach((part, index) => {
+        if (!(isToolUIPart(part) || isDynamicToolPart(part))) return;
+        const parentId = (part as { parentToolCallId?: unknown }).parentToolCallId;
+        // Only nest when the parent Task is actually present in this message.
+        if (typeof parentId === 'string' && parentId && taskToolCallIds.has(parentId)) {
+            const id = getPartToolCallId(part);
+            if (id) childToolCallIds.add(id);
+            const arr = acpChildrenByTask.get(parentId) ?? [];
+            arr.push({ part: part as UIPart, index });
+            acpChildrenByTask.set(parentId, arr);
+        }
+    });
+    return { acpChildrenByTask, childToolCallIds };
+}
+
+/** Wrap ACP subagent child tool parts as a synthetic subagent message for TaskToolBlock. */
+function buildAcpSubagentMessages(
+    acpChildParts: Array<{ part: UIPart; index: number }> | undefined,
+    taskId: string | undefined,
+    toolCallId: string,
+    messageId: string
+): SubagentMessage[] {
+    if (!acpChildParts || acpChildParts.length === 0) return [];
+    return [
+        {
+            taskId: taskId ?? toolCallId,
+            message: {
+                id: `${messageId}-acp-sub-${toolCallId}`,
+                role: 'assistant',
+                parts: acpChildParts.map(child => child.part),
+            } as unknown as SubagentMessage['message'],
+            isStreaming: false,
+        } as SubagentMessage,
+    ];
+}
+
+function groupPartsForRendering(originalParts: NonNullable<ChatMessage['message']['parts']>): {
+    groups: GroupedPart[];
+    acpChildrenByTask: AcpChildrenByTask;
+} {
     const parts = parseThinkTags(originalParts);
+    const { acpChildrenByTask, childToolCallIds } = buildAcpChildMap(parts);
     const groups: GroupedPart[] = [];
     let i = 0;
 
     while (i < parts.length) {
         const part = parts[i];
+
+        // ACP subagent child tool parts render nested inside their Task card, so skip
+        // them here — they must not form their own top-level group / single tool.
+        const partToolCallId = isToolUIPart(part) || isDynamicToolPart(part) ? getPartToolCallId(part) : undefined;
+        if (partToolCallId && childToolCallIds.has(partToolCallId)) {
+            i++;
+            continue;
+        }
 
         if (isReasoningPart(part)) {
             // Count consecutive images after reasoning
@@ -355,25 +433,32 @@ function groupPartsForRendering(originalParts: NonNullable<ChatMessage['message'
             // Skip past reasoning and thinking images only
             i = i + 1 + skipCount;
         } else if (isToolUIPart(part) || isDynamicToolPart(part)) {
-            // Collect consecutive tool parts into a group
+            // Collect consecutive tool parts into a group, skipping ACP subagent children
+            // (they render nested inside their Task card, not as top-level siblings).
             const toolParts: Array<{ part: UIPart; index: number }> = [];
             const startIndex = i;
             while (i < parts.length && (isToolUIPart(parts[i]) || isDynamicToolPart(parts[i]))) {
-                toolParts.push({ part: parts[i], index: i });
+                const cid = getPartToolCallId(parts[i]);
+                if (!(cid && childToolCallIds.has(cid))) {
+                    toolParts.push({ part: parts[i], index: i });
+                }
                 i++;
             }
-            groups.push({
-                type: 'tool-group',
-                toolParts,
-                startIndex,
-            });
+            // A group made up entirely of children collapses to nothing.
+            if (toolParts.length > 0) {
+                groups.push({
+                    type: 'tool-group',
+                    toolParts,
+                    startIndex,
+                });
+            }
         } else {
             groups.push({ type: 'single', part, index: i });
             i++;
         }
     }
 
-    return groups;
+    return { groups, acpChildrenByTask };
 }
 
 // Default shiki theme tuple used throughout the component
@@ -736,6 +821,7 @@ interface CollapsedToolGroupProps {
     isLastGroup?: boolean;
     messageRole?: string;
     subagentMessages?: Map<string, SubagentMessage>;
+    acpChildrenByTask?: AcpChildrenByTask;
     onResumeInterruptedTask?: (taskId: string) => Promise<void> | void;
 }
 
@@ -749,9 +835,15 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
     isLastGroup,
     messageRole,
     subagentMessages,
+    acpChildrenByTask,
     onResumeInterruptedTask,
 }: CollapsedToolGroupProps) {
     const stateKey = `${messageId}-toolgroup-${startIndex}`;
+
+    // ACP subagent child tool parts are already excluded from `toolParts` upstream
+    // (groupPartsForRendering), and their nesting map (`acpChildrenByTask`) is passed in
+    // message-wide — so here `toolParts` are all top-level.
+
     // Default: collapse when there are 2+ tool calls
     const [isCollapsed, setIsCollapsed] = useState(() => {
         return toolGroupCollapsedState.get(stateKey) ?? toolParts.length > 1;
@@ -838,9 +930,15 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
                         taskId,
                         parentToolCallId: toolPart.toolCallId,
                     });
+                    // ACP (claude-code-acp / acp-extension-claude): the subagent's inner tool
+                    // calls arrive as sibling tool parts tagged with parentToolCallId. Wrap them
+                    // (gathered message-wide) as a synthetic subagent message so the Task card
+                    // renders them nested, just like native subagent transcripts.
+                    const acpSubagentMessages = buildAcpSubagentMessages(acpChildrenByTask?.get(toolPart.toolCallId), taskId, toolPart.toolCallId, messageId);
+                    const combinedSubagentMessages = [...taskSubagentMessages, ...acpSubagentMessages];
                     return (
                         <div key={`${messageId}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                            <TaskToolBlock part={toolPart as ToolUIPart} subagentMessages={taskSubagentMessages} onResumeTask={onResumeInterruptedTask} />
+                            <TaskToolBlock part={toolPart as ToolUIPart} subagentMessages={combinedSubagentMessages} onResumeTask={onResumeInterruptedTask} />
                         </div>
                     );
                 }
@@ -1986,9 +2084,9 @@ const ChatMessageContent = memo(function ChatMessageContent({
                     )}
                     {groupedParts && (
                         <div className="space-y-2">
-                            {groupedParts.map((group, groupIndex) => {
+                            {groupedParts.groups.map((group, groupIndex) => {
                                 // Check if this is the last group in the rendered parts
-                                const isLastGroup = groupIndex === groupedParts.length - 1;
+                                const isLastGroup = groupIndex === groupedParts.groups.length - 1;
 
                                 if (group.type === 'reasoning-with-images') {
                                     const { reasoningPart, imageParts, startIndex } = group;
@@ -1998,7 +2096,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                     // (skip step-start parts when checking)
                                     const originalFirstMeaningfulPart = message.message.parts?.find(p => isRecord(p) && p.type !== 'step-start');
                                     const isOriginalFirstPartReasoning = isReasoningPart(originalFirstMeaningfulPart);
-                                    const firstReasoningGroupIndex = groupedParts!.findIndex(g => g.type === 'reasoning-with-images');
+                                    const firstReasoningGroupIndex = groupedParts!.groups.findIndex(g => g.type === 'reasoning-with-images');
                                     const isFirstReasoningGroup = groupIndex === firstReasoningGroupIndex;
                                     const showToolsMemories = isFirstReasoningGroup && isOriginalFirstPartReasoning;
                                     const reasoningIsStreaming = reasoningPart.state === 'streaming' && isStreaming;
@@ -2054,6 +2152,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                             isLastGroup={isLastGroup}
                                             messageRole={message.message.role}
                                             subagentMessages={subagentMessages}
+                                            acpChildrenByTask={groupedParts.acpChildrenByTask}
                                             onResumeInterruptedTask={onResumeInterruptedTask}
                                         />
                                     );
@@ -2076,12 +2175,21 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                             taskId,
                                             parentToolCallId: part.toolCallId,
                                         });
+                                        // ACP subagent inner tool calls (gathered message-wide) nest here too —
+                                        // a lone Task followed by agent text renders via this 'single' path.
+                                        const acpSubagentMessages = buildAcpSubagentMessages(
+                                            groupedParts.acpChildrenByTask.get(part.toolCallId),
+                                            taskId,
+                                            part.toolCallId,
+                                            message.id
+                                        );
+                                        const combinedSubagentMessages = [...taskSubagentMessages, ...acpSubagentMessages];
 
                                         return (
                                             <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
                                                 <TaskToolBlock
                                                     part={part as ToolUIPart}
-                                                    subagentMessages={taskSubagentMessages}
+                                                    subagentMessages={combinedSubagentMessages}
                                                     onResumeTask={onResumeInterruptedTask}
                                                 />
                                             </div>
@@ -2244,7 +2352,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                         </div>
                     )}
                     {/* Fallback streaming cursor when assistant message has no rendered content yet */}
-                    {isStreaming && (!groupedParts || groupedParts.length === 0) && <div className="with-streaming-cursor" />}
+                    {isStreaming && (!groupedParts || groupedParts.groups.length === 0) && <div className="with-streaming-cursor" />}
                     {/* Summary of all WebSearch sources at the bottom of assistant messages */}
                     {message.message.role === 'assistant' && allSearchResults.length > 0 && !isStreaming && (
                         <div className="mt-4 pt-3 border-t border-border/50">

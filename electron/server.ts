@@ -88,6 +88,7 @@ import type { SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStream
 import { runWithWorkspaceAsync, enterWorkspace, setHashlineEnabled } from './tools/utils';
 import { getSnapshotService } from './snapshotService';
 import { resolveAcpSpawn } from './acp-utils';
+import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache } from './acp-launch';
 import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
 import { performance } from 'node:perf_hooks';
 import fontList from 'font-list';
@@ -1169,6 +1170,21 @@ async function* processACPFullStream(
         return tool;
     };
 
+    // ACP subagent nesting: the parent Task linkage (parent_tool_use_id, forwarded by
+    // acp-extension-claude as _meta.claudeCode.parentToolUseId) is captured by the session
+    // manager, but for BACKGROUND/async subagents it only arrives on a LATER
+    // tool_call_update — after the child tool part was already created at tool-input-start.
+    // So whenever we touch a tool part, backfill its parentToolCallId once it's known.
+    const applyAcpParent = (tool: ReturnType<typeof findToolById>) => {
+        if (!tool) return;
+        const existingPart = parts[tool.partIndex] as { parentToolCallId?: string } | undefined;
+        if (!existingPart || existingPart.parentToolCallId || !tool.originalPartId) return;
+        const parentId = acpSessionManager.getAcpToolParent(tool.originalPartId);
+        if (parentId) {
+            existingPart.parentToolCallId = parentId;
+        }
+    };
+
     try {
         for await (const part of resilientAsyncIterable(fullStream, options?.onError)) {
             switch (part.type) {
@@ -1267,6 +1283,13 @@ async function* processACPFullStream(
                     // This allows subsequent events to find the correct tool
                     partIdToToolCallId.set(part.id, toolCallId);
 
+                    // ACP subagent nesting: if this tool call is a child of a Task subagent
+                    // (parent_tool_use_id forwarded by acp-extension-claude, captured by the
+                    // session manager), tag it with the parent Task's tool call id so the UI can
+                    // nest it. May not be known yet for background agents — applyAcpParent()
+                    // backfills it on later events.
+                    const acpParentToolCallId = acpSessionManager.getAcpToolParent(part.id);
+
                     const toolPartIndex = parts.length;
                     parts.push({
                         type: `tool-${part.toolName}`,
@@ -1275,6 +1298,7 @@ async function* processACPFullStream(
                         input: {},
                         state: 'input-streaming',
                         ...(part.providerExecuted !== undefined ? { providerExecuted: part.providerExecuted } : {}),
+                        ...(acpParentToolCallId ? { parentToolCallId: acpParentToolCallId } : {}),
                     } as unknown as UIPart);
 
                     toolCalls.set(toolCallId, {
@@ -1332,6 +1356,7 @@ async function* processACPFullStream(
                 case 'tool-input-end': {
                     const tool = findToolById(part.id);
                     if (tool) {
+                        applyAcpParent(tool);
                         tool.state = 'input-available';
                         if (parts[tool.partIndex]) {
                             (parts[tool.partIndex] as any).state = 'input-available';
@@ -1344,6 +1369,7 @@ async function* processACPFullStream(
                 case 'tool-call': {
                     const tool = findToolById(part.toolCallId);
                     if (tool) {
+                        applyAcpParent(tool);
                         // AI SDK uses 'input' for tool arguments
                         const rawInput = (part as any).input ?? (part as any).args ?? {};
                         // ACP may wrap args in {toolCallId, toolName, args} format
@@ -1375,6 +1401,7 @@ async function* processACPFullStream(
                         }
                     }
                     if (tool) {
+                        applyAcpParent(tool);
                         // AI SDK uses 'output' for tool results
                         const toolOutput = (part as any).output ?? (part as any).result;
                         tool.output = toolOutput;
@@ -1400,6 +1427,7 @@ async function* processACPFullStream(
                         }
                     }
                     if (tool) {
+                        applyAcpParent(tool);
                         const errorText = typeof part.error === 'string' ? part.error : String(part.error);
                         tool.error = errorText;
                         tool.state = 'output-error';
@@ -2227,6 +2255,11 @@ export class APIServer {
 
                 // Update the tool part state
                 const toolPart = parts[toolPartIndex] as any;
+                // Nesting: backfill the parent Task id if it's now known (background/async
+                // subagents report their parent only on the completion, after the stream ended).
+                if (result.parentToolCallId && !toolPart.parentToolCallId) {
+                    toolPart.parentToolCallId = result.parentToolCallId;
+                }
                 if (status === 'completed' || status === 'failed') {
                     toolPart.output = output;
                     toolPart.state = isError ? 'output-error' : 'output-available';
@@ -5838,6 +5871,12 @@ export class APIServer {
                     } else if (provider.acpAuthMethodId) {
                         (acpOptions as unknown as Record<string, unknown>).authMethodId = provider.acpAuthMethodId;
                     }
+                    // Augment the env with PATH / isolated npm cache (for the npx fallback)
+                    // on top of any auth env set above, so an un-installed agent still launches.
+                    (acpOptions as unknown as Record<string, unknown>).env = buildAcpEnv(
+                        resolvedSpawn.command,
+                        (acpOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined
+                    );
                     const tempProvider = createACPProvider(acpOptions);
 
                     try {
@@ -7330,9 +7369,9 @@ export class APIServer {
                     }
 
                     try {
-                        const resolvedSpawn = resolveAcpSpawn(provider.acpCommand, provider.acpArgs || []);
+                        const resolvedSpawn = resolveAcpLaunch(provider.acpCommand, provider.acpArgs || []);
                         console.log(
-                            `[ACP] Discovering models for provider ${provider.name} (command: ${provider.acpCommand}, resolved: ${resolvedSpawn.command})`
+                            `[ACP] Discovering models for provider ${provider.name} (command: ${provider.acpCommand}, resolved: ${resolvedSpawn.command}, launcher: ${resolvedSpawn.launcher})`
                         );
                         // Create a temporary provider to discover models
                         const acpDiscoverOptions: Parameters<typeof createACPProvider>[0] = {
@@ -7394,19 +7433,51 @@ export class APIServer {
                             // Other ACP agents: pass configured authMethodId
                             (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = provider.acpAuthMethodId;
                         }
-                        const tempProvider = createACPProvider(acpDiscoverOptions);
+                        // Augment env with PATH / isolated npm cache (for the npx fallback)
+                        // on top of any auth env set above.
+                        (acpDiscoverOptions as unknown as Record<string, unknown>).env = buildAcpEnv(
+                            resolvedSpawn.command,
+                            (acpDiscoverOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined
+                        );
 
                         // Helper to add timeout to promise
                         const withTimeout = <T>(promise: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> => {
                             return Promise.race([promise, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(errorMessage)), timeoutMs))]);
                         };
 
+                        // Cold npx starts fetch the package on first run, so allow a generous
+                        // timeout and one cache-purging retry before giving up (Lody-style).
+                        const initTimeoutMs = acpInitTimeoutMs(resolvedSpawn.launcher);
+                        const maxAttempts = resolvedSpawn.launcher === 'npx' ? 2 : 1;
+                        let tempProvider!: ReturnType<typeof createACPProvider>;
+                        let session!: Awaited<ReturnType<ReturnType<typeof createACPProvider>['initSession']>>;
+                        for (let attempt = 1; ; attempt++) {
+                            tempProvider = createACPProvider(acpDiscoverOptions);
+                            try {
+                                session = await withTimeout(
+                                    tempProvider.initSession(),
+                                    initTimeoutMs,
+                                    `Timeout: "${provider.acpCommand}" did not respond. Make sure it is installed and working.`
+                                );
+                                break;
+                            } catch (attemptError) {
+                                try {
+                                    tempProvider.cleanup();
+                                } catch {
+                                    /* ignore cleanup errors */
+                                }
+                                if (attempt >= maxAttempts) {
+                                    throw attemptError;
+                                }
+                                console.warn(
+                                    `[ACP] Discovery attempt ${attempt} failed for "${provider.acpCommand}"; purging npx cache and retrying:`,
+                                    attemptError instanceof Error ? attemptError.message : attemptError
+                                );
+                                purgeAcpNpxCache();
+                            }
+                        }
+
                         try {
-                            const session = await withTimeout(
-                                tempProvider.initSession(),
-                                10000, // 10 second timeout
-                                `Timeout: "${provider.acpCommand}" did not respond. Make sure it is installed and working.`
-                            );
                             const availableModels = session.models?.availableModels || [];
                             console.log(`[ACP] Discovered ${availableModels.length} models:`, JSON.stringify(availableModels, null, 2));
 
@@ -7480,14 +7551,8 @@ export class APIServer {
                             errorCode === 'ERR_STREAM_PREMATURE_CLOSE' ||
                             errorName === 'AbortError';
 
-                        const installInstructions = {
-                            'claude-code-acp': 'npm install -g @zed-industries/claude-code-acp',
-                            gemini: 'npm install -g @google/gemini-cli',
-                            'codex-acp': 'npm install -g @zed-industries/codex-acp',
-                        };
-
                         const command = provider.acpCommand || '';
-                        const installCmd = installInstructions[command as keyof typeof installInstructions] || `Install the "${command}" CLI`;
+                        const installCmd = getAcpInstallHint(command);
 
                         const isTimeout = errorMessage.includes('Timeout:') || errorMessage.includes('did not respond');
 
