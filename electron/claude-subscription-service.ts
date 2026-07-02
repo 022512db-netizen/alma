@@ -930,7 +930,18 @@ class ClaudeSubscriptionService {
                 'anthropic-beta': 'oauth-2025-04-20',
                 'user-agent': CONFIG.USER_AGENT,
             };
-            const resp = await networkFetch('https://api.anthropic.com/api/oauth/usage', { headers });
+            let resp = await networkFetch('https://api.anthropic.com/api/oauth/usage', { headers });
+
+            // The usage endpoint has a short per-account rate-limit window that
+            // concurrent Claude Code sessions easily exhaust; honor retry-after once.
+            if (resp.status === 429) {
+                const retryAfter = Number(resp.headers.get('retry-after'));
+                if (Number.isFinite(retryAfter) && retryAfter > 0 && retryAfter <= 60) {
+                    console.log(`[ClaudeSubscription] Usage endpoint rate limited, retrying in ${retryAfter}s`);
+                    await new Promise(resolve => setTimeout(resolve, (retryAfter + 1) * 1000));
+                    resp = await networkFetch('https://api.anthropic.com/api/oauth/usage', { headers });
+                }
+            }
 
             if (!resp.ok) {
                 const errText = await resp.text().catch(() => '');

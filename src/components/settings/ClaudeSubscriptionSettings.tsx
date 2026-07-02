@@ -14,19 +14,16 @@ interface ClaudeSubscriptionSettingsProps {
 
 type AuthStep = 'idle' | 'waiting_for_code' | 'submitting' | 'success' | 'error';
 
+interface QuotaWindow {
+    utilization: number;
+    resetsAt: string | null;
+}
+
 interface QuotaInfo {
-    daily?: {
-        used: number;
-        reset: string;
-        limit: number;
-        remaining: number;
-    };
-    weekly?: {
-        used: number;
-        reset: string;
-        limit: number;
-        remaining: number;
-    };
+    fiveHour?: QuotaWindow;
+    sevenDay?: QuotaWindow;
+    sevenDayOpus?: QuotaWindow;
+    sevenDaySonnet?: QuotaWindow;
 }
 
 function formatResetTime(isoString: string): string {
@@ -94,8 +91,10 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
 
             if (quotaResult) {
                 setQuota({
-                    daily: quotaResult.daily,
-                    weekly: quotaResult.weekly,
+                    fiveHour: quotaResult.fiveHour,
+                    sevenDay: quotaResult.sevenDay,
+                    sevenDayOpus: quotaResult.sevenDayOpus,
+                    sevenDaySonnet: quotaResult.sevenDaySonnet,
                 });
             }
         } catch (err) {
@@ -285,39 +284,34 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                             <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                             <span className="text-xs text-muted-foreground">Loading quota...</span>
                         </div>
-                    ) : quota?.daily || quota?.weekly ? (
+                    ) : quota?.fiveHour || quota?.sevenDay ? (
                         <div className="space-y-3">
-                            {quota.daily && (
-                                <div className="space-y-1.5">
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-xs text-muted-foreground">5-hour</span>
-                                        <div className="flex items-center gap-2">
-                                            <span className="text-xs font-medium">{quota.daily.used}%</span>
-                                            {quota.daily.reset && (
-                                                <span className="text-xs text-muted-foreground">resets {formatResetTime(quota.daily.reset)}</span>
-                                            )}
+                            {[
+                                { label: '5-hour', window: quota.fiveHour },
+                                { label: '7-day', window: quota.sevenDay },
+                                { label: 'Opus 7-day', window: quota.sevenDayOpus },
+                                { label: 'Sonnet 7-day', window: quota.sevenDaySonnet },
+                            ]
+                                .filter((row): row is { label: string; window: QuotaWindow } => !!row.window)
+                                .map(({ label, window }) => (
+                                    <div key={label} className="space-y-1.5">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-xs text-muted-foreground">{label}</span>
+                                            <div className="flex items-center gap-2">
+                                                <span className="text-xs font-medium">{window.utilization}%</span>
+                                                {window.resetsAt && (
+                                                    <span className="text-xs text-muted-foreground">resets {formatResetTime(window.resetsAt)}</span>
+                                                )}
+                                            </div>
                                         </div>
+                                        <Progress value={window.utilization} className="h-2" indicatorClassName={getProgressColor(window.utilization)} />
                                     </div>
-                                    <Progress value={quota.daily.used} className="h-2" indicatorClassName={getProgressColor(quota.daily.used)} />
-                                </div>
-                            )}
-                            {quota.weekly && (
-                                <div className="space-y-1.5">
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-xs text-muted-foreground">7-day</span>
-                                        <div className="flex items-center gap-2">
-                                            <span className="text-xs font-medium">{quota.weekly.used}%</span>
-                                            {quota.weekly.reset && (
-                                                <span className="text-xs text-muted-foreground">resets {formatResetTime(quota.weekly.reset)}</span>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <Progress value={quota.weekly.used} className="h-2" indicatorClassName={getProgressColor(quota.weekly.used)} />
-                                </div>
-                            )}
+                                ))}
                         </div>
                     ) : (
-                        <p className="text-xs text-muted-foreground py-1">Quota information is not available yet. It will appear after your first API call.</p>
+                        <p className="text-xs text-muted-foreground py-1">
+                            Couldn't load quota — the usage endpoint may be rate limited. Try refreshing in a moment.
+                        </p>
                     )}
                 </div>
             </div>
