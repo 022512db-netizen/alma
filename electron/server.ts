@@ -16366,6 +16366,19 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 if (modelSupportsImageOutput && provider?.type && imageGenProviderTypes.has(provider.type) && provider.baseURL) {
                     return await this.handleImageGenerationRequest(threadId, modelId, provider, messagesWithMemory, insertOptions, opts);
                 }
+                // Plugin providers (e.g. xAI grok-imagine via SuperGrok OAuth) expose baseURL and
+                // an auth-injecting fetch through their SDK config; handleImageGenerationRequest
+                // resolves those from the registry when it sees this synthetic provider ref.
+                if (modelSupportsImageOutput && isPluginProvider) {
+                    return await this.handleImageGenerationRequest(
+                        threadId,
+                        modelId,
+                        { type: 'plugin', id: providerId, name: providerId } as unknown as Provider,
+                        messagesWithMemory,
+                        insertOptions,
+                        opts
+                    );
+                }
 
                 // Determine effective reasoning effort based on model capability and user preference
                 const effectiveReasoningEffort = modelSupportsReasoning ? (opts?.reasoningEffort ?? 'medium') : 'off';
@@ -19120,7 +19133,62 @@ Never:
                 /* settings unavailable — model default */
             }
 
-            if (provider.type === 'volcengine') {
+            if ((provider as { type?: string }).type === 'plugin') {
+                // Plugin providers (e.g. xAI grok-imagine via SuperGrok OAuth): the
+                // registry's SDK config carries the real baseURL plus a fetch that
+                // injects the OAuth credential, so call the OpenAI-compatible images
+                // endpoint through it directly. xAI's /images/generations also does
+                // image-to-image editing via an `image` data-URL parameter (verified
+                // live), so reference images ride along in the same request.
+                const pluginProviderId = (provider as unknown as { id: string }).id;
+                const sdkConfig = await providerRegistry.getSDKConfig(pluginProviderId);
+                const baseURL = (sdkConfig.baseURL || '').replace(/\/+$/, '');
+                if (!baseURL) {
+                    throw new Error(`Plugin provider ${pluginProviderId} exposes no baseURL for image generation`);
+                }
+                const pluginFetch = sdkConfig.fetch ?? fetch;
+
+                const requestBody: Record<string, unknown> = { model: modelId, prompt, response_format: 'b64_json' };
+                if (referenceImages.length > 0) {
+                    // xAI accepts a single reference image; use the most recent one.
+                    requestBody.image = referenceImages[referenceImages.length - 1];
+                    if (referenceImages.length > 1) {
+                        console.log(`[ImageGeneration] Plugin path uses a single reference image; ignoring ${referenceImages.length - 1} older one(s)`);
+                    }
+                }
+
+                console.log(`[ImageGeneration] POST ${baseURL}/images/generations via plugin provider ${pluginProviderId}`);
+                const response = await pluginFetch(`${baseURL}/images/generations`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(requestBody),
+                });
+
+                if (!response.ok) {
+                    const errorBody = await response.text().catch(() => response.statusText);
+                    throw new Error(`Plugin provider image generation failed: ${response.status} ${errorBody}`);
+                }
+
+                const data = await response.json();
+                const imageItem = data.data?.[0];
+                if (!imageItem) {
+                    throw new Error('No image returned from plugin provider image API');
+                }
+
+                if (imageItem.b64_json) {
+                    imageDataUrl = `data:${imageItem.mime_type || 'image/png'};base64,${imageItem.b64_json}`;
+                } else if (imageItem.url) {
+                    const imgResponse = await openaiNetworkFetch(imageItem.url);
+                    if (!imgResponse.ok) {
+                        throw new Error(`Failed to download generated image: ${imgResponse.status}`);
+                    }
+                    const imgBuffer = Buffer.from(await imgResponse.arrayBuffer());
+                    const contentType = imgResponse.headers.get('content-type') || 'image/png';
+                    imageDataUrl = `data:${contentType};base64,${imgBuffer.toString('base64')}`;
+                } else {
+                    throw new Error('Plugin provider image API returned no image data (no url or b64_json)');
+                }
+            } else if (provider.type === 'volcengine') {
                 // Volcengine returns image URLs (not b64_json), call API directly
                 const baseURL = provider.baseURL || 'https://ark.cn-beijing.volces.com/api/v3';
 
@@ -19273,7 +19341,12 @@ Never:
 
             console.log(`[ImageGeneration] Image generated successfully`);
 
-            // Create assistant message with the generated image
+            // Create assistant message with the generated image. Derive the media
+            // type from the data-URL header — providers differ (xAI returns JPEG,
+            // OpenAI PNG) and a mislabeled part breaks downstream re-use of the
+            // image as an edit reference.
+            const generatedMime = imageDataUrl.match(/^data:([^;,]+)/)?.[1] || 'image/png';
+            const generatedExt = generatedMime.split('/')[1]?.replace('jpeg', 'jpg') || 'png';
             const uiMessageId = databaseService.generateId();
             const finalMessage: UIMessage = {
                 id: uiMessageId,
@@ -19281,8 +19354,8 @@ Never:
                 parts: [
                     {
                         type: 'file',
-                        filename: `generated-${Date.now()}.png`,
-                        mediaType: 'image/png',
+                        filename: `generated-${Date.now()}.${generatedExt}`,
+                        mediaType: generatedMime,
                         url: imageDataUrl,
                     },
                 ],
