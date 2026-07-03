@@ -457,13 +457,15 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                 </div>
 
                 {/* Content wrapper - maintains width during animation */}
-                {/* pt-1 to align with toolbar buttons which have top-1 */}
                 {isContentVisible && (
-                    <div className="h-full flex flex-col pt-1 overflow-hidden">
+                    <div className="h-full flex flex-col overflow-hidden">
                         {/* Header with tabs - add left padding when sidebar is wide to avoid traffic lights and toolbar buttons */}
                         {/* WebkitAppRegion: drag allows dragging the window from this area */}
+                        {/* h-12 puts the border-b at 48px, level with the chat TitleBar divider; the
+                            asymmetric pt-2 keeps the tabs' vertical center at 28px from the window top,
+                            aligned with the toolbar buttons (top-1 + h-12 in Layout) */}
                         <div
-                            className="flex items-center justify-between border-b border-border px-3 h-12 flex-shrink-0"
+                            className="flex items-center justify-between border-b border-border px-3 pt-2 h-12 flex-shrink-0"
                             style={
                                 {
                                     // Add left padding when sidebar extends into toolbar area (only when left sidebar is collapsed)
