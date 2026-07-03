@@ -336,6 +336,26 @@ export const TaskToolBlock = memo(function TaskToolBlock({
     const lastContentHeightRef = useRef<number | null>(null);
     const animationFrameRef = useRef<number | null>(null);
     const cleanupTimerRef = useRef<number | null>(null);
+    // Internal scroll area of the expanded card (viewport-capped). While the subagent
+    // streams we keep it pinned to the bottom unless the user scrolled up to read.
+    const scrollAreaRef = useRef<HTMLDivElement>(null);
+    const stickToBottomRef = useRef(true);
+
+    const handleScrollAreaScroll = useCallback(() => {
+        const el = scrollAreaRef.current;
+        if (!el) return;
+        stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    }, []);
+
+    // Follow the newest activity while the subagent works (native streaming or an
+    // ACP async agent). Re-runs on every content update; cheap (a scrollTop write).
+    useEffect(() => {
+        if (!isOpen || !(isStreaming || asyncRunning)) return;
+        const el = scrollAreaRef.current;
+        if (el && stickToBottomRef.current) {
+            el.scrollTop = el.scrollHeight;
+        }
+    }, [isOpen, isStreaming, asyncRunning, subagentMessages]);
 
     // Auto-expand when streaming starts or when there are parts,
     // but only if the user hasn't explicitly collapsed the card
@@ -555,7 +575,14 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                 <div ref={heightWrapperRef}>
                     <CollapsibleContent className="border-t">
                         <div ref={measuredContentRef}>
-                            <div className="p-4 space-y-2">
+                            {/* Viewport-capped internal scroll: long subagent transcripts scroll
+                                within the card instead of growing it unbounded (which made the
+                                content effectively unscrollable inside the virtualized list). */}
+                            <div
+                                ref={scrollAreaRef}
+                                onScroll={handleScrollAreaScroll}
+                                className="p-4 space-y-2 max-h-[min(60vh,640px)] overflow-y-auto overscroll-contain"
+                            >
                                 {subagentMessages?.map((subagentMessage, index) => (
                                     <div
                                         key={subagentMessage.taskId}
