@@ -256,16 +256,47 @@ class PluginManager {
     }
 
     /**
+     * Newest mtime (ms) among the compilable sources under a plugin directory.
+     * Skips node_modules and hidden directories; caps depth defensively.
+     */
+    private latestSourceMtime(dir: string, depth: number = 0): number {
+        let latest = 0;
+        if (depth > 4) return latest;
+        let entries: fs.Dirent[];
+        try {
+            entries = fs.readdirSync(dir, { withFileTypes: true });
+        } catch {
+            return latest;
+        }
+        for (const entry of entries) {
+            if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+            const fullPath = path.join(dir, entry.name);
+            try {
+                if (entry.isDirectory()) {
+                    latest = Math.max(latest, this.latestSourceMtime(fullPath, depth + 1));
+                } else if (/\.(ts|tsx|js|mjs|cjs|json)$/.test(entry.name)) {
+                    latest = Math.max(latest, fs.statSync(fullPath).mtimeMs);
+                }
+            } catch {
+                // Unreadable entry — ignore for cache purposes.
+            }
+        }
+        return latest;
+    }
+
+    /**
      * Compile TypeScript file to JavaScript using Bun
      */
     private async compileTypeScript(tsPath: string): Promise<string> {
         const cacheDir = path.join(app.getPath('userData'), 'plugin-cache');
         fs.mkdirSync(cacheDir, { recursive: true });
 
-        // Generate cache key from file path and mtime
-        const stats = fs.statSync(tsPath);
+        // Generate cache key from file path and the newest mtime across the
+        // plugin's source tree. Bun bundles local imports (lib/*.ts), so an
+        // edit to any of them must invalidate the cache — keying on the entry
+        // file's mtime alone serves stale bundles after lib-only changes.
         const cacheKey = createHash('sha256')
-            .update(tsPath + stats.mtimeMs.toString())
+            .update(tsPath + this.latestSourceMtime(path.dirname(tsPath)).toString())
             .digest('hex')
             .substring(0, 16);
         const cachedPath = path.join(cacheDir, `${cacheKey}.mjs`);
