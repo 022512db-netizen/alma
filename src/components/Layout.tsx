@@ -238,6 +238,14 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
         }
     }, [settings?.keybindings]);
 
+    // Vertical anchor for the floating header buttons (traffic lights + collapse/search/compose).
+    // Expanded: center them on the sidebar card's header strip so the gap above (to the card's top
+    // edge, m-2.5 + 1px border) equals the gap below (to the strip's bottom divider). The strip is
+    // h-11 in project mode and h-12 otherwise; these h-12 containers need top = strip center - 1.5rem.
+    // Collapsed: the buttons sit on the flush h-12 titlebar, so top = 0 centers them.
+    const sidebarMode = settings?.ui?.sidebarMode ?? 'simple';
+    const headerButtonsTop = sidebarCollapsed ? '0px' : sidebarMode === 'project' ? 'calc(0.5rem + 1px)' : 'calc(0.625rem + 1px)';
+
     return (
         <div className={cn('h-screen bg-transparent flex relative overflow-hidden', isMac && 'rounded-[26px]')}>
             {/* Background layer for transparent windows */}
@@ -290,11 +298,12 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
             {isMac && (
                 <div
                     className={cn(
-                        'fixed top-1 left-2 h-12 flex items-center px-3 z-[100] pointer-events-none ease-out',
+                        'fixed left-2 h-12 flex items-center px-3 z-[100] pointer-events-none ease-out',
                         !immediate && 'transition-opacity',
+                        !isResizing && 'transition-all duration-500 ease-in-out',
                         buttonsVisible ? 'opacity-100' : 'opacity-0'
                     )}
-                    style={{ transitionDuration: immediate ? '0ms' : `${fadeDuration}ms` }}
+                    style={{ top: headerButtonsTop, transitionDuration: immediate ? '0ms' : `${fadeDuration}ms` }}
                 >
                     <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                         <WindowControls />
@@ -311,7 +320,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                     buttonsVisible ? 'opacity-100' : 'opacity-0'
                 )}
                 style={{
-                    top: '4px',
+                    top: headerButtonsTop,
                     left: sidebarCollapsed ? (isMac ? '74px' : '0px') : `${sidebarWidth - 100}px`,
                     paddingLeft: '8px',
                     paddingRight: '8px',
