@@ -70,6 +70,10 @@ export interface ToolOutputSetDelta extends BaseDelta {
     output: unknown;
     state: string;
     errorText?: string;
+    /** ACP: parent Task tool call id, backfilled after part creation (subagent nesting). */
+    parentToolCallId?: string;
+    /** ACP: the Task launched a background agent — UI shows Running while the turn streams. */
+    asyncAgentLaunched?: boolean;
 }
 
 export interface ToolOutputStreamingDelta extends BaseDelta {

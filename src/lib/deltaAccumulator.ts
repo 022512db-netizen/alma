@@ -315,12 +315,26 @@ class DeltaAccumulatorClass {
             }
 
             case 'tool_output_set': {
-                const part = parts[delta.partIndex] as { type: string; output?: unknown; state?: string; errorText?: string };
+                const part = parts[delta.partIndex] as {
+                    type: string;
+                    output?: unknown;
+                    state?: string;
+                    errorText?: string;
+                    parentToolCallId?: string;
+                    asyncAgentLaunched?: boolean;
+                };
                 if (part && part.type?.startsWith('tool-')) {
                     part.output = delta.output;
                     part.state = delta.state;
                     if (delta.errorText) {
                         part.errorText = delta.errorText;
+                    }
+                    // ACP fields backfilled onto existing parts (subagent nesting / async status)
+                    if (delta.parentToolCallId && !part.parentToolCallId) {
+                        part.parentToolCallId = delta.parentToolCallId;
+                    }
+                    if (delta.asyncAgentLaunched) {
+                        part.asyncAgentLaunched = true;
                     }
                 }
                 break;

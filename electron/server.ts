@@ -1769,6 +1769,11 @@ class StreamingDeltaTracker {
                         output: c.output,
                         state: c.state,
                         errorText: c.errorText,
+                        // ACP fields backfilled onto existing parts after creation — a
+                        // part_add already carried them for parts created with them, but
+                        // late arrivals only ride along on this state-change delta.
+                        ...(c.parentToolCallId ? { parentToolCallId: c.parentToolCallId } : {}),
+                        ...(c.asyncAgentLaunched ? { asyncAgentLaunched: true } : {}),
                     } as ToolOutputSetDelta);
                 }
                 continue;
