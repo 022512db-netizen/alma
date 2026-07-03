@@ -838,6 +838,14 @@ export interface PluginContext {
             callbackPort: number;
             callbackPath?: string; // defaults to '/auth/callback'
             timeout?: number; // defaults to 300000 (5 minutes)
+            /**
+             * Origins allowed to reach the callback via CORS / Private Network
+             * Access preflight. Some IdPs (e.g. xAI's accounts.x.ai) deliver the
+             * callback with a fetch from the consent page instead of a plain
+             * redirect, which makes Chrome send an OPTIONS preflight to the
+             * loopback server first.
+             */
+            corsOrigins?: string[];
         }): Promise<{ code: string; state?: string } | null>;
         readonly theme: {
             current: Theme;
@@ -1293,8 +1301,9 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                 callbackPort: number;
                 callbackPath?: string;
                 timeout?: number;
+                corsOrigins?: string[];
             }): Promise<{ code: string; state?: string } | null> {
-                const { authUrl, callbackPort, callbackPath = '/auth/callback', timeout = 300000 } = oauthOptions;
+                const { authUrl, callbackPort, callbackPath = '/auth/callback', timeout = 300000, corsOrigins = [] } = oauthOptions;
                 logger.info(`Starting OAuth flow on port ${callbackPort}`);
 
                 return new Promise(resolve => {
@@ -1338,6 +1347,23 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     // Create HTTP server for callback
                     server = http.createServer((req, res) => {
                         const url = new URL(req.url || '/', `http://localhost:${callbackPort}`);
+
+                        const origin = req.headers['origin'];
+                        if (typeof origin === 'string' && corsOrigins.includes(origin)) {
+                            res.setHeader('Access-Control-Allow-Origin', origin);
+                            res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+                            res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+                            // Chrome Private Network Access: a public https page
+                            // fetching a loopback address must get this on preflight.
+                            res.setHeader('Access-Control-Allow-Private-Network', 'true');
+                            res.setHeader('Vary', 'Origin');
+                        }
+
+                        if (req.method === 'OPTIONS') {
+                            res.writeHead(204);
+                            res.end();
+                            return;
+                        }
 
                         // Only handle the callback path
                         if (url.pathname !== callbackPath) {
