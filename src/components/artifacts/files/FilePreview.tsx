@@ -168,15 +168,6 @@ export const FilePreview = memo(function FilePreview({
     const deferredContent = useDeferredValue(rawContent);
     const displayContent = isStreaming ? rawContent : deferredContent;
 
-    // For text files, show loading state
-    if (isLoadingFileContent && !streamingFile && !needsBinaryPreview) {
-        return (
-            <div className="h-full flex items-center justify-center">
-                <Loader2 className="size-6 animate-spin text-muted-foreground" />
-            </div>
-        );
-    }
-
     // No file selected
     if (!selectedFilePath) {
         return (
@@ -187,15 +178,12 @@ export const FilePreview = memo(function FilePreview({
         );
     }
 
-    // For text files without content
-    if (!needsBinaryPreview && !displayContent && !streamingFile) {
-        return (
-            <div className="h-full flex flex-col items-center justify-center text-muted-foreground">
-                <FileCode className="size-12 mb-2 opacity-50" />
-                <p className="text-sm">No content to display</p>
-            </div>
-        );
-    }
+    // Loading and empty text files render below the file-path header instead of
+    // replacing the whole panel — the header holds the expand-explorer button,
+    // which must stay reachable when the explorer is collapsed (otherwise the
+    // file tree can never be reopened from these states).
+    const isLoadingTextFile = isLoadingFileContent && !streamingFile && !needsBinaryPreview;
+    const isEmptyTextFile = !isLoadingTextFile && !needsBinaryPreview && !displayContent && !streamingFile;
 
     const isDark = effectiveTheme === 'dark';
 
@@ -303,19 +291,28 @@ export const FilePreview = memo(function FilePreview({
 
             {/* Content */}
             <div className="flex-1 overflow-auto">
-                <Suspense fallback={<LoadingFallback />}>
-                    {isMarkdown && showMarkdownPreview && !isStreaming ? (
-                        <OverflowContainer className="h-full">
-                            <div className="p-4">
-                                <Streamdown className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0" components={{ a: ExternalLink }}>
-                                    {displayContent || ''}
-                                </Streamdown>
-                            </div>
-                        </OverflowContainer>
-                    ) : (
-                        renderPreview()
-                    )}
-                </Suspense>
+                {isLoadingTextFile ? (
+                    <LoadingFallback />
+                ) : isEmptyTextFile ? (
+                    <div className="h-full flex flex-col items-center justify-center text-muted-foreground">
+                        <FileCode className="size-12 mb-2 opacity-50" />
+                        <p className="text-sm">No content to display</p>
+                    </div>
+                ) : (
+                    <Suspense fallback={<LoadingFallback />}>
+                        {isMarkdown && showMarkdownPreview && !isStreaming ? (
+                            <OverflowContainer className="h-full">
+                                <div className="p-4">
+                                    <Streamdown className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0" components={{ a: ExternalLink }}>
+                                        {displayContent || ''}
+                                    </Streamdown>
+                                </div>
+                            </OverflowContainer>
+                        ) : (
+                            renderPreview()
+                        )}
+                    </Suspense>
+                )}
             </div>
         </div>
     );
