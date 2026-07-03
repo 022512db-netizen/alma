@@ -998,11 +998,11 @@ export const VirtualizedMessageList = memo(
                     // false to the rest so memo() short-circuits them.
                     const messageIsLoading = isLastAssistant ? isLoading : false;
 
-                    // pr-2 keeps right-aligned user cards clear of the overlay scrollbar
-                    // (--scrollbar-size: 8px); virtua does not support padding on the
-                    // scroller itself, so the inset lives on each row.
+                    // pr-4 keeps right-aligned user cards clear of the overlay scrollbar
+                    // (--scrollbar-size: 8px) with breathing room; virtua does not support
+                    // padding on the scroller itself, so the inset lives on each row.
                     return (
-                        <div key={stableKey} data-message-id={message.id} className="pb-2 pr-2">
+                        <div key={stableKey} data-message-id={message.id} className="pb-2 pr-4">
                             <ChatMessageCard
                                 threadId={threadId}
                                 threadModel={threadModel}
