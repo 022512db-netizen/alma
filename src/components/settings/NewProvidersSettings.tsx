@@ -2497,11 +2497,15 @@ export function NewProvidersSettings() {
 
                                                             <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3 space-y-2">
                                                                 <p className="font-medium">Installation:</p>
-                                                                <p>ACP providers spawn local CLI processes. Install the required CLI first:</p>
+                                                                <p>
+                                                                    No setup needed — Alma auto-fetches the agent via{' '}
+                                                                    <code className="bg-muted px-1 rounded">npx</code> on first use. To skip that one-time
+                                                                    download, you can install the CLI globally:
+                                                                </p>
                                                                 <ul className="list-disc list-inside space-y-1 ml-1">
                                                                     <li>
                                                                         <strong>Claude Code:</strong>{' '}
-                                                                        <code className="bg-muted px-1 rounded">npm i -g @zed-industries/claude-code-acp</code>
+                                                                        <code className="bg-muted px-1 rounded">npm i -g acp-extension-claude</code>
                                                                     </li>
                                                                     <li>
                                                                         <strong>Gemini CLI:</strong>{' '}
@@ -3626,11 +3630,14 @@ export function NewProvidersSettings() {
 
                                                 <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3 space-y-2">
                                                     <p className="font-medium">Installation:</p>
-                                                    <p>ACP providers spawn local CLI processes. Install the required CLI first:</p>
+                                                    <p>
+                                                        No setup needed — Alma auto-fetches the agent via <code className="bg-muted px-1 rounded">npx</code> on
+                                                        first use. To skip that one-time download, you can install the CLI globally:
+                                                    </p>
                                                     <ul className="list-disc list-inside space-y-1 ml-1">
                                                         <li>
                                                             <strong>Claude Code:</strong>{' '}
-                                                            <code className="bg-muted px-1 rounded">npm i -g @zed-industries/claude-code-acp</code>
+                                                            <code className="bg-muted px-1 rounded">npm i -g acp-extension-claude</code>
                                                         </li>
                                                         <li>
                                                             <strong>Gemini CLI:</strong>{' '}
