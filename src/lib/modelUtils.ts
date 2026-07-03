@@ -31,6 +31,7 @@ export function buildModelOptions(models: ModelWithProvider[] | undefined | null
             value: `${model.providerId}:${safeId}`,
             label: safeName && safeName !== safeId ? safeName : safeId,
             modelId: safeId,
+            description: typeof model.description === 'string' ? model.description : undefined,
             providerName: safeProviderName,
             providerType: model.providerType,
             providerIcon: model.providerIcon,

@@ -1107,6 +1107,8 @@ export type ModelOption = {
     value: string;
     label: string;
     modelId?: string;
+    /** Optional description/subtitle shown under the label in the picker (e.g. ACP models). */
+    description?: string;
     providerName?: string;
     providerType?: ProviderType;
     /** Custom provider icon: an @lobehub/icons brand id (custom providers only). */
@@ -1373,6 +1375,7 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
                     <CheckIcon className={cn('h-4 w-4 shrink-0 mt-0.5', item.isSelected ? 'opacity-100' : 'opacity-0')} />
                     <div className="flex flex-col gap-0.5 min-w-0 flex-1">
                         <span className="truncate">{item.model.label}</span>
+                        {item.model.description && <span className="truncate text-xs text-muted-foreground/80">{item.model.description}</span>}
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2 text-muted-foreground/80 scale-[0.75] origin-left">
                                 {item.capabilityIcons.map(({ key, icon, tooltip }) => (

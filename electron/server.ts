@@ -5881,7 +5881,15 @@ export class APIServer {
 
                     try {
                         const session = await tempProvider.initSession();
-                        const modelCount = session.models?.availableModels?.length || 0;
+                        // Count models from configOptions (modern ACP) OR legacy models.availableModels.
+                        const sessionAny = session as unknown as {
+                            models?: { availableModels?: unknown[] };
+                            configOptions?: Array<{ category?: string; options?: unknown[] }>;
+                        };
+                        const configModelCount = Array.isArray(sessionAny.configOptions)
+                            ? (sessionAny.configOptions.find(opt => opt?.category === 'model')?.options?.length ?? 0)
+                            : 0;
+                        const modelCount = configModelCount || sessionAny.models?.availableModels?.length || 0;
                         testResult = {
                             success: true,
                             latencyMs: Date.now() - startTime,
@@ -6042,6 +6050,7 @@ export class APIServer {
                         providerIcon: provider.icon ?? null,
                         id: modelId,
                         name: displayName,
+                        ...(modelData?.description ? { description: modelData.description } : {}),
                         capabilities: mergedCapabilities,
                     };
                 });
@@ -6299,13 +6308,13 @@ export class APIServer {
                             acpSession.availableCommands = sessionAny.availableCommands;
                         }
                     }
-
-                    // Set up the session update handler to capture future available commands
-                    acpSessionManager.setupSessionUpdateHandler(threadId, providerId);
                 } catch (initError) {
                     console.error('[ACP] Error initializing session for commands:', initError);
                     // Continue anyway - might get commands later
                 }
+                // Set up the session update handler OUTSIDE the try: an initSession failure
+                // must not silently skip the notification capture (see getAIModel 'acp' case).
+                acpSessionManager.setupSessionUpdateHandler(threadId, providerId);
             }
 
             // Get or wait for available commands
@@ -7478,8 +7487,30 @@ export class APIServer {
                         }
 
                         try {
-                            const availableModels = session.models?.availableModels || [];
-                            console.log(`[ACP] Discovered ${availableModels.length} models:`, JSON.stringify(availableModels, null, 2));
+                            // Modern ACP agents (claude-code-acp / acp-extension-claude, Gemini CLI) expose
+                            // their model list via a `configOptions` select with category "model" — the legacy
+                            // `session.models.availableModels` is usually undefined for them (which is why only
+                            // "default" showed up). Read configOptions first (like Lody), fall back to legacy.
+                            const sessionAny = session as unknown as {
+                                models?: { availableModels?: Array<Record<string, unknown>> };
+                                configOptions?: Array<{ category?: string; options?: Array<{ value?: unknown; name?: unknown; description?: unknown }> }>;
+                            };
+                            const modelConfigOption = Array.isArray(sessionAny.configOptions)
+                                ? sessionAny.configOptions.find(opt => opt?.category === 'model')
+                                : undefined;
+                            const modelsFromConfigOptions = (modelConfigOption?.options ?? [])
+                                .filter(opt => typeof opt?.value === 'string')
+                                .map(opt => ({
+                                    modelId: opt.value as string,
+                                    name: typeof opt.name === 'string' ? opt.name : undefined,
+                                    description: typeof opt.description === 'string' ? opt.description : undefined,
+                                }));
+                            const legacyModels = sessionAny.models?.availableModels || [];
+                            const availableModels: Array<Record<string, unknown>> = modelsFromConfigOptions.length > 0 ? modelsFromConfigOptions : legacyModels;
+                            console.log(
+                                `[ACP] Discovered ${availableModels.length} models (source: ${modelsFromConfigOptions.length > 0 ? 'configOptions' : 'legacy'}):`,
+                                JSON.stringify(availableModels, null, 2)
+                            );
 
                             // Helper to normalize model ID from display name to actual ID
                             // e.g., "Default (recommended)" -> "default", "Opus" -> "opus"
@@ -7511,10 +7542,15 @@ export class APIServer {
                                     modelName = m.name || m.id || `Model ${index + 1}`;
                                 }
 
+                                // Model description/subtitle (e.g. ACP "Opus 4.8 with 1M context · Best for …").
+                                const modelDescription =
+                                    m && typeof m === 'object' && typeof m.description === 'string' && m.description ? (m.description as string) : undefined;
+
                                 console.log(`[ACP] Model ${index}: id="${modelId}", name="${modelName}", raw=`, m);
                                 return {
                                     id: modelId,
                                     name: modelName,
+                                    ...(modelDescription ? { description: modelDescription } : {}),
                                     capabilities: { streaming: true, functionCalling: true },
                                 };
                             });
@@ -8329,11 +8365,30 @@ export class APIServer {
                 // This also allows us to set up the command handler after the client is ready
                 try {
                     await acpProvider.initSession();
-                    // Set up the session update handler to capture available commands
-                    acpSessionManager.setupSessionUpdateHandler(options.threadId, provider.id);
                 } catch (initError) {
                     console.error('[ACP] Error initializing session:', initError);
                     // Continue anyway - the session might still work
+                }
+                // Set up the session update handler OUTSIDE the try above: an initSession
+                // failure must not silently skip it (chat still works via the provider's lazy
+                // reconnect in doStream, but the notification capture — slash commands, tool
+                // results, subagent parentage — would be dead for the whole session).
+                // If the client isn't ready yet (init failed / lazy connect), retry shortly.
+                {
+                    const threadIdForSetup = options.threadId;
+                    const providerIdForSetup = provider.id;
+                    const setupOk = acpSessionManager.setupSessionUpdateHandler(threadIdForSetup, providerIdForSetup);
+                    if (!setupOk) {
+                        let attempts = 0;
+                        const retrySetup = () => {
+                            attempts++;
+                            const ok = acpSessionManager.setupSessionUpdateHandler(threadIdForSetup, providerIdForSetup);
+                            if (!ok && attempts < 5) {
+                                setTimeout(retrySetup, 2000);
+                            }
+                        };
+                        setTimeout(retrySetup, 2000);
+                    }
                 }
 
                 // Normalize model ID - handle cases where display name was used instead of actual ID

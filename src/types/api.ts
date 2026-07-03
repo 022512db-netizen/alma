@@ -36,6 +36,8 @@ export interface ModelWithProvider {
     providerIcon?: string | null;
     id: string;
     name: string;
+    /** Optional model description/subtitle (e.g. ACP agents expose one per model). */
+    description?: string;
     capabilities?: ModelCapabilities;
 }
 

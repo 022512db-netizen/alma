@@ -304,6 +304,18 @@ export function buildAcpEnv(resolvedCommand: string, apiProviderEnv?: Record<str
 
     const api = apiProviderEnv ?? {};
 
+    // Scrub Claude Code's nested-session guard vars: if Alma itself was launched from
+    // inside a Claude Code session (dev from a CC terminal, `claude` spawning the app),
+    // the inherited CLAUDECODE/* vars make the claude CLI inside the ACP agent refuse
+    // to boot ("cannot be launched inside another Claude Code session"). Alma's ACP
+    // agent is not a nested interactive session, so neutralize the guard. Empty string
+    // reads as unset by the CLI's truthiness check.
+    for (const guardVar of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT']) {
+        if (process.env[guardVar]) {
+            overrides[guardVar] = '';
+        }
+    }
+
     // Scrub a conflicting inherited API key: when we authenticate via
     // ANTHROPIC_AUTH_TOKEN, a stray ANTHROPIC_API_KEY (from the user's shell)
     // makes Claude Code error on "both set". Empty string reads as unset.

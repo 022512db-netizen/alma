@@ -5,6 +5,7 @@
  * Each chat thread gets its own persistent session that is cleaned up when the thread is deleted.
  */
 
+import { appendFileSync } from 'node:fs';
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import { buildAcpEnv } from './acp-launch';
 import type { MCPServer } from './database-schema';
@@ -131,6 +132,18 @@ function toPersistedApprovalDecision(approval: { action: PersistedApprovalDecisi
         reason: approval.denyReason,
         decidedAt: Date.now(),
     };
+}
+
+/**
+ * [TEMP DIAGNOSTIC] File-based trace for the ACP subagent-nesting capture chain
+ * (console is flooded by heap logs in dev). Remove once nesting is verified.
+ */
+function acpDebugLog(entry: Record<string, unknown>): void {
+    try {
+        appendFileSync('/tmp/alma-acp-debug.log', JSON.stringify({ t: new Date().toISOString().slice(11, 23), ...entry }) + '\n');
+    } catch {
+        /* ignore */
+    }
 }
 
 export interface ACPSessionConfig {
@@ -280,6 +293,54 @@ class ACPSessionManager {
             const internalModel = languageModel as any;
             const client = internalModel.client;
 
+            acpDebugLog({ ev: 'setup', key: sessionKey, hasClient: !!client, hasSetter: typeof client?.setSessionUpdateHandler === 'function' });
+
+            // Robust capture point: patch `client.sessionUpdate` — the ACP SDK's
+            // ClientSideConnection invokes this method for EVERY session/update
+            // notification, regardless of whether/when the provider swaps its own
+            // handler via setSessionUpdateHandler. This is where we capture the
+            // subagent parentage (_meta.claudeCode.parentToolUseId) reliably.
+            if (client && typeof client.sessionUpdate === 'function' && !client.__almaSessionUpdatePatched) {
+                const originalSessionUpdate = client.sessionUpdate.bind(client);
+                client.__almaSessionUpdatePatched = true;
+                client.sessionUpdate = (params: ACPSessionUpdateNotification) => {
+                    try {
+                        const rawUpdate = params?.update as
+                            | {
+                                  sessionUpdate?: string;
+                                  toolCallId?: string;
+                                  _meta?: { claudeCode?: { parentToolUseId?: string } };
+                              }
+                            | undefined;
+                        const parentToolUseId = rawUpdate?._meta?.claudeCode?.parentToolUseId;
+                        if (typeof parentToolUseId === 'string' && parentToolUseId && typeof rawUpdate?.toolCallId === 'string' && rawUpdate.toolCallId) {
+                            if (this.acpToolParents.size > 5000) {
+                                this.acpToolParents.clear();
+                            }
+                            this.acpToolParents.set(rawUpdate.toolCallId, parentToolUseId);
+                        }
+                        const su = rawUpdate?.sessionUpdate;
+                        if (su === 'tool_call' || su === 'tool_call_update') {
+                            const u = rawUpdate as unknown as Record<string, unknown>;
+                            acpDebugLog({
+                                ev: 'notif',
+                                su,
+                                tc: String(rawUpdate?.toolCallId ?? '').slice(-8),
+                                hasParent: !!parentToolUseId,
+                                parent: parentToolUseId ? String(parentToolUseId).slice(-8) : null,
+                                keys: Object.keys(u).join(','),
+                                meta: JSON.stringify(u._meta ?? null)?.slice(0, 300),
+                                title: typeof u.title === 'string' ? (u.title as string).slice(0, 40) : undefined,
+                            });
+                        }
+                    } catch {
+                        /* capture must never break the notification flow */
+                    }
+                    return originalSessionUpdate(params);
+                };
+                console.log(`[ACP] Patched client.sessionUpdate for ${sessionKey} (parentage capture)`);
+            }
+
             if (client && typeof client.setSessionUpdateHandler === 'function') {
                 // Wrap the setSessionUpdateHandler method to intercept all notifications
                 // This is necessary because doStream() sets a new handler on every message
@@ -308,6 +369,11 @@ class ACPSessionManager {
                                 this.acpToolParents.clear();
                             }
                             this.acpToolParents.set(rawUpdate.toolCallId, parentToolUseId);
+                        }
+                        // [TEMP DIAGNOSTIC] secondary signal: the setter-interception path fired too.
+                        const _su = (rawUpdate as { sessionUpdate?: string }).sessionUpdate;
+                        if (_su === 'tool_call' || _su === 'tool_call_update') {
+                            acpDebugLog({ ev: 'wrap', su: _su, tc: String(rawUpdate.toolCallId).slice(-8), hasParent: !!parentToolUseId });
                         }
 
                         // Handle available_commands_update before passing to original handler

@@ -491,6 +491,8 @@ export interface StoredModelCapabilities {
 export interface StoredProviderModel {
     id: string;
     name: string;
+    /** Human-readable description/subtitle (e.g. ACP agents expose one per model). */
+    description?: string;
     /** Auto-detected capabilities from models.dev or provider API (preserved from fetch) */
     capabilities?: ModelCapabilities;
     /** User-customized capability overrides (only stores fields explicitly set by user) */
