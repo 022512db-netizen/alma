@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as http from 'http';
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, safeStorage, shell } from 'electron';
 import { z } from 'zod';
 import type { Disposable, PluginInfo, PluginPermission } from './types';
 import type { ToolResultSafetyMode } from '../tools/toolResultCleaner';
@@ -978,22 +978,61 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
         };
     };
 
-    // Create secret storage (using Electron's safeStorage would be ideal)
+    // Secret storage encrypted at rest with Electron's safeStorage (Keychain
+    // on macOS, DPAPI on Windows, libsecret/kwallet on Linux). Legacy
+    // plaintext secrets.json files are adopted and immediately rewritten in
+    // the encrypted format on first load, so existing logins survive.
+    const SECRETS_FORMAT = 'alma-safestorage-v1';
     const createSecretStorage = (basePath: string): SecretStorage => {
         const secretsFile = path.join(basePath, 'secrets.json');
         let secrets: Record<string, string> = {};
 
+        const encryptionAvailable = (): boolean => {
+            try {
+                return safeStorage.isEncryptionAvailable();
+            } catch {
+                return false;
+            }
+        };
+
+        const save = () => {
+            let payload: string;
+            if (encryptionAvailable()) {
+                const data = safeStorage.encryptString(JSON.stringify(secrets)).toString('base64');
+                payload = JSON.stringify({ format: SECRETS_FORMAT, data }, null, 2);
+            } else {
+                // No OS keystore (e.g. headless Linux without libsecret):
+                // plaintext is the only option that keeps logins working.
+                console.warn(`[Plugins] safeStorage unavailable; writing secrets for '${plugin.id}' unencrypted`);
+                payload = JSON.stringify(secrets, null, 2);
+            }
+            fs.writeFileSync(secretsFile, payload, { mode: 0o600 });
+            // writeFileSync only applies mode on creation; tighten pre-existing files too.
+            try {
+                fs.chmodSync(secretsFile, 0o600);
+            } catch {
+                /* best-effort on non-POSIX filesystems */
+            }
+        };
+
         if (fs.existsSync(secretsFile)) {
             try {
-                secrets = JSON.parse(fs.readFileSync(secretsFile, 'utf-8'));
-            } catch {
+                const parsed = JSON.parse(fs.readFileSync(secretsFile, 'utf-8'));
+                if (parsed && typeof parsed === 'object' && parsed.format === SECRETS_FORMAT && typeof parsed.data === 'string') {
+                    secrets = JSON.parse(safeStorage.decryptString(Buffer.from(parsed.data, 'base64')));
+                } else if (parsed && typeof parsed === 'object') {
+                    // Legacy plaintext layout — migrate to encrypted at rest.
+                    secrets = parsed as Record<string, string>;
+                    save();
+                    console.log(`[Plugins] Migrated plaintext secrets for '${plugin.id}' to safeStorage encryption`);
+                }
+            } catch (error) {
+                // Unreadable or undecryptable (e.g. OS keychain reset): start
+                // fresh — the plugin will ask the user to re-authenticate.
+                console.error(`[Plugins] Failed to load secrets for '${plugin.id}', resetting:`, error);
                 secrets = {};
             }
         }
-
-        const save = () => {
-            fs.writeFileSync(secretsFile, JSON.stringify(secrets, null, 2));
-        };
 
         return {
             async get(key: string): Promise<string | undefined> {
