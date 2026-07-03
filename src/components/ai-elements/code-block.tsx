@@ -78,7 +78,7 @@ export const CodeBlock = ({ code, language, showLineNumbers = false, className, 
     return (
         <CodeBlockContext.Provider value={{ code }}>
             <div className={cn('relative w-full overflow-hidden rounded-md border bg-background text-foreground', className)} {...props}>
-                <div className="relative overflow-auto">
+                <div className="overflow-auto">
                     <div className="p-4 w-max min-w-full">
                         {lines.map((rawLine, lineIndex) => {
                             const hasHighlight = lineIndex < highlightedLines.length;
@@ -101,8 +101,12 @@ export const CodeBlock = ({ code, language, showLineNumbers = false, className, 
                             );
                         })}
                     </div>
-                    {children && <div className="absolute top-2 right-2 flex items-center gap-2">{children}</div>}
                 </div>
+                {/* Floating actions (copy): anchored to the OUTER, non-scrolling wrapper so
+                    they stay pinned at the visible right edge instead of scrolling away with
+                    horizontally-overflowing code. The translucent backdrop keeps overlapped
+                    code readable underneath. */}
+                {children && <div className="absolute top-2 right-2 flex items-center gap-2 rounded-md bg-background/80 backdrop-blur-[2px]">{children}</div>}
             </div>
         </CodeBlockContext.Provider>
     );
