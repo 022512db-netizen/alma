@@ -54,6 +54,12 @@ export default defineConfig({
                     toplevel: true,
                     properties: {
                         regex: /^_/,
+                        // Wire-protocol fields that MUST keep their names: `_meta` is the
+                        // ACP/MCP extension-metadata key (e.g. acp-extension-claude's
+                        // `_meta.claudeCode.parentToolUseId` used for subagent nesting).
+                        // Mangling it silently broke every `update._meta` read at runtime
+                        // while the same code passed tests unbundled.
+                        reserved: ['_meta'],
                     },
                 },
                 format: {

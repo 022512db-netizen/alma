@@ -1068,6 +1068,10 @@ async function* processACPFullStream(
             partIndex: number;
             providerExecuted?: boolean;
             originalPartId?: string; // Original part.id for matching subsequent events
+            // ACP subagent nesting: the parent Task's tool call id. Must live HERE (not
+            // only on the part) because buildUIMessage() rebuilds tool parts from this
+            // map on every yield, which would drop a tag written onto the part alone.
+            parentToolCallId?: string;
         }
     >();
 
@@ -1140,6 +1144,7 @@ async function* processACPFullStream(
                 ...(tool.output !== undefined ? { output: tool.output } : {}),
                 ...(tool.error !== undefined ? { errorText: tool.error } : {}),
                 ...(tool.providerExecuted !== undefined ? { providerExecuted: tool.providerExecuted } : {}),
+                ...(tool.parentToolCallId ? { parentToolCallId: tool.parentToolCallId } : {}),
             } as unknown as UIPart;
 
             if (existingIndex >= 0) {
@@ -1176,12 +1181,15 @@ async function* processACPFullStream(
     // tool_call_update — after the child tool part was already created at tool-input-start.
     // So whenever we touch a tool part, backfill its parentToolCallId once it's known.
     const applyAcpParent = (tool: ReturnType<typeof findToolById>) => {
-        if (!tool) return;
-        const existingPart = parts[tool.partIndex] as { parentToolCallId?: string } | undefined;
-        if (!existingPart || existingPart.parentToolCallId || !tool.originalPartId) return;
+        if (!tool || tool.parentToolCallId || !tool.originalPartId) return;
         const parentId = acpSessionManager.getAcpToolParent(tool.originalPartId);
         if (parentId) {
-            existingPart.parentToolCallId = parentId;
+            // Store on the map entry — buildUIMessage() rebuilds parts from it.
+            tool.parentToolCallId = parentId;
+            const existingPart = parts[tool.partIndex] as { parentToolCallId?: string } | undefined;
+            if (existingPart && !existingPart.parentToolCallId) {
+                existingPart.parentToolCallId = parentId;
+            }
         }
     };
 
@@ -1311,6 +1319,7 @@ async function* processACPFullStream(
                         partIndex: toolPartIndex,
                         providerExecuted: part.providerExecuted,
                         originalPartId: part.id,
+                        ...(acpParentToolCallId ? { parentToolCallId: acpParentToolCallId } : {}),
                     });
                     yield buildUIMessage();
                     break;
