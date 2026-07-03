@@ -348,6 +348,7 @@ export function ChatComposer({
                                 value={settings?.imageGen?.aspectRatio || 'auto'}
                                 onChange={aspectRatio => updateSettings({ imageGen: { ...settings?.imageGen, aspectRatio } })}
                                 disabled={isStreaming || isSubmitting}
+                                model={selectedModel}
                             />
                         )}
                         <SafePromptInputModelCombobox value={selectedModel} onValueChange={onModelChange} models={modelOptions} />

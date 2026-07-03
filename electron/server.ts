@@ -19356,11 +19356,15 @@ Never:
 
     /**
      * Image generation / editing through a plugin provider's SDK config,
-     * mirroring the official Grok CLI's Imagine tools (reverse-engineered from
-     * grok 0.2.82, crates/codegen/xai-grok-tools/.../image_gen|image_edit):
-     * - text-only generation → POST /images/generations (+ optional aspect_ratio)
-     * - edits → POST /images/edits with `image` (single) or `images` (multiple)
-     *   reference data URLs; single-image edits inherit the input's aspect ratio
+     * matching the official Grok CLI's Imagine tools exactly
+     * (reverse-engineered from grok 0.2.82,
+     * crates/codegen/xai-grok-tools/.../image_gen|image_edit):
+     * - image_gen (no reference) → POST /images/generations
+     * - image_edit (≥1 reference) → POST /images/edits with `images: [{ url }]`
+     * Body is `{ model, prompt, response_format, [image(s)], [aspect_ratio] }`.
+     * Single-image edits omit aspect_ratio (the API makes the output follow the
+     * input image); multi-image edits and generations honor it. The accepted
+     * ratio set and the singular-edit rule are Grok CLI's own.
      * Returns the generated image as a data URL.
      */
     private async generateImageViaPluginProvider(
@@ -19378,51 +19382,37 @@ Never:
         const pluginFetch = sdkConfig.fetch ?? fetch;
 
         // Aspect ratios the xAI Imagine API accepts (from the official Grok CLI).
-        // Single-image edits ignore it server-side (output follows the input image).
         const SUPPORTED_ASPECT_RATIOS = new Set(['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '2:1', '1:2', '19.5:9', '9:19.5', '20:9', '9:20']);
 
-        const buildBody = (endpoint: string): Record<string, unknown> => {
-            const body: Record<string, unknown> = { model: modelId, prompt, response_format: 'b64_json' };
-            if (endpoint === '/images/edits') {
-                // xAI's /images/edits takes the reference(s) as `images`, an array
-                // of ImageUrl objects `{ url }` — a bare string or the singular
-                // `image` field is rejected with a 422 serde error (verified live).
-                body.images = referenceImages.map(url => ({ url }));
-            } else if (referenceImages.length > 0) {
-                // /images/generations accepts a single `image` string (verified live).
-                body.image = referenceImages[referenceImages.length - 1];
-            }
-            const aspectApplies = referenceImages.length !== 1 || endpoint === '/images/generations';
-            if (aspectRatio && aspectApplies && SUPPORTED_ASPECT_RATIOS.has(aspectRatio)) {
-                body.aspect_ratio = aspectRatio;
-            }
-            return body;
-        };
+        // image_gen is text-only; image_edit requires reference(s). Route on
+        // presence of references, exactly like Grok CLI's two tools.
+        const isEdit = referenceImages.length > 0;
+        const endpoint = isEdit ? '/images/edits' : '/images/generations';
 
-        const post = async (endpoint: string): Promise<Response> => {
-            console.log(`[ImageGeneration] POST ${baseURL}${endpoint} via plugin provider ${pluginProviderId} (refs=${referenceImages.length})`);
-            return pluginFetch(`${baseURL}${endpoint}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(buildBody(endpoint)),
-            });
-        };
-
-        let response = await post(referenceImages.length > 0 ? '/images/edits' : '/images/generations');
-        // Some OpenAI-compatible backends don't expose /images/edits as JSON;
-        // the generations+image shape is a verified-working fallback.
-        if (!response.ok && referenceImages.length > 0 && [400, 404, 405].includes(response.status)) {
-            const detail = await response
-                .clone()
-                .text()
-                .catch(() => '');
-            console.warn(`[ImageGeneration] /images/edits returned ${response.status}, retrying via /images/generations: ${detail.slice(0, 200)}`);
-            response = await post('/images/generations');
+        const body: Record<string, unknown> = { model: modelId, prompt, response_format: 'b64_json' };
+        if (isEdit) {
+            // xAI's /images/edits takes the reference(s) as `images`, an array of
+            // ImageUrl objects `{ url }` — a bare string or the singular `image`
+            // field is rejected with a 422 serde error (verified live).
+            body.images = referenceImages.map(url => ({ url }));
         }
+        // Single-image edits ignore aspect_ratio server-side (output follows the
+        // input), so we omit it there; generations and multi-image edits honor it.
+        const aspectApplies = !isEdit || referenceImages.length > 1;
+        if (aspectRatio && aspectApplies && SUPPORTED_ASPECT_RATIOS.has(aspectRatio)) {
+            body.aspect_ratio = aspectRatio;
+        }
+
+        console.log(`[ImageGeneration] POST ${baseURL}${endpoint} via plugin provider ${pluginProviderId} (refs=${referenceImages.length})`);
+        const response = await pluginFetch(`${baseURL}${endpoint}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
 
         if (!response.ok) {
             const errorBody = await response.text().catch(() => response.statusText);
-            throw new Error(`Plugin provider image ${referenceImages.length > 0 ? 'edit' : 'generation'} failed: ${response.status} ${errorBody}`);
+            throw new Error(`Plugin provider image ${isEdit ? 'edit' : 'generation'} failed: ${response.status} ${errorBody}`);
         }
 
         const data = await response.json();

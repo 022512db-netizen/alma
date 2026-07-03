@@ -7,18 +7,30 @@ import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 
 export interface ImageAspectActionProps {
-    /** Aspect ratio: 'auto' | '1:1' | '16:9' | '9:16' | '4:3' | '3:4'. */
+    /** Aspect ratio: 'auto' | '1:1' | '16:9' | '9:16' | '4:3' | '3:4' (more for Grok). */
     value: string;
     onChange: (value: string) => void;
     disabled?: boolean;
+    /** Currently selected image model — widens the ratio set for Grok Imagine. */
+    model?: string;
 }
 
+// Default set, shared by gpt-image / Gemini-family image models.
 const ASPECT_OPTIONS = ['auto', '1:1', '16:9', '9:16', '4:3', '3:4'];
 
-export const ImageAspectAction = memo(function ImageAspectAction({ value, onChange, disabled }: ImageAspectActionProps) {
+// Grok Imagine's full accepted ratio set (from the official Grok CLI). Ordered
+// square → landscape → portrait → cinematic so the picker reads naturally.
+const GROK_ASPECT_OPTIONS = ['auto', '1:1', '4:3', '3:2', '16:9', '2:1', '20:9', '19.5:9', '3:4', '2:3', '9:16', '1:2', '9:20', '9:19.5'];
+
+function aspectOptionsForModel(model?: string): string[] {
+    return model && /grok-imagine/i.test(model) ? GROK_ASPECT_OPTIONS : ASPECT_OPTIONS;
+}
+
+export const ImageAspectAction = memo(function ImageAspectAction({ value, onChange, disabled, model }: ImageAspectActionProps) {
     const { t } = useI18n();
     const current = value || 'auto';
     const isActive = current !== 'auto';
+    const options = aspectOptionsForModel(model);
 
     const handleSelect = useCallback((v: string) => onChange(v), [onChange]);
 
@@ -41,8 +53,8 @@ export const ImageAspectAction = memo(function ImageAspectAction({ value, onChan
                     <p className="text-sm font-medium leading-tight text-foreground">{t('chat.imageAspect.title')}</p>
                     <p className="mt-1 text-xs leading-snug text-muted-foreground">{t('chat.imageAspect.description')}</p>
                 </div>
-                <div className="space-y-0.5 px-2 py-2">
-                    {ASPECT_OPTIONS.map(opt => {
+                <div className="max-h-72 space-y-0.5 overflow-y-auto px-2 py-2">
+                    {options.map(opt => {
                         const selected = current === opt;
                         return (
                             <button
