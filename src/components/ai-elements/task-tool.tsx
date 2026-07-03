@@ -577,12 +577,10 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                         <div ref={measuredContentRef}>
                             {/* Viewport-capped internal scroll: long subagent transcripts scroll
                                 within the card instead of growing it unbounded (which made the
-                                content effectively unscrollable inside the virtualized list). */}
-                            <div
-                                ref={scrollAreaRef}
-                                onScroll={handleScrollAreaScroll}
-                                className="p-4 space-y-2 max-h-[min(60vh,640px)] overflow-y-auto overscroll-contain"
-                            >
+                                content effectively unscrollable inside the virtualized list).
+                                No overscroll-behavior override: when the inner scroller hits its
+                                top/bottom, the wheel gesture should chain to the thread scroll. */}
+                            <div ref={scrollAreaRef} onScroll={handleScrollAreaScroll} className="p-4 space-y-2 max-h-[min(60vh,640px)] overflow-y-auto">
                                 {subagentMessages?.map((subagentMessage, index) => (
                                     <div
                                         key={subagentMessage.taskId}
