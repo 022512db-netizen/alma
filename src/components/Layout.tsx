@@ -238,15 +238,6 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
         }
     }, [settings?.keybindings]);
 
-    // Vertical anchor for the collapse/search/compose button cluster. The traffic lights never
-    // move (top-1, matching native macOS behavior), so when collapsed the cluster sits right next
-    // to them and must share their 4px line. When expanded it floats over the sidebar card's header
-    // strip, so center it there instead: equal gap above (to the card's top edge, m-2.5 + 1px
-    // border) and below (to the strip's bottom divider). The strip is h-11 in project mode and
-    // h-12 otherwise; this h-12 container needs top = strip center - 1.5rem.
-    const sidebarMode = settings?.ui?.sidebarMode ?? 'simple';
-    const headerButtonsTop = sidebarCollapsed ? '4px' : sidebarMode === 'project' ? 'calc(0.5rem + 1px)' : 'calc(0.625rem + 1px)';
-
     return (
         <div className={cn('h-screen bg-transparent flex relative overflow-hidden', isMac && 'rounded-[26px]')}>
             {/* Background layer for transparent windows */}
@@ -320,7 +311,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                     buttonsVisible ? 'opacity-100' : 'opacity-0'
                 )}
                 style={{
-                    top: headerButtonsTop,
+                    top: '4px',
                     left: sidebarCollapsed ? (isMac ? '74px' : '0px') : `${sidebarWidth - 100}px`,
                     paddingLeft: '8px',
                     paddingRight: '8px',
