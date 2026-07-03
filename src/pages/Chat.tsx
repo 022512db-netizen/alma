@@ -2413,14 +2413,17 @@ export function Chat({
             {/* Virtualized message list */}
             <div
                 ref={messagesContainerRef}
-                className="flex-1 min-w-0 min-h-0 pr-16"
+                className="flex-1 min-w-0 min-h-0 pr-[51px]"
                 style={{
                     opacity: isThreadContentVisible ? 1 : 0,
                     visibility: isThreadContentVisible ? 'visible' : 'hidden',
-                    // Floating artifact bar is always rendered, so pr-16 is fixed
-                    // and never animates — preventing the rightward "jump" the
+                    // Floating artifact bar is always rendered, so the right padding is
+                    // fixed and never animates — preventing the rightward "jump" the
                     // user-message entry would otherwise show when the sidebar
-                    // auto-opens on new-chat arrival.
+                    // auto-opens on new-chat arrival. 51px places the overlay scrollbar
+                    // pill (right:3px, 4px wide) 8px from the artifact bar (fixed
+                    // right-3, ~36px wide) — matching the 8px between user cards and
+                    // the pill (pr-[15px] rows in VirtualizedMessageList).
                     transition: isThreadContentVisible ? 'opacity 120ms cubic-bezier(0.25, 0.1, 0.25, 1)' : 'none',
                 }}
             >

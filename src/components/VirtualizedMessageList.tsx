@@ -1116,11 +1116,14 @@ export const VirtualizedMessageList = memo(
                     // false to the rest so memo() short-circuits them.
                     const messageIsLoading = isLastAssistant ? isLoading : false;
 
-                    // pr-3 keeps right-aligned user cards clear of the overlay scrollbar
-                    // pill (4px at inset 3px, 7px when expanded); virtua does not support
-                    // padding on the scroller itself, so the inset lives on each row.
+                    // pr-[15px] puts right-aligned user cards 8px from the overlay
+                    // scrollbar pill (4px wide at inset 3px) — matching the 8px between
+                    // the pill and the floating artifact bar (see the pr-[51px] wrapper
+                    // in Chat.tsx). Fixed px so UI font scaling cannot break the
+                    // symmetry. Virtua does not support padding on the scroller itself,
+                    // so the inset lives on each row.
                     return (
-                        <div key={stableKey} data-message-id={message.id} className="pb-2 pr-3">
+                        <div key={stableKey} data-message-id={message.id} className="pb-2 pr-[15px]">
                             <ChatMessageCard
                                 threadId={threadId}
                                 threadModel={threadModel}
