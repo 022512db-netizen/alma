@@ -4608,6 +4608,7 @@ export class APIServer {
         this.app.post('/api/providers/:id/models/fetch', this.fetchProviderModels.bind(this));
         this.app.put('/api/providers/:id/models', this.updateProviderModels.bind(this));
         this.app.get('/api/image/models', this.getImageModels.bind(this));
+        this.app.post('/api/image/generate', this.generateImageApi.bind(this));
 
         // ACP commands endpoint
         this.app.get('/api/threads/:threadId/providers/:providerId/acp-commands', this.getACPCommands.bind(this));
@@ -19136,58 +19137,18 @@ Never:
             if ((provider as { type?: string }).type === 'plugin') {
                 // Plugin providers (e.g. xAI grok-imagine via SuperGrok OAuth): the
                 // registry's SDK config carries the real baseURL plus a fetch that
-                // injects the OAuth credential, so call the OpenAI-compatible images
-                // endpoint through it directly. xAI's /images/generations also does
-                // image-to-image editing via an `image` data-URL parameter (verified
-                // live), so reference images ride along in the same request.
+                // injects the OAuth credential. Request shape mirrors the official
+                // Grok CLI's image_gen / image_edit tools — see
+                // generateImageViaPluginProvider for the endpoint/param mapping.
                 const pluginProviderId = (provider as unknown as { id: string }).id;
-                const sdkConfig = await providerRegistry.getSDKConfig(pluginProviderId);
-                const baseURL = (sdkConfig.baseURL || '').replace(/\/+$/, '');
-                if (!baseURL) {
-                    throw new Error(`Plugin provider ${pluginProviderId} exposes no baseURL for image generation`);
+                let rawAspect = '';
+                try {
+                    const r = databaseService.getSettings();
+                    rawAspect = (r?.settingsData ? JSON.parse(r.settingsData)?.imageGen?.aspectRatio : '') || '';
+                } catch {
+                    /* settings unavailable — model default */
                 }
-                const pluginFetch = sdkConfig.fetch ?? fetch;
-
-                const requestBody: Record<string, unknown> = { model: modelId, prompt, response_format: 'b64_json' };
-                if (referenceImages.length > 0) {
-                    // xAI accepts a single reference image; use the most recent one.
-                    requestBody.image = referenceImages[referenceImages.length - 1];
-                    if (referenceImages.length > 1) {
-                        console.log(`[ImageGeneration] Plugin path uses a single reference image; ignoring ${referenceImages.length - 1} older one(s)`);
-                    }
-                }
-
-                console.log(`[ImageGeneration] POST ${baseURL}/images/generations via plugin provider ${pluginProviderId}`);
-                const response = await pluginFetch(`${baseURL}/images/generations`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(requestBody),
-                });
-
-                if (!response.ok) {
-                    const errorBody = await response.text().catch(() => response.statusText);
-                    throw new Error(`Plugin provider image generation failed: ${response.status} ${errorBody}`);
-                }
-
-                const data = await response.json();
-                const imageItem = data.data?.[0];
-                if (!imageItem) {
-                    throw new Error('No image returned from plugin provider image API');
-                }
-
-                if (imageItem.b64_json) {
-                    imageDataUrl = `data:${imageItem.mime_type || 'image/png'};base64,${imageItem.b64_json}`;
-                } else if (imageItem.url) {
-                    const imgResponse = await openaiNetworkFetch(imageItem.url);
-                    if (!imgResponse.ok) {
-                        throw new Error(`Failed to download generated image: ${imgResponse.status}`);
-                    }
-                    const imgBuffer = Buffer.from(await imgResponse.arrayBuffer());
-                    const contentType = imgResponse.headers.get('content-type') || 'image/png';
-                    imageDataUrl = `data:${contentType};base64,${imgBuffer.toString('base64')}`;
-                } else {
-                    throw new Error('Plugin provider image API returned no image data (no url or b64_json)');
-                }
+                imageDataUrl = await this.generateImageViaPluginProvider(pluginProviderId, modelId, prompt, referenceImages, rawAspect);
             } else if (provider.type === 'volcengine') {
                 // Volcengine returns image URLs (not b64_json), call API directly
                 const baseURL = provider.baseURL || 'https://ark.cn-beijing.volces.com/api/v3';
@@ -19390,6 +19351,133 @@ Never:
             this.deniedAcpToolCallIds.delete(threadId);
             databaseService.updateThread(threadId, { isGenerating: false });
             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+        }
+    }
+
+    /**
+     * Image generation / editing through a plugin provider's SDK config,
+     * mirroring the official Grok CLI's Imagine tools (reverse-engineered from
+     * grok 0.2.82, crates/codegen/xai-grok-tools/.../image_gen|image_edit):
+     * - text-only generation → POST /images/generations (+ optional aspect_ratio)
+     * - edits → POST /images/edits with `image` (single) or `images` (multiple)
+     *   reference data URLs; single-image edits inherit the input's aspect ratio
+     * Returns the generated image as a data URL.
+     */
+    private async generateImageViaPluginProvider(
+        pluginProviderId: string,
+        modelId: string,
+        prompt: string,
+        referenceImages: string[],
+        aspectRatio?: string
+    ): Promise<string> {
+        const sdkConfig = await providerRegistry.getSDKConfig(pluginProviderId);
+        const baseURL = (sdkConfig.baseURL || '').replace(/\/+$/, '');
+        if (!baseURL) {
+            throw new Error(`Plugin provider ${pluginProviderId} exposes no baseURL for image generation`);
+        }
+        const pluginFetch = sdkConfig.fetch ?? fetch;
+
+        // Aspect ratios the xAI Imagine API accepts (from the official Grok CLI).
+        // Single-image edits ignore it server-side (output follows the input image).
+        const SUPPORTED_ASPECT_RATIOS = new Set(['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '2:1', '1:2', '19.5:9', '9:19.5', '20:9', '9:20']);
+
+        const buildBody = (endpoint: string): Record<string, unknown> => {
+            const body: Record<string, unknown> = { model: modelId, prompt, response_format: 'b64_json' };
+            if (endpoint === '/images/edits') {
+                // xAI's /images/edits takes the reference(s) as `images`, an array
+                // of ImageUrl objects `{ url }` — a bare string or the singular
+                // `image` field is rejected with a 422 serde error (verified live).
+                body.images = referenceImages.map(url => ({ url }));
+            } else if (referenceImages.length > 0) {
+                // /images/generations accepts a single `image` string (verified live).
+                body.image = referenceImages[referenceImages.length - 1];
+            }
+            const aspectApplies = referenceImages.length !== 1 || endpoint === '/images/generations';
+            if (aspectRatio && aspectApplies && SUPPORTED_ASPECT_RATIOS.has(aspectRatio)) {
+                body.aspect_ratio = aspectRatio;
+            }
+            return body;
+        };
+
+        const post = async (endpoint: string): Promise<Response> => {
+            console.log(`[ImageGeneration] POST ${baseURL}${endpoint} via plugin provider ${pluginProviderId} (refs=${referenceImages.length})`);
+            return pluginFetch(`${baseURL}${endpoint}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(buildBody(endpoint)),
+            });
+        };
+
+        let response = await post(referenceImages.length > 0 ? '/images/edits' : '/images/generations');
+        // Some OpenAI-compatible backends don't expose /images/edits as JSON;
+        // the generations+image shape is a verified-working fallback.
+        if (!response.ok && referenceImages.length > 0 && [400, 404, 405].includes(response.status)) {
+            const detail = await response
+                .clone()
+                .text()
+                .catch(() => '');
+            console.warn(`[ImageGeneration] /images/edits returned ${response.status}, retrying via /images/generations: ${detail.slice(0, 200)}`);
+            response = await post('/images/generations');
+        }
+
+        if (!response.ok) {
+            const errorBody = await response.text().catch(() => response.statusText);
+            throw new Error(`Plugin provider image ${referenceImages.length > 0 ? 'edit' : 'generation'} failed: ${response.status} ${errorBody}`);
+        }
+
+        const data = await response.json();
+        const imageItem = data.data?.[0];
+        if (!imageItem) {
+            throw new Error('No image returned from plugin provider image API');
+        }
+        if (imageItem.b64_json) {
+            return `data:${imageItem.mime_type || 'image/png'};base64,${imageItem.b64_json}`;
+        }
+        if (imageItem.url) {
+            const imgResponse = await openaiNetworkFetch(imageItem.url);
+            if (!imgResponse.ok) {
+                throw new Error(`Failed to download generated image: ${imgResponse.status}`);
+            }
+            const imgBuffer = Buffer.from(await imgResponse.arrayBuffer());
+            const contentType = imgResponse.headers.get('content-type') || 'image/png';
+            return `data:${contentType};base64,${imgBuffer.toString('base64')}`;
+        }
+        throw new Error('Plugin provider image API returned no image data (no url or b64_json)');
+    }
+
+    /**
+     * REST entry point for plugin-provider image generation. Exists for
+     * out-of-process callers (bin/alma image → skills): the plugin's
+     * authenticated fetch only lives in this process, so the CLI delegates
+     * here instead of reading credentials itself.
+     */
+    private async generateImageApi(req: express.Request, res: express.Response) {
+        try {
+            const { model, prompt, images, aspectRatio } = (req.body || {}) as {
+                model?: string;
+                prompt?: string;
+                images?: unknown;
+                aspectRatio?: string;
+            };
+            if (!model || typeof model !== 'string') return res.status(400).json({ error: 'model is required' });
+            if (!prompt || typeof prompt !== 'string') return res.status(400).json({ error: 'prompt is required' });
+
+            const parsed = parseModelString(model);
+            if (!parsed || !providerRegistry.isPluginProvider(parsed.providerId)) {
+                return res.status(400).json({ error: 'This endpoint serves plugin providers only (model format: plugin:<pluginId>:<providerId>:<modelId>)' });
+            }
+
+            const refs = Array.isArray(images) ? images.filter((s): s is string => typeof s === 'string' && s.startsWith('data:')) : [];
+            const dataUrl = await this.generateImageViaPluginProvider(
+                parsed.providerId,
+                parsed.modelId,
+                prompt,
+                refs,
+                typeof aspectRatio === 'string' && aspectRatio !== 'auto' ? aspectRatio : undefined
+            );
+            res.json({ dataUrl });
+        } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
         }
     }
 
@@ -20911,6 +20999,27 @@ Never:
                         out.push({ value: `${p.id}:${id}`, label: `${id} · ${p.name || p.type}`, provider: p.name || p.type || '' });
                     }
                 }
+            }
+
+            // 3) Plugin providers — authenticated ones exposing imageOutput models
+            // (e.g. grok-imagine via the SuperGrok OAuth plugin).
+            try {
+                const pluginProviders = await providerRegistry.getAllProvidersInfo();
+                for (const info of pluginProviders) {
+                    if (!info.isAuthenticated) continue;
+                    try {
+                        const pluginModels = await providerRegistry.getModels(info.id);
+                        for (const m of pluginModels) {
+                            if (m.capabilities?.imageOutput) {
+                                out.push({ value: `${info.id}:${m.id}`, label: `${m.id} · ${info.name}`, provider: info.name });
+                            }
+                        }
+                    } catch {
+                        /* misbehaving plugin — skip its models */
+                    }
+                }
+            } catch {
+                /* registry unavailable — DB providers already listed */
             }
 
             res.json({ models: out, best, hasGoogle });

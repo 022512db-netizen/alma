@@ -222,6 +222,40 @@ function aspectToOpenAISize(aspect) {
     return w > h ? '1536x1024' : '1024x1536';
 }
 
+// Generate/edit an image via a plugin provider (e.g. grok-imagine through the
+// SuperGrok OAuth plugin). The plugin's authenticated fetch only lives inside
+// the app process, so this delegates to the server's /api/image/generate
+// endpoint instead of reading credentials itself. Writes the result to a temp
+// file, prints its path on stdout, and exits the process.
+async function generateImageViaPlugin(model, { sub, prompt, editPath, referencePaths, aspect }) {
+    const inputPaths = sub === 'edit' ? [editPath] : (referencePaths || []).filter(p => _fs.existsSync(p));
+    const images = inputPaths.map(p => {
+        const mime = mimeForImagePath(p);
+        return `data:${mime};base64,${_fs.readFileSync(p).toString('base64')}`;
+    });
+
+    console.error(`[Image] Using plugin model: ${model}${images.length ? ` with ${images.length} input image(s)` : ''}`);
+    const resp = await api('POST', '/api/image/generate', {
+        model,
+        prompt,
+        images,
+        ...(aspect && aspect !== 'auto' ? { aspectRatio: aspect } : {}),
+    });
+
+    const dataUrl = resp && resp.dataUrl;
+    const comma = typeof dataUrl === 'string' ? dataUrl.indexOf(',') : -1;
+    if (comma < 0) {
+        console.error('❌ Image generation failed: empty response from app');
+        process.exit(1);
+    }
+    const mime = (dataUrl.match(/^data:([^;,]+)/) || [])[1] || 'image/png';
+    const ext = (mime.split('/')[1] || 'png').replace('jpeg', 'jpg');
+    const outPath = _path.join(_os.tmpdir(), `alma-gen-${Date.now()}-0.${ext}`);
+    _fs.writeFileSync(outPath, Buffer.from(dataUrl.slice(comma + 1), 'base64'));
+    console.log(outPath);
+    process.exit(0);
+}
+
 async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath, referencePaths, size }) {
     const baseURL = (provider.baseURL || 'https://api.openai.com/v1').replace(/\/+$/, '');
     // Edit mode: the source image is the input. Generate mode: any --reference images.
@@ -1675,6 +1709,20 @@ Environment:
             // (openai/custom/aihubmix/openrouter/volcengine, …) use the OpenAI
             // /v1/images endpoints; an explicit Google provider falls through to
             // the Gemini path below with its prefix stripped so model matching works.
+            // Plugin provider models are `plugin:<pluginId>:<providerId>:<modelId>`
+            // (e.g. plugin:xai-grok-auth:xai-grok:grok-imagine-image) and must be
+            // handled before the generic first-colon split below mangles them.
+            if (modelOverride && modelOverride.startsWith('plugin:')) {
+                if (modelOverride.split(':').length >= 4) {
+                    await generateImageViaPlugin(modelOverride, { sub, prompt, editPath, referencePaths, aspect });
+                    // generateImageViaPlugin always exits; the line below is unreachable.
+                } else if (modelFromConfig) {
+                    modelOverride = ''; // malformed configured value — fall back to auto Google
+                } else {
+                    console.error(`❌ Invalid plugin model: ${modelOverride} (expected plugin:<pluginId>:<providerId>:<modelId>)`);
+                    process.exit(1);
+                }
+            }
             if (modelOverride && modelOverride.includes(':')) {
                 const sepIdx = modelOverride.indexOf(':');
                 const ovProviderId = modelOverride.slice(0, sepIdx);
