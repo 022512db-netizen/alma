@@ -203,6 +203,11 @@ export const VirtualizedMessageList = memo(
             const hasInitialScrolledRef = useRef(false);
             const [isScrolling, setIsScrolling] = useState(false);
             const scrollEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+            // Drives the .is-scrolling scrollbar-reveal class. Separate from isScrolling:
+            // that one clears 150ms after the last scroll event (AutoScroll semantics),
+            // while the scrollbar should linger a moment like the native macOS overlay.
+            const [scrollbarVisible, setScrollbarVisible] = useState(false);
+            const scrollbarHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
             const visibleMessageNotifyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
             const lastVisibleMessageIdRef = useRef<string | null>(null);
             const pendingVisibleMessageIdRef = useRef<string | null>(null);
@@ -659,6 +664,9 @@ export const VirtualizedMessageList = memo(
                     if (scrollEndTimerRef.current) {
                         clearTimeout(scrollEndTimerRef.current);
                     }
+                    if (scrollbarHideTimerRef.current) {
+                        clearTimeout(scrollbarHideTimerRef.current);
+                    }
                     if (wheelScrollTimerRef.current) {
                         clearTimeout(wheelScrollTimerRef.current);
                     }
@@ -843,6 +851,14 @@ export const VirtualizedMessageList = memo(
                     scrollEndTimerRef.current = setTimeout(() => {
                         setIsScrolling(false);
                     }, 150);
+
+                    setScrollbarVisible(true);
+                    if (scrollbarHideTimerRef.current) {
+                        clearTimeout(scrollbarHideTimerRef.current);
+                    }
+                    scrollbarHideTimerRef.current = setTimeout(() => {
+                        setScrollbarVisible(false);
+                    }, 1000);
 
                     // Track visible message for timeline (at ~25% of viewport)
                     const messageIds = messageIdsRef.current;
@@ -1102,7 +1118,7 @@ export const VirtualizedMessageList = memo(
                 >
                     <VList
                         ref={virtuaRef}
-                        className={cn('chat-scroll-area', className)}
+                        className={cn('chat-scroll-area', scrollbarVisible && 'is-scrolling', className)}
                         data={messages}
                         style={{ height: '100%' }}
                         onScroll={handleScroll}

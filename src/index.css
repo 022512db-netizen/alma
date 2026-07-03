@@ -642,8 +642,15 @@
 }
 
 .chat-scroll-area::-webkit-scrollbar-thumb {
-    background-color: var(--scrollbar-thumb);
+    background-color: transparent;
     border-radius: 999px;
+}
+
+/* Reveal while hovering the list or while it is scrolling
+   (.is-scrolling is managed by VirtualizedMessageList). */
+.chat-scroll-area:hover::-webkit-scrollbar-thumb,
+.chat-scroll-area.is-scrolling::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
 }
 
 .chat-scroll-area::-webkit-scrollbar-thumb:hover {
