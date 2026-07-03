@@ -1,4 +1,17 @@
-import { memo, forwardRef, useRef, useImperativeHandle, useCallback, useEffect, useState, ReactNode, useLayoutEffect, useMemo } from 'react';
+import {
+    memo,
+    forwardRef,
+    useRef,
+    useImperativeHandle,
+    useCallback,
+    useEffect,
+    useState,
+    ReactNode,
+    useLayoutEffect,
+    useMemo,
+    type PointerEvent as ReactPointerEvent,
+    type WheelEvent as ReactWheelEvent,
+} from 'react';
 import { VList, type VListHandle } from 'virtua';
 import { cn } from '@/lib/utils';
 import { FileUIPart } from 'ai';
@@ -203,11 +216,14 @@ export const VirtualizedMessageList = memo(
             const hasInitialScrolledRef = useRef(false);
             const [isScrolling, setIsScrolling] = useState(false);
             const scrollEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-            // Drives the .is-scrolling scrollbar-reveal class. Separate from isScrolling:
+            // Drives the overlay scrollbar's reveal. Separate from isScrolling:
             // that one clears 150ms after the last scroll event (AutoScroll semantics),
             // while the scrollbar should linger a moment like the native macOS overlay.
             const [scrollbarVisible, setScrollbarVisible] = useState(false);
             const scrollbarHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+            const scrollbarTrackRef = useRef<HTMLDivElement | null>(null);
+            const scrollbarThumbRef = useRef<HTMLDivElement | null>(null);
+            const scrollbarDragRef = useRef<{ grabOffsetY: number; scrollPerPx: number; trackTop: number } | null>(null);
             const visibleMessageNotifyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
             const lastVisibleMessageIdRef = useRef<string | null>(null);
             const pendingVisibleMessageIdRef = useRef<string | null>(null);
@@ -719,6 +735,90 @@ export const VirtualizedMessageList = memo(
                 [getBottomTargetIndex, messages.length, onVisibleMessageChange]
             );
 
+            // Overlay scrollbar: sync the thumb's height/position with the virtua
+            // scroller. Written straight to the DOM (no state) — this runs on every
+            // scroll event and on every render, and must never re-render the list.
+            const updateScrollbarGeometry = useCallback(() => {
+                const virtualList = virtuaRef.current;
+                const track = scrollbarTrackRef.current;
+                const thumb = scrollbarThumbRef.current;
+                if (!virtualList || !track || !thumb) return;
+                const { scrollSize, viewportSize } = virtualList;
+                const scrollable = scrollSize > viewportSize + 1;
+                track.dataset.scrollable = scrollable ? 'true' : 'false';
+                if (!scrollable) return;
+                const trackHeight = track.clientHeight;
+                const MIN_THUMB_PX = 48;
+                const thumbHeight = Math.min(trackHeight, Math.max(MIN_THUMB_PX, (viewportSize / scrollSize) * trackHeight));
+                const maxTop = trackHeight - thumbHeight;
+                const progress = Math.min(1, Math.max(0, virtualList.scrollOffset / (scrollSize - viewportSize)));
+                thumb.style.height = `${thumbHeight}px`;
+                thumb.style.transform = `translateY(${progress * maxTop}px)`;
+            }, []);
+
+            // Content growth (streaming) and window resizes change the geometry
+            // without necessarily scrolling — both re-render, so sync after every
+            // render. Idempotent style writes; costs microseconds.
+            useEffect(() => {
+                updateScrollbarGeometry();
+            });
+
+            // Dragging the overlay thumb. Events deliberately bubble to the outer
+            // div so the existing pointer-intent logic treats a scrollbar drag like
+            // a native one (disengaging follow-bottom on upward drags).
+            const handleScrollbarPointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+                const virtualList = virtuaRef.current;
+                const track = scrollbarTrackRef.current;
+                const thumb = scrollbarThumbRef.current;
+                if (!virtualList || !track || !thumb) return;
+                const { scrollSize, viewportSize } = virtualList;
+                if (scrollSize <= viewportSize + 1) return;
+                const trackRect = track.getBoundingClientRect();
+                const thumbRect = thumb.getBoundingClientRect();
+                const maxTop = trackRect.height - thumbRect.height;
+                if (maxTop <= 0) return;
+                const scrollPerPx = (scrollSize - viewportSize) / maxTop;
+                let grabOffsetY: number;
+                if (e.clientY >= thumbRect.top && e.clientY <= thumbRect.bottom) {
+                    grabOffsetY = e.clientY - thumbRect.top;
+                } else {
+                    // Track press: jump so the thumb centers on the pointer, then drag.
+                    grabOffsetY = thumbRect.height / 2;
+                    const top = Math.min(maxTop, Math.max(0, e.clientY - trackRect.top - grabOffsetY));
+                    virtualList.scrollTo(top * scrollPerPx);
+                }
+                scrollbarDragRef.current = { grabOffsetY, scrollPerPx, trackTop: trackRect.top };
+                track.dataset.dragging = 'true';
+                track.setPointerCapture(e.pointerId);
+                e.preventDefault();
+            }, []);
+
+            const handleScrollbarPointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+                const drag = scrollbarDragRef.current;
+                const virtualList = virtuaRef.current;
+                if (!drag || !virtualList) return;
+                const top = e.clientY - drag.trackTop - drag.grabOffsetY;
+                virtualList.scrollTo(Math.max(0, top * drag.scrollPerPx));
+            }, []);
+
+            const handleScrollbarPointerUp = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+                if (!scrollbarDragRef.current) return;
+                scrollbarDragRef.current = null;
+                const track = scrollbarTrackRef.current;
+                if (track) {
+                    delete track.dataset.dragging;
+                    if (track.hasPointerCapture(e.pointerId)) {
+                        track.releasePointerCapture(e.pointerId);
+                    }
+                }
+            }, []);
+
+            // The track overlays the scroller, so native wheel scrolling dead-zones
+            // on it — forward wheel deltas to the scroller instead.
+            const handleScrollbarWheel = useCallback((e: ReactWheelEvent<HTMLDivElement>) => {
+                virtuaRef.current?.scrollBy(e.deltaY);
+            }, []);
+
             // Handle scroll events
             const handleScroll = useCallback(
                 (offset: number) => {
@@ -859,6 +959,7 @@ export const VirtualizedMessageList = memo(
                     scrollbarHideTimerRef.current = setTimeout(() => {
                         setScrollbarVisible(false);
                     }, 1000);
+                    updateScrollbarGeometry();
 
                     // Track visible message for timeline (at ~25% of viewport)
                     const messageIds = messageIdsRef.current;
@@ -873,7 +974,7 @@ export const VirtualizedMessageList = memo(
                         }
                     }
                 },
-                [onScroll, onVisibleMessageChange, isLoading, getBottomTargetIndex, scheduleVisibleMessageChange, captureAnchor]
+                [onScroll, onVisibleMessageChange, isLoading, getBottomTargetIndex, scheduleVisibleMessageChange, captureAnchor, updateScrollbarGeometry]
             );
 
             // Clear scrolling state when scroll animation/momentum ends (matches LobeHub's handleScrollEnd)
@@ -1015,11 +1116,11 @@ export const VirtualizedMessageList = memo(
                     // false to the rest so memo() short-circuits them.
                     const messageIsLoading = isLastAssistant ? isLoading : false;
 
-                    // pr-4 keeps right-aligned user cards clear of the overlay scrollbar
-                    // (--scrollbar-size: 8px) with breathing room; virtua does not support
+                    // pr-3 keeps right-aligned user cards clear of the overlay scrollbar
+                    // pill (4px at inset 3px, 7px when expanded); virtua does not support
                     // padding on the scroller itself, so the inset lives on each row.
                     return (
-                        <div key={stableKey} data-message-id={message.id} className="pb-2 pr-4">
+                        <div key={stableKey} data-message-id={message.id} className="pb-2 pr-3">
                             <ChatMessageCard
                                 threadId={threadId}
                                 threadModel={threadModel}
@@ -1103,7 +1204,7 @@ export const VirtualizedMessageList = memo(
             return (
                 <div
                     ref={outerRef}
-                    style={{ height: '100%' }}
+                    style={{ height: '100%', position: 'relative' }}
                     tabIndex={-1}
                     onPointerDown={handlePointerDown}
                     onPointerUp={handlePointerUp}
@@ -1118,7 +1219,7 @@ export const VirtualizedMessageList = memo(
                 >
                     <VList
                         ref={virtuaRef}
-                        className={cn('chat-scroll-area', scrollbarVisible && 'is-scrolling', className)}
+                        className={cn('chat-scroll-area', className)}
                         data={messages}
                         style={{ height: '100%' }}
                         onScroll={handleScroll}
@@ -1129,6 +1230,18 @@ export const VirtualizedMessageList = memo(
                     >
                         {renderMessage}
                     </VList>
+                    <div
+                        ref={scrollbarTrackRef}
+                        className="chat-overlay-scrollbar"
+                        data-visible={scrollbarVisible ? 'true' : 'false'}
+                        onPointerDown={handleScrollbarPointerDown}
+                        onPointerMove={handleScrollbarPointerMove}
+                        onPointerUp={handleScrollbarPointerUp}
+                        onPointerCancel={handleScrollbarPointerUp}
+                        onWheel={handleScrollbarWheel}
+                    >
+                        <div ref={scrollbarThumbRef} className="chat-overlay-scrollbar-thumb" />
+                    </div>
                 </div>
             );
         }

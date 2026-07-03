@@ -624,49 +624,64 @@
     background: transparent;
 }
 
-/* Thread message list: narrow scrollbar. The global `*` rule sets the standard
-   scrollbar-width/scrollbar-color properties, which make Chromium ignore
-   ::-webkit-scrollbar styling entirely — so reset them to auto here to get a
-   width-controllable custom scrollbar. */
+/* Thread message list: the native scrollbar is hidden and replaced by a
+   component-drawn overlay (see VirtualizedMessageList) so it can fade and
+   resize smoothly — ::-webkit-scrollbar cannot animate. */
 .chat-scroll-area {
-    scrollbar-width: auto;
-    scrollbar-color: auto;
+    scrollbar-width: none;
 }
 
-/* 10px hit area; the transparent border shrinks the visible thumb to a 4px
-   pill floating 3px off both the window edge and the content. */
 .chat-scroll-area::-webkit-scrollbar {
-    width: 10px;
+    display: none;
 }
 
-.chat-scroll-area::-webkit-scrollbar-track {
-    background: transparent;
+/* Overlay scrollbar. The 12px track doubles as the edge hover zone that
+   reveals the thumb; VirtualizedMessageList drives data-visible (scrolling,
+   with a linger), data-dragging and data-scrollable, plus the thumb's inline
+   height/translateY. */
+.chat-overlay-scrollbar {
+    position: absolute;
+    top: 4px;
+    right: 0;
+    bottom: 4px;
+    width: 12px;
+    z-index: 10;
+    opacity: 0;
+    transition: opacity 0.3s ease;
 }
 
-.chat-scroll-area::-webkit-scrollbar-thumb {
-    background-color: transparent;
+.chat-overlay-scrollbar:hover,
+.chat-overlay-scrollbar[data-visible='true'],
+.chat-overlay-scrollbar[data-dragging='true'] {
+    opacity: 1;
+}
+
+.chat-overlay-scrollbar[data-scrollable='false'] {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.chat-overlay-scrollbar-thumb {
+    position: absolute;
+    top: 0;
+    right: 3px;
+    width: 4px;
     border-radius: 999px;
-    border: 3px solid transparent;
-    background-clip: padding-box;
-    min-height: 48px;
-}
-
-/* Reveal while hovering the list or while it is scrolling
-   (.is-scrolling is managed by VirtualizedMessageList). */
-.chat-scroll-area:hover::-webkit-scrollbar-thumb,
-.chat-scroll-area.is-scrolling::-webkit-scrollbar-thumb {
     background-color: var(--scrollbar-thumb);
+    transition:
+        width 0.15s ease,
+        background-color 0.15s ease;
 }
 
-/* Pointer directly on the scrollbar: widen the pill to 6px for grabbing. */
-.chat-scroll-area::-webkit-scrollbar-thumb:hover {
+/* Pointer inside the edge zone: widen the pill for grabbing. */
+.chat-overlay-scrollbar:hover .chat-overlay-scrollbar-thumb {
+    width: 7px;
     background-color: var(--scrollbar-thumb-hover);
-    border-width: 2px;
 }
 
-.chat-scroll-area::-webkit-scrollbar-thumb:active {
+.chat-overlay-scrollbar[data-dragging='true'] .chat-overlay-scrollbar-thumb {
+    width: 7px;
     background-color: var(--scrollbar-thumb-active);
-    border-width: 2px;
 }
 
 @layer utilities {
