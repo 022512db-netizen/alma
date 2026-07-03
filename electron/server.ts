@@ -6352,11 +6352,13 @@ export class APIServer {
             // Don't send trigger messages for existing sessions to avoid polluting session history
             // which can cause issues like auto-starting new Agent loops
             if (commands.length === 0 && needsInit) {
-                console.log(`[ACP] No commands yet for new session, triggering command discovery...`);
+                console.log(`[ACP] No commands yet for new session, waiting for available_commands_update...`);
 
-                // Set up subscription before sending trigger message
+                // ACP agents (acp-extension-claude, claude-code-acp) push
+                // available_commands_update on their own right after session/new —
+                // no prompt needed. Lody's capability probe relies on exactly this.
                 const commandPromise = new Promise<typeof commands>(resolve => {
-                    const maxWaitTime = 10000; // 10 seconds max
+                    const maxWaitTime = 5000; // agents push commands within ~1s of session/new
                     const checkInterval = 100;
                     let elapsed = 0;
                     let resolved = false;
@@ -6393,40 +6395,11 @@ export class APIServer {
                     }, checkInterval);
                 });
 
-                // Send a minimal trigger message to the agent to get available_commands_update
-                // We use streamText with a simple message - the available_commands_update is sent early in the stream
-                // We don't wait for the stream to complete, just for the commands to arrive
-                const acpSession = acpSessionManager.getSession(threadId, providerId);
-                if (acpSession) {
-                    const model = acpSession.provider.languageModel() as any;
-
-                    // Start the stream in background - don't await it
-                    // The stream triggers available_commands_update which resolves commandPromise
-                    // We send a minimal message just to trigger the session - the actual response is ignored
-                    const { textStream } = streamText({
-                        model,
-                        messages: [
-                            {
-                                role: 'user',
-                                content: 'hi',
-                            },
-                        ],
-                    });
-
-                    // Consume stream in background to keep it running, but don't block
-                    void (async () => {
-                        try {
-                            // eslint-disable-next-line @typescript-eslint/no-unused-vars
-                            for await (const _ of textStream) {
-                                // Just consume to keep the stream alive
-                            }
-                        } catch {
-                            // Ignore errors - we only care about getting commands
-                        }
-                    })();
-                }
-
-                // Wait for commands to arrive (will resolve as soon as available_commands_update is received)
+                // NOTE: no trigger prompt here. We used to send a throwaway 'hi' message to
+                // elicit the commands, but the agent's reply ("Hi! How can I help you
+                // today?") leaked into the user's first real turn via the agent-side turn
+                // queue AND polluted the session history. Agents push the commands
+                // unprompted after session/new; we only wait for the notification.
                 commands = await commandPromise;
             } else if (commands.length === 0) {
                 // Session already exists but no commands - just return empty, commands will arrive naturally
