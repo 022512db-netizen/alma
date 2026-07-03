@@ -938,7 +938,12 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
                     const combinedSubagentMessages = [...taskSubagentMessages, ...acpSubagentMessages];
                     return (
                         <div key={`${messageId}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                            <TaskToolBlock part={toolPart as ToolUIPart} subagentMessages={combinedSubagentMessages} onResumeTask={onResumeInterruptedTask} />
+                            <TaskToolBlock
+                                part={toolPart as ToolUIPart}
+                                subagentMessages={combinedSubagentMessages}
+                                messageStreaming={isStreaming}
+                                onResumeTask={onResumeInterruptedTask}
+                            />
                         </div>
                     );
                 }
@@ -2190,6 +2195,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                                 <TaskToolBlock
                                                     part={part as ToolUIPart}
                                                     subagentMessages={combinedSubagentMessages}
+                                                    messageStreaming={isStreaming}
                                                     onResumeTask={onResumeInterruptedTask}
                                                 />
                                             </div>

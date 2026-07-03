@@ -1072,6 +1072,10 @@ async function* processACPFullStream(
             // only on the part) because buildUIMessage() rebuilds tool parts from this
             // map on every yield, which would drop a tag written onto the part alone.
             parentToolCallId?: string;
+            // ACP async agent launch: the Task returned immediately but its agent keeps
+            // working in the background. The UI shows the Task as running while the
+            // turn streams (the agent settles the turn only after background drain).
+            asyncAgentLaunched?: boolean;
         }
     >();
 
@@ -1145,6 +1149,7 @@ async function* processACPFullStream(
                 ...(tool.error !== undefined ? { errorText: tool.error } : {}),
                 ...(tool.providerExecuted !== undefined ? { providerExecuted: tool.providerExecuted } : {}),
                 ...(tool.parentToolCallId ? { parentToolCallId: tool.parentToolCallId } : {}),
+                ...(tool.asyncAgentLaunched ? { asyncAgentLaunched: true } : {}),
             } as unknown as UIPart;
 
             if (existingIndex >= 0) {
@@ -1181,14 +1186,22 @@ async function* processACPFullStream(
     // tool_call_update — after the child tool part was already created at tool-input-start.
     // So whenever we touch a tool part, backfill its parentToolCallId once it's known.
     const applyAcpParent = (tool: ReturnType<typeof findToolById>) => {
-        if (!tool || tool.parentToolCallId || !tool.originalPartId) return;
-        const parentId = acpSessionManager.getAcpToolParent(tool.originalPartId);
-        if (parentId) {
-            // Store on the map entry — buildUIMessage() rebuilds parts from it.
-            tool.parentToolCallId = parentId;
-            const existingPart = parts[tool.partIndex] as { parentToolCallId?: string } | undefined;
-            if (existingPart && !existingPart.parentToolCallId) {
-                existingPart.parentToolCallId = parentId;
+        if (!tool || !tool.originalPartId) return;
+        const existingPart = parts[tool.partIndex] as { parentToolCallId?: string; asyncAgentLaunched?: boolean } | undefined;
+        if (!tool.parentToolCallId) {
+            const parentId = acpSessionManager.getAcpToolParent(tool.originalPartId);
+            if (parentId) {
+                // Store on the map entry — buildUIMessage() rebuilds parts from it.
+                tool.parentToolCallId = parentId;
+                if (existingPart && !existingPart.parentToolCallId) {
+                    existingPart.parentToolCallId = parentId;
+                }
+            }
+        }
+        if (!tool.asyncAgentLaunched && acpSessionManager.isAcpAsyncLaunch(tool.originalPartId)) {
+            tool.asyncAgentLaunched = true;
+            if (existingPart) {
+                existingPart.asyncAgentLaunched = true;
             }
         }
     };

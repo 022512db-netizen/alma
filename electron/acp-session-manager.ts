@@ -227,6 +227,11 @@ class ACPSessionManager {
     // notifications (forwarded by acp-extension-claude; Zed's claude-code-acp drops it).
     // The stream layer reads this to nest subagent tool calls under their Task.
     private acpToolParents: Map<string, string> = new Map();
+    // Task tool call ids whose result was an ASYNC agent launch
+    // (`_meta.claudeCode.toolResponse.isAsync === true`). The Task tool completes
+    // immediately ("Async agent launched"), but the agent keeps working in the
+    // background — the UI must not show the Task as finished while the turn streams.
+    private acpAsyncLaunches: Set<string> = new Set();
     // Map from linkedProviderId to targetModelId (for Codex ACP Responses API proxy)
     private linkedProviderModelMap: Map<string, string> = new Map();
     // Callback for tool_call_update session updates
@@ -295,15 +300,24 @@ class ACPSessionManager {
                         const rawUpdate = params?.update as
                             | {
                                   toolCallId?: string;
-                                  _meta?: { claudeCode?: { parentToolUseId?: string } };
+                                  _meta?: { claudeCode?: { parentToolUseId?: string; toolResponse?: { isAsync?: boolean } } };
                               }
                             | undefined;
+                        const toolCallId = typeof rawUpdate?.toolCallId === 'string' && rawUpdate.toolCallId ? rawUpdate.toolCallId : undefined;
                         const parentToolUseId = rawUpdate?._meta?.claudeCode?.parentToolUseId;
-                        if (typeof parentToolUseId === 'string' && parentToolUseId && typeof rawUpdate?.toolCallId === 'string' && rawUpdate.toolCallId) {
+                        if (typeof parentToolUseId === 'string' && parentToolUseId && toolCallId) {
                             if (this.acpToolParents.size > 5000) {
                                 this.acpToolParents.clear();
                             }
-                            this.acpToolParents.set(rawUpdate.toolCallId, parentToolUseId);
+                            this.acpToolParents.set(toolCallId, parentToolUseId);
+                        }
+                        // Async agent launch marker: the Task's tool result reports
+                        // isAsync=true when the agent was detached to the background.
+                        if (rawUpdate?._meta?.claudeCode?.toolResponse?.isAsync === true && toolCallId) {
+                            if (this.acpAsyncLaunches.size > 5000) {
+                                this.acpAsyncLaunches.clear();
+                            }
+                            this.acpAsyncLaunches.add(toolCallId);
                         }
                     } catch {
                         /* capture must never break the notification flow */
@@ -820,6 +834,15 @@ class ACPSessionManager {
      */
     getAcpToolParent(toolCallId: string): string | undefined {
         return this.acpToolParents.get(toolCallId);
+    }
+
+    /**
+     * Whether this Task tool call launched an ASYNC background agent
+     * (`_meta.claudeCode.toolResponse.isAsync`). Used by the stream layer to tag
+     * the part so the UI shows it as still running while the turn streams.
+     */
+    isAcpAsyncLaunch(toolCallId: string): boolean {
+        return this.acpAsyncLaunches.has(toolCallId);
     }
 }
 

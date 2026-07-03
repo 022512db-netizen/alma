@@ -43,18 +43,20 @@ interface TaskToolBlockProps {
     subagentMessages?: SubagentMessage[];
     durationLabel?: string;
     descriptionOverride?: string;
+    /** Whether the parent assistant message is still streaming (ACP async agents finish only when the turn settles). */
+    messageStreaming?: boolean;
     onResumeTask?: (taskId: string) => Promise<void> | void;
 }
 
 type ToolState = ToolUIPart['state'];
 
-const getStatusBadge = (status: ToolState, isStreaming?: boolean) => {
+const getStatusBadge = (status: ToolState, isStreaming?: boolean, asyncRunning?: boolean) => {
     // Streaming subagent progress should take priority over the parent tool part state.
-    if (isStreaming || status === 'input-streaming' || status === 'input-available') {
+    if (isStreaming || asyncRunning || status === 'input-streaming' || status === 'input-available') {
         return (
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/70">
                 <span className="size-1.5 rounded-full bg-amber-500/80 animate-pulse" />
-                {isStreaming ? 'Streaming' : status === 'input-streaming' ? 'Pending' : 'Running'}
+                {asyncRunning && !isStreaming ? 'Running' : isStreaming ? 'Streaming' : status === 'input-streaming' ? 'Pending' : 'Running'}
             </span>
         );
     }
@@ -155,7 +157,13 @@ const acpBlockText = (block: unknown): string | null => {
 
 // claude-code-acp appends a subagent resume/usage trailer block
 // ("agentId: … <usage>…</usage>") to Task results — pure metadata, not worth showing.
-const isSubagentMetaText = (t: string): boolean => /^agentId:\s/.test(t.trim());
+// The async-launch boilerplate ("Async agent launched successfully. agentId: …
+// (internal ID - do not mention to user…)") is likewise harness-internal noise:
+// the nested tool calls and the running/completed badge tell the real story.
+const isSubagentMetaText = (t: string): boolean => {
+    const s = t.trim();
+    return /^agentId:\s/.test(s) || s.startsWith('Async agent launched successfully');
+};
 
 const joinAcpBlocks = (blocks: unknown[]): string | null => {
     const text = blocks
@@ -302,9 +310,20 @@ const ToolPartInline = memo(function ToolPartInline({
     );
 });
 
-export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessages, durationLabel, descriptionOverride, onResumeTask }: TaskToolBlockProps) {
+export const TaskToolBlock = memo(function TaskToolBlock({
+    part,
+    subagentMessages,
+    durationLabel,
+    descriptionOverride,
+    messageStreaming,
+    onResumeTask,
+}: TaskToolBlockProps) {
     const latestSubagentMessage = subagentMessages?.[subagentMessages.length - 1];
     const isStreaming = subagentMessages?.some(message => message.isStreaming) ?? false;
+    // ACP async agent: the Task tool "completed" immediately (launch acknowledged) but
+    // the agent keeps working in the background. The agent settles the turn only after
+    // background tasks drain, so "message still streaming" ⇒ the agent is still running.
+    const asyncRunning = (part as { asyncAgentLaunched?: boolean }).asyncAgentLaunched === true && messageStreaming === true;
     const hasSubagentContent = subagentMessages?.some(message => (message.message.parts?.length || 0) > 0) ?? false;
     const { t } = useI18n();
     const [isOpen, setIsOpen] = useState(false);
@@ -322,10 +341,10 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
     // but only if the user hasn't explicitly collapsed the card
     useEffect(() => {
         if (userCollapsedRef.current) return;
-        if (isStreaming || hasSubagentContent) {
+        if (isStreaming || asyncRunning || hasSubagentContent) {
             setIsOpen(true);
         }
-    }, [hasSubagentContent, isStreaming]);
+    }, [hasSubagentContent, isStreaming, asyncRunning]);
 
     // Reset the user-collapsed flag when streaming ends, so a new
     // streaming session on the same task can auto-expand again
@@ -405,7 +424,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
         // which fights the message list's auto-scroll follow loop and shows up as constant UI
         // "jumping". Let the card grow instantly while streaming; only animate height on
         // user-driven expand/collapse once streaming has settled.
-        if (!isOpen || prefersReducedMotion || isStreaming) {
+        if (!isOpen || prefersReducedMotion || isStreaming || asyncRunning) {
             clearHeightAnimation();
             return;
         }
@@ -458,7 +477,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
             observer.disconnect();
             clearHeightAnimation();
         };
-    }, [clearHeightAnimation, isOpen, prefersReducedMotion, isStreaming]);
+    }, [clearHeightAnimation, isOpen, prefersReducedMotion, isStreaming, asyncRunning]);
 
     const renderParts = (subagentMessage: SubagentMessage) => {
         if (!subagentMessage.message.parts || subagentMessage.message.parts.length === 0) {
@@ -515,7 +534,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
                             )}
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                            {getStatusBadge(part.state, isStreaming)}
+                            {getStatusBadge(part.state, isStreaming, asyncRunning)}
                             {subagentToolCount > 0 && (
                                 <Badge variant="outline" className="text-xs">
                                     <WrenchIcon className="size-3 mr-1" />
