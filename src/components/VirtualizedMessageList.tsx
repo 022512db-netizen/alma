@@ -1,5 +1,6 @@
 import { memo, forwardRef, useRef, useImperativeHandle, useCallback, useEffect, useState, ReactNode, useLayoutEffect, useMemo } from 'react';
 import { VList, type VListHandle } from 'virtua';
+import { cn } from '@/lib/utils';
 import { FileUIPart } from 'ai';
 import { ChatMessageCard } from './ChatMessageCard';
 import type { ChatMessage, RetrievedMemory, SkillExtractionStage, ExtractedSkillInfo } from '@/types/chat';
@@ -1101,7 +1102,7 @@ export const VirtualizedMessageList = memo(
                 >
                     <VList
                         ref={virtuaRef}
-                        className={className}
+                        className={cn('chat-scroll-area', className)}
                         data={messages}
                         style={{ height: '100%' }}
                         onScroll={handleScroll}

@@ -624,6 +624,40 @@
     background: transparent;
 }
 
+/* Thread message list: narrow scrollbar. The global `*` rule sets the standard
+   scrollbar-width/scrollbar-color properties, which make Chromium ignore
+   ::-webkit-scrollbar styling entirely — so reset them to auto here to get a
+   width-controllable custom scrollbar, hidden until the list is hovered. */
+.chat-scroll-area {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+}
+
+.chat-scroll-area::-webkit-scrollbar {
+    width: 5px;
+}
+
+.chat-scroll-area::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.chat-scroll-area::-webkit-scrollbar-thumb {
+    background-color: transparent;
+    border-radius: 999px;
+}
+
+.chat-scroll-area:hover::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+}
+
+.chat-scroll-area::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
+}
+
+.chat-scroll-area::-webkit-scrollbar-thumb:active {
+    background-color: var(--scrollbar-thumb-active);
+}
+
 @layer utilities {
     /* Font utilities that scale proportionally with the user-selected UI font size */
     .text-ui-2xs {
