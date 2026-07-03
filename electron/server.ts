@@ -604,6 +604,8 @@ function getRetryAfterMs(error: unknown): number | null {
 interface ModelWithCapabilities {
     id: string;
     name: string;
+    /** Optional description/subtitle (e.g. ACP agents expose one per model). */
+    description?: string;
     capabilities: ModelCapabilities;
 }
 
@@ -7625,6 +7627,8 @@ export class APIServer {
                     return {
                         id: m.id,
                         name: m.name,
+                        // Description/subtitle from the fetch (e.g. ACP model descriptions)
+                        ...(m.description ? { description: m.description } : {}),
                         // Store auto-detected capabilities from fetch (e.g., imageOutput for seedream models)
                         capabilities: m.capabilities,
                         // Preserve user-customized capability overrides (e.g., embedding: true)
@@ -7676,6 +7680,7 @@ export class APIServer {
                         return {
                             id: m.id,
                             name: m.name,
+                            ...(m.description ? { description: m.description } : {}),
                             capabilities: mergedCaps,
                             autoDetectedCapabilities: autoDetectedCaps,
                             isManual: m.isManual,
