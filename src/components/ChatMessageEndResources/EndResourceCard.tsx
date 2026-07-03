@@ -4,6 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
+import type { FileTreeNode } from '@/contexts/artifactWorkspaceContextDef';
 import type { AssistantEndResource } from '../../../electron/database-schema';
 import { fileBasename, fileExtensionLabel, getFileResourceKind } from './fileResourceKind';
 import { FileIcon, FILE_TYPE_ICONS, GlobeIcon } from './fileTypeIcons';
@@ -36,6 +37,22 @@ function LocationBadge({ location }: { location: ResourceLocation }) {
     );
 }
 
+function normalizePath(p: string): string {
+    return p.replace(/\\/g, '/').replace(/\/+$/, '');
+}
+
+/** Look up a workspace-relative path in the loaded file tree (node.path is workspace-relative). */
+function findTreeNodeType(nodes: FileTreeNode[], relPath: string): 'file' | 'directory' | null {
+    for (const node of nodes) {
+        if (node.path === relPath) return node.type;
+        if (node.children && relPath.startsWith(`${node.path}/`)) {
+            const found = findTreeNodeType(node.children, relPath);
+            if (found) return found;
+        }
+    }
+    return null;
+}
+
 function copyToClipboard(text: string) {
     if (window.electronClipboard?.writeText) {
         window.electronClipboard.writeText(text).catch(() => {});
@@ -60,8 +77,24 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
     const filename = resource.title ?? fileBasename(path);
     const ext = fileExtensionLabel(path);
     const kind = useMemo(() => getFileResourceKind(path), [path]);
-    const Icon = FILE_TYPE_ICONS[kind] ?? FileIcon;
     const location = useMemo(() => classifyResourceLocation(path, workspacePath), [path, workspacePath]);
+
+    // A resource can point at a directory (e.g. a whole built project). Detected from the
+    // workspace root and the loaded file tree — no filesystem access from the renderer.
+    const isDirectory = useMemo(() => {
+        if (!path) return false;
+        const wsPath = workspaceCtx?.workspacePath ?? workspacePath;
+        if (!wsPath) return false;
+        const norm = normalizePath(path);
+        const ws = normalizePath(wsPath);
+        if (norm === ws) return true;
+        if (workspaceCtx && norm.startsWith(`${ws}/`)) {
+            return findTreeNodeType(workspaceCtx.fileTree, norm.slice(ws.length + 1)) === 'directory';
+        }
+        return false;
+    }, [path, workspaceCtx, workspacePath]);
+
+    const Icon = isDirectory ? FILE_TYPE_ICONS.folder : (FILE_TYPE_ICONS[kind] ?? FileIcon);
 
     const subtitle = useMemo(() => {
         // A model-extracted one-line description ("数据清洗后的最终报告") beats any
@@ -112,14 +145,20 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
     // Open the file in the Artifact Sidebar's Files preview. selectFile handles absolute paths
     // outside the workspace too (isExternalFile), so project/temp/global all preview. The file
     // Explorer starts collapsed so the preview gets the full sidebar width.
+    // Directories "open" as the file tree instead — expanding the explorer rather than
+    // selecting them as a file, which would only render an empty preview.
     const openInSidebar = useCallback(() => {
         if (!path || !workspaceCtx) return;
         workspaceCtx.setIsOpen(true);
         workspaceCtx.setActiveTab('files');
-        workspaceCtx.setExplorerCollapsed(true);
-        workspaceCtx.selectFile(path);
+        if (isDirectory) {
+            workspaceCtx.setExplorerCollapsed(false);
+        } else {
+            workspaceCtx.setExplorerCollapsed(true);
+            workspaceCtx.selectFile(path);
+        }
         setOpen(false);
-    }, [path, workspaceCtx]);
+    }, [path, workspaceCtx, isDirectory]);
 
     // Default action (whole-card click + the "Open" button): preview in the sidebar when there's
     // a workspace, otherwise fall back to the OS default app.
