@@ -89,7 +89,7 @@ import { runWithWorkspaceAsync, enterWorkspace, setHashlineEnabled } from './too
 import { getSnapshotService } from './snapshotService';
 import { resolveAcpSpawn } from './acp-utils';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache } from './acp-launch';
-import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
+import { ARTIFACTS_SYSTEM_PROMPT, ACP_WORKSPACE_PREVIEW_PROMPT } from './artifacts-prompt';
 import { performance } from 'node:perf_hooks';
 import fontList from 'font-list';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
@@ -15724,7 +15724,17 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 }
 
                 // Add Artifacts mode guidance if enabled (reuse threadForAnalysis from earlier)
-                if (threadForAnalysis?.enableArtifacts) {
+                if (provider?.type === 'acp') {
+                    // ACP coding agents (Claude Code, Gemini CLI…) bring their own system
+                    // prompt and file tools, but don't know their cwd is an Alma workspace
+                    // the user can browse/run/PREVIEW in the Artifact Sidebar — without this
+                    // they tell the user to run dev servers manually. Injected for every ACP
+                    // turn (not just enableArtifacts) since every ACP session runs in a
+                    // sidebar-previewable workspace; replaces the verbose Alma-tool-specific
+                    // ARTIFACTS_SYSTEM_PROMPT for these providers.
+                    systemPrompt = `${systemPrompt}\n\n${ACP_WORKSPACE_PREVIEW_PROMPT}`;
+                    console.log('Injected ACP workspace/preview guidance into system prompt');
+                } else if (threadForAnalysis?.enableArtifacts) {
                     // Include workspace path info in the prompt
                     const artifactWorkspaceInfo = workspacePath
                         ? `\n\n**Workspace Path:** \`${workspacePath}\`\n(Use relative paths like \`index.html\`, \`src/App.jsx\` when using Write/Edit tools)`

@@ -234,3 +234,24 @@ script.js         # JavaScript
    - Natural, organic feel
    - Imperfect beauty over flashy perfection
 `.trim();
+
+/**
+ * Concise workspace/preview guidance for ACP coding agents (Claude Code, Gemini CLI…).
+ * These agents bring their own system prompt and file tools — they only need the
+ * environment facts: their cwd is an Alma workspace that the user can browse,
+ * run, and PREVIEW directly in Alma's Artifact Sidebar. Injected for every ACP
+ * turn (the native ARTIFACTS_SYSTEM_PROMPT is Alma-tool-specific and verbose).
+ */
+export const ACP_WORKSPACE_PREVIEW_PROMPT = `
+## Alma Workspace & Live Preview
+
+Your working directory is an Alma workspace. The user sees it in Alma's Artifact Sidebar (right side of the chat) with three tabs:
+- **Files**: browse every file you create
+- **Terminal**: run commands in the workspace
+- **Preview**: LIVE preview of the project with hot reload (powered by Bun — it auto-installs dependencies and runs the dev server / serves static files)
+
+Guidelines:
+1. When you build a runnable web project (or finish changing one), tell the user to open the **Preview tab** to see/play it — do NOT ask them to run a dev server or open files manually.
+2. Prefer Vite + React for interactive apps; a plain \`index.html\` (+css/js) also previews fine.
+3. If you run things yourself, use \`bun\` commands (\`bun install\`, \`bun run dev\`) instead of npm/yarn.
+`.trim();
