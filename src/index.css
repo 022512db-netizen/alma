@@ -633,8 +633,10 @@
     scrollbar-color: auto;
 }
 
+/* 10px hit area; the transparent border shrinks the visible thumb to a 4px
+   pill floating 3px off both the window edge and the content. */
 .chat-scroll-area::-webkit-scrollbar {
-    width: 5px;
+    width: 10px;
 }
 
 .chat-scroll-area::-webkit-scrollbar-track {
@@ -644,6 +646,9 @@
 .chat-scroll-area::-webkit-scrollbar-thumb {
     background-color: transparent;
     border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    min-height: 48px;
 }
 
 /* Reveal while hovering the list or while it is scrolling
@@ -653,12 +658,15 @@
     background-color: var(--scrollbar-thumb);
 }
 
+/* Pointer directly on the scrollbar: widen the pill to 6px for grabbing. */
 .chat-scroll-area::-webkit-scrollbar-thumb:hover {
     background-color: var(--scrollbar-thumb-hover);
+    border-width: 2px;
 }
 
 .chat-scroll-area::-webkit-scrollbar-thumb:active {
     background-color: var(--scrollbar-thumb-active);
+    border-width: 2px;
 }
 
 @layer utilities {
