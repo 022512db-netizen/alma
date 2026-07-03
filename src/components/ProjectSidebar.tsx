@@ -1430,11 +1430,12 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     backfaceVisibility: 'hidden',
                 }}
             >
-                {/* h-9 keeps the bottom divider as close below the floating header buttons (fixed at
-                    top 4px + h-12 in Layout) as the card's top edge is above them, without moving
-                    the buttons themselves. */}
+                {/* Height chosen so the bottom divider sits at 2x the floating header buttons'
+                    center line (top 4px + h-12/2 in Layout), i.e. the buttons are equidistant from
+                    the window's top edge and this divider: (8px + 3rem) - card top (m-2.5 + 1px
+                    border) = 2.375rem + 7px, +1px for the border-b itself. */}
                 <div
-                    className="h-9 flex items-center bg-transparent relative z-10 border-b border-border/25 dark:border-white/[0.06]"
+                    className="h-[calc(2.375rem+8px)] flex items-center bg-transparent relative z-10 border-b border-border/25 dark:border-white/[0.06]"
                     style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
                 ></div>
 
