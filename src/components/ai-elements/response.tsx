@@ -19,6 +19,8 @@ import { fadeComponents } from './fadeText';
 import { AlmaLink } from '@/components/AlmaLink';
 import { isAlmaUri } from '@/lib/almaUri';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
+import { Wand2 } from 'lucide-react';
+import { useI18n } from '@/hooks/useI18n';
 
 type ResponseProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -88,10 +90,14 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
     const [error, setError] = useState<string | null>(null);
     const [originalFileUrl, setOriginalFileUrl] = useState<string | null>(null);
     const contextMenu = useImageContextMenuHandler();
-    // Workspace root for resolving relative image paths agents emit for files
-    // they saved into the thread workspace. Null outside the chat layout
-    // (export, prompt-app) — relative refs simply fail to resolve there.
-    const workspacePath = useContext(ArtifactWorkspaceContext)?.workspacePath ?? null;
+    // Workspace context: workspacePath resolves relative image paths agents
+    // emit for files they saved into the thread workspace; threadId routes
+    // annotate-to-edit requests back to this thread. Both null outside the
+    // chat layout (export, prompt-app).
+    const workspaceCtx = useContext(ArtifactWorkspaceContext);
+    const workspacePath = workspaceCtx?.workspacePath ?? null;
+    const threadId = workspaceCtx?.threadId ?? null;
+    const { t } = useI18n();
 
     useEffect(() => {
         if (!src) return;
@@ -165,6 +171,36 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
         [contextMenu, imageSrc, originalFileUrl, src]
     );
 
+    // Annotate & Edit: same lightbox flow as attachment images
+    // (MemoizedImageFilePart). threadId routes the annotated edit request back
+    // to this thread.
+    const handleAnnotate = useCallback(
+        async (event: React.MouseEvent<HTMLButtonElement>) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!imageSrc || !window.lightboxWindow?.open) return;
+            const filename = originalFileUrl ? originalFileUrl.split('/').pop() : src?.split('/').pop();
+            try {
+                await window.lightboxWindow.open({
+                    images: [
+                        {
+                            id: imageSrc,
+                            mediaType: 'image/png',
+                            filename,
+                            threadId: threadId ?? undefined,
+                            url: imageSrc,
+                        },
+                    ],
+                    currentIndex: 0,
+                    annotate: true,
+                });
+            } catch (err) {
+                console.error('Failed to open image in annotate lightbox:', err);
+            }
+        },
+        [imageSrc, originalFileUrl, src, threadId]
+    );
+
     if (isLoading) {
         return (
             <span className={cn('inline-block rounded-md bg-muted animate-pulse', className)} style={{ width: 200, height: 150 }}>
@@ -185,7 +221,30 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
         return null;
     }
 
-    return <img src={imageSrc} alt={alt} className={cn('max-w-full h-auto rounded-md', className)} onContextMenu={handleContextMenu} {...props} />;
+    const img = <img src={imageSrc} alt={alt} className={cn('max-w-full h-auto rounded-md', className)} onContextMenu={handleContextMenu} {...props} />;
+
+    // Remote markdown images (badges, hotlinked pictures) stay bare — the
+    // hover Annotate button is only for locally resolved files (generated or
+    // workspace images). Wrapper is a <span>: markdown imgs live inside <p>,
+    // where a <div> would be invalid nesting.
+    if (!originalFileUrl) {
+        return img;
+    }
+
+    return (
+        <span className="group/img relative inline-block">
+            {img}
+            <button
+                type="button"
+                onClick={handleAnnotate}
+                title={t('chat.imageAnnotate.imageButtonTitle')}
+                className="absolute top-2 right-2 flex items-center gap-1 rounded-md bg-black/60 px-2 py-1 text-xs text-white opacity-0 backdrop-blur-sm transition-opacity group-hover/img:opacity-100 hover:bg-black/80"
+            >
+                <Wand2 className="size-3.5" />
+                {t('chat.imageAnnotate.button')}
+            </button>
+        </span>
+    );
 };
 
 // Custom link component that opens URLs in the default browser
