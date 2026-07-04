@@ -1122,6 +1122,30 @@
             "cookieClearSuccess": "已清除 {{count}} 个 Cookie",
             "cookieClearError": "清除 Cookie 失败"
         },
+        "mobileRelay": {
+            "title": "远程访问",
+            "description": "出门在外，用手机随时控制这台电脑上的 Alma。桌面端主动向中继服务器保持出站连接，无需端口转发。",
+            "serverUrl": "中继服务器地址",
+            "enable": "启用",
+            "disable": "停用",
+            "apply": "应用",
+            "urlChanged": "地址已修改——点击应用以重新连接。",
+            "status": "状态",
+            "state": {
+                "stopped": "未启用",
+                "connecting": "连接中…",
+                "connected": "已连接",
+                "error": "出错"
+            },
+            "pairTitle": "配对手机",
+            "pairDescription": "用手机相机扫码即可打开 Alma 并自动连接；也可以把下方链接粘贴到手机端 Alma → 设置 → 连接。",
+            "regenerate": "重新生成",
+            "regenerateConfirm": "重新生成连接码？已配对的手机将失去访问权限，需重新配对。",
+            "secretHint": "此链接拥有这台 Alma 的完全控制权——仅在自己的设备间分享。重新生成即可吊销旧链接。",
+            "selfHostTitle": "自建中继服务器",
+            "selfHostDescription": "中继是一个很小的 Node 服务（Alma 仓库中的 relay-server/）。部署到任意有公网地址的机器，前面加一层 TLS，然后把上方地址指向它。",
+            "selfHostTls": "务必用 HTTPS 反代（Caddy/nginx/Cloudflare）。连接码包含在 URL 路径中。"
+        },
         "data": {
             "title": "数据",
             "dataStorage": "数据存储",

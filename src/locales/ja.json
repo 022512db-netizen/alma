@@ -1028,6 +1028,30 @@
             "cookieClearSuccess": "{{count}}個のCookieをクリアしました",
             "cookieClearError": "Cookieのクリアに失敗しました"
         },
+        "mobileRelay": {
+            "title": "リモートアクセス",
+            "description": "外出先からスマートフォンでこの Alma を操作できます。デスクトップがリレーサーバーへ外向き接続を維持するため、ポート開放は不要です。",
+            "serverUrl": "リレーサーバー URL",
+            "enable": "有効化",
+            "disable": "無効化",
+            "apply": "適用",
+            "urlChanged": "URL が変更されました — 適用して再接続してください。",
+            "status": "ステータス",
+            "state": {
+                "stopped": "オフ",
+                "connecting": "接続中…",
+                "connected": "接続済み",
+                "error": "エラー"
+            },
+            "pairTitle": "スマートフォンとペアリング",
+            "pairDescription": "スマートフォンのカメラでスキャンすると Alma が開いて自動接続されます。または下の URL を Alma → 設定 → 接続 に貼り付けてください。",
+            "regenerate": "再生成",
+            "regenerateConfirm": "接続コードを再生成しますか？ペアリング済みの端末は再ペアリングが必要になります。",
+            "secretHint": "この URL はこの Alma への完全なアクセス権を与えます。自分のデバイスとだけ共有し、無効化するには再生成してください。",
+            "selfHostTitle": "リレーを自前でホスト",
+            "selfHostDescription": "リレーは小さな Node サービスです（Alma リポジトリの relay-server/）。公開アドレスを持つマシンで起動し、TLS を前段に置いて上の URL に設定してください。",
+            "selfHostTls": "必ず HTTPS（Caddy/nginx/Cloudflare）を前段に置いてください。接続コードは URL パスに含まれます。"
+        },
         "data": {
             "title": "データ",
             "dataStorage": "データストレージ",

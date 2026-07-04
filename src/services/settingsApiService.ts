@@ -173,6 +173,11 @@ const defaultSettings: AppSettings = {
         botToken: '',
         allowedUserIds: [],
     },
+    mobileRelay: {
+        enabled: false,
+        serverUrl: '',
+        connectCode: '',
+    },
     webSearch: {
         engine: 'google',
     },

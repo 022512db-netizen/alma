@@ -35,6 +35,7 @@ import { ComputerUseSettings } from '@/components/settings/ComputerUseSettings';
 import { AppshotsSettings } from '@/components/settings/AppshotsSettings';
 import { PermissionsSettings } from '@/components/settings/PermissionsSettings';
 import { IOSConnectionSettings } from '@/components/settings/IOSConnectionSettings';
+import { MobileRelaySettings } from '@/components/settings/MobileRelaySettings';
 import {
     Bot,
     Cog,
@@ -66,6 +67,7 @@ import {
     Shield,
     Camera,
     Plug2,
+    Smartphone,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
@@ -227,6 +229,12 @@ export function SettingsWindow() {
             component: ChromeRelaySettings as unknown as SettingsTab['component'],
         },
         {
+            id: 'mobileRelay',
+            name: t('settings.mobileRelay.title', 'Remote Access'),
+            icon: <Smartphone size={18} strokeWidth={1.6} />,
+            component: MobileRelaySettings as unknown as SettingsTab['component'],
+        },
+        {
             id: 'ui',
             name: t('settings.ui.title'),
             icon: <Palette size={18} strokeWidth={1.6} />,
@@ -284,7 +292,9 @@ export function SettingsWindow() {
     // - 'permissions': manages macOS-specific TCC permissions of the backend
     //   process. On iOS the device has its own permissions managed via
     //   iOS Settings → Alma, so the tab would be confusing/wrong.
-    const iosHiddenTabs: ReadonlySet<string> = new Set(['permissions']);
+    // - 'mobileRelay': pairs a phone with this desktop; on the phone itself
+    //   the equivalent surface is the Connection tab.
+    const iosHiddenTabs: ReadonlySet<string> = new Set(['permissions', 'mobileRelay']);
     const settingsTabs: SettingsTab[] = isIOS ? allSettingsTabs.filter(tab => !iosHiddenTabs.has(tab.id)) : allSettingsTabs;
 
     const [activeTab, setActiveTab] = useState(isIOS ? 'ios-connection' : 'general');

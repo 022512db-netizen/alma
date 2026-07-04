@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { apiClient } from '@/services/apiClient';
 
 export interface SSEDebugEntry {
     t: number;
@@ -75,15 +76,18 @@ export function clearSSELog() {
 
 export function connectSSEDebug() {
     if (_ws) return;
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//localhost:23001/ws/debug-sse`);
+    // Derive from the api client so this also works when the backend is
+    // remote (iOS app / mobile relay), where the base URL can carry a path
+    // prefix like https://relay.host/c/<code>.
+    const wsURL = apiClient.getWebSocketURL('/ws/debug-sse') ?? 'ws://localhost:23001/ws/debug-sse';
+    const ws = new WebSocket(wsURL);
     _ws = ws;
 
     ws.onopen = () => {
         _connected = true;
         notify();
     };
-    ws.onmessage = (e) => {
+    ws.onmessage = e => {
         try {
             const event = JSON.parse(e.data as string) as { line: string; source: 'api' | 'injected' | 'delta' };
             const parsed = parseSSELine(event.line, event.source);
@@ -122,5 +126,9 @@ function subscribe(listener: () => void) {
 let _snapshot = { entries: _entries, connected: _connected };
 
 export function useSSEDebugState() {
-    return useSyncExternalStore(subscribe, () => _snapshot, () => _snapshot);
+    return useSyncExternalStore(
+        subscribe,
+        () => _snapshot,
+        () => _snapshot
+    );
 }

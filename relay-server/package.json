@@ -1,0 +1,19 @@
+{
+    "name": "alma-relay-server",
+    "version": "0.1.0",
+    "description": "Self-hostable reverse-tunnel relay that connects the Alma mobile app to a desktop Alma backend",
+    "type": "module",
+    "bin": {
+        "alma-relay-server": "./index.mjs"
+    },
+    "main": "index.mjs",
+    "scripts": {
+        "start": "node index.mjs"
+    },
+    "engines": {
+        "node": ">=18"
+    },
+    "dependencies": {
+        "ws": "^8.18.3"
+    }
+}

@@ -168,6 +168,11 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
                             On macOS the desktop app exposes the API on port <code className="rounded bg-muted px-1">23001</code>. Find your Mac's LAN IP in
                             System Settings → Network.
                         </p>
+                        <p className="text-xs text-muted-foreground">
+                            Away from home? On the desktop open <span className="font-medium">Settings → Remote Access</span>, enable the relay, and scan the QR
+                            code with your camera — Alma connects automatically. Relay URLs look like{' '}
+                            <code className="rounded bg-muted px-1">https://relay.example.com/c/…</code> and also work pasted here.
+                        </p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">

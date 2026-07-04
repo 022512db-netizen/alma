@@ -234,6 +234,16 @@ export interface AppSettings {
         channelWorkspaceMap?: Record<string, string>; // chatId -> workspaceId binding
     };
 
+    // Mobile Relay settings — phone remote-controls this desktop through a
+    // self-hosted reverse tunnel (relay-server/). The connect code is a
+    // 256-bit secret; the phone's base URL becomes `${serverUrl}/c/${code}`.
+    mobileRelay?: {
+        enabled: boolean;
+        serverUrl: string;
+        connectCode: string;
+        registrationKey?: string;
+    };
+
     // Discord settings
     discord?: {
         enabled: boolean;

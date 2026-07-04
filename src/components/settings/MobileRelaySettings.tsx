@@ -1,0 +1,292 @@
+import { useState, useEffect, useCallback } from 'react';
+import useSWR from 'swr';
+import QRCode from 'qrcode';
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { AppSettings, APIServerInfo } from '@/types';
+import { Copy, RefreshCw, Check, Loader2, Smartphone, QrCode, Server, ChevronDown, ChevronUp, Power } from 'lucide-react';
+import { useI18n } from '@/hooks';
+
+interface MobileRelaySettingsProps {
+    settings: AppSettings;
+    onUpdate: (updates: Partial<AppSettings>) => void;
+}
+
+interface RelayStatus {
+    enabled: boolean;
+    serverUrl: string;
+    connectUrl: string | null;
+    state: 'stopped' | 'connecting' | 'connected' | 'error';
+    lastError: string | null;
+    connectedAt: number | null;
+}
+
+export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
+    const { t } = useI18n();
+    const [baseURL, setBaseURL] = useState<string | null>(null);
+    const [serverUrlInput, setServerUrlInput] = useState('');
+    const [serverUrlTouched, setServerUrlTouched] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [copied, setCopied] = useState(false);
+    const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+    const [showSelfHost, setShowSelfHost] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        window.apiServer?.getInfo().then((info: APIServerInfo) => {
+            setBaseURL(info.baseURL);
+        });
+    }, []);
+
+    const fetcher = useCallback(
+        async (url: string) => {
+            if (!baseURL) throw new Error('No base URL');
+            const res = await fetch(`${baseURL}${url}`);
+            if (!res.ok) throw new Error('Failed to fetch');
+            return res.json();
+        },
+        [baseURL]
+    );
+
+    const { data: status, mutate: mutateStatus } = useSWR<RelayStatus>(baseURL ? '/api/mobile-relay/status' : null, fetcher, {
+        refreshInterval: 3000,
+        revalidateOnFocus: false,
+        dedupingInterval: 1000,
+    });
+
+    // Seed the input from persisted settings once
+    useEffect(() => {
+        if (!serverUrlTouched && status?.serverUrl) {
+            setServerUrlInput(status.serverUrl);
+        }
+    }, [status?.serverUrl, serverUrlTouched]);
+
+    // Render the pairing QR whenever the connect URL changes. The QR encodes a
+    // deep link so scanning with the system camera opens the Alma mobile app
+    // directly; the plain URL below it covers manual entry.
+    useEffect(() => {
+        if (!status?.connectUrl || !status.enabled) {
+            setQrDataUrl(null);
+            return;
+        }
+        const deepLink = `alma://connect?u=${encodeURIComponent(status.connectUrl)}`;
+        QRCode.toDataURL(deepLink, { width: 480, margin: 2, errorCorrectionLevel: 'M' })
+            .then(setQrDataUrl)
+            .catch(() => setQrDataUrl(null));
+    }, [status?.connectUrl, status?.enabled]);
+
+    const post = async (path: string, body?: unknown) => {
+        if (!baseURL) return;
+        setBusy(true);
+        setError(null);
+        try {
+            const res = await fetch(`${baseURL}${path}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: body ? JSON.stringify(body) : undefined,
+            });
+            const data = await res.json().catch(() => null);
+            if (!res.ok) {
+                setError((data as { error?: string })?.error || `Request failed (${res.status})`);
+            } else {
+                await mutateStatus();
+            }
+        } catch (e) {
+            setError(e instanceof Error ? e.message : String(e));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleEnable = () => post('/api/mobile-relay/enable', { serverUrl: serverUrlInput.trim() });
+    const handleDisable = () => post('/api/mobile-relay/disable');
+    const handleRegenerate = () => {
+        if (!confirm(t('settings.mobileRelay.regenerateConfirm', 'Regenerate the connect code? Paired phones will lose access until they re-pair.'))) return;
+        void post('/api/mobile-relay/regenerate');
+    };
+
+    const handleCopyUrl = async () => {
+        if (!status?.connectUrl) return;
+        try {
+            await navigator.clipboard.writeText(status.connectUrl);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+        } catch {
+            // ignore
+        }
+    };
+
+    const stateLabel: Record<RelayStatus['state'], string> = {
+        stopped: t('settings.mobileRelay.state.stopped', 'Off'),
+        connecting: t('settings.mobileRelay.state.connecting', 'Connecting…'),
+        connected: t('settings.mobileRelay.state.connected', 'Connected'),
+        error: t('settings.mobileRelay.state.error', 'Error'),
+    };
+    const stateDot: Record<RelayStatus['state'], string> = {
+        stopped: 'bg-muted-foreground/40',
+        connecting: 'bg-yellow-500 animate-pulse',
+        connected: 'bg-green-500',
+        error: 'bg-red-500',
+    };
+
+    return (
+        <div className="space-y-6">
+            {/* Relay connection */}
+            <Card className="p-5">
+                <div className="flex items-center gap-3 mb-1">
+                    <Smartphone size={20} className="text-muted-foreground" />
+                    <h3 className="text-lg font-medium">{t('settings.mobileRelay.title', 'Remote Access')}</h3>
+                </div>
+                <p className="text-sm text-muted-foreground mb-4">
+                    {t(
+                        'settings.mobileRelay.description',
+                        'Control this Alma from your phone, anywhere. The desktop keeps an outbound connection to a relay server — no port forwarding needed.'
+                    )}
+                </p>
+
+                <div className="space-y-4">
+                    <div className="space-y-2">
+                        <Label htmlFor="relay-server-url">{t('settings.mobileRelay.serverUrl', 'Relay server URL')}</Label>
+                        <div className="flex items-center gap-2">
+                            <Input
+                                id="relay-server-url"
+                                placeholder="https://relay.example.com"
+                                value={serverUrlInput}
+                                onChange={e => {
+                                    setServerUrlTouched(true);
+                                    setServerUrlInput(e.target.value);
+                                }}
+                                disabled={busy}
+                                className="flex-1"
+                            />
+                            {status?.enabled ? (
+                                <Button
+                                    variant="outline"
+                                    onClick={handleDisable}
+                                    disabled={busy}
+                                    className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                                >
+                                    {busy ? <Loader2 size={14} className="animate-spin mr-1.5" /> : <Power size={14} className="mr-1.5" />}
+                                    {t('settings.mobileRelay.disable', 'Disable')}
+                                </Button>
+                            ) : (
+                                <Button onClick={handleEnable} disabled={busy || !/^https?:\/\/.+/.test(serverUrlInput.trim())}>
+                                    {busy ? <Loader2 size={14} className="animate-spin mr-1.5" /> : <Power size={14} className="mr-1.5" />}
+                                    {t('settings.mobileRelay.enable', 'Enable')}
+                                </Button>
+                            )}
+                        </div>
+                        {status?.enabled && serverUrlTouched && serverUrlInput.trim() !== status.serverUrl && (
+                            <div className="flex items-center gap-2">
+                                <p className="flex-1 text-left text-xs text-muted-foreground">
+                                    {t('settings.mobileRelay.urlChanged', 'URL changed — apply to reconnect.')}
+                                </p>
+                                <Button size="sm" variant="outline" onClick={handleEnable} disabled={busy}>
+                                    {t('settings.mobileRelay.apply', 'Apply')}
+                                </Button>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                        <span className="text-sm text-muted-foreground">{t('settings.mobileRelay.status', 'Status')}</span>
+                        <div className="flex items-center gap-2">
+                            <span className={`inline-block h-2 w-2 rounded-full ${stateDot[status?.state ?? 'stopped']}`} />
+                            <span className="text-sm font-medium">{stateLabel[status?.state ?? 'stopped']}</span>
+                        </div>
+                    </div>
+                    {status?.state === 'error' && status.lastError && (
+                        <div className="rounded-md bg-red-500/10 border border-red-500/30 px-3 py-2">
+                            <p className="text-xs text-red-600 dark:text-red-400 break-all">{status.lastError}</p>
+                        </div>
+                    )}
+                    {error && (
+                        <div className="rounded-md bg-red-500/10 border border-red-500/30 px-3 py-2">
+                            <p className="text-xs text-red-600 dark:text-red-400 break-all">{error}</p>
+                        </div>
+                    )}
+                </div>
+            </Card>
+
+            {/* Pairing */}
+            {status?.enabled && status.connectUrl && (
+                <Card className="p-5">
+                    <div className="flex items-center gap-3 mb-1">
+                        <QrCode size={20} className="text-muted-foreground" />
+                        <h3 className="text-lg font-medium">{t('settings.mobileRelay.pairTitle', 'Pair your phone')}</h3>
+                    </div>
+                    <p className="text-sm text-muted-foreground mb-4">
+                        {t(
+                            'settings.mobileRelay.pairDescription',
+                            'Scan with your phone camera to open Alma and connect, or paste the URL into Alma → Settings → Connection.'
+                        )}
+                    </p>
+                    <div className="space-y-4">
+                        {qrDataUrl && (
+                            <div className="flex justify-center">
+                                <div className="rounded-xl bg-white p-3 border border-border">
+                                    <img src={qrDataUrl} alt="Pairing QR code" className="h-52 w-52" />
+                                </div>
+                            </div>
+                        )}
+                        <div className="flex items-center gap-3">
+                            <code className="flex-1 text-left rounded-md bg-muted px-3 py-2 text-xs font-mono break-all select-all">{status.connectUrl}</code>
+                            <Button variant="outline" size="sm" onClick={handleCopyUrl}>
+                                {copied ? <Check size={14} className="mr-1.5" /> : <Copy size={14} className="mr-1.5" />}
+                                {copied ? t('common.copied', 'Copied') : t('common.copy', 'Copy')}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={handleRegenerate}
+                                disabled={busy}
+                                className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                            >
+                                {busy ? <Loader2 size={14} className="animate-spin mr-1.5" /> : <RefreshCw size={14} className="mr-1.5" />}
+                                {t('settings.mobileRelay.regenerate', 'Regenerate')}
+                            </Button>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                            {t(
+                                'settings.mobileRelay.secretHint',
+                                'This URL grants full access to this Alma — share it only with your own devices. Regenerate it to revoke access.'
+                            )}
+                        </p>
+                    </div>
+                </Card>
+            )}
+
+            {/* Self-hosting guide */}
+            <Card className="p-5">
+                <button className="flex w-full items-center justify-between text-left" onClick={() => setShowSelfHost(!showSelfHost)}>
+                    <div className="flex items-center gap-3">
+                        <Server size={20} className="text-muted-foreground" />
+                        <h3 className="text-lg font-medium">{t('settings.mobileRelay.selfHostTitle', 'Self-host the relay')}</h3>
+                    </div>
+                    {showSelfHost ? <ChevronUp size={18} className="text-muted-foreground" /> : <ChevronDown size={18} className="text-muted-foreground" />}
+                </button>
+                {showSelfHost && (
+                    <div className="mt-4 space-y-3">
+                        <p className="text-sm text-muted-foreground">
+                            {t(
+                                'settings.mobileRelay.selfHostDescription',
+                                'The relay is a single small Node service (relay-server/ in the Alma repo). Run it on any box with a public address, put TLS in front, and point the URL above at it.'
+                            )}
+                        </p>
+                        <pre className="rounded-md bg-muted px-3 py-2 text-xs font-mono overflow-x-auto">
+                            {'cd relay-server && npm install && node index.mjs\n# or: docker build -t alma-relay . && docker run -p 8787:8787 alma-relay'}
+                        </pre>
+                        <p className="text-xs text-muted-foreground">
+                            {t(
+                                'settings.mobileRelay.selfHostTls',
+                                'Always front it with HTTPS (Caddy/nginx/Cloudflare). The connect code travels inside the URL path.'
+                            )}
+                        </p>
+                    </div>
+                )}
+            </Card>
+        </div>
+    );
+}

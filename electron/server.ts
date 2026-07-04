@@ -55,6 +55,7 @@ import { handleResponsesApiRequest, type ProxyOptions } from './responses-api';
 import { handleAnthropicApiRequest } from './anthropic-api';
 import { handleAnthropicApiViaGoogle } from './google-anthropic-proxy';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
+import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage } from './database-schema';
 import { textToSpeech } from './channels/tts-utils';
 import * as sherpaTts from './tts/sherpa/engine';
@@ -2117,6 +2118,8 @@ export class APIServer {
         error: '',
     };
 
+    private mobileRelay: MobileRelayClient | null = null;
+
     constructor(port: number = 23001) {
         this.port = port;
         this.app = express();
@@ -2862,6 +2865,45 @@ export class APIServer {
         });
         this.app.get('/api/chrome-relay/extension-path', (_req, res) => {
             res.json({ path: chromeRelayManager.getExtensionPath() });
+        });
+
+        // Mobile Relay routes — phone remote-controls this desktop through a
+        // self-hosted reverse-tunnel relay (see relay-server/ and
+        // electron/mobile-relay-client.ts)
+        this.app.get('/api/mobile-relay/status', (_req, res) => {
+            res.json(this.getMobileRelayPublicStatus());
+        });
+        this.app.post('/api/mobile-relay/enable', async (req, res) => {
+            try {
+                const serverUrl = typeof req.body?.serverUrl === 'string' ? req.body.serverUrl.trim().replace(/\/+$/, '') : '';
+                if (!/^https?:\/\//.test(serverUrl)) {
+                    return res.status(400).json({ error: 'Relay server URL must start with http:// or https://' });
+                }
+                await this.mutateMobileRelaySettings(current => ({
+                    enabled: true,
+                    serverUrl,
+                    connectCode: current.connectCode || generateConnectCode(),
+                }));
+                res.json(this.getMobileRelayPublicStatus());
+            } catch (error) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+        this.app.post('/api/mobile-relay/disable', async (_req, res) => {
+            try {
+                await this.mutateMobileRelaySettings(current => ({ ...current, enabled: false }));
+                res.json(this.getMobileRelayPublicStatus());
+            } catch (error) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+        this.app.post('/api/mobile-relay/regenerate', async (_req, res) => {
+            try {
+                await this.mutateMobileRelaySettings(current => ({ ...current, connectCode: generateConnectCode() }));
+                res.json(this.getMobileRelayPublicStatus());
+            } catch (error) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
         });
 
         // Chrome Relay browser operation routes
@@ -11874,6 +11916,11 @@ export class APIServer {
                 });
             }
 
+            // Sync mobile relay client if its settings changed
+            if (mergedSettings.mobileRelay) {
+                this.syncMobileRelayFromSettings();
+            }
+
             res.json({ ...result, needsEmbeddingRebuild });
         } catch (error) {
             console.error('Error updating settings:', error);
@@ -20584,6 +20631,9 @@ Never:
                     // Start WeChat bot if enabled
                     this.initializeWeixinBot();
 
+                    // Start mobile relay client if enabled
+                    this.syncMobileRelayFromSettings();
+
                     // Start heartbeat agent service
                     try {
                         this.initializeHeartbeatService();
@@ -25237,6 +25287,92 @@ ${result.logs}
             this.messageBridge = null;
         }
         this.initializeTelegramBot();
+    }
+
+    // ------------------------------------------------------------------
+    // Mobile Relay — phone remote-controls this desktop through a
+    // self-hosted reverse tunnel (relay-server/)
+    // ------------------------------------------------------------------
+
+    private readMobileRelaySettings(): { enabled: boolean; serverUrl: string; connectCode: string; registrationKey?: string } {
+        try {
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow?.settingsData ? JSON.parse(settingsRow.settingsData) : {};
+            const relay = settings?.mobileRelay || {};
+            return {
+                enabled: relay.enabled === true,
+                serverUrl: typeof relay.serverUrl === 'string' ? relay.serverUrl.replace(/\/+$/, '') : '',
+                connectCode: typeof relay.connectCode === 'string' ? relay.connectCode : '',
+                registrationKey: typeof relay.registrationKey === 'string' && relay.registrationKey.length > 0 ? relay.registrationKey : undefined,
+            };
+        } catch {
+            return { enabled: false, serverUrl: '', connectCode: '' };
+        }
+    }
+
+    private async mutateMobileRelaySettings(
+        mutate: (current: { enabled: boolean; serverUrl: string; connectCode: string; registrationKey?: string }) => {
+            enabled: boolean;
+            serverUrl: string;
+            connectCode: string;
+            registrationKey?: string;
+        }
+    ): Promise<void> {
+        const releaseLock = await this.acquireSettingsLock();
+        try {
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow?.settingsData ? JSON.parse(settingsRow.settingsData) : {};
+            const next = mutate(this.readMobileRelaySettings());
+            settings.mobileRelay = { ...settings.mobileRelay, ...next };
+            const saved = databaseService.saveSettings(JSON.stringify(settings));
+            this.broadcastSettingsSync('settings_updated', JSON.parse(saved.settingsData));
+        } finally {
+            releaseLock();
+        }
+        this.syncMobileRelayFromSettings();
+    }
+
+    private getMobileRelayPublicStatus() {
+        const { enabled, serverUrl, connectCode } = this.readMobileRelaySettings();
+        const status = this.mobileRelay?.getStatus() ?? { state: 'stopped' as const, lastError: null, connectedAt: null };
+        return {
+            enabled,
+            serverUrl,
+            connectUrl: enabled && serverUrl && connectCode ? `${serverUrl}/c/${connectCode}` : null,
+            state: status.state,
+            lastError: status.lastError,
+            connectedAt: status.connectedAt,
+        };
+    }
+
+    private mobileRelayAppliedConfig: string | null = null;
+
+    private syncMobileRelayFromSettings(): void {
+        try {
+            const cfg = this.readMobileRelaySettings();
+            const shouldRun = cfg.enabled && cfg.serverUrl.length > 0 && cfg.connectCode.length > 0;
+            const key = shouldRun ? JSON.stringify([cfg.serverUrl, cfg.connectCode, cfg.registrationKey ?? '']) : null;
+            if (key === this.mobileRelayAppliedConfig) return;
+
+            if (this.mobileRelay) {
+                this.mobileRelay.stop();
+                this.mobileRelay = null;
+            }
+            this.mobileRelayAppliedConfig = key;
+            if (!shouldRun) return;
+
+            this.mobileRelay = new MobileRelayClient({
+                serverUrl: cfg.serverUrl,
+                connectCode: cfg.connectCode,
+                registrationKey: cfg.registrationKey,
+                localPort: this.port,
+                deviceName: os.hostname(),
+            });
+            this.mobileRelay.start();
+            console.log('[MobileRelay] Client started for', cfg.serverUrl);
+        } catch (error) {
+            console.error('[MobileRelay] Failed to sync from settings:', error);
+        }
     }
 
     private initializeDiscordBot(): void {

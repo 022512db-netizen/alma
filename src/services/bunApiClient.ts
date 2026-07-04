@@ -1,14 +1,25 @@
 import type { BunRuntimeStatus, BunExecutionConfig, BunExecutionSession, BunWsMessage } from '@/types/bun';
+import { apiClient } from './apiClient';
 
-const API_BASE = 'http://localhost:23001';
-const WS_BASE = 'ws://localhost:23001';
+// Fallback for early calls before the api server bridge reports its URL.
+// Never hardcode this elsewhere: on iOS/relay the real base URL is remote
+// and may carry a path prefix.
+const FALLBACK_API_BASE = 'http://localhost:23001';
+
+function apiBase(): string {
+    return apiClient.getBaseURL() ?? FALLBACK_API_BASE;
+}
+
+function wsBase(): string {
+    return apiBase().replace(/^http/, 'ws');
+}
 
 class BunApiClient {
     /**
      * Get Bun runtime status
      */
     async getStatus(): Promise<BunRuntimeStatus> {
-        const response = await fetch(`${API_BASE}/api/bun/status`);
+        const response = await fetch(`${apiBase()}/api/bun/status`);
         if (!response.ok) {
             throw new Error('Failed to get Bun status');
         }
@@ -19,7 +30,7 @@ class BunApiClient {
      * Execute code in Bun sandbox
      */
     async execute(config: BunExecutionConfig): Promise<{ executionId: string }> {
-        const response = await fetch(`${API_BASE}/api/bun/execute`, {
+        const response = await fetch(`${apiBase()}/api/bun/execute`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -37,7 +48,7 @@ class BunApiClient {
      * Get execution session status
      */
     async getExecution(executionId: string): Promise<BunExecutionSession> {
-        const response = await fetch(`${API_BASE}/api/bun/executions/${executionId}`);
+        const response = await fetch(`${apiBase()}/api/bun/executions/${executionId}`);
         if (!response.ok) {
             const data = await response.json();
             throw new Error(data.error || 'Failed to get execution');
@@ -49,7 +60,7 @@ class BunApiClient {
      * Cancel execution
      */
     async cancel(executionId: string): Promise<{ cancelled: boolean }> {
-        const response = await fetch(`${API_BASE}/api/bun/executions/${executionId}`, {
+        const response = await fetch(`${apiBase()}/api/bun/executions/${executionId}`, {
             method: 'DELETE',
         });
         if (!response.ok) {
@@ -63,7 +74,7 @@ class BunApiClient {
      * Connect to WebSocket for real-time execution output
      */
     connectWs(executionId: string, onMessage: (msg: BunWsMessage) => void): WebSocket {
-        const ws = new WebSocket(`${WS_BASE}/ws/bun/${executionId}`);
+        const ws = new WebSocket(`${wsBase()}/ws/bun/${executionId}`);
 
         ws.onmessage = event => {
             try {
