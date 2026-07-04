@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { type ComponentProps, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentProps, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Streamdown, defaultRemarkPlugins, defaultRehypePlugins } from 'streamdown';
 import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
@@ -18,6 +18,7 @@ import { updateStreamDebug } from '@/lib/streamDebugStore';
 import { fadeComponents } from './fadeText';
 import { AlmaLink } from '@/components/AlmaLink';
 import { isAlmaUri } from '@/lib/almaUri';
+import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 
 type ResponseProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -27,15 +28,35 @@ type ResponseProps = ComponentProps<typeof Streamdown> & {
 // Using https:// protocol with a special host so rehype-harden allows it
 const LOCAL_FILE_HOST = 'alma-local-file.invalid';
 
-// Rehype plugin to convert file:// URLs to a special https format before rehype-harden blocks them
+// A src with a real URL scheme (http:, https:, data:, blob:, …). Checked AFTER
+// the Windows-drive test so `C:/img.png` isn't mistaken for a `c:` scheme.
+const URL_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+/**
+ * Local image references rehype-harden would block but we can serve through
+ * the read-file-as-data-url IPC: file:// URLs, bare absolute paths (POSIX or
+ * Windows drive), and scheme-less relative paths, which agents commonly emit
+ * for images they saved into the thread workspace (e.g. `![cat](cat.png)`).
+ * LocalImage resolves the relative ones against the workspace root.
+ */
+function isLocalImageRef(src: string): boolean {
+    if (src.startsWith('file://')) return true;
+    if (src.startsWith('//')) return false; // protocol-relative remote URL
+    if (src.startsWith('/')) return true; // POSIX absolute path
+    if (/^[a-zA-Z]:[\\/]/.test(src)) return true; // Windows drive path
+    if (src.startsWith('#') || URL_SCHEME_RE.test(src)) return false;
+    return true; // relative path → resolve against thread workspace
+}
+
+// Rehype plugin to convert local file references to a special https format before rehype-harden blocks them
 function rehypeLocalFileImages() {
     return (tree: Root) => {
         visit(tree, 'element', (node: Element) => {
             if (node.tagName === 'img' && node.properties?.src) {
                 const src = String(node.properties.src);
-                // Convert file:// URLs to our special https format
+                // Wrap local references in our special https format
                 // file:///W:/path/image.jpg -> https://alma-local-file.invalid/?url=file:///W:/path/image.jpg
-                if (src.startsWith('file://')) {
+                if (isLocalImageRef(src)) {
                     node.properties.src = `https://${LOCAL_FILE_HOST}/?url=${encodeURIComponent(src)}`;
                 }
             }
@@ -67,82 +88,71 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
     const [error, setError] = useState<string | null>(null);
     const [originalFileUrl, setOriginalFileUrl] = useState<string | null>(null);
     const contextMenu = useImageContextMenuHandler();
+    // Workspace root for resolving relative image paths agents emit for files
+    // they saved into the thread workspace. Null outside the chat layout
+    // (export, prompt-app) — relative refs simply fail to resolve there.
+    const workspacePath = useContext(ArtifactWorkspaceContext)?.workspacePath ?? null;
 
     useEffect(() => {
         if (!src) return;
 
-        // Check if it's our special local file format (converted from file://)
-        const fileUrl = extractLocalFileUrl(src);
-        if (fileUrl) {
-            setOriginalFileUrl(fileUrl);
+        // Unwrap our special local file format; also accept a direct file://
+        // URL (shouldn't happen with the rehype plugin, but handle anyway).
+        const localRef = extractLocalFileUrl(src) ?? (src.startsWith('file://') ? src : null);
 
-            // Check cache first
-            const cached = fileUrlCache.get(fileUrl);
-            if (cached) {
-                setImageSrc(cached);
-                return;
-            }
-
-            setIsLoading(true);
-            setError(null);
-
-            window.systemFile
-                ?.readAsDataUrl(fileUrl)
-                .then(result => {
-                    if (result.success && result.dataUrl) {
-                        fileUrlCache.set(fileUrl, result.dataUrl);
-                        setImageSrc(result.dataUrl);
-                    } else {
-                        setError(result.error || 'Failed to load image');
-                        setImageSrc(undefined);
-                    }
-                })
-                .catch(err => {
-                    console.error('Failed to load local image:', err);
-                    setError(err.message || 'Failed to load image');
-                    setImageSrc(undefined);
-                })
-                .finally(() => {
-                    setIsLoading(false);
-                });
-        } else if (src.startsWith('file://')) {
-            // Direct file:// URL (shouldn't happen with rehype plugin, but handle anyway)
-            setOriginalFileUrl(src);
-
-            const cached = fileUrlCache.get(src);
-            if (cached) {
-                setImageSrc(cached);
-                return;
-            }
-
-            setIsLoading(true);
-            setError(null);
-
-            window.systemFile
-                ?.readAsDataUrl(src)
-                .then(result => {
-                    if (result.success && result.dataUrl) {
-                        fileUrlCache.set(src, result.dataUrl);
-                        setImageSrc(result.dataUrl);
-                    } else {
-                        setError(result.error || 'Failed to load image');
-                        setImageSrc(undefined);
-                    }
-                })
-                .catch(err => {
-                    console.error('Failed to load local image:', err);
-                    setError(err.message || 'Failed to load image');
-                    setImageSrc(undefined);
-                })
-                .finally(() => {
-                    setIsLoading(false);
-                });
-        } else {
-            // For non-file:// URLs, use as-is
+        if (!localRef) {
+            // Remote URL — use as-is
             setOriginalFileUrl(null);
             setImageSrc(src);
+            return;
         }
-    }, [src]);
+
+        // Resolve the reference to something the IPC can read: file:// URLs and
+        // absolute paths pass through; relative paths resolve against the
+        // thread workspace root.
+        let fileUrl = localRef;
+        const isAbsolute = localRef.startsWith('file://') || localRef.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(localRef);
+        if (!isAbsolute) {
+            if (!workspacePath) {
+                setError(`Cannot resolve relative image path: ${localRef}`);
+                setImageSrc(undefined);
+                return;
+            }
+            fileUrl = `${workspacePath.replace(/[\\/]+$/, '')}/${localRef.replace(/^\.\//, '')}`;
+        }
+
+        setOriginalFileUrl(fileUrl);
+
+        // Check cache first
+        const cached = fileUrlCache.get(fileUrl);
+        if (cached) {
+            setImageSrc(cached);
+            return;
+        }
+
+        setIsLoading(true);
+        setError(null);
+
+        window.systemFile
+            ?.readAsDataUrl(fileUrl)
+            .then(result => {
+                if (result.success && result.dataUrl) {
+                    fileUrlCache.set(fileUrl, result.dataUrl);
+                    setImageSrc(result.dataUrl);
+                } else {
+                    setError(result.error || 'Failed to load image');
+                    setImageSrc(undefined);
+                }
+            })
+            .catch(err => {
+                console.error('Failed to load local image:', err);
+                setError(err.message || 'Failed to load image');
+                setImageSrc(undefined);
+            })
+            .finally(() => {
+                setIsLoading(false);
+            });
+    }, [src, workspacePath]);
 
     const handleContextMenu = useCallback(
         (event: React.MouseEvent<HTMLImageElement>) => {
