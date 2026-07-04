@@ -89,6 +89,9 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [originalFileUrl, setOriginalFileUrl] = useState<string | null>(null);
+    // Remote images qualify for annotate/zoom only once they measure as real
+    // pictures rather than badges or inline icons.
+    const [isLargePicture, setIsLargePicture] = useState(false);
     const contextMenu = useImageContextMenuHandler();
     // Workspace context: workspacePath resolves relative image paths agents
     // emit for files they saved into the thread workspace; threadId routes
@@ -160,6 +163,25 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
             });
     }, [src, workspacePath]);
 
+    // Measure remote images to decide if they're real pictures (annotatable) or
+    // badges/icons. A probe Image() rather than the rendered <img>'s onLoad
+    // avoids the cached-image race: when the same URL is already in cache, the
+    // rendered <img> mounts with complete===true and never fires onLoad.
+    useEffect(() => {
+        if (!imageSrc || originalFileUrl) return; // local files are always annotatable
+        let cancelled = false;
+        const probe = new Image();
+        const measure = () => {
+            if (!cancelled) setIsLargePicture(probe.naturalWidth >= 100 && probe.naturalHeight >= 100);
+        };
+        probe.onload = measure;
+        probe.src = imageSrc;
+        if (probe.complete && probe.naturalWidth) measure();
+        return () => {
+            cancelled = true;
+        };
+    }, [imageSrc, originalFileUrl]);
+
     const handleContextMenu = useCallback(
         (event: React.MouseEvent<HTMLImageElement>) => {
             if (contextMenu && imageSrc) {
@@ -178,15 +200,36 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
         async (annotate: boolean) => {
             if (!imageSrc || !window.lightboxWindow?.open) return;
             const filename = originalFileUrl ? originalFileUrl.split('/').pop() : src?.split('/').pop();
+            // The annotator loads with crossOrigin='anonymous' and exports via
+            // canvas.toDataURL(), so remote images without CORS headers would
+            // fail there. Inline the bitmap as a data URL up front; fall back
+            // to the raw URL if the fetch is CORS-blocked (CORS-enabled hosts
+            // still work through the annotator's own loading).
+            let lightboxUrl = imageSrc;
+            let mediaType = (imageSrc.match(/^data:([^;,]+)/) || [])[1] || 'image/png';
+            if (/^https?:/.test(imageSrc)) {
+                try {
+                    const blob = await (await fetch(imageSrc)).blob();
+                    mediaType = blob.type || mediaType;
+                    lightboxUrl = await new Promise<string>((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(reader.result as string);
+                        reader.onerror = () => reject(reader.error);
+                        reader.readAsDataURL(blob);
+                    });
+                } catch {
+                    // CORS-blocked — pass the original URL through
+                }
+            }
             try {
                 await window.lightboxWindow.open({
                     images: [
                         {
                             id: imageSrc,
-                            mediaType: 'image/png',
+                            mediaType,
                             filename,
                             threadId: threadId ?? undefined,
-                            url: imageSrc,
+                            url: lightboxUrl,
                         },
                     ],
                     currentIndex: 0,
@@ -228,25 +271,39 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
         return null;
     }
 
-    // Remote markdown images (badges, hotlinked pictures) stay bare and
-    // unconstrained — the size cap, click-to-zoom, and hover Annotate button
-    // are only for locally resolved files (generated or workspace images).
+    // Locally resolved files (generated or workspace images) are always
+    // annotatable and size-capped. Remote markdown images keep their natural
+    // sizing and are annotatable too once they measure as real pictures —
+    // tiny ones (badges, shields, inline icons) stay bare so the hover button
+    // can't smother them.
+    const isLocal = !!originalFileUrl;
+    const annotatable = isLocal || isLargePicture;
+
+    const imgEl = (
+        <img
+            src={imageSrc}
+            alt={alt}
+            className={cn(
+                'max-w-full h-auto rounded-md',
+                isLocal && 'max-h-96 w-auto',
+                annotatable && 'cursor-pointer hover:opacity-90 transition-opacity',
+                className
+            )}
+            onClick={annotatable ? () => void openInLightbox(false) : undefined}
+            onContextMenu={handleContextMenu}
+            {...props}
+        />
+    );
+
     // Wrapper is a <span>: markdown imgs live inside <p>, where a <div> would
     // be invalid nesting.
-    if (!originalFileUrl) {
-        return <img src={imageSrc} alt={alt} className={cn('max-w-full h-auto rounded-md', className)} onContextMenu={handleContextMenu} {...props} />;
+    if (!annotatable) {
+        return imgEl;
     }
 
     return (
         <span className="group/img relative inline-block">
-            <img
-                src={imageSrc}
-                alt={alt}
-                className={cn('max-h-96 w-auto max-w-full rounded-md cursor-pointer hover:opacity-90 transition-opacity', className)}
-                onClick={() => void openInLightbox(false)}
-                onContextMenu={handleContextMenu}
-                {...props}
-            />
+            {imgEl}
             <button
                 type="button"
                 onClick={handleAnnotate}
