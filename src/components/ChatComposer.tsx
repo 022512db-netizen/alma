@@ -77,6 +77,8 @@ export interface ChatComposerProps {
     onWorkspaceChange: (id: string | null) => void;
     enableArtifacts: boolean;
     onArtifactsChange: (enabled: boolean) => void;
+    useWorktree?: boolean | null;
+    onUseWorktreeChange?: (enabled: boolean) => void;
     isIncognito: boolean;
     onIncognitoChange: (incog: boolean) => void;
 
@@ -153,6 +155,8 @@ export function ChatComposer({
     onWorkspaceChange,
     enableArtifacts,
     onArtifactsChange,
+    useWorktree,
+    onUseWorktreeChange,
     isIncognito,
     onIncognitoChange,
 
@@ -325,6 +329,8 @@ export function ChatComposer({
                                 disabled={isStreaming || isSubmitting}
                                 enableArtifacts={enableArtifacts}
                                 onArtifactsChange={onArtifactsChange}
+                                useWorktree={useWorktree}
+                                onUseWorktreeChange={onUseWorktreeChange}
                             />
                         )}
                         {supportsTools && (

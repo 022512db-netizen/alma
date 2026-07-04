@@ -6963,8 +6963,8 @@ export class APIServer {
                     break;
                 }
                 case 'copilot': {
-                    // GitHub Copilot - dynamically fetch models from API (use provider's linked account if set)
-                    const copilotModels = await copilotService.getModels(provider.copilotAccountId ?? undefined);
+                    // GitHub Copilot - the Fetch button must always pull fresh data, bypassing the 5-min cache
+                    const copilotModels = await copilotService.fetchModels(provider.copilotAccountId ?? undefined);
                     modelsWithCapabilities = await Promise.all(
                         copilotModels.map(async model => ({
                             id: model.id,
@@ -14367,7 +14367,12 @@ ${memoryList}`;
                 `[AutoWorktree] Check: workspaceId=${thread.workspaceId}, workspace=${workspace ? `{id: ${workspace.id}, path: ${workspace.path}}` : 'null'}, isFirstMessage=${isFirstMessage}, messageCount=${existingMessages.length}`
             );
 
-            if (workspace && workspace.autoWorktree && isFirstMessage && !workspace.isWorktree) {
+            // Per-thread choice made at new-chat time wins; threads without an
+            // explicit choice follow the workspace's autoWorktree setting.
+            const threadUseWorktree = (thread.metadata as { useWorktree?: boolean } | null | undefined)?.useWorktree;
+            const shouldCreateWorktree = threadUseWorktree ?? workspace?.autoWorktree;
+
+            if (workspace && shouldCreateWorktree && isFirstMessage && !workspace.isWorktree) {
                 // Auto-create a worktree for this thread
                 try {
                     const isGitRepo = await gitService.isGitRepo(workspace.path);
@@ -14417,6 +14422,10 @@ ${memoryList}`;
                         // Update the thread to use the new worktree workspace
                         databaseService.updateThread(threadId, { workspaceId: newWorkspace.id });
                         workspacePath = worktreeResult.path;
+
+                        // Broadcast the new worktree workspace so clients that
+                        // map workspaceId -> isWorktree (sidebar badge) refresh.
+                        this.broadcastThreadSync('workspace_created', newWorkspace);
 
                         // Broadcast thread update to clients so UI reflects the new workspace
                         const updatedThread = databaseService.getThreadById(threadId);

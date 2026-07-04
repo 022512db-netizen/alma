@@ -93,8 +93,16 @@ export function Main() {
     const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
     const [selectedSkillIds, setSelectedSkillIds] = useState<SkillSelectionMode>(AUTO_SKILL_SELECTION);
     const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+    // null = follow the workspace's autoWorktree setting; true/false = explicit choice for this chat
+    const [useWorktree, setUseWorktree] = useState<boolean | null>(null);
     const [enableArtifacts, setEnableArtifacts] = useState(false);
     const [isIncognito, setIsIncognito] = useState(false);
+
+    const handleWorkspaceChange = useCallback((id: string | null) => {
+        setWorkspaceId(id);
+        // The worktree choice is per-workspace; a new workspace starts from its own default
+        setUseWorktree(null);
+    }, []);
 
     useEffect(() => {
         if (selectedModel) return;
@@ -372,6 +380,9 @@ export function Main() {
                 if (workspaceId) {
                     updatePayload.workspaceId = workspaceId;
                 }
+                if (useWorktree !== null) {
+                    updatePayload.metadata = { useWorktree };
+                }
                 const updated = await chatThreadManager.updateThread(newThread.id, updatePayload);
                 return updated ?? newThread;
             })();
@@ -532,6 +543,7 @@ export function Main() {
             settings,
             toolsCompactView,
             updateSettings,
+            useWorktree,
             workspaceId,
         ]
     );
@@ -730,9 +742,11 @@ export function Main() {
                         reasoningEffort={reasoningEffort}
                         onReasoningEffortChange={setReasoningEffort}
                         workspaceId={workspaceId}
-                        onWorkspaceChange={setWorkspaceId}
+                        onWorkspaceChange={handleWorkspaceChange}
                         enableArtifacts={enableArtifacts}
                         onArtifactsChange={setEnableArtifacts}
+                        useWorktree={useWorktree}
+                        onUseWorktreeChange={setUseWorktree}
                         isIncognito={isIncognito}
                         onIncognitoChange={setIsIncognito}
                         models={models}

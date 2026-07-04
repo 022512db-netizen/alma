@@ -3,9 +3,9 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import { CircleX, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, CheckSquare, X } from 'lucide-react';
+import { CircleX, GitBranch, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, CheckSquare, X } from 'lucide-react';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
-import { useI18n, usePendingToolApprovalsByThread, useSettings, useThreads } from '@/hooks';
+import { useI18n, usePendingToolApprovalsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useUnreadThreads } from '@/contexts/useUnreadThreads';
@@ -47,6 +47,15 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const [showExternalThreads, setShowExternalThreads] = useState(() => localStorage.getItem('alma-show-external-threads') === 'true');
     const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, mutate } =
         useThreads(showExternalThreads);
+    // Worktree workspace ids, to badge threads that run in a git worktree
+    const { workspaces: allWorkspaces } = useWorkspaces({ includeWorktrees: true });
+    const worktreeWorkspaceIds = useMemo(() => {
+        const ids = new Set<string>();
+        for (const workspace of allWorkspaces) {
+            if (workspace.isWorktree) ids.add(workspace.id);
+        }
+        return ids;
+    }, [allWorkspaces]);
     const { openManager } = usePromptAppsContext();
     const { unreadIds } = useUnreadThreads();
     const [isResizing, setIsResizing] = useState(false);
@@ -760,6 +769,9 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                     {thread.isFavorited && (
                                                                         <Star size={12} className="text-amber-500/50 fill-amber-500/50 flex-shrink-0" />
                                                                     )}
+                                                                    {!!thread.workspaceId && worktreeWorkspaceIds.has(thread.workspaceId) && (
+                                                                        <GitBranch size={12} className="text-muted-foreground/60 flex-shrink-0" />
+                                                                    )}
                                                                     <span className="truncate">
                                                                         {thread.title === 'New Chat' ? t('chat.newChat') : thread.title}
                                                                     </span>
@@ -798,6 +810,9 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                         >
                                                                             {thread.isFavorited && (
                                                                                 <Star size={12} className="text-amber-500/50 fill-amber-500/50 flex-shrink-0" />
+                                                                            )}
+                                                                            {!!thread.workspaceId && worktreeWorkspaceIds.has(thread.workspaceId) && (
+                                                                                <GitBranch size={12} className="text-muted-foreground/60 flex-shrink-0" />
                                                                             )}
                                                                             {editingThreadId === thread.id ? (
                                                                                 <input

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, memo } from 'react';
-import { FolderOpenIcon, FolderXIcon, PlusIcon, RefreshCwIcon, CheckIcon, Blocks } from 'lucide-react';
+import { FolderOpenIcon, FolderXIcon, PlusIcon, RefreshCwIcon, CheckIcon, Blocks, GitBranchIcon } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
 import { Workspace3DIcon } from '@/components/icons/PromptBarIcons';
@@ -18,6 +18,9 @@ type WorkspaceSelectorActionProps = {
     disabled?: boolean;
     enableArtifacts?: boolean;
     onArtifactsChange?: (value: boolean) => void;
+    /** Per-thread worktree choice; null/undefined follows the workspace's autoWorktree setting */
+    useWorktree?: boolean | null;
+    onUseWorktreeChange?: (value: boolean) => void;
 };
 
 export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
@@ -27,6 +30,8 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
     disabled,
     enableArtifacts = false,
     onArtifactsChange,
+    useWorktree = null,
+    onUseWorktreeChange,
 }: WorkspaceSelectorActionProps) {
     const { t } = useI18n();
     const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -178,6 +183,9 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
 
     const isActive = hasWorkspace || enableArtifacts;
 
+    // Effective worktree state: explicit per-thread choice, else the workspace default
+    const worktreeEnabled = useWorktree ?? currentWorkspace?.autoWorktree ?? false;
+
     // Show selector for threads without messages
     return (
         <HoverCard open={isOpen} onOpenChange={setIsOpen} openDelay={80} closeDelay={120}>
@@ -271,6 +279,23 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                         {t('workspace.selectDirectory')}
                     </Button>
                 </div>
+
+                {onUseWorktreeChange && hasWorkspace && !currentWorkspace?.isWorktree && !enableArtifacts && (
+                    <div className="shrink-0 border-t px-4 py-3">
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                                <GitBranchIcon className={cn('size-4', worktreeEnabled ? 'text-primary' : 'text-muted-foreground')} />
+                                <div>
+                                    <p className={cn('text-sm font-medium leading-tight', worktreeEnabled && 'text-primary')}>
+                                        {t('workspace.worktree.title')}
+                                    </p>
+                                    <p className="text-xs text-muted-foreground leading-snug">{t('workspace.worktree.description')}</p>
+                                </div>
+                            </div>
+                            <Switch checked={worktreeEnabled} onCheckedChange={onUseWorktreeChange} />
+                        </div>
+                    </div>
+                )}
 
                 {onArtifactsChange && (
                     <div className="shrink-0 border-t px-4 py-3">

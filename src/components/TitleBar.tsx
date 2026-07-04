@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Minus, X, Maximize2, Square, EyeOff, FolderOpen } from 'lucide-react';
+import { Minus, X, Maximize2, Square, EyeOff, FolderOpen, GitBranch } from 'lucide-react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
@@ -16,6 +16,7 @@ interface ChatThreadInfo {
     isIncognito?: boolean;
     workspaceName?: string | null;
     workspacePath?: string | null;
+    workspaceIsWorktree?: boolean;
 }
 
 interface TitleBarProps {
@@ -298,9 +299,17 @@ function ThreadMetaSummary({ chatThreadInfo, align, onOpenWorkspaceFolder }: Thr
                             className="flex min-w-0 items-center gap-1 text-muted-foreground/80 transition-colors hover:text-foreground"
                             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                             onClick={onOpenWorkspaceFolder}
-                            title={displayInfo.workspacePath || undefined}
+                            title={
+                                displayInfo.workspaceIsWorktree
+                                    ? `${t('workspace.worktree.badge')} · ${displayInfo.workspacePath || ''}`
+                                    : displayInfo.workspacePath || undefined
+                            }
                         >
-                            <FolderOpen size={10} className="shrink-0" />
+                            {displayInfo.workspaceIsWorktree ? (
+                                <GitBranch size={10} className="shrink-0 text-primary/80" />
+                            ) : (
+                                <FolderOpen size={10} className="shrink-0" />
+                            )}
                             <span className="max-w-[80px] truncate">{displayInfo.workspaceName}</span>
                         </motion.button>
                     </>

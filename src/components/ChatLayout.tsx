@@ -128,6 +128,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const deletionTimersRef = useRef<Record<string, number>>({});
     const [workspaceName, setWorkspaceName] = useState<string | null>(null);
     const [workspacePath, setWorkspacePath] = useState<string | null>(null);
+    const [workspaceIsWorktree, setWorkspaceIsWorktree] = useState(false);
 
     // Track subagent messages by taskId
     const [subagentMessages, setSubagentMessages] = useState<Map<string, SubagentMessage>>(new Map());
@@ -446,14 +447,17 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     // Only show name if not default workspace
                     setWorkspaceName(workspace?.name === 'Default' ? null : workspace?.name || null);
                     setWorkspacePath(workspace?.path || null);
+                    setWorkspaceIsWorktree(!!workspace?.isWorktree);
                 } catch (error) {
                     console.error('Failed to fetch workspace:', error);
                     setWorkspaceName(null);
                     setWorkspacePath(null);
+                    setWorkspaceIsWorktree(false);
                 }
             } else {
                 setWorkspaceName(null);
                 setWorkspacePath(null);
+                setWorkspaceIsWorktree(false);
             }
         };
         fetchWorkspace();
@@ -1091,6 +1095,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                       isIncognito: currentThread.isIncognito,
                       workspaceName,
                       workspacePath,
+                      workspaceIsWorktree,
                       onModelChange: handleModelChange,
                       onRefreshModels: loadModels,
                   }
@@ -1106,6 +1111,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             isLoading,
             workspaceName,
             workspacePath,
+            workspaceIsWorktree,
             handleModelChange,
             loadModels,
         ]

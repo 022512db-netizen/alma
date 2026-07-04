@@ -1323,6 +1323,16 @@ export function Chat({
         [threadId]
     );
 
+    const handleUseWorktreeChange = useCallback(
+        async (value: boolean) => {
+            if (threadId) {
+                // Server-side updateThread merges metadata, so this won't clobber other keys
+                await chatThreadManager.updateThread(threadId, { metadata: { useWorktree: value } });
+            }
+        },
+        [threadId]
+    );
+
     // Handle loading state changes and save to thread state
     const handleIsLoadingChange = useCallback(
         (loading: boolean) => {
@@ -2724,6 +2734,8 @@ export function Chat({
                     onWorkspaceChange={handleWorkspaceChange}
                     enableArtifacts={currentThread?.enableArtifacts ?? false}
                     onArtifactsChange={handleArtifactsChange}
+                    useWorktree={currentThread?.metadata?.useWorktree ?? null}
+                    onUseWorktreeChange={handleUseWorktreeChange}
                     isIncognito={currentThread?.isIncognito ?? false}
                     onIncognitoChange={handleIncognitoChange}
                     models={models}

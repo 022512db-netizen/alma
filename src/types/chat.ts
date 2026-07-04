@@ -212,6 +212,9 @@ export interface ChatThreadMetadata {
     labelIds?: string[]; // Array of label IDs assigned to this thread
     // Cron job threads (hidden from sidebar)
     isCron?: boolean;
+    // Per-thread worktree choice made at new-chat time. Overrides the
+    // workspace's autoWorktree setting; undefined means follow it.
+    useWorktree?: boolean;
 }
 
 export interface ChatThread {
