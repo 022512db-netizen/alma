@@ -35,6 +35,10 @@ const result = await esbuild.build({
             'const require = __server_createRequire(import.meta.url);',
             'var __filename = __server_fileURLToPath(import.meta.url);',
             'var __dirname = __server_dirname(__filename);',
+            // Some bundled CJS deps reference a bare top-level `module` (e.g.
+            // `module.exports = …` outside esbuild's CJS wrapper); provide a
+            // throwaway so the ESM bundle doesn't ReferenceError at startup.
+            'var module = { exports: {} };',
         ].join('\n'),
     },
 
