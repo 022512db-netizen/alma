@@ -8,7 +8,7 @@ import * as path from 'path';
 import * as https from 'https';
 import { execSync } from 'child_process';
 
-const BUN_VERSION = '1.1.42';
+const BUN_VERSION = '1.3.14';
 
 interface BunBinary {
     platform: string;
@@ -87,11 +87,17 @@ async function downloadBunBinary(binary: BunBinary): Promise<void> {
     const platformDir = path.join(VENDOR_DIR, `${binary.platform}-${binary.arch}`);
     const binaryPath = path.join(platformDir, binary.filename);
     const zipPath = path.join(platformDir, 'bun.zip');
+    const versionStampPath = path.join(platformDir, '.version');
 
-    // Check if binary already exists
+    // Skip only if the existing binary matches the pinned version
     if (fs.existsSync(binaryPath)) {
-        console.log(`✓ ${binary.filename} already exists`);
-        return;
+        const stampedVersion = fs.existsSync(versionStampPath) ? fs.readFileSync(versionStampPath, 'utf8').trim() : null;
+        if (stampedVersion === BUN_VERSION) {
+            console.log(`✓ ${binary.filename} v${BUN_VERSION} already exists`);
+            return;
+        }
+        console.log(`Replacing ${binary.platform}-${binary.arch} bun ${stampedVersion ?? '(unknown version)'} with v${BUN_VERSION}...`);
+        fs.rmSync(binaryPath, { force: true });
     }
 
     console.log(`Downloading ${binary.filename}...`);
@@ -139,7 +145,9 @@ async function downloadBunBinary(binary: BunBinary): Promise<void> {
     // Clean up zip
     fs.unlinkSync(zipPath);
 
-    console.log(`✓ ${binary.filename} downloaded and extracted`);
+    fs.writeFileSync(versionStampPath, `${BUN_VERSION}\n`);
+
+    console.log(`✓ ${binary.filename} v${BUN_VERSION} downloaded and extracted`);
 }
 
 async function main() {
