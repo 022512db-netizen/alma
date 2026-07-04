@@ -1154,7 +1154,13 @@
             "tokenPlaceholder": "粘贴你的中继令牌",
             "saveToken": "保存",
             "getToken": "从你的 Alma 账号获取令牌",
-            "tokenRequired": "该中继需要有效的账号令牌，手机才能连接。"
+            "tokenRequired": "该中继需要有效的账号令牌，手机才能连接。",
+            "account": "Alma 账号",
+            "accountHint": "共享中继对所有 Alma 用户免费——登录一次,这台电脑即自动获得授权。",
+            "signInGoogle": "使用 Google 登录",
+            "reSignIn": "重新登录",
+            "signedInAs": "已登录:{{email}}",
+            "manualToken": "手动粘贴令牌"
         },
         "data": {
             "title": "数据",

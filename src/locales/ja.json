@@ -1060,7 +1060,13 @@
             "tokenPlaceholder": "リレートークンを貼り付け",
             "saveToken": "保存",
             "getToken": "Alma アカウントからトークンを取得",
-            "tokenRequired": "このリレーは、スマートフォンが接続する前に有効なアカウントトークンが必要です。"
+            "tokenRequired": "このリレーは、スマートフォンが接続する前に有効なアカウントトークンが必要です。",
+            "account": "Alma アカウント",
+            "accountHint": "共有リレーは全 Alma ユーザーが無料で使えます。一度サインインすれば、このデスクトップは自動的に認可されます。",
+            "signInGoogle": "Google でサインイン",
+            "reSignIn": "再サインイン",
+            "signedInAs": "{{email}} としてサインイン済み",
+            "manualToken": "トークンを手動で貼り付け"
         },
         "data": {
             "title": "データ",

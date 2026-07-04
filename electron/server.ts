@@ -56,6 +56,7 @@ import { handleAnthropicApiRequest } from './anthropic-api';
 import { handleAnthropicApiViaGoogle } from './google-anthropic-proxy';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
+import { MobileRelayOAuthFlow, looksLikeRelayToken } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage } from './database-schema';
 import { textToSpeech } from './channels/tts-utils';
 import * as sherpaTts from './tts/sherpa/engine';
@@ -209,6 +210,11 @@ import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generato
 
 const AUTO_TOOL_SELECTION = '__auto__';
 const AUTO_SKILL_SELECTION = '__auto_skill__';
+
+// Official mobile relay + the community web app that signs users in and mints
+// relay tokens (see relay-server/README.md, "Community-account gate").
+const DEFAULT_MOBILE_RELAY_URL = 'https://alma-relay.yetoneful.workers.dev';
+const ALMA_COMMUNITY_URL = 'https://alma-community.pages.dev';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
@@ -2119,6 +2125,7 @@ export class APIServer {
     };
 
     private mobileRelay: MobileRelayClient | null = null;
+    private mobileRelayOAuth = new MobileRelayOAuthFlow(ALMA_COMMUNITY_URL);
 
     constructor(port: number = 23001) {
         this.port = port;
@@ -2900,6 +2907,49 @@ export class APIServer {
                 res.json(this.getMobileRelayPublicStatus());
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+        // One-click "Sign in with Google": open the community web app in the
+        // system browser; after Google sign-in it mints a relay token and
+        // navigates the browser to the loopback callback below, which stores
+        // the token and enables the relay. `state` ties the callback to a
+        // flow started from THIS app instance.
+        this.app.post('/api/mobile-relay/connect-account', (_req, res) => {
+            const { state, url } = this.mobileRelayOAuth.begin(this.port);
+            res.json({ url, state });
+        });
+        this.app.get('/api/mobile-relay/oauth-callback', async (req, res) => {
+            const respond = (ok: boolean, message: string) =>
+                res
+                    .status(ok ? 200 : 400)
+                    .type('html')
+                    .send(
+                        `<!doctype html><meta charset="utf-8"><title>Alma</title>` +
+                            `<body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#0b0b0c;color:#e6e6e6;font-family:-apple-system,system-ui,sans-serif">` +
+                            `<div style="text-align:center;max-width:28rem;padding:0 1.5rem">` +
+                            `<div style="font-size:2.5rem;margin-bottom:0.75rem">${ok ? '✅' : '⚠️'}</div>` +
+                            `<div style="font-size:1.1rem;font-weight:600;margin-bottom:0.5rem">${ok ? 'Alma connected' : 'Connection failed'}</div>` +
+                            `<div style="font-size:0.9rem;color:#9a9aa2">${message}</div></div></body>`
+                    );
+            try {
+                const state = String(req.query.state || '');
+                const token = String(req.query.token || '');
+                if (!this.mobileRelayOAuth.consume(state)) {
+                    return respond(false, 'This sign-in link is stale or was not started from Alma. Please try again from Settings → Remote Access.');
+                }
+                if (!looksLikeRelayToken(token)) {
+                    return respond(false, 'The relay token looks malformed. Please try again.');
+                }
+                await this.mutateMobileRelaySettings(current => ({
+                    enabled: true,
+                    serverUrl: current.serverUrl || DEFAULT_MOBILE_RELAY_URL,
+                    connectCode: current.connectCode || generateConnectCode(),
+                    e2eEncryption: current.e2eEncryption,
+                    registrationKey: token,
+                }));
+                respond(true, 'You can close this tab and return to Alma — the relay is now signed in and running.');
+            } catch (error) {
+                respond(false, error instanceof Error ? error.message : String(error));
             }
         });
         this.app.post('/api/mobile-relay/e2e', async (req, res) => {
@@ -25373,6 +25423,17 @@ ${result.logs}
             : e2eEncryption
               ? `alma://connect?u=${encodeURIComponent(serverUrl)}&k=${encodeURIComponent(connectCode)}&e2e=1`
               : `alma://connect?u=${encodeURIComponent(`${serverUrl}/c/${connectCode}`)}`;
+        // Best-effort display info from the relay token payload (unverified
+        // decode — the relay does the real verification).
+        let accountEmail: string | null = null;
+        if (registrationKey) {
+            try {
+                const payload = JSON.parse(Buffer.from(registrationKey.split('.')[1], 'base64url').toString());
+                if (typeof payload.email === 'string') accountEmail = payload.email;
+            } catch {
+                /* not a JWT — self-host registration key */
+            }
+        }
         return {
             enabled,
             serverUrl,
@@ -25382,6 +25443,7 @@ ${result.logs}
             connectUrl: paired && !e2eEncryption ? `${serverUrl}/c/${connectCode}` : null,
             pairingLink,
             hasToken: !!registrationKey,
+            accountEmail,
             state: status.state,
             lastError: status.lastError,
             connectedAt: status.connectedAt,

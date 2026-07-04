@@ -28,6 +28,7 @@ interface RelayStatus {
     connectUrl: string | null;
     pairingLink: string | null;
     hasToken: boolean;
+    accountEmail: string | null;
     state: 'stopped' | 'connecting' | 'connected' | 'error';
     lastError: string | null;
     connectedAt: number | null;
@@ -39,6 +40,7 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
     const [serverUrlInput, setServerUrlInput] = useState('');
     const [serverUrlTouched, setServerUrlTouched] = useState(false);
     const [tokenInput, setTokenInput] = useState('');
+    const [showManualToken, setShowManualToken] = useState(false);
     const [busy, setBusy] = useState(false);
     const [copied, setCopied] = useState(false);
     const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -128,8 +130,28 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
         await post('/api/mobile-relay/token', { relayToken: tokenInput.trim() });
         setTokenInput('');
     };
+    const handleSignIn = async () => {
+        // Ask the server to start a sign-in flow (it registers the anti-forgery
+        // state and returns the community URL carrying our loopback port),
+        // then hand off to the system browser. The relay token comes back via
+        // /api/mobile-relay/oauth-callback and the status poll picks it up.
+        if (!baseURL) return;
+        setBusy(true);
+        setError(null);
+        try {
+            const res = await fetch(`${baseURL}/api/mobile-relay/connect-account`, { method: 'POST' });
+            const data = (await res.json()) as { url?: string };
+            if (!res.ok || !data.url) throw new Error('Failed to start sign-in');
+            if (window.systemFile?.openExternal) void window.systemFile.openExternal(data.url);
+            else window.open(data.url, '_blank');
+        } catch (e) {
+            setError(e instanceof Error ? e.message : String(e));
+        } finally {
+            setBusy(false);
+        }
+    };
     const handleGetToken = () => {
-        // Open the community web app where the signed-in user mints a token.
+        // Manual path: open the community page without a loopback handoff.
         if (window.systemFile?.openExternal) void window.systemFile.openExternal(COMMUNITY_CONNECT_URL);
         else window.open(COMMUNITY_CONNECT_URL, '_blank');
     };
@@ -224,46 +246,70 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                         )}
                     </div>
 
-                    {/* Account token — required by the official shared relay */}
+                    {/* Alma account — required by the official shared relay */}
                     {usingOfficialRelay && (
-                        <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
+                        <div className="space-y-3 rounded-md border border-border bg-muted/30 p-3">
                             <div className="flex items-center gap-2">
                                 <KeyRound size={15} className={cn(status?.hasToken ? 'text-green-500' : 'text-muted-foreground')} />
-                                <Label htmlFor="relay-token" className="flex-1 text-left">
-                                    {t('settings.mobileRelay.accountToken', 'Alma account token')}
-                                </Label>
+                                <span className="flex-1 text-left text-sm font-medium">{t('settings.mobileRelay.account', 'Alma account')}</span>
                                 {status?.hasToken && (
                                     <span className="inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
-                                        <Check size={12} /> {t('settings.mobileRelay.tokenSaved', 'Saved')}
+                                        <Check size={12} />
+                                        {status.accountEmail
+                                            ? t('settings.mobileRelay.signedInAs', 'Signed in as {{email}}', { email: status.accountEmail })
+                                            : t('settings.mobileRelay.tokenSaved', 'Saved')}
                                     </span>
                                 )}
                             </div>
-                            <p className="text-left text-xs text-muted-foreground">
-                                {t(
-                                    'settings.mobileRelay.tokenHint',
-                                    'The shared relay is free for all Alma users but needs your account token. Sign in, copy the token, and paste it here.'
-                                )}
-                            </p>
+                            {!status?.hasToken && (
+                                <p className="text-left text-xs text-muted-foreground">
+                                    {t(
+                                        'settings.mobileRelay.accountHint',
+                                        'The shared relay is free for all Alma users — sign in once and this desktop is authorized automatically.'
+                                    )}
+                                </p>
+                            )}
                             <div className="flex items-center gap-2">
-                                <Input
-                                    id="relay-token"
-                                    type="password"
-                                    placeholder={status?.hasToken ? '••••••••••••••••' : t('settings.mobileRelay.tokenPlaceholder', 'Paste your relay token')}
-                                    value={tokenInput}
-                                    onChange={e => setTokenInput(e.target.value)}
-                                    disabled={busy}
-                                    spellCheck={false}
-                                    autoComplete="off"
-                                    className="flex-1 font-mono text-xs"
-                                />
-                                <Button size="sm" variant="outline" onClick={handleSaveToken} disabled={busy || !tokenInput.trim()}>
-                                    {t('settings.mobileRelay.saveToken', 'Save')}
+                                <Button onClick={handleSignIn} disabled={busy} size="sm">
+                                    {busy ? <Loader2 size={14} className="animate-spin mr-1.5" /> : <ExternalLink size={14} className="mr-1.5" />}
+                                    {status?.hasToken
+                                        ? t('settings.mobileRelay.reSignIn', 'Sign in again')
+                                        : t('settings.mobileRelay.signInGoogle', 'Sign in with Google')}
                                 </Button>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowManualToken(v => !v)}
+                                    className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                                >
+                                    {t('settings.mobileRelay.manualToken', 'Paste a token manually')}
+                                </button>
                             </div>
-                            <Button variant="link" size="sm" onClick={handleGetToken} className="h-auto px-0 text-xs">
-                                <ExternalLink size={12} className="mr-1" />
-                                {t('settings.mobileRelay.getToken', 'Get a token from your Alma account')}
-                            </Button>
+                            {showManualToken && (
+                                <div className="space-y-2">
+                                    <div className="flex items-center gap-2">
+                                        <Input
+                                            id="relay-token"
+                                            type="password"
+                                            placeholder={
+                                                status?.hasToken ? '••••••••••••••••' : t('settings.mobileRelay.tokenPlaceholder', 'Paste your relay token')
+                                            }
+                                            value={tokenInput}
+                                            onChange={e => setTokenInput(e.target.value)}
+                                            disabled={busy}
+                                            spellCheck={false}
+                                            autoComplete="off"
+                                            className="flex-1 font-mono text-xs"
+                                        />
+                                        <Button size="sm" variant="outline" onClick={handleSaveToken} disabled={busy || !tokenInput.trim()}>
+                                            {t('settings.mobileRelay.saveToken', 'Save')}
+                                        </Button>
+                                    </div>
+                                    <Button variant="link" size="sm" onClick={handleGetToken} className="h-auto px-0 text-xs">
+                                        <ExternalLink size={12} className="mr-1" />
+                                        {t('settings.mobileRelay.getToken', 'Get a token from your Alma account')}
+                                    </Button>
+                                </div>
+                            )}
                             {(needsToken || looksUnauthorized) && (
                                 <div className="rounded-md bg-yellow-500/10 border border-yellow-500/30 px-3 py-2">
                                     <p className="text-xs text-yellow-600 dark:text-yellow-400">

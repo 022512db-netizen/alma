@@ -1154,7 +1154,13 @@
             "tokenPlaceholder": "Paste your relay token",
             "saveToken": "Save",
             "getToken": "Get a token from your Alma account",
-            "tokenRequired": "This relay needs a valid account token before your phone can connect."
+            "tokenRequired": "This relay needs a valid account token before your phone can connect.",
+            "account": "Alma account",
+            "accountHint": "The shared relay is free for all Alma users — sign in once and this desktop is authorized automatically.",
+            "signInGoogle": "Sign in with Google",
+            "reSignIn": "Sign in again",
+            "signedInAs": "Signed in as {{email}}",
+            "manualToken": "Paste a token manually"
         },
         "data": {
             "title": "Data",
