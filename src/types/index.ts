@@ -242,6 +242,11 @@ export interface AppSettings {
         serverUrl: string;
         connectCode: string;
         registrationKey?: string;
+        // When true the phone↔desktop traffic is end-to-end encrypted
+        // (authenticated ECDH keyed by the connect code) so the relay only
+        // ever sees ciphertext, and the desktop registers under a one-way
+        // routing token instead of the raw code's hash.
+        e2eEncryption?: boolean;
     };
 
     // Discord settings

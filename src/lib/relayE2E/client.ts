@@ -1,0 +1,346 @@
+// Phone-side (initiator) of the relay E2E channel.
+//
+// Opens ONE relay-bridged WebSocket ("__alma_e2e__") to the desktop and
+// multiplexes every backend HTTP request and WebSocket over it, encrypted.
+// The renderer keeps calling ordinary fetch()/new WebSocket(); the iOS
+// interceptor routes those here so the relay only sees ciphertext.
+//
+// Isomorphic: pass a WebSocket implementation (Node `ws`) or rely on the
+// global one (browser). Returns real Response objects and a WebSocket-like
+// shim so the existing renderer code is unchanged.
+
+import { b64uDecode, b64uEncode, deriveRoutingToken } from './crypto';
+import { E2ESession } from './session';
+
+export type E2EClientState = 'connecting' | 'ready' | 'closed' | 'error';
+
+type WebSocketCtor = new (url: string) => WebSocketLike;
+
+interface WebSocketLike {
+    binaryType: string;
+    readyState: number;
+    onopen: ((ev: unknown) => void) | null;
+    onmessage: ((ev: { data: unknown }) => void) | null;
+    onclose: ((ev: unknown) => void) | null;
+    onerror: ((ev: unknown) => void) | null;
+    send(data: string | ArrayBufferView | ArrayBuffer): void;
+    close(code?: number, reason?: string): void;
+}
+
+const enc = new TextEncoder();
+
+async function toBytes(body: unknown): Promise<Uint8Array | null> {
+    if (body == null) return null;
+    if (typeof body === 'string') return enc.encode(body);
+    if (body instanceof Uint8Array) return body;
+    if (body instanceof ArrayBuffer) return new Uint8Array(body);
+    // Blob / URLSearchParams / FormData / streams — let Response normalize it.
+    const buf = await new Response(body as BodyInit).arrayBuffer();
+    return new Uint8Array(buf);
+}
+
+function normalizeHeaders(init?: HeadersInit): Record<string, string> {
+    const out: Record<string, string> = {};
+    if (!init) return out;
+    if (init instanceof Headers) {
+        init.forEach((v, k) => (out[k] = v));
+    } else if (Array.isArray(init)) {
+        for (const [k, v] of init) out[k.toLowerCase()] = v;
+    } else {
+        for (const [k, v] of Object.entries(init)) out[k.toLowerCase()] = String(v);
+    }
+    return out;
+}
+
+interface HttpCall {
+    resolveHead: (v: { status: number; headers: Record<string, string> }) => void;
+    rejectHead: (e: Error) => void;
+    enqueue: ((chunk: Uint8Array) => void) | null;
+    close: (() => void) | null;
+    fail: ((message: string) => void) | null;
+    headSent: boolean;
+}
+
+export class RelayE2EClient {
+    private wsBase: string;
+    private code: string;
+    private WebSocketImpl: WebSocketCtor;
+    private onStateChange?: (state: E2EClientState, error?: string) => void;
+
+    private ws: WebSocketLike | null = null;
+    private session: E2ESession | null = null;
+    private state: E2EClientState = 'closed';
+    private counter = 0;
+    private readyWaiters: Array<{ resolve: () => void; reject: (e: Error) => void }> = [];
+    private httpCalls = new Map<string, HttpCall>();
+    private bridges = new Map<string, TunneledWebSocket>();
+    private closedByUser = false;
+
+    constructor(opts: { serverUrl: string; code: string; WebSocketImpl?: WebSocketCtor; onStateChange?: (state: E2EClientState, error?: string) => void }) {
+        this.wsBase = opts.serverUrl.replace(/\/+$/, '').replace(/^http/, 'ws');
+        this.code = opts.code;
+        this.WebSocketImpl = opts.WebSocketImpl ?? (globalThis.WebSocket as unknown as WebSocketCtor);
+        this.onStateChange = opts.onStateChange;
+    }
+
+    getState(): E2EClientState {
+        return this.state;
+    }
+
+    async connect(): Promise<void> {
+        if (this.state === 'connecting' || this.state === 'ready') return this.ready();
+        this.closedByUser = false;
+        this.setState('connecting');
+        const routingToken = await deriveRoutingToken(this.code);
+        const ws = new this.WebSocketImpl(`${this.wsBase}/c/${routingToken}/__alma_e2e__`);
+        ws.binaryType = 'arraybuffer';
+        this.ws = ws;
+
+        const session = new E2ESession({
+            role: 'initiator',
+            code: this.code,
+            send: data => {
+                if (typeof data === 'string') ws.send(data);
+                else ws.send(data);
+            },
+            onReady: () => {
+                this.setState('ready');
+                for (const w of this.readyWaiters) w.resolve();
+                this.readyWaiters = [];
+            },
+            onFrame: frame => this.onInnerFrame(frame),
+            onError: message => this.fail(message),
+        });
+        this.session = session;
+
+        ws.onopen = () => {
+            void session.start();
+        };
+        ws.onmessage = ev => {
+            const data = ev.data;
+            if (typeof data === 'string') void session.onMessage(data);
+            else if (data instanceof ArrayBuffer) void session.onMessage(new Uint8Array(data));
+            else if (ArrayBuffer.isView(data)) void session.onMessage(new Uint8Array((data as ArrayBufferView).buffer));
+        };
+        ws.onclose = () => this.handleClose('Relay tunnel closed');
+        ws.onerror = () => {
+            if (this.state === 'connecting') this.fail('Failed to open relay tunnel');
+        };
+
+        return this.ready();
+    }
+
+    ready(): Promise<void> {
+        if (this.state === 'ready') return Promise.resolve();
+        if (this.state === 'error' || this.state === 'closed') return Promise.reject(new Error('E2E tunnel not connected'));
+        return new Promise((resolve, reject) => this.readyWaiters.push({ resolve, reject }));
+    }
+
+    close(): void {
+        this.closedByUser = true;
+        this.setState('closed');
+        try {
+            this.ws?.close();
+        } catch {
+            /* ignore */
+        }
+        this.ws = null;
+    }
+
+    async fetch(path: string, init?: RequestInit): Promise<Response> {
+        await this.connect();
+        const id = `h${++this.counter}`;
+        const method = (init?.method || 'GET').toUpperCase();
+        const headers = normalizeHeaders(init?.headers);
+        const body = method === 'GET' || method === 'HEAD' ? null : await toBytes(init?.body);
+
+        const head = new Promise<{ status: number; headers: Record<string, string> }>((resolve, reject) => {
+            const call: HttpCall = { resolveHead: resolve, rejectHead: reject, enqueue: null, close: null, fail: null, headSent: false };
+            this.httpCalls.set(id, call);
+        });
+
+        const stream = new ReadableStream<Uint8Array>({
+            start: controller => {
+                const call = this.httpCalls.get(id)!;
+                call.enqueue = chunk => {
+                    try {
+                        controller.enqueue(chunk);
+                    } catch {
+                        /* consumer gone */
+                    }
+                };
+                call.close = () => {
+                    try {
+                        controller.close();
+                    } catch {
+                        /* already closed */
+                    }
+                };
+                call.fail = message => {
+                    try {
+                        controller.error(new Error(message));
+                    } catch {
+                        /* already errored */
+                    }
+                };
+            },
+            cancel: () => {
+                if (this.httpCalls.delete(id)) void this.session?.sendFrame({ t: 'hcancel', id });
+            },
+        });
+
+        await this.session!.sendFrame({ t: 'hreq', id, method, path, headers, b: body ? b64uEncode(body) : undefined });
+
+        const res = await head;
+        return new Response(res.status === 204 || res.status === 304 ? null : stream, {
+            status: res.status,
+            headers: new Headers(res.headers),
+        });
+    }
+
+    openWebSocket(path: string): WebSocketLike {
+        const id = `w${++this.counter}`;
+        const bridge = new TunneledWebSocket(id, frame => this.session?.sendFrame(frame));
+        this.bridges.set(id, bridge);
+        void this.connect()
+            .then(() => this.session!.sendFrame({ t: 'wopen', id, path }))
+            .catch(e => bridge._fail(e instanceof Error ? e.message : String(e)));
+        return bridge;
+    }
+
+    private onInnerFrame(frame: Record<string, unknown>): void {
+        const id = String(frame.id ?? '');
+        switch (frame.t) {
+            case 'hres': {
+                const call = this.httpCalls.get(id);
+                if (!call) return;
+                call.headSent = true;
+                call.resolveHead({ status: Number(frame.status) || 200, headers: (frame.headers as Record<string, string>) || {} });
+                break;
+            }
+            case 'hchunk': {
+                this.httpCalls.get(id)?.enqueue?.(b64uDecode(String(frame.b || '')));
+                break;
+            }
+            case 'hend': {
+                const call = this.httpCalls.get(id);
+                if (!call) return;
+                this.httpCalls.delete(id);
+                call.close?.();
+                break;
+            }
+            case 'herr': {
+                const call = this.httpCalls.get(id);
+                if (!call) return;
+                this.httpCalls.delete(id);
+                if (!call.headSent) call.rejectHead(new Error(String(frame.message || 'Upstream error')));
+                else call.fail?.(String(frame.message || 'Upstream error'));
+                break;
+            }
+            case 'wopened':
+                this.bridges.get(id)?._open();
+                break;
+            case 'werr':
+                this.bridges.get(id)?._fail(String(frame.message || 'Desktop could not open the socket'));
+                this.bridges.delete(id);
+                break;
+            case 'wmsg': {
+                const bridge = this.bridges.get(id);
+                if (!bridge) return;
+                if (typeof frame.s === 'string') bridge._deliver(frame.s);
+                else if (typeof frame.b === 'string') bridge._deliver(b64uDecode(frame.b).buffer);
+                break;
+            }
+            case 'wclose':
+                this.bridges.get(id)?._closed(Number(frame.code) || 1000, String(frame.reason || ''));
+                this.bridges.delete(id);
+                break;
+        }
+    }
+
+    private handleClose(reason: string): void {
+        for (const call of this.httpCalls.values()) {
+            if (!call.headSent) call.rejectHead(new Error(reason));
+            else call.fail?.(reason);
+        }
+        this.httpCalls.clear();
+        for (const bridge of this.bridges.values()) bridge._closed(1006, reason);
+        this.bridges.clear();
+        if (!this.closedByUser) this.setState('closed');
+    }
+
+    private fail(message: string): void {
+        this.setState('error', message);
+        for (const w of this.readyWaiters) w.reject(new Error(message));
+        this.readyWaiters = [];
+        this.handleClose(message);
+    }
+
+    private setState(state: E2EClientState, error?: string): void {
+        this.state = state;
+        this.onStateChange?.(state, error);
+    }
+}
+
+/** A WebSocket-compatible shim backed by the encrypted tunnel. */
+class TunneledWebSocket implements WebSocketLike {
+    static readonly CONNECTING = 0;
+    static readonly OPEN = 1;
+    static readonly CLOSING = 2;
+    static readonly CLOSED = 3;
+
+    binaryType = 'blob';
+    readyState = 0;
+    onopen: ((ev: unknown) => void) | null = null;
+    onmessage: ((ev: { data: unknown }) => void) | null = null;
+    onclose: ((ev: unknown) => void) | null = null;
+    onerror: ((ev: unknown) => void) | null = null;
+
+    private sendQueue: Array<Record<string, unknown>> = [];
+
+    constructor(
+        private readonly id: string,
+        private readonly emit: (frame: Record<string, unknown>) => void
+    ) {}
+
+    send(data: string | ArrayBufferView | ArrayBuffer): void {
+        let frame: Record<string, unknown>;
+        if (typeof data === 'string') {
+            frame = { t: 'wmsg', id: this.id, s: data };
+        } else {
+            const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array((data as ArrayBufferView).buffer);
+            frame = { t: 'wmsg', id: this.id, b: b64uEncode(bytes) };
+        }
+        if (this.readyState === 1) this.emit(frame);
+        else this.sendQueue.push(frame);
+    }
+
+    close(code?: number, reason?: string): void {
+        if (this.readyState === 3) return;
+        this.readyState = 2;
+        this.emit({ t: 'wclose', id: this.id, code, reason });
+        this._closed(code || 1000, reason || '');
+    }
+
+    _open(): void {
+        this.readyState = 1;
+        this.onopen?.({});
+        for (const frame of this.sendQueue) this.emit(frame);
+        this.sendQueue = [];
+    }
+
+    _deliver(data: unknown): void {
+        this.onmessage?.({ data });
+    }
+
+    _fail(message: string): void {
+        this.onerror?.({ message });
+        this._closed(1011, message);
+    }
+
+    _closed(code: number, reason: string): void {
+        if (this.readyState === 3) return;
+        this.readyState = 3;
+        this.onclose?.({ code, reason });
+    }
+}

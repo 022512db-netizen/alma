@@ -177,6 +177,7 @@ const defaultSettings: AppSettings = {
         enabled: false,
         serverUrl: '',
         connectCode: '',
+        e2eEncryption: true,
     },
     webSearch: {
         engine: 'google',

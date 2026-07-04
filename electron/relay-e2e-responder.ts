@@ -1,0 +1,184 @@
+// Desktop-side (responder) of the relay E2E channel.
+//
+// One responder per encrypted tunnel socket. It completes the authenticated
+// handshake, then decrypts the phone's inner frames and proxies them to the
+// local Express API on 127.0.0.1:<port> — the same request/response and
+// WebSocket multiplexing the relay does in the clear, but here it happens
+// end-to-end so the relay only ever sees ciphertext.
+//
+// Transport: `send`/`onMessage` carry Uint8Array (AEAD data) or string
+// (handshake JSON). MobileRelayClient wraps these into the relay's `wmsg`
+// frames on the bridged tunnel socket.
+
+import WebSocket from 'ws';
+import { E2ESession } from '../src/lib/relayE2E/session';
+
+const CHUNK_SIZE = 256 * 1024;
+
+export class RelayE2EResponder {
+    private session: E2ESession;
+    private localPort: number;
+    private httpAborts = new Map<string, AbortController>();
+    private localSockets = new Map<string, WebSocket>();
+    private destroyed = false;
+
+    constructor(opts: { code: string; localPort: number; send: (data: Uint8Array | string) => void; onError?: (message: string) => void }) {
+        this.localPort = opts.localPort;
+        this.session = new E2ESession({
+            role: 'responder',
+            code: opts.code,
+            send: opts.send,
+            onReady: () => {},
+            onFrame: frame => this.onInnerFrame(frame),
+            onError: message => {
+                opts.onError?.(message);
+                this.destroy();
+            },
+        });
+    }
+
+    onMessage(data: Uint8Array | string): void {
+        void this.session.onMessage(data);
+    }
+
+    destroy(): void {
+        if (this.destroyed) return;
+        this.destroyed = true;
+        for (const controller of this.httpAborts.values()) controller.abort();
+        this.httpAborts.clear();
+        for (const socket of this.localSockets.values()) {
+            try {
+                socket.close();
+            } catch {
+                /* ignore */
+            }
+        }
+        this.localSockets.clear();
+    }
+
+    private send(frame: Record<string, unknown>): void {
+        if (!this.destroyed) void this.session.sendFrame(frame);
+    }
+
+    private onInnerFrame(frame: { t?: string } & Record<string, unknown>): void {
+        switch (frame.t) {
+            case 'hreq':
+                void this.proxyHttp(frame as unknown as { id: string; method: string; path: string; headers: Record<string, string>; b?: string });
+                break;
+            case 'hcancel': {
+                const controller = this.httpAborts.get(String(frame.id));
+                if (controller) {
+                    this.httpAborts.delete(String(frame.id));
+                    controller.abort();
+                }
+                break;
+            }
+            case 'wopen':
+                this.proxyWsOpen(String(frame.id), String(frame.path || '/'));
+                break;
+            case 'wmsg': {
+                const socket = this.localSockets.get(String(frame.id));
+                if (!socket || socket.readyState !== WebSocket.OPEN) return;
+                if (typeof frame.s === 'string') socket.send(frame.s);
+                else if (typeof frame.b === 'string') socket.send(Buffer.from(frame.b, 'base64'));
+                break;
+            }
+            case 'wclose': {
+                const socket = this.localSockets.get(String(frame.id));
+                if (!socket) return;
+                this.localSockets.delete(String(frame.id));
+                try {
+                    socket.close();
+                } catch {
+                    /* ignore */
+                }
+                break;
+            }
+        }
+    }
+
+    private async proxyHttp(req: { id: string; method: string; path: string; headers: Record<string, string>; b?: string }): Promise<void> {
+        const { id } = req;
+        const controller = new AbortController();
+        this.httpAborts.set(id, controller);
+        try {
+            const headers: Record<string, string> = {};
+            for (const [key, value] of Object.entries(req.headers || {})) {
+                const k = key.toLowerCase();
+                if (k === 'host' || k === 'connection' || k === 'content-length' || k === 'accept-encoding') continue;
+                if (typeof value === 'string') headers[k] = value;
+            }
+            headers['accept-encoding'] = 'identity';
+
+            const method = (req.method || 'GET').toUpperCase();
+            const body = req.b && method !== 'GET' && method !== 'HEAD' ? Buffer.from(req.b, 'base64') : undefined;
+
+            const response = await fetch(`http://127.0.0.1:${this.localPort}${req.path}`, {
+                method,
+                headers,
+                body,
+                signal: controller.signal,
+                redirect: 'manual',
+            });
+
+            const resHeaders: Record<string, string> = {};
+            response.headers.forEach((value, key) => {
+                const k = key.toLowerCase();
+                if (k === 'connection' || k === 'keep-alive' || k === 'transfer-encoding') return;
+                resHeaders[k] = value;
+            });
+            this.send({ t: 'hres', id, status: response.status, headers: resHeaders });
+
+            if (response.body) {
+                const reader = response.body.getReader();
+                for (;;) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    if (!this.httpAborts.has(id)) return;
+                    for (let offset = 0; offset < value.length; offset += CHUNK_SIZE) {
+                        this.send({ t: 'hchunk', id, b: Buffer.from(value.subarray(offset, offset + CHUNK_SIZE)).toString('base64') });
+                    }
+                }
+            }
+            this.send({ t: 'hend', id });
+        } catch (error) {
+            if (!controller.signal.aborted) {
+                this.send({ t: 'herr', id, message: error instanceof Error ? error.message : String(error) });
+            }
+        } finally {
+            this.httpAborts.delete(id);
+        }
+    }
+
+    private proxyWsOpen(id: string, path: string): void {
+        let socket: WebSocket;
+        try {
+            socket = new WebSocket(`ws://127.0.0.1:${this.localPort}${path}`);
+        } catch (error) {
+            this.send({ t: 'werr', id, message: error instanceof Error ? error.message : String(error) });
+            return;
+        }
+        this.localSockets.set(id, socket);
+
+        socket.on('open', () => this.send({ t: 'wopened', id }));
+        socket.on('message', (data, isBinary) => {
+            if (isBinary) {
+                this.send({ t: 'wmsg', id, b: Buffer.isBuffer(data) ? data.toString('base64') : Buffer.from(data as ArrayBuffer).toString('base64') });
+            } else {
+                this.send({ t: 'wmsg', id, s: data.toString() });
+            }
+        });
+        socket.on('close', (code, reason) => {
+            if (this.localSockets.has(id)) {
+                this.localSockets.delete(id);
+                this.send({ t: 'wclose', id, code, reason: reason?.toString() });
+            }
+        });
+        socket.on('error', error => {
+            if (this.localSockets.has(id) && socket.readyState === WebSocket.CONNECTING) {
+                this.localSockets.delete(id);
+                this.send({ t: 'werr', id, message: error instanceof Error ? error.message : String(error) });
+            }
+        });
+    }
+}

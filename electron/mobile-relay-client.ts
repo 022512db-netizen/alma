@@ -10,6 +10,11 @@
 
 import { createHash, randomBytes } from 'crypto';
 import WebSocket from 'ws';
+import { deriveRoutingToken } from '../src/lib/relayE2E/crypto';
+import { RelayE2EResponder } from './relay-e2e-responder';
+
+/** Path of the single bridged socket the phone uses for the E2E tunnel. */
+const E2E_TUNNEL_PATH = '/__alma_e2e__';
 
 export interface MobileRelayConfig {
     /** Relay server base URL, e.g. https://relay.example.com */
@@ -22,6 +27,12 @@ export interface MobileRelayConfig {
     localPort: number;
     /** Shown in relay logs */
     deviceName?: string;
+    /**
+     * When true, register under a code-derived routing token (not sha256 of
+     * the code) and only accept the encrypted E2E tunnel — the relay never
+     * sees the code or any plaintext. When false, behave as a plain relay.
+     */
+    e2eEncryption?: boolean;
 }
 
 export type MobileRelayState = 'stopped' | 'connecting' | 'connected' | 'error';
@@ -48,6 +59,7 @@ export class MobileRelayClient {
     private reconnectDelay = RECONNECT_MIN_MS;
     private httpAborts = new Map<string, AbortController>();
     private localSockets = new Map<string, WebSocket>();
+    private e2eResponders = new Map<string, RelayE2EResponder>();
 
     constructor(config: MobileRelayConfig) {
         this.config = config;
@@ -85,8 +97,27 @@ export class MobileRelayClient {
         if (this.stopped) return;
         this.state = 'connecting';
 
+        void this.computeTokenHash()
+            .then(tokenHash => this.openSocket(tokenHash))
+            .catch(error => this.onDisconnect(error instanceof Error ? error.message : String(error)));
+    }
+
+    /**
+     * The DO/relay routing key. In E2E mode it is derived one-way from the
+     * code (the relay can't recover the code); otherwise it stays sha256(code)
+     * for backward compatibility with plain pairings.
+     */
+    private async computeTokenHash(): Promise<string> {
+        if (this.config.e2eEncryption) {
+            const routingToken = await deriveRoutingToken(this.config.connectCode);
+            return createHash('sha256').update(routingToken).digest('hex');
+        }
+        return createHash('sha256').update(this.config.connectCode).digest('hex');
+    }
+
+    private openSocket(tokenHash: string): void {
+        if (this.stopped) return;
         const base = this.config.serverUrl.replace(/\/+$/, '').replace(/^http/, 'ws');
-        const tokenHash = createHash('sha256').update(this.config.connectCode).digest('hex');
         let ws: WebSocket;
         try {
             // ?th= lets path-routed relays (the Cloudflare Workers edition)
@@ -159,6 +190,8 @@ export class MobileRelayClient {
             }
         }
         this.localSockets.clear();
+        for (const responder of this.e2eResponders.values()) responder.destroy();
+        this.e2eResponders.clear();
     }
 
     private send(frame: Record<string, unknown>): void {
@@ -198,20 +231,43 @@ export class MobileRelayClient {
                 }
                 break;
             }
-            case 'wopen':
-                this.handleSocketOpen(String(frame.id), String(frame.path || '/'));
+            case 'wopen': {
+                const id = String(frame.id);
+                const path = String(frame.path || '/');
+                if (path === E2E_TUNNEL_PATH || path.startsWith(`${E2E_TUNNEL_PATH}?`)) {
+                    this.openE2EResponder(id);
+                } else {
+                    this.handleSocketOpen(id, path);
+                }
                 break;
+            }
             case 'wmsg': {
-                const socket = this.localSockets.get(String(frame.id));
+                const id = String(frame.id);
+                const responder = this.e2eResponders.get(id);
+                if (responder) {
+                    // Preserve the text/binary split so the responder can tell
+                    // handshake JSON (string) from AEAD frames (bytes).
+                    if (typeof frame.s === 'string') responder.onMessage(frame.s);
+                    else if (typeof frame.b === 'string') responder.onMessage(new Uint8Array(Buffer.from(frame.b, 'base64')));
+                    return;
+                }
+                const socket = this.localSockets.get(id);
                 if (!socket || socket.readyState !== WebSocket.OPEN) return;
                 if (typeof frame.s === 'string') socket.send(frame.s);
                 else if (typeof frame.b === 'string') socket.send(Buffer.from(frame.b, 'base64'));
                 break;
             }
             case 'wclose': {
-                const socket = this.localSockets.get(String(frame.id));
+                const id = String(frame.id);
+                const responder = this.e2eResponders.get(id);
+                if (responder) {
+                    this.e2eResponders.delete(id);
+                    responder.destroy();
+                    return;
+                }
+                const socket = this.localSockets.get(id);
                 if (!socket) return;
-                this.localSockets.delete(String(frame.id));
+                this.localSockets.delete(id);
                 try {
                     socket.close();
                 } catch {
@@ -220,6 +276,27 @@ export class MobileRelayClient {
                 break;
             }
         }
+    }
+
+    private openE2EResponder(id: string): void {
+        if (!this.config.e2eEncryption) {
+            // A plain pairing must never expose a decrypting endpoint.
+            this.send({ t: 'werr', id, message: 'E2E not enabled on this desktop' });
+            return;
+        }
+        const responder = new RelayE2EResponder({
+            code: this.config.connectCode,
+            localPort: this.config.localPort,
+            send: data => {
+                if (typeof data === 'string') this.send({ t: 'wmsg', id, s: data });
+                else this.send({ t: 'wmsg', id, b: Buffer.from(data).toString('base64') });
+            },
+            onError: message => console.error('[MobileRelay] E2E tunnel error:', message),
+        });
+        this.e2eResponders.set(id, responder);
+        // The tunnel "socket" is ready immediately (there's no localhost WS to
+        // wait on). Tell the relay so it flushes the phone's queued handshake.
+        this.send({ t: 'wopened', id });
     }
 
     private async handleHttpRequest(req: { id: string; method: string; path: string; headers: Record<string, string>; b?: string }): Promise<void> {

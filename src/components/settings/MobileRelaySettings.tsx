@@ -5,8 +5,10 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { cn } from '@/lib/utils';
 import { AppSettings, APIServerInfo } from '@/types';
-import { Copy, RefreshCw, Check, Loader2, Smartphone, QrCode, Server, ChevronDown, ChevronUp, Power } from 'lucide-react';
+import { Copy, RefreshCw, Check, Loader2, Smartphone, QrCode, Server, ChevronDown, ChevronUp, Power, ShieldCheck } from 'lucide-react';
 import { useI18n } from '@/hooks';
 
 interface MobileRelaySettingsProps {
@@ -17,7 +19,9 @@ interface MobileRelaySettingsProps {
 interface RelayStatus {
     enabled: boolean;
     serverUrl: string;
+    e2eEncryption: boolean;
     connectUrl: string | null;
+    pairingLink: string | null;
     state: 'stopped' | 'connecting' | 'connected' | 'error';
     lastError: string | null;
     connectedAt: number | null;
@@ -63,19 +67,18 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
         }
     }, [status?.serverUrl, serverUrlTouched]);
 
-    // Render the pairing QR whenever the connect URL changes. The QR encodes a
-    // deep link so scanning with the system camera opens the Alma mobile app
-    // directly; the plain URL below it covers manual entry.
+    // Render the pairing QR from the server-provided deep link. Scanning it
+    // with the system camera opens Alma and connects. In E2E mode the link
+    // carries the connect code out-of-band (never in a URL the relay sees).
     useEffect(() => {
-        if (!status?.connectUrl || !status.enabled) {
+        if (!status?.pairingLink || !status.enabled) {
             setQrDataUrl(null);
             return;
         }
-        const deepLink = `alma://connect?u=${encodeURIComponent(status.connectUrl)}`;
-        QRCode.toDataURL(deepLink, { width: 480, margin: 2, errorCorrectionLevel: 'M' })
+        QRCode.toDataURL(status.pairingLink, { width: 480, margin: 2, errorCorrectionLevel: 'M' })
             .then(setQrDataUrl)
             .catch(() => setQrDataUrl(null));
-    }, [status?.connectUrl, status?.enabled]);
+    }, [status?.pairingLink, status?.enabled]);
 
     const post = async (path: string, body?: unknown) => {
         if (!baseURL) return;
@@ -102,15 +105,19 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
 
     const handleEnable = () => post('/api/mobile-relay/enable', { serverUrl: serverUrlInput.trim() });
     const handleDisable = () => post('/api/mobile-relay/disable');
+    const handleToggleE2E = (enabled: boolean) => post('/api/mobile-relay/e2e', { enabled });
     const handleRegenerate = () => {
         if (!confirm(t('settings.mobileRelay.regenerateConfirm', 'Regenerate the connect code? Paired phones will lose access until they re-pair.'))) return;
         void post('/api/mobile-relay/regenerate');
     };
 
+    // In E2E mode the connect code only lives in the deep link; copy that.
+    // In plaintext mode the https URL is directly usable, so copy it.
+    const copyTarget = status?.connectUrl || status?.pairingLink || null;
     const handleCopyUrl = async () => {
-        if (!status?.connectUrl) return;
+        if (!copyTarget) return;
         try {
-            await navigator.clipboard.writeText(status.connectUrl);
+            await navigator.clipboard.writeText(copyTarget);
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
         } catch {
@@ -207,21 +214,42 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                             <p className="text-xs text-red-600 dark:text-red-400 break-all">{error}</p>
                         </div>
                     )}
+
+                    <div className="flex items-start justify-between gap-4 border-t border-border pt-4">
+                        <div className="flex items-start gap-3">
+                            <ShieldCheck size={18} className={cn('mt-0.5 shrink-0', status?.e2eEncryption ? 'text-green-500' : 'text-muted-foreground')} />
+                            <div>
+                                <div className="text-sm font-medium">{t('settings.mobileRelay.e2eTitle', 'End-to-end encryption')}</div>
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    {t(
+                                        'settings.mobileRelay.e2eDescription',
+                                        'Encrypt all traffic between your phone and this Mac so the relay server only ever sees ciphertext. Changing this re-pairs your phone.'
+                                    )}
+                                </p>
+                            </div>
+                        </div>
+                        <Switch checked={status?.e2eEncryption ?? true} onCheckedChange={handleToggleE2E} disabled={busy} />
+                    </div>
                 </div>
             </Card>
 
             {/* Pairing */}
-            {status?.enabled && status.connectUrl && (
+            {status?.enabled && status.pairingLink && (
                 <Card className="p-5">
                     <div className="flex items-center gap-3 mb-1">
                         <QrCode size={20} className="text-muted-foreground" />
                         <h3 className="text-lg font-medium">{t('settings.mobileRelay.pairTitle', 'Pair your phone')}</h3>
                     </div>
                     <p className="text-sm text-muted-foreground mb-4">
-                        {t(
-                            'settings.mobileRelay.pairDescription',
-                            'Scan with your phone camera to open Alma and connect, or paste the URL into Alma → Settings → Connection.'
-                        )}
+                        {status.e2eEncryption
+                            ? t(
+                                  'settings.mobileRelay.pairDescriptionE2E',
+                                  'Scan with your phone camera to open Alma and connect over an encrypted channel. The QR carries the secret key — show it only to your own phone.'
+                              )
+                            : t(
+                                  'settings.mobileRelay.pairDescription',
+                                  'Scan with your phone camera to open Alma and connect, or paste the URL into Alma → Settings → Connection.'
+                              )}
                     </p>
                     <div className="space-y-4">
                         {qrDataUrl && (
@@ -232,7 +260,9 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                             </div>
                         )}
                         <div className="flex items-center gap-3">
-                            <code className="flex-1 text-left rounded-md bg-muted px-3 py-2 text-xs font-mono break-all select-all">{status.connectUrl}</code>
+                            <code className="flex-1 text-left rounded-md bg-muted px-3 py-2 text-xs font-mono break-all select-all">
+                                {status.connectUrl ?? status.pairingLink}
+                            </code>
                             <Button variant="outline" size="sm" onClick={handleCopyUrl}>
                                 {copied ? <Check size={14} className="mr-1.5" /> : <Copy size={14} className="mr-1.5" />}
                                 {copied ? t('common.copied', 'Copied') : t('common.copy', 'Copy')}
@@ -251,7 +281,7 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                         <p className="text-xs text-muted-foreground">
                             {t(
                                 'settings.mobileRelay.secretHint',
-                                'This URL grants full access to this Alma — share it only with your own devices. Regenerate it to revoke access.'
+                                'This grants full access to this Alma — share it only with your own devices. Regenerate it to revoke access.'
                             )}
                         </p>
                     </div>

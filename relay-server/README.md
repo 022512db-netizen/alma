@@ -76,13 +76,36 @@ relay.example.com {
 | `HOST`                   | `0.0.0.0` | Bind address                                                    |
 | `RELAY_REGISTRATION_KEY` | _(none)_  | If set, desktops must present this key to register (multi-user) |
 
+## End-to-end encryption
+
+With E2E on (default for new pairings, toggle in **Settings → Remote Access**),
+the relay is a blind pipe — it only ever forwards ciphertext:
+
+- Phone and desktop run an **authenticated ECDH handshake** over one bridged
+  socket and derive an AES-256-GCM session. The connect code is mixed into the
+  key derivation, so an active man-in-the-middle (including the relay operator)
+  who doesn't know the code cannot establish a session — the key-confirmation
+  step fails and both sides abort.
+- **Forward secrecy**: ephemeral keys per session; a later code leak doesn't
+  decrypt past captured traffic.
+- The relay routes by `sha256(routingToken)` where `routingToken` is a one-way
+  derivation of the code — so the relay never even sees the code, let alone the
+  keys. The code travels only inside the pairing QR/deep link, desktop→phone.
+
+The relay code (both editions) is unchanged by this: E2E rides entirely inside
+the existing bridged-WebSocket forwarding, which is what makes "the relay can't
+read it" verifiable. See `scripts/relay-e2e-crypto.mjs` — it asserts no
+plaintext marker ever appears in the bytes sent to the relay.
+
 ## Security model
 
 - The connect code is a 256-bit random secret generated on the desktop. Anyone
   who has it has full access to that desktop's Alma backend — treat it like a
   password. Regenerate it from the desktop Settings at any time to revoke.
-- The relay routes by `sha256(code)`; codes are never persisted or logged.
-- Always deploy behind TLS. The relay itself speaks plain HTTP/WS.
+- The relay routes by `sha256(routingToken)` (E2E) or `sha256(code)`
+  (plaintext); codes/tokens are never persisted or logged.
+- Always deploy behind TLS. The relay itself speaks plain HTTP/WS. (With E2E the
+  payload is encrypted regardless, but TLS still protects routing metadata.)
 - One relay can serve many desktops; each desktop has its own code.
 
 ## Endpoints

@@ -1,0 +1,182 @@
+// Shared handshake + AEAD framing for the relay E2E channel. Both the phone
+// (initiator) and the desktop (responder) drive the same state machine; only
+// the roles differ. Transport-agnostic: the caller supplies `send` and pumps
+// incoming WebSocket messages through `onMessage`.
+//
+// Handshake messages are JSON text frames; once the session is established all
+// traffic is binary AEAD frames. That split lets `onMessage` tell them apart
+// by type without any in-band signalling.
+
+import {
+    AeadStream,
+    b64uDecode,
+    b64uEncode,
+    deriveSessionKeys,
+    generateEphemeralKeyPair,
+    randomNonce16,
+    timingSafeEqual,
+    type EphemeralKeyPair,
+    type SessionKeys,
+} from './crypto';
+
+export type E2ERole = 'initiator' | 'responder';
+
+export interface E2ESessionOptions {
+    role: E2ERole;
+    code: string;
+    send: (data: Uint8Array | string) => void;
+    onReady: () => void;
+    onFrame: (frame: Record<string, unknown>) => void;
+    onError: (message: string) => void;
+}
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+export class E2ESession {
+    private role: E2ERole;
+    private code: string;
+    private send: (data: Uint8Array | string) => void;
+    private onReady: () => void;
+    private onFrame: (frame: Record<string, unknown>) => void;
+    private onError: (message: string) => void;
+
+    private eph: EphemeralKeyPair | null = null;
+    private myNonce = randomNonce16();
+    private keys: SessionKeys | null = null;
+    private sendStream: AeadStream | null = null;
+    private recvStream: AeadStream | null = null;
+    private state: 'init' | 'await-hi' | 'await-ok' | 'ready' | 'failed' = 'init';
+    private outbox: Record<string, unknown>[] = [];
+
+    constructor(opts: E2ESessionOptions) {
+        this.role = opts.role;
+        this.code = opts.code;
+        this.send = opts.send;
+        this.onReady = opts.onReady;
+        this.onFrame = opts.onFrame;
+        this.onError = opts.onError;
+    }
+
+    /** Initiator only: kick off the handshake once the socket is open. */
+    async start(): Promise<void> {
+        if (this.role !== 'initiator') return;
+        this.eph = await generateEphemeralKeyPair();
+        this.state = 'await-hi';
+        this.send(JSON.stringify({ t: 'hi', epk: b64uEncode(this.eph.publicKeyRaw), n: b64uEncode(this.myNonce) }));
+    }
+
+    isReady(): boolean {
+        return this.state === 'ready';
+    }
+
+    /** Queue (pre-handshake) or send (post-handshake) an inner protocol frame. */
+    async sendFrame(frame: Record<string, unknown>): Promise<void> {
+        if (this.state === 'failed') return;
+        if (this.state !== 'ready' || !this.sendStream) {
+            this.outbox.push(frame);
+            return;
+        }
+        const sealed = await this.sendStream.seal(enc.encode(JSON.stringify(frame)));
+        this.send(sealed);
+    }
+
+    async onMessage(data: Uint8Array | string): Promise<void> {
+        if (this.state === 'failed') return;
+        try {
+            if (typeof data === 'string') {
+                await this.onHandshake(JSON.parse(data));
+            } else {
+                if (!this.recvStream) return; // stray data before ready
+                const plaintext = await this.recvStream.open(data);
+                this.onFrame(JSON.parse(dec.decode(plaintext)));
+            }
+        } catch (error) {
+            this.fail(error instanceof Error ? error.message : String(error));
+        }
+    }
+
+    private async onHandshake(msg: Record<string, unknown>): Promise<void> {
+        if (this.role === 'responder' && msg.t === 'hi' && this.state === 'init') {
+            const peerPub = b64uDecode(String(msg.epk));
+            const peerNonce = b64uDecode(String(msg.n));
+            this.eph = await generateEphemeralKeyPair();
+            this.keys = await deriveSessionKeys({
+                privateKey: this.eph.privateKey,
+                peerPublicKeyRaw: peerPub,
+                code: this.code,
+                initiatorPublicKeyRaw: peerPub,
+                responderPublicKeyRaw: this.eph.publicKeyRaw,
+                initiatorNonce: peerNonce,
+                responderNonce: this.myNonce,
+            });
+            this.state = 'await-ok';
+            this.send(
+                JSON.stringify({
+                    t: 'hi',
+                    epk: b64uEncode(this.eph.publicKeyRaw),
+                    n: b64uEncode(this.myNonce),
+                    cr: b64uEncode(this.keys.confirmResponder),
+                })
+            );
+            return;
+        }
+
+        if (this.role === 'initiator' && msg.t === 'hi' && this.state === 'await-hi') {
+            const peerPub = b64uDecode(String(msg.epk));
+            const peerNonce = b64uDecode(String(msg.n));
+            this.keys = await deriveSessionKeys({
+                privateKey: this.eph!.privateKey,
+                peerPublicKeyRaw: peerPub,
+                code: this.code,
+                initiatorPublicKeyRaw: this.eph!.publicKeyRaw,
+                responderPublicKeyRaw: peerPub,
+                initiatorNonce: this.myNonce,
+                responderNonce: peerNonce,
+            });
+            // Verify the responder proved possession of the same keys — i.e.
+            // it knew the code. A MITM relay cannot produce this.
+            if (!timingSafeEqual(b64uDecode(String(msg.cr)), this.keys.confirmResponder)) {
+                this.fail('Handshake authentication failed (wrong code or man-in-the-middle)');
+                this.send(JSON.stringify({ t: 'err', message: 'auth-failed' }));
+                return;
+            }
+            this.send(JSON.stringify({ t: 'ok', ci: b64uEncode(this.keys.confirmInitiator) }));
+            // initiator: sends with c2s, receives with s2c
+            this.sendStream = new AeadStream(this.keys.c2s);
+            this.recvStream = new AeadStream(this.keys.s2c);
+            await this.markReady();
+            return;
+        }
+
+        if (this.role === 'responder' && msg.t === 'ok' && this.state === 'await-ok') {
+            if (!timingSafeEqual(b64uDecode(String(msg.ci)), this.keys!.confirmInitiator)) {
+                this.fail('Handshake authentication failed (wrong code or man-in-the-middle)');
+                return;
+            }
+            // responder: sends with s2c, receives with c2s
+            this.sendStream = new AeadStream(this.keys!.s2c);
+            this.recvStream = new AeadStream(this.keys!.c2s);
+            await this.markReady();
+            return;
+        }
+
+        if (msg.t === 'err') {
+            this.fail(`Peer rejected handshake: ${String(msg.message || 'unknown')}`);
+        }
+    }
+
+    private async markReady(): Promise<void> {
+        this.state = 'ready';
+        this.onReady();
+        const queued = this.outbox;
+        this.outbox = [];
+        for (const frame of queued) await this.sendFrame(frame);
+    }
+
+    private fail(message: string): void {
+        if (this.state === 'failed') return;
+        this.state = 'failed';
+        this.onError(message);
+    }
+}

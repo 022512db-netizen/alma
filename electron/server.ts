@@ -2879,11 +2879,25 @@ export class APIServer {
                 if (!/^https?:\/\//.test(serverUrl)) {
                     return res.status(400).json({ error: 'Relay server URL must start with http:// or https://' });
                 }
+                const e2eEncryption = typeof req.body?.e2eEncryption === 'boolean' ? req.body.e2eEncryption : undefined;
                 await this.mutateMobileRelaySettings(current => ({
                     enabled: true,
                     serverUrl,
                     connectCode: current.connectCode || generateConnectCode(),
+                    e2eEncryption: e2eEncryption ?? current.e2eEncryption,
                 }));
+                res.json(this.getMobileRelayPublicStatus());
+            } catch (error) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+        this.app.post('/api/mobile-relay/e2e', async (req, res) => {
+            try {
+                if (typeof req.body?.enabled !== 'boolean') {
+                    return res.status(400).json({ error: 'enabled must be a boolean' });
+                }
+                const e2eEncryption = req.body.enabled;
+                await this.mutateMobileRelaySettings(current => ({ ...current, e2eEncryption }));
                 res.json(this.getMobileRelayPublicStatus());
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
@@ -25294,7 +25308,7 @@ ${result.logs}
     // self-hosted reverse tunnel (relay-server/)
     // ------------------------------------------------------------------
 
-    private readMobileRelaySettings(): { enabled: boolean; serverUrl: string; connectCode: string; registrationKey?: string } {
+    private readMobileRelaySettings(): { enabled: boolean; serverUrl: string; connectCode: string; registrationKey?: string; e2eEncryption: boolean } {
         try {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow?.settingsData ? JSON.parse(settingsRow.settingsData) : {};
@@ -25304,18 +25318,21 @@ ${result.logs}
                 serverUrl: typeof relay.serverUrl === 'string' ? relay.serverUrl.replace(/\/+$/, '') : '',
                 connectCode: typeof relay.connectCode === 'string' ? relay.connectCode : '',
                 registrationKey: typeof relay.registrationKey === 'string' && relay.registrationKey.length > 0 ? relay.registrationKey : undefined,
+                // Default on: new pairings are encrypted unless explicitly disabled.
+                e2eEncryption: relay.e2eEncryption !== false,
             };
         } catch {
-            return { enabled: false, serverUrl: '', connectCode: '' };
+            return { enabled: false, serverUrl: '', connectCode: '', e2eEncryption: true };
         }
     }
 
     private async mutateMobileRelaySettings(
-        mutate: (current: { enabled: boolean; serverUrl: string; connectCode: string; registrationKey?: string }) => {
+        mutate: (current: { enabled: boolean; serverUrl: string; connectCode: string; registrationKey?: string; e2eEncryption: boolean }) => {
             enabled: boolean;
             serverUrl: string;
             connectCode: string;
             registrationKey?: string;
+            e2eEncryption?: boolean;
         }
     ): Promise<void> {
         const releaseLock = await this.acquireSettingsLock();
@@ -25333,12 +25350,26 @@ ${result.logs}
     }
 
     private getMobileRelayPublicStatus() {
-        const { enabled, serverUrl, connectCode } = this.readMobileRelaySettings();
+        const { enabled, serverUrl, connectCode, e2eEncryption } = this.readMobileRelaySettings();
         const status = this.mobileRelay?.getStatus() ?? { state: 'stopped' as const, lastError: null, connectedAt: null };
+        const paired = enabled && !!serverUrl && !!connectCode;
+        // The QR / copy target. In E2E mode the connect code must NOT appear in
+        // any URL that reaches the relay, so it rides out-of-band in the deep
+        // link's `k` param and the phone derives the routing token locally.
+        // In plaintext mode the code sits in the path as before.
+        const pairingLink = !paired
+            ? null
+            : e2eEncryption
+              ? `alma://connect?u=${encodeURIComponent(serverUrl)}&k=${encodeURIComponent(connectCode)}&e2e=1`
+              : `alma://connect?u=${encodeURIComponent(`${serverUrl}/c/${connectCode}`)}`;
         return {
             enabled,
             serverUrl,
-            connectUrl: enabled && serverUrl && connectCode ? `${serverUrl}/c/${connectCode}` : null,
+            e2eEncryption,
+            // Plaintext connect URL for manual paste — only meaningful (and safe)
+            // when E2E is off. Null in E2E mode; use the pairing link instead.
+            connectUrl: paired && !e2eEncryption ? `${serverUrl}/c/${connectCode}` : null,
+            pairingLink,
             state: status.state,
             lastError: status.lastError,
             connectedAt: status.connectedAt,
@@ -25351,7 +25382,7 @@ ${result.logs}
         try {
             const cfg = this.readMobileRelaySettings();
             const shouldRun = cfg.enabled && cfg.serverUrl.length > 0 && cfg.connectCode.length > 0;
-            const key = shouldRun ? JSON.stringify([cfg.serverUrl, cfg.connectCode, cfg.registrationKey ?? '']) : null;
+            const key = shouldRun ? JSON.stringify([cfg.serverUrl, cfg.connectCode, cfg.registrationKey ?? '', cfg.e2eEncryption]) : null;
             if (key === this.mobileRelayAppliedConfig) return;
 
             if (this.mobileRelay) {
@@ -25367,6 +25398,7 @@ ${result.logs}
                 registrationKey: cfg.registrationKey,
                 localPort: this.port,
                 deviceName: os.hostname(),
+                e2eEncryption: cfg.e2eEncryption,
             });
             this.mobileRelay.start();
             console.log('[MobileRelay] Client started for', cfg.serverUrl);
