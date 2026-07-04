@@ -124,7 +124,16 @@ for (let i = 0; i < 50; i++) {
 const { MobileRelayClient } = await import(path.join(ROOT, 'electron', 'mobile-relay-client.ts'));
 const { RelayE2EClient } = await import(path.join(ROOT, 'src', 'lib', 'relayE2E', 'client.ts'));
 
-const agent = new MobileRelayClient({ serverUrl: RELAY_ORIGIN, connectCode: CODE, localPort: BACKEND_PORT, deviceName: 'e2e-crypto-desktop', e2eEncryption: true });
+// A gated relay needs a relay token; pass it via RELAY_TOKEN env.
+const RELAY_TOKEN = process.env.RELAY_TOKEN || undefined;
+const agent = new MobileRelayClient({
+    serverUrl: RELAY_ORIGIN,
+    connectCode: CODE,
+    localPort: BACKEND_PORT,
+    deviceName: 'e2e-crypto-desktop',
+    e2eEncryption: true,
+    registrationKey: RELAY_TOKEN,
+});
 agent.start();
 for (let i = 0; i < 60 && agent.getStatus().state !== 'connected'; i++) await sleep(100);
 check('agent registers under routing token', agent.getStatus().state === 'connected', JSON.stringify(agent.getStatus()));

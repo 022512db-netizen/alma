@@ -8,8 +8,13 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { AppSettings, APIServerInfo } from '@/types';
-import { Copy, RefreshCw, Check, Loader2, Smartphone, QrCode, Server, ChevronDown, ChevronUp, Power, ShieldCheck } from 'lucide-react';
+import { Copy, RefreshCw, Check, Loader2, Smartphone, QrCode, Server, ChevronDown, ChevronUp, Power, ShieldCheck, KeyRound, ExternalLink } from 'lucide-react';
 import { useI18n } from '@/hooks';
+
+// The official shared relay + the community web app that mints access tokens
+// for it. Self-hosters can point at their own relay (which needs no token).
+const DEFAULT_RELAY_URL = 'https://alma-relay.yetoneful.workers.dev';
+const COMMUNITY_CONNECT_URL = 'https://alma-community.pages.dev/connect-desktop';
 
 interface MobileRelaySettingsProps {
     settings: AppSettings;
@@ -22,6 +27,7 @@ interface RelayStatus {
     e2eEncryption: boolean;
     connectUrl: string | null;
     pairingLink: string | null;
+    hasToken: boolean;
     state: 'stopped' | 'connecting' | 'connected' | 'error';
     lastError: string | null;
     connectedAt: number | null;
@@ -32,6 +38,7 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
     const [baseURL, setBaseURL] = useState<string | null>(null);
     const [serverUrlInput, setServerUrlInput] = useState('');
     const [serverUrlTouched, setServerUrlTouched] = useState(false);
+    const [tokenInput, setTokenInput] = useState('');
     const [busy, setBusy] = useState(false);
     const [copied, setCopied] = useState(false);
     const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -60,12 +67,19 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
         dedupingInterval: 1000,
     });
 
-    // Seed the input from persisted settings once
+    // Seed the input from persisted settings once, defaulting to the official
+    // relay so users don't need to know the URL.
     useEffect(() => {
-        if (!serverUrlTouched && status?.serverUrl) {
-            setServerUrlInput(status.serverUrl);
+        if (!serverUrlTouched && status) {
+            setServerUrlInput(status.serverUrl || DEFAULT_RELAY_URL);
         }
-    }, [status?.serverUrl, serverUrlTouched]);
+    }, [status, serverUrlTouched]);
+
+    // The official relay requires a community account token; self-hosted relays
+    // (any other URL) don't.
+    const usingOfficialRelay = (serverUrlInput.trim() || DEFAULT_RELAY_URL).startsWith(DEFAULT_RELAY_URL);
+    const needsToken = usingOfficialRelay && !status?.hasToken;
+    const looksUnauthorized = status?.state === 'error' && /token|sign in|account/i.test(status.lastError || '');
 
     // Render the pairing QR from the server-provided deep link. Scanning it
     // with the system camera opens Alma and connects. In E2E mode the link
@@ -103,9 +117,22 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
         }
     };
 
-    const handleEnable = () => post('/api/mobile-relay/enable', { serverUrl: serverUrlInput.trim() });
+    const handleEnable = () =>
+        post('/api/mobile-relay/enable', {
+            serverUrl: serverUrlInput.trim() || DEFAULT_RELAY_URL,
+            ...(tokenInput.trim() ? { relayToken: tokenInput.trim() } : {}),
+        });
     const handleDisable = () => post('/api/mobile-relay/disable');
     const handleToggleE2E = (enabled: boolean) => post('/api/mobile-relay/e2e', { enabled });
+    const handleSaveToken = async () => {
+        await post('/api/mobile-relay/token', { relayToken: tokenInput.trim() });
+        setTokenInput('');
+    };
+    const handleGetToken = () => {
+        // Open the community web app where the signed-in user mints a token.
+        if (window.systemFile?.openExternal) void window.systemFile.openExternal(COMMUNITY_CONNECT_URL);
+        else window.open(COMMUNITY_CONNECT_URL, '_blank');
+    };
     const handleRegenerate = () => {
         if (!confirm(t('settings.mobileRelay.regenerateConfirm', 'Regenerate the connect code? Paired phones will lose access until they re-pair.'))) return;
         void post('/api/mobile-relay/regenerate');
@@ -196,6 +223,56 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                             </div>
                         )}
                     </div>
+
+                    {/* Account token — required by the official shared relay */}
+                    {usingOfficialRelay && (
+                        <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
+                            <div className="flex items-center gap-2">
+                                <KeyRound size={15} className={cn(status?.hasToken ? 'text-green-500' : 'text-muted-foreground')} />
+                                <Label htmlFor="relay-token" className="flex-1 text-left">
+                                    {t('settings.mobileRelay.accountToken', 'Alma account token')}
+                                </Label>
+                                {status?.hasToken && (
+                                    <span className="inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
+                                        <Check size={12} /> {t('settings.mobileRelay.tokenSaved', 'Saved')}
+                                    </span>
+                                )}
+                            </div>
+                            <p className="text-left text-xs text-muted-foreground">
+                                {t(
+                                    'settings.mobileRelay.tokenHint',
+                                    'The shared relay is free for all Alma users but needs your account token. Sign in, copy the token, and paste it here.'
+                                )}
+                            </p>
+                            <div className="flex items-center gap-2">
+                                <Input
+                                    id="relay-token"
+                                    type="password"
+                                    placeholder={status?.hasToken ? '••••••••••••••••' : t('settings.mobileRelay.tokenPlaceholder', 'Paste your relay token')}
+                                    value={tokenInput}
+                                    onChange={e => setTokenInput(e.target.value)}
+                                    disabled={busy}
+                                    spellCheck={false}
+                                    autoComplete="off"
+                                    className="flex-1 font-mono text-xs"
+                                />
+                                <Button size="sm" variant="outline" onClick={handleSaveToken} disabled={busy || !tokenInput.trim()}>
+                                    {t('settings.mobileRelay.saveToken', 'Save')}
+                                </Button>
+                            </div>
+                            <Button variant="link" size="sm" onClick={handleGetToken} className="h-auto px-0 text-xs">
+                                <ExternalLink size={12} className="mr-1" />
+                                {t('settings.mobileRelay.getToken', 'Get a token from your Alma account')}
+                            </Button>
+                            {(needsToken || looksUnauthorized) && (
+                                <div className="rounded-md bg-yellow-500/10 border border-yellow-500/30 px-3 py-2">
+                                    <p className="text-xs text-yellow-600 dark:text-yellow-400">
+                                        {t('settings.mobileRelay.tokenRequired', 'This relay needs a valid account token before your phone can connect.')}
+                                    </p>
+                                </div>
+                            )}
+                        </div>
+                    )}
 
                     <div className="flex items-center justify-between">
                         <span className="text-sm text-muted-foreground">{t('settings.mobileRelay.status', 'Status')}</span>

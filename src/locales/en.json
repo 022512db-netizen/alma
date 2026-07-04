@@ -1147,7 +1147,14 @@
             "selfHostTls": "Always front it with HTTPS (Caddy/nginx/Cloudflare). The connect code travels inside the URL path.",
             "e2eTitle": "End-to-end encryption",
             "e2eDescription": "Encrypt all traffic between your phone and this Mac so the relay server only ever sees ciphertext. Changing this re-pairs your phone.",
-            "pairDescriptionE2E": "Scan with your phone camera to open Alma and connect over an encrypted channel. The QR carries the secret key — show it only to your own phone."
+            "pairDescriptionE2E": "Scan with your phone camera to open Alma and connect over an encrypted channel. The QR carries the secret key — show it only to your own phone.",
+            "accountToken": "Alma account token",
+            "tokenSaved": "Saved",
+            "tokenHint": "The shared relay is free for all Alma users but needs your account token. Sign in, copy the token, and paste it here.",
+            "tokenPlaceholder": "Paste your relay token",
+            "saveToken": "Save",
+            "getToken": "Get a token from your Alma account",
+            "tokenRequired": "This relay needs a valid account token before your phone can connect."
         },
         "data": {
             "title": "Data",

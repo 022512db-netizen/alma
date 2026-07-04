@@ -2880,12 +2880,23 @@ export class APIServer {
                     return res.status(400).json({ error: 'Relay server URL must start with http:// or https://' });
                 }
                 const e2eEncryption = typeof req.body?.e2eEncryption === 'boolean' ? req.body.e2eEncryption : undefined;
+                const relayToken = typeof req.body?.relayToken === 'string' ? req.body.relayToken.trim() : undefined;
                 await this.mutateMobileRelaySettings(current => ({
                     enabled: true,
                     serverUrl,
                     connectCode: current.connectCode || generateConnectCode(),
                     e2eEncryption: e2eEncryption ?? current.e2eEncryption,
+                    registrationKey: relayToken !== undefined ? relayToken || undefined : current.registrationKey,
                 }));
+                res.json(this.getMobileRelayPublicStatus());
+            } catch (error) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+        this.app.post('/api/mobile-relay/token', async (req, res) => {
+            try {
+                const relayToken = typeof req.body?.relayToken === 'string' ? req.body.relayToken.trim() : '';
+                await this.mutateMobileRelaySettings(current => ({ ...current, registrationKey: relayToken || undefined }));
                 res.json(this.getMobileRelayPublicStatus());
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
@@ -25350,7 +25361,7 @@ ${result.logs}
     }
 
     private getMobileRelayPublicStatus() {
-        const { enabled, serverUrl, connectCode, e2eEncryption } = this.readMobileRelaySettings();
+        const { enabled, serverUrl, connectCode, e2eEncryption, registrationKey } = this.readMobileRelaySettings();
         const status = this.mobileRelay?.getStatus() ?? { state: 'stopped' as const, lastError: null, connectedAt: null };
         const paired = enabled && !!serverUrl && !!connectCode;
         // The QR / copy target. In E2E mode the connect code must NOT appear in
@@ -25370,6 +25381,7 @@ ${result.logs}
             // when E2E is off. Null in E2E mode; use the pairing link instead.
             connectUrl: paired && !e2eEncryption ? `${serverUrl}/c/${connectCode}` : null,
             pairingLink,
+            hasToken: !!registrationKey,
             state: status.state,
             lastError: status.lastError,
             connectedAt: status.connectedAt,

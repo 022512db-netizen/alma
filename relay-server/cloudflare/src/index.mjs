@@ -27,6 +27,35 @@ async function sha256hex(text) {
     return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Verify a relay access token (HS256 JWT minted by the community API with
+// RELAY_TOKEN_SECRET). Returns its claims if valid + unexpired + correct
+// audience, else null. Constant-time signature compare.
+const RELAY_AUDIENCE = 'alma-relay';
+async function verifyRelayToken(token, secret) {
+    try {
+        const parts = token.split('.');
+        if (parts.length !== 3) return null;
+        const enc = new TextEncoder();
+        const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+        const b64uToBytes = s => {
+            const p = s.replace(/-/g, '+').replace(/_/g, '/');
+            const bin = atob(p + '='.repeat((4 - (p.length % 4)) % 4));
+            const out = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+            return out;
+        };
+        const ok = await crypto.subtle.verify('HMAC', key, b64uToBytes(parts[2]), enc.encode(`${parts[0]}.${parts[1]}`));
+        if (!ok) return null;
+        const claims = JSON.parse(new TextDecoder().decode(b64uToBytes(parts[1])));
+        if (claims.aud !== RELAY_AUDIENCE) return null;
+        if (typeof claims.exp === 'number' && claims.exp < Math.floor(Date.now() / 1000)) return null;
+        if (!claims.sub) return null;
+        return claims;
+    } catch {
+        return null;
+    }
+}
+
 function b64encode(bytes) {
     let binary = '';
     const chunk = 0x8000;
@@ -283,11 +312,27 @@ export class TunnelDO extends DurableObject {
         }
 
         if (frame.t === 'register') {
-            const expectedKey = this.env.RELAY_REGISTRATION_KEY || '';
-            if (expectedKey && frame.key !== expectedKey) {
-                ws.send(JSON.stringify({ t: 'error', message: 'Invalid registration key' }));
-                ws.close(4003, 'Invalid registration key');
-                return;
+            // Community-account gate: when RELAY_TOKEN_SECRET is set, the
+            // register `key` must be a valid relay token minted by the
+            // community API for a (non-banned) account. Falls back to a shared
+            // RELAY_REGISTRATION_KEY when only that is configured, or open when
+            // neither is set (self-hosted / personal).
+            let account = null;
+            if (this.env.RELAY_TOKEN_SECRET) {
+                const claims = await verifyRelayToken(frame.key || '', this.env.RELAY_TOKEN_SECRET);
+                if (!claims) {
+                    ws.send(JSON.stringify({ t: 'error', message: 'Sign in with your Alma account to use this relay' }));
+                    ws.close(4401, 'Relay token required');
+                    return;
+                }
+                account = claims.sub;
+            } else {
+                const expectedKey = this.env.RELAY_REGISTRATION_KEY || '';
+                if (expectedKey && frame.key !== expectedKey) {
+                    ws.send(JSON.stringify({ t: 'error', message: 'Invalid registration key' }));
+                    ws.close(4003, 'Invalid registration key');
+                    return;
+                }
             }
             // The DO is named by the token hash, so a mismatched register frame
             // means the agent dialed the wrong device id.
@@ -305,8 +350,9 @@ export class TunnelDO extends DurableObject {
                     }
                 }
             }
-            ws.serializeAttachment({ role: 'agent', registered: true });
+            ws.serializeAttachment({ role: 'agent', registered: true, account });
             ws.send(JSON.stringify({ t: 'registered' }));
+            if (account) console.log(`[relay] agent registered for account ${account}`);
             return;
         }
 

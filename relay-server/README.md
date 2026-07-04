@@ -74,7 +74,21 @@ relay.example.com {
 | ------------------------ | --------- | -------------------------------------------------------------- |
 | `PORT`                   | `8787`    | Listen port                                                     |
 | `HOST`                   | `0.0.0.0` | Bind address                                                    |
-| `RELAY_REGISTRATION_KEY` | _(none)_  | If set, desktops must present this key to register (multi-user) |
+| `RELAY_REGISTRATION_KEY` | _(none)_  | If set, desktops must present this shared key to register       |
+| `RELAY_TOKEN_SECRET`     | _(none)_  | If set (Cloudflare edition), desktops must present a per-user relay token signed by the community API with this same secret. Gates the public relay by Alma account and enables per-user metering. Takes precedence over `RELAY_REGISTRATION_KEY`. Set via `wrangler secret put RELAY_TOKEN_SECRET` on both the relay and `community-api`. |
+
+### Community-account gate (public relay)
+
+To run the relay as a shared service for all Alma users, set the same
+`RELAY_TOKEN_SECRET` on both this relay and the `community-api` worker. A
+signed-in user mints a relay token at `/connect-desktop`
+(POST `/relay/token`), pastes it into desktop Alma (**Settings → Remote
+Access → Alma account token**), and the desktop presents it when registering.
+The relay verifies the token (HS256, audience `alma-relay`, unexpired) before
+allowing the tunnel — so only community accounts can use the public relay, and
+each tunnel carries a user id for metering/revocation. Self-hosters who leave
+`RELAY_TOKEN_SECRET` unset keep an open (or `RELAY_REGISTRATION_KEY`-gated)
+relay.
 
 ## End-to-end encryption
 

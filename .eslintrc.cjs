@@ -7,7 +7,10 @@ module.exports = {
     'plugin:react-hooks/recommended',
     'plugin:prettier/recommended',
   ],
-  ignorePatterns: ['dist', '.eslintrc.cjs', 'website'],
+  // community-api / community-web are independent sub-projects with their own
+  // tsconfig + lint setup (like `website`); the root type-aware lint can't
+  // process them. relay-server is plain Node/Worker JS, linted separately.
+  ignorePatterns: ['dist', '.eslintrc.cjs', 'website', 'community-api', 'community-web', 'relay-server'],
   parser: '@typescript-eslint/parser',
   plugins: ['react-refresh'],
   rules: {
