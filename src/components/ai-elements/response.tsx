@@ -174,10 +174,8 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
     // Annotate & Edit: same lightbox flow as attachment images
     // (MemoizedImageFilePart). threadId routes the annotated edit request back
     // to this thread.
-    const handleAnnotate = useCallback(
-        async (event: React.MouseEvent<HTMLButtonElement>) => {
-            event.preventDefault();
-            event.stopPropagation();
+    const openInLightbox = useCallback(
+        async (annotate: boolean) => {
             if (!imageSrc || !window.lightboxWindow?.open) return;
             const filename = originalFileUrl ? originalFileUrl.split('/').pop() : src?.split('/').pop();
             try {
@@ -192,13 +190,22 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
                         },
                     ],
                     currentIndex: 0,
-                    annotate: true,
+                    annotate,
                 });
             } catch (err) {
-                console.error('Failed to open image in annotate lightbox:', err);
+                console.error('Failed to open image in lightbox:', err);
             }
         },
         [imageSrc, originalFileUrl, src, threadId]
+    );
+
+    const handleAnnotate = useCallback(
+        (event: React.MouseEvent<HTMLButtonElement>) => {
+            event.preventDefault();
+            event.stopPropagation();
+            void openInLightbox(true);
+        },
+        [openInLightbox]
     );
 
     if (isLoading) {
@@ -221,19 +228,25 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
         return null;
     }
 
-    const img = <img src={imageSrc} alt={alt} className={cn('max-w-full h-auto rounded-md', className)} onContextMenu={handleContextMenu} {...props} />;
-
-    // Remote markdown images (badges, hotlinked pictures) stay bare — the
-    // hover Annotate button is only for locally resolved files (generated or
-    // workspace images). Wrapper is a <span>: markdown imgs live inside <p>,
-    // where a <div> would be invalid nesting.
+    // Remote markdown images (badges, hotlinked pictures) stay bare and
+    // unconstrained — the size cap, click-to-zoom, and hover Annotate button
+    // are only for locally resolved files (generated or workspace images).
+    // Wrapper is a <span>: markdown imgs live inside <p>, where a <div> would
+    // be invalid nesting.
     if (!originalFileUrl) {
-        return img;
+        return <img src={imageSrc} alt={alt} className={cn('max-w-full h-auto rounded-md', className)} onContextMenu={handleContextMenu} {...props} />;
     }
 
     return (
         <span className="group/img relative inline-block">
-            {img}
+            <img
+                src={imageSrc}
+                alt={alt}
+                className={cn('max-h-96 w-auto max-w-full rounded-md cursor-pointer hover:opacity-90 transition-opacity', className)}
+                onClick={() => void openInLightbox(false)}
+                onContextMenu={handleContextMenu}
+                {...props}
+            />
             <button
                 type="button"
                 onClick={handleAnnotate}
