@@ -14,7 +14,14 @@ relay matches the hashed code and tunnels HTTP, SSE streams, and WebSockets
 over the desktop's connection. The relay stores nothing on disk and only ever
 sees code **hashes** in memory.
 
-## Run
+Two interchangeable editions speak the same wire protocol — pick one:
+
+| Edition | Where it runs | Best for |
+| ------- | ------------- | -------- |
+| `index.mjs` (Node) | Any box you own | VPS / homelab, full control |
+| `cloudflare/` (Workers + Durable Objects) | Cloudflare's edge | Zero servers, free tier, TLS included |
+
+## Run — Node edition
 
 ```bash
 # bare node (>= 18)
@@ -26,6 +33,32 @@ docker build -t alma-relay . && docker run -p 8787:8787 alma-relay
 
 Put it behind any TLS-terminating proxy (Caddy, nginx, Cloudflare) and use the
 `https://` URL in Alma's **Settings → Remote Access**.
+
+## Run — Cloudflare edition
+
+One Durable Object per desktop (named by the sha256 of the connect code) holds
+the agent WebSocket via the Hibernation API, so an idle pairing consumes
+almost nothing. Works on the **Workers Free plan** (SQLite-backed DO); TLS and
+a `*.workers.dev` URL come for free.
+
+```bash
+cd relay-server/cloudflare
+npx wrangler deploy                 # prints https://alma-relay.<your-subdomain>.workers.dev
+# optional: gate agent registration
+npx wrangler secret put RELAY_REGISTRATION_KEY
+```
+
+Then put the `https://alma-relay.<subdomain>.workers.dev` URL into
+**Settings → Remote Access**. Local development / testing:
+
+```bash
+npx wrangler dev --port 18790 --local
+pnpm tsx ../../scripts/relay-e2e.mjs http://127.0.0.1:18790
+```
+
+Caveat: Durable Object WebSocket messages are capped at 32 MiB, so the
+Cloudflare edition rejects request bodies over 24 MB (the Node edition allows
+128 MB).
 
 ### Caddy example
 

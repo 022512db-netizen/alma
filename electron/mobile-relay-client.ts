@@ -86,9 +86,13 @@ export class MobileRelayClient {
         this.state = 'connecting';
 
         const base = this.config.serverUrl.replace(/\/+$/, '').replace(/^http/, 'ws');
+        const tokenHash = createHash('sha256').update(this.config.connectCode).digest('hex');
         let ws: WebSocket;
         try {
-            ws = new WebSocket(`${base}/agent`, { maxPayload: 256 * 1024 * 1024 });
+            // ?th= lets path-routed relays (the Cloudflare Workers edition)
+            // pick the right tunnel before the register frame arrives. The
+            // Node edition ignores it.
+            ws = new WebSocket(`${base}/agent?th=${tokenHash}`, { maxPayload: 256 * 1024 * 1024 });
         } catch (error) {
             this.onDisconnect(error instanceof Error ? error.message : String(error));
             return;
@@ -98,7 +102,7 @@ export class MobileRelayClient {
         ws.on('open', () => {
             this.send({
                 t: 'register',
-                tokenHash: createHash('sha256').update(this.config.connectCode).digest('hex'),
+                tokenHash,
                 name: this.config.deviceName || 'Alma Desktop',
                 key: this.config.registrationKey || undefined,
             });

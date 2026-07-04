@@ -8,6 +8,8 @@
 // echo round-trips text+binary, and bad connect codes are rejected.
 //
 // Run: pnpm tsx scripts/relay-e2e.mjs
+//      pnpm tsx scripts/relay-e2e.mjs http://127.0.0.1:18790   # external relay
+//        (e.g. `wrangler dev` in relay-server/cloudflare, or a deployed URL)
 
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -18,10 +20,13 @@ import path from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const EXTERNAL_RELAY = process.argv[2] ? process.argv[2].replace(/\/+$/, '') : null;
 const RELAY_PORT = 18787;
 const BACKEND_PORT = 23177;
 const CODE = randomBytes(32).toString('base64url');
-const RELAY_BASE = `http://127.0.0.1:${RELAY_PORT}/c/${CODE}`;
+const RELAY_ORIGIN = EXTERNAL_RELAY || `http://127.0.0.1:${RELAY_PORT}`;
+const RELAY_WS_ORIGIN = RELAY_ORIGIN.replace(/^http/, 'ws');
+const RELAY_BASE = `${RELAY_ORIGIN}/c/${CODE}`;
 
 let failures = 0;
 const check = (name, ok, detail = '') => {
@@ -84,18 +89,21 @@ await new Promise(r => backend.listen(BACKEND_PORT, '127.0.0.1', r));
 console.log(`[e2e] fake backend on :${BACKEND_PORT}`);
 
 // ---------------------------------------------------------------------------
-// 2. Relay server (child process)
+// 2. Relay server (child process, unless testing an external relay)
 // ---------------------------------------------------------------------------
-const relay = spawn(process.execPath, [path.join(ROOT, 'relay-server', 'index.mjs')], {
-    env: { ...process.env, PORT: String(RELAY_PORT), HOST: '127.0.0.1' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-});
-relay.stdout.on('data', d => process.stdout.write(`[relay] ${d}`));
-relay.stderr.on('data', d => process.stderr.write(`[relay!] ${d}`));
+let relay = null;
+if (!EXTERNAL_RELAY) {
+    relay = spawn(process.execPath, [path.join(ROOT, 'relay-server', 'index.mjs')], {
+        env: { ...process.env, PORT: String(RELAY_PORT), HOST: '127.0.0.1' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    relay.stdout.on('data', d => process.stdout.write(`[relay] ${d}`));
+    relay.stderr.on('data', d => process.stderr.write(`[relay!] ${d}`));
+}
 
 for (let i = 0; i < 50; i++) {
     try {
-        const res = await fetch(`http://127.0.0.1:${RELAY_PORT}/healthz`);
+        const res = await fetch(`${RELAY_ORIGIN}/healthz`);
         if (res.ok) break;
     } catch {}
     await sleep(100);
@@ -106,7 +114,7 @@ for (let i = 0; i < 50; i++) {
 // ---------------------------------------------------------------------------
 const { MobileRelayClient } = await import(path.join(ROOT, 'electron', 'mobile-relay-client.ts'));
 const agent = new MobileRelayClient({
-    serverUrl: `http://127.0.0.1:${RELAY_PORT}`,
+    serverUrl: RELAY_ORIGIN,
     connectCode: CODE,
     localPort: BACKEND_PORT,
     deviceName: 'e2e-desktop',
@@ -158,7 +166,7 @@ console.log('[e2e] running assertions…');
     }
     const endAt = Date.now();
     const gotAll = text.includes('event-1') && text.includes('event-3');
-    const streamed = firstChunkAt - t0 < 600 && endAt - firstChunkAt > 300;
+    const streamed = firstChunkAt - t0 < (EXTERNAL_RELAY ? 2000 : 600) && endAt - firstChunkAt > 300;
     check('SSE arrives incrementally (not buffered)', gotAll && streamed, `first=${firstChunkAt - t0}ms total=${endAt - t0}ms`);
 }
 
@@ -172,7 +180,7 @@ console.log('[e2e] running assertions…');
 
 // WebSocket echo: text + binary
 {
-    const ws = new WebSocket(`ws://127.0.0.1:${RELAY_PORT}/c/${CODE}/ws/echo`);
+    const ws = new WebSocket(`${RELAY_WS_ORIGIN}/c/${CODE}/ws/echo`);
     const received = [];
     const done = new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('ws timeout')), 5000);
@@ -207,20 +215,20 @@ console.log('[e2e] running assertions…');
     const res = await fetch(`${RELAY_BASE}/api/sse`, { signal: controller.signal });
     await res.body.getReader().read(); // first chunk
     controller.abort();
-    await sleep(800);
+    await sleep(EXTERNAL_RELAY ? 2500 : 800);
     check('client abort propagates to backend', sseClientClosed);
 }
 
 // Wrong connect code is rejected
 {
-    const res = await fetch(`http://127.0.0.1:${RELAY_PORT}/c/${'x'.repeat(43)}/api/health`);
+    const res = await fetch(`${RELAY_ORIGIN}/c/${'x'.repeat(43)}/api/health`);
     check('wrong connect code rejected', res.status === 502, `status=${res.status}`);
 }
 
 // Agent replacement: a second agent with the same code takes over
 {
     const agent2 = new MobileRelayClient({
-        serverUrl: `http://127.0.0.1:${RELAY_PORT}`,
+        serverUrl: RELAY_ORIGIN,
         connectCode: CODE,
         localPort: BACKEND_PORT,
         deviceName: 'e2e-desktop-2',
@@ -236,7 +244,7 @@ console.log('[e2e] running assertions…');
 // 5. Teardown
 // ---------------------------------------------------------------------------
 agent.stop();
-relay.kill();
+relay?.kill();
 backend.close();
 for (const client of backendWss.clients) client.terminate();
 

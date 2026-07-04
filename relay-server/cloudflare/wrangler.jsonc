@@ -1,0 +1,11 @@
+{
+    "$schema": "https://unpkg.com/wrangler/config-schema.json",
+    "name": "alma-relay",
+    "main": "src/index.mjs",
+    "compatibility_date": "2026-06-01",
+    "durable_objects": {
+        "bindings": [{ "name": "TUNNEL", "class_name": "TunnelDO" }]
+    },
+    "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TunnelDO"] }],
+    "observability": { "enabled": true }
+}

@@ -1,0 +1,428 @@
+// Alma Mobile Relay — Cloudflare Workers + Durable Objects edition.
+//
+// Same reverse-tunnel wire protocol as relay-server/index.mjs (the Node
+// edition); see that file for the frame reference. One Durable Object per
+// desktop, named by sha256(connectCode):
+//
+//   desktop agent ──WSS /agent?th=<sha256>──▶ TunnelDO ◀── /c/<code>/* ── phone
+//
+// Both the agent socket and bridged client sockets are server-accepted via
+// the WebSocket Hibernation API, so an idle pairing costs ~nothing: the
+// runtime auto-answers the agent's keepalive pings without waking the DO.
+//
+// Free-plan friendly: SQLite-backed DO class, no storage writes on the hot
+// path. Optional agent-registration gate via the RELAY_REGISTRATION_KEY
+// secret (wrangler secret put RELAY_REGISTRATION_KEY).
+
+import { DurableObject } from 'cloudflare:workers';
+
+const HEAD_TIMEOUT_MS = 120_000;
+const MAX_BODY = 24 * 1024 * 1024; // keep hreq frames well under the 32 MiB WS message cap
+
+const json = (status, obj) =>
+    new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+
+async function sha256hex(text) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function b64encode(bytes) {
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+}
+
+function b64decode(text) {
+    const binary = atob(text);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+}
+
+export default {
+    async fetch(request, env) {
+        const url = new URL(request.url);
+
+        if (url.pathname === '/healthz') {
+            return json(200, { ok: true, edition: 'cloudflare' });
+        }
+
+        if (url.pathname === '/agent') {
+            if ((request.headers.get('upgrade') || '').toLowerCase() !== 'websocket') {
+                return json(426, { error: 'WebSocket upgrade required' });
+            }
+            const th = url.searchParams.get('th') || request.headers.get('x-alma-token-hash') || '';
+            if (!/^[a-f0-9]{64}$/.test(th)) {
+                return json(400, { error: 'Missing or invalid token hash (th)' });
+            }
+            const stub = env.TUNNEL.getByName(th);
+            const fwd = new Request('https://tunnel/agent', request);
+            fwd.headers.set('x-alma-tunnel-role', 'agent');
+            return stub.fetch(fwd);
+        }
+
+        const m = /^\/c\/([A-Za-z0-9_-]{16,128})(\/.*)?$/.exec(url.pathname);
+        if (!m) return json(404, { error: 'Not found' });
+
+        const stub = env.TUNNEL.getByName(await sha256hex(m[1]));
+        const fwd = new Request(`https://tunnel${m[2] || '/'}${url.search}`, request);
+        fwd.headers.set('x-alma-tunnel-role', 'client');
+        return stub.fetch(fwd);
+    },
+};
+
+export class TunnelDO extends DurableObject {
+    constructor(ctx, env) {
+        super(ctx, env);
+        // In-memory only: every entry belongs to a live request/socket, and
+        // the DO cannot hibernate while one is active.
+        this.pending = new Map(); // id -> {enqueue, close, fail, headResolve, timer, headersSent}
+        this.preOpenQueues = new Map(); // client ws id -> frames queued until agent sends wopened
+        this.counter = 0;
+    }
+
+    nextId(prefix) {
+        return `${prefix}${++this.counter}-${Math.floor(Math.random() * 1e6)}`;
+    }
+
+    agentSocket() {
+        const sockets = this.ctx.getWebSockets('agent');
+        for (const ws of sockets) {
+            if (ws.deserializeAttachment()?.registered) return ws;
+        }
+        return null;
+    }
+
+    sendToAgent(frame) {
+        const agent = this.agentSocket();
+        if (!agent) return false;
+        try {
+            agent.send(JSON.stringify(frame));
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    async fetch(request) {
+        const role = request.headers.get('x-alma-tunnel-role');
+        if (role === 'agent') return this.acceptAgent();
+        if (role === 'client') {
+            if ((request.headers.get('upgrade') || '').toLowerCase() === 'websocket') {
+                return this.acceptClientSocket(request);
+            }
+            return this.tunnelHttp(request);
+        }
+        return json(400, { error: 'Bad tunnel request' });
+    }
+
+    acceptAgent() {
+        const pair = new WebSocketPair();
+        const [client, server] = Object.values(pair);
+        this.ctx.acceptWebSocket(server, ['agent']);
+        server.serializeAttachment({ role: 'agent', registered: false });
+        return new Response(null, { status: 101, webSocket: client });
+    }
+
+    acceptClientSocket(request) {
+        const agent = this.agentSocket();
+        if (!agent) return json(502, { error: 'Desktop is offline or the connect code is invalid' });
+
+        const url = new URL(request.url);
+        const id = this.nextId('w');
+        const pair = new WebSocketPair();
+        const [client, server] = Object.values(pair);
+        this.ctx.acceptWebSocket(server, ['client', `c:${id}`]);
+        server.serializeAttachment({ role: 'client', id });
+        this.preOpenQueues.set(id, []);
+        this.sendToAgent({ t: 'wopen', id, path: url.pathname + url.search });
+        return new Response(null, { status: 101, webSocket: client });
+    }
+
+    async tunnelHttp(request) {
+        const agent = this.agentSocket();
+        if (!agent) return json(502, { error: 'Desktop is offline or the connect code is invalid' });
+
+        const url = new URL(request.url);
+        const id = this.nextId('h');
+
+        let body;
+        try {
+            const buf = await request.arrayBuffer();
+            if (buf.byteLength > MAX_BODY) return json(413, { error: 'Request body too large' });
+            body = buf.byteLength > 0 ? new Uint8Array(buf) : null;
+        } catch {
+            return json(400, { error: 'Failed to read request body' });
+        }
+
+        const headers = {};
+        for (const [key, value] of request.headers) {
+            const k = key.toLowerCase();
+            if (k === 'host' || k === 'connection' || k === 'content-length' || k === 'accept-encoding' || k.startsWith('x-alma-tunnel') || k.startsWith('cf-'))
+                continue;
+            headers[k] = value;
+        }
+
+        const entry = {
+            enqueue: null,
+            close: null,
+            fail: null,
+            headResolve: null,
+            headersSent: false,
+            timer: null,
+        };
+        this.pending.set(id, entry);
+
+        const head = new Promise(resolve => {
+            entry.headResolve = resolve;
+            entry.timer = setTimeout(() => {
+                if (this.pending.get(id) === entry && !entry.headersSent) {
+                    this.pending.delete(id);
+                    this.sendToAgent({ t: 'hcancel', id });
+                    resolve({ status: 504, headers: { 'content-type': 'application/json' }, error: true });
+                }
+            }, HEAD_TIMEOUT_MS);
+        });
+
+        const self = this;
+        const stream = new ReadableStream({
+            start(controller) {
+                entry.enqueue = chunk => {
+                    try {
+                        controller.enqueue(chunk);
+                    } catch {
+                        /* client gone */
+                    }
+                };
+                entry.close = () => {
+                    try {
+                        controller.close();
+                    } catch {
+                        /* already closed */
+                    }
+                };
+                entry.fail = message => {
+                    try {
+                        controller.error(new Error(message));
+                    } catch {
+                        /* already closed */
+                    }
+                };
+            },
+            cancel() {
+                if (self.pending.get(id) === entry) {
+                    self.pending.delete(id);
+                    clearTimeout(entry.timer);
+                    self.sendToAgent({ t: 'hcancel', id });
+                }
+            },
+        });
+
+        const sent = this.sendToAgent({
+            t: 'hreq',
+            id,
+            method: request.method,
+            path: url.pathname + url.search,
+            headers,
+            b: body ? b64encode(body) : undefined,
+        });
+        if (!sent) {
+            this.pending.delete(id);
+            clearTimeout(entry.timer);
+            return json(502, { error: 'Desktop disconnected from relay' });
+        }
+
+        const res = await head;
+        if (res.error) {
+            this.pending.delete(id);
+            return json(504, { error: 'Desktop did not respond in time' });
+        }
+        entry.headersSent = true;
+
+        const resHeaders = new Headers();
+        for (const [key, value] of Object.entries(res.headers || {})) {
+            const k = key.toLowerCase();
+            if (k === 'connection' || k === 'keep-alive' || k === 'transfer-encoding' || k === 'content-length') continue;
+            resHeaders.append(key, value);
+        }
+
+        if (res.status === 204 || res.status === 304) {
+            this.pending.delete(id);
+            clearTimeout(entry.timer);
+            return new Response(null, { status: res.status, headers: resHeaders });
+        }
+        return new Response(stream, { status: res.status, headers: resHeaders });
+    }
+
+    async webSocketMessage(ws, message) {
+        const attachment = ws.deserializeAttachment() || {};
+
+        if (attachment.role === 'client') {
+            // Phone -> desktop traffic on a bridged socket.
+            const frame =
+                typeof message === 'string'
+                    ? { t: 'wmsg', id: attachment.id, s: message }
+                    : { t: 'wmsg', id: attachment.id, b: b64encode(new Uint8Array(message)) };
+            const queue = this.preOpenQueues.get(attachment.id);
+            if (queue) queue.push(frame);
+            else this.sendToAgent(frame);
+            return;
+        }
+
+        if (attachment.role !== 'agent') return;
+
+        let frame;
+        try {
+            frame = JSON.parse(typeof message === 'string' ? message : new TextDecoder().decode(message));
+        } catch {
+            return;
+        }
+
+        if (frame.t === 'register') {
+            const expectedKey = this.env.RELAY_REGISTRATION_KEY || '';
+            if (expectedKey && frame.key !== expectedKey) {
+                ws.send(JSON.stringify({ t: 'error', message: 'Invalid registration key' }));
+                ws.close(4003, 'Invalid registration key');
+                return;
+            }
+            // The DO is named by the token hash, so a mismatched register frame
+            // means the agent dialed the wrong device id.
+            if (frame.tokenHash !== this.ctx.id.name) {
+                ws.send(JSON.stringify({ t: 'error', message: 'Token hash mismatch' }));
+                ws.close(4002, 'Token hash mismatch');
+                return;
+            }
+            for (const other of this.ctx.getWebSockets('agent')) {
+                if (other !== ws) {
+                    try {
+                        other.close(4000, 'Replaced by a newer connection');
+                    } catch {
+                        /* ignore */
+                    }
+                }
+            }
+            ws.serializeAttachment({ role: 'agent', registered: true });
+            ws.send(JSON.stringify({ t: 'registered' }));
+            return;
+        }
+
+        if (!attachment.registered) return;
+
+        switch (frame.t) {
+            case 'hres': {
+                const entry = this.pending.get(frame.id);
+                if (!entry) {
+                    this.sendToAgent({ t: 'hcancel', id: frame.id });
+                    return;
+                }
+                clearTimeout(entry.timer);
+                entry.headResolve?.({ status: frame.status || 200, headers: frame.headers || {} });
+                break;
+            }
+            case 'hchunk': {
+                const entry = this.pending.get(frame.id);
+                if (!entry) return;
+                entry.enqueue?.(b64decode(frame.b || ''));
+                break;
+            }
+            case 'hend': {
+                const entry = this.pending.get(frame.id);
+                if (!entry) return;
+                this.pending.delete(frame.id);
+                entry.close?.();
+                break;
+            }
+            case 'herr': {
+                const entry = this.pending.get(frame.id);
+                if (!entry) return;
+                this.pending.delete(frame.id);
+                clearTimeout(entry.timer);
+                if (!entry.headersSent) {
+                    entry.headResolve?.({ status: 502, headers: { 'content-type': 'application/json' }, error: true });
+                } else {
+                    entry.fail?.(String(frame.message || 'Upstream error'));
+                }
+                break;
+            }
+            case 'wopened': {
+                const queue = this.preOpenQueues.get(String(frame.id));
+                this.preOpenQueues.delete(String(frame.id));
+                for (const queued of queue || []) this.sendToAgent(queued);
+                break;
+            }
+            case 'werr': {
+                this.preOpenQueues.delete(String(frame.id));
+                this.closeClientSocket(String(frame.id), 1011, 'Desktop could not open the socket');
+                break;
+            }
+            case 'wmsg': {
+                const client = this.clientSocket(String(frame.id));
+                if (!client) return;
+                try {
+                    if (typeof frame.s === 'string') client.send(frame.s);
+                    else if (typeof frame.b === 'string') client.send(b64decode(frame.b));
+                } catch {
+                    /* client gone */
+                }
+                break;
+            }
+            case 'wclose': {
+                this.preOpenQueues.delete(String(frame.id));
+                this.closeClientSocket(String(frame.id), sanitizeCloseCode(frame.code), String(frame.reason || ''));
+                break;
+            }
+        }
+    }
+
+    clientSocket(id) {
+        return this.ctx.getWebSockets(`c:${id}`)[0] || null;
+    }
+
+    closeClientSocket(id, code, reason) {
+        const client = this.clientSocket(id);
+        if (!client) return;
+        try {
+            client.close(code, reason);
+        } catch {
+            /* ignore */
+        }
+    }
+
+    async webSocketClose(ws) {
+        const attachment = ws.deserializeAttachment() || {};
+        if (attachment.role === 'agent' && attachment.registered) {
+            // Desktop went away: fail in-flight requests, drop bridged sockets.
+            for (const [id, entry] of this.pending) {
+                clearTimeout(entry.timer);
+                if (!entry.headersSent) entry.headResolve?.({ status: 502, headers: { 'content-type': 'application/json' }, error: true });
+                else entry.fail?.('Desktop disconnected from relay');
+                this.pending.delete(id);
+            }
+            this.preOpenQueues.clear();
+            for (const client of this.ctx.getWebSockets('client')) {
+                try {
+                    client.close(1012, 'Desktop disconnected');
+                } catch {
+                    /* ignore */
+                }
+            }
+        } else if (attachment.role === 'client') {
+            this.preOpenQueues.delete(attachment.id);
+            this.sendToAgent({ t: 'wclose', id: attachment.id, code: 1000 });
+        }
+    }
+
+    async webSocketError(ws) {
+        return this.webSocketClose(ws);
+    }
+}
+
+function sanitizeCloseCode(code) {
+    const n = Number(code);
+    if (n === 1000 || (n >= 3000 && n <= 4999)) return n;
+    return 1000;
+}
