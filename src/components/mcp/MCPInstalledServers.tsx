@@ -23,6 +23,14 @@ import { MCPAddServerDialog } from './MCPAddServerDialog';
 import { MCPOAuthBadge } from './MCPOAuthBadge';
 import { MCPResourceViewer } from './MCPResourceViewer';
 
+const AUTH_HEADER_NAMES = new Set(['authorization', 'x-api-key', 'api-key', 'x-auth-token']);
+
+/** True when the config already carries a usable auth header (e.g. a PAT), so OAuth is redundant. */
+function hasStaticAuthHeader(headers?: Record<string, string>): boolean {
+    if (!headers) return false;
+    return Object.entries(headers).some(([key, value]) => AUTH_HEADER_NAMES.has(key.trim().toLowerCase()) && !!value?.trim() && !value.includes('${'));
+}
+
 export function MCPInstalledServers() {
     const { t } = useI18n();
     const { mcpServers, isLoading, deleteMCPServer, reconnectMCPServer, reconnectingServers } = useMCPServers();
@@ -145,7 +153,12 @@ export function MCPInstalledServers() {
                                                     </Badge>
                                                 )}
                                                 {isRemoteConfig(server.config) && (
-                                                    <MCPOAuthBadge serverId={server.id} serverName={server.name} serverUrl={server.config.url} />
+                                                    <MCPOAuthBadge
+                                                        serverId={server.id}
+                                                        serverName={server.name}
+                                                        serverUrl={server.config.url}
+                                                        hasStaticAuthHeader={hasStaticAuthHeader(server.config.headers)}
+                                                    />
                                                 )}
                                             </CardTitle>
                                             {server.description && <CardDescription className="text-xs">{server.description}</CardDescription>}

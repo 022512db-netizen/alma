@@ -548,7 +548,7 @@ class MCPOAuthManager {
 
             return { success: false, error: 'Unknown auth result' };
         } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : String(error);
+            let errorMessage = error instanceof Error ? error.message : String(error);
             console.error(`[MCP OAuth] Error starting OAuth for ${serverId}:`, error);
 
             // Check if this is a redirect_uri mismatch error and we haven't retried yet
@@ -560,6 +560,15 @@ class MCPOAuthManager {
                 // Disable interactive mode before retry (it will be re-enabled in the retry)
                 provider.setInteractiveMode(false);
                 return this.startOAuth(serverId, serverUrl, true);
+            }
+
+            // Servers like GitHub's MCP don't support dynamic client registration,
+            // so the SDK's OAuth flow can never succeed. Translate the cryptic SDK
+            // error into something actionable (use a token header instead).
+            if (errorMessage.includes('does not support dynamic client registration')) {
+                errorMessage =
+                    'This server does not support automatic OAuth client registration. ' +
+                    'Configure an access token in the server headers instead (e.g. "Authorization: Bearer <token>").';
             }
 
             // Record the error

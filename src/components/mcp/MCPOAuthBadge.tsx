@@ -20,9 +20,17 @@ interface MCPOAuthBadgeProps {
     serverName: string;
     serverUrl: string;
     showRevokeButton?: boolean;
+    /**
+     * True when the server config already carries a static auth header (e.g. a
+     * personal access token in "Authorization: Bearer ..."). In that case OAuth
+     * is redundant — hide the Authorize/error/reauth states so users aren't
+     * pushed into an OAuth flow the server may not even support (GitHub's MCP
+     * server has no dynamic client registration, so it always fails).
+     */
+    hasStaticAuthHeader?: boolean;
 }
 
-export function MCPOAuthBadge({ serverId, serverName, serverUrl, showRevokeButton = false }: MCPOAuthBadgeProps) {
+export function MCPOAuthBadge({ serverId, serverName, serverUrl, showRevokeButton = false, hasStaticAuthHeader = false }: MCPOAuthBadgeProps) {
     const { t } = useI18n();
     const { status, isLoading, isAuthorizing, startAuth, revokeAuth, error } = useMCPOAuth(serverId, serverUrl);
     const [showRevokeConfirm, setShowRevokeConfirm] = useState(false);
@@ -37,6 +45,12 @@ export function MCPOAuthBadge({ serverId, serverName, serverUrl, showRevokeButto
             setShowRevokeConfirm(false);
         }
     };
+
+    // Server authenticates via a configured header token; only surface the badge
+    // if an OAuth token actually exists (legacy), otherwise stay out of the way.
+    if (hasStaticAuthHeader && !status?.isAuthorized) {
+        return null;
+    }
 
     if (isLoading) {
         return (
