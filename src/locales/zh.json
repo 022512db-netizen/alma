@@ -2083,6 +2083,8 @@
         "deleteHasThreads": "无法删除该项目，因为它有 {{count}} 个关联的对话。请先删除或移动这些对话。",
         "deleteDefaultForbidden": "默认项目无法删除。",
         "noWorkspaces": "暂无项目",
+        "searchProjects": "搜索项目...",
+        "searchNoResults": "没有匹配的项目",
         "noWorkspace": "不选择项目",
         "noWorkspaceDescription": "工具将使用临时目录",
         "auto": "自动",

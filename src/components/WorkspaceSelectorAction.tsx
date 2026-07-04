@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback, memo } from 'react';
-import { FolderOpenIcon, FolderXIcon, PlusIcon, RefreshCwIcon, CheckIcon, Blocks, GitBranchIcon } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo, memo } from 'react';
+import { FolderOpenIcon, FolderXIcon, PlusIcon, RefreshCwIcon, CheckIcon, Blocks, GitBranchIcon, SearchIcon } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
 import { Workspace3DIcon } from '@/components/icons/PromptBarIcons';
 import { Button } from '@/components/ui/button';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useI18n } from '@/hooks';
@@ -39,6 +40,7 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
     const [isLoading, setIsLoading] = useState(false);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [isOpen, setIsOpen] = useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
 
     // Load workspaces (backend already excludes worktrees by default)
     const loadWorkspaces = useCallback(async () => {
@@ -80,12 +82,19 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
         loadWorkspaces();
     }, [loadWorkspaces]);
 
-    // Refresh workspaces when selector opens
+    // Refresh workspaces when selector opens; always start unfiltered
     useEffect(() => {
         if (isOpen) {
             loadWorkspaces();
+            setSearchQuery('');
         }
     }, [isOpen, loadWorkspaces]);
+
+    const filteredWorkspaces = useMemo(() => {
+        const query = searchQuery.trim().toLowerCase();
+        if (!query) return workspaces;
+        return workspaces.filter(workspace => workspace.name.toLowerCase().includes(query) || workspace.path.toLowerCase().includes(query));
+    }, [workspaces, searchQuery]);
 
     const handleSelectDirectory = useCallback(async () => {
         if (typeof window === 'undefined' || !window.selectDirectory) {
@@ -221,6 +230,21 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                         </Button>
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground leading-snug">{t('workspace.info')}</p>
+                    <div className="relative mt-2">
+                        <SearchIcon className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                            value={searchQuery}
+                            onChange={e => setSearchQuery(e.target.value)}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter' && filteredWorkspaces.length > 0) {
+                                    e.preventDefault();
+                                    handleSelectWorkspace(filteredWorkspaces[0].id);
+                                }
+                            }}
+                            placeholder={t('workspace.searchProjects')}
+                            className="h-8 pl-8 text-sm"
+                        />
+                    </div>
                 </div>
 
                 {/* Scrollable middle: workspace list. min-h-0 lets flex-1
@@ -228,25 +252,31 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                     popover never overflows the viewport — header / footer stay
                     pinned, the list takes whatever's left. */}
                 <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pt-3 pb-1">
-                    <div
-                        className={cn(
-                            'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
-                            'hover:bg-primary/10',
-                            !currentWorkspaceId && 'bg-primary/15'
-                        )}
-                        onClick={handleClearWorkspace}
-                    >
-                        <FolderXIcon className={cn('size-4 flex-shrink-0', !currentWorkspaceId ? 'text-primary' : 'text-muted-foreground')} />
-                        <div className="flex flex-col items-start overflow-hidden flex-1">
-                            <span className={cn('truncate w-full text-sm', !currentWorkspaceId && 'font-medium text-primary')}>
-                                {t('workspace.noWorkspace')}
-                            </span>
-                            <span className="text-xs text-muted-foreground truncate w-full">{t('workspace.noWorkspaceDescription')}</span>
+                    {!searchQuery.trim() && (
+                        <div
+                            className={cn(
+                                'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
+                                'hover:bg-primary/10',
+                                !currentWorkspaceId && 'bg-primary/15'
+                            )}
+                            onClick={handleClearWorkspace}
+                        >
+                            <FolderXIcon className={cn('size-4 flex-shrink-0', !currentWorkspaceId ? 'text-primary' : 'text-muted-foreground')} />
+                            <div className="flex flex-col items-start overflow-hidden flex-1">
+                                <span className={cn('truncate w-full text-sm', !currentWorkspaceId && 'font-medium text-primary')}>
+                                    {t('workspace.noWorkspace')}
+                                </span>
+                                <span className="text-xs text-muted-foreground truncate w-full">{t('workspace.noWorkspaceDescription')}</span>
+                            </div>
+                            {!currentWorkspaceId && <CheckIcon className="size-4 text-primary flex-shrink-0" />}
                         </div>
-                        {!currentWorkspaceId && <CheckIcon className="size-4 text-primary flex-shrink-0" />}
-                    </div>
+                    )}
 
-                    {workspaces.map(workspace => {
+                    {searchQuery.trim() && filteredWorkspaces.length === 0 && (
+                        <p className="px-2 py-3 text-center text-xs text-muted-foreground">{t('workspace.searchNoResults')}</p>
+                    )}
+
+                    {filteredWorkspaces.map(workspace => {
                         const isSelected = workspace.id === currentWorkspaceId;
                         return (
                             <div
@@ -299,7 +329,9 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                     </div>
                 )}
 
-                {onArtifactsChange && (
+                {/* Artifacts mode targets no-project chats (it brings its own dedicated
+                    directory); keep the row visible while enabled so it can be turned off. */}
+                {onArtifactsChange && (!hasWorkspace || enableArtifacts) && (
                     <div className="shrink-0 border-t px-4 py-3">
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2">

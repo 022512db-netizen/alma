@@ -2083,6 +2083,8 @@
         "deleteHasThreads": "Cannot delete project because it has {{count}} associated thread(s). Please delete or move the threads first.",
         "deleteDefaultForbidden": "The default project cannot be deleted.",
         "noWorkspaces": "No projects yet",
+        "searchProjects": "Search projects...",
+        "searchNoResults": "No matching projects",
         "noWorkspace": "No project",
         "noWorkspaceDescription": "Tools will use a temporary directory",
         "auto": "Auto",

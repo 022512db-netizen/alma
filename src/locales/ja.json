@@ -1977,6 +1977,8 @@
         "deleteHasThreads": "このプロジェクトには {{count}} 件の関連スレッドがあるため削除できません。先にスレッドを削除または移動してください。",
         "deleteDefaultForbidden": "デフォルトのプロジェクトは削除できません。",
         "noWorkspaces": "プロジェクトがありません",
+        "searchProjects": "プロジェクトを検索...",
+        "searchNoResults": "一致するプロジェクトがありません",
         "noWorkspace": "プロジェクトなし",
         "noWorkspaceDescription": "ツールは一時ディレクトリを使用します",
         "auto": "自動",
