@@ -89,7 +89,8 @@ export interface CopilotAccountInfo {
 interface CopilotModelApiResponse {
     id: string;
     name: string;
-    version: number;
+    // e.g. "gpt-4o-2024-11-20" — a string, despite looking numeric in old payloads
+    version: string;
     capabilities: {
         type: string;
         tokenizer?: string;
@@ -103,6 +104,8 @@ interface CopilotModelApiResponse {
         };
     };
     model_picker_enabled: boolean;
+    // "powerful" | "versatile" | "lightweight" — present on picker models since ~2026-06
+    model_picker_category?: string | null;
     supported_endpoints?: string[];
     policy?: {
         state: string;
@@ -628,39 +631,83 @@ class CopilotService {
      */
     async getModels(accountId?: string): Promise<CopilotModel[]> {
         const now = Date.now();
-        if (this.cachedModels && now - this.modelsCacheTime < CopilotService.MODELS_CACHE_TTL_MS) {
+        // Never serve a cached empty list — an empty fetch result (transient API
+        // hiccup or filter mismatch) must not blank out models for the whole TTL.
+        if (this.cachedModels && this.cachedModels.length > 0 && now - this.modelsCacheTime < CopilotService.MODELS_CACHE_TTL_MS) {
             return this.cachedModels;
         }
 
-        const models = await this.fetchModels(accountId);
-        this.cachedModels = models;
-        this.modelsCacheTime = now;
-        return models;
+        return this.fetchModels(accountId);
     }
 
     /**
-     * Fetch fresh models from the API (bypasses cache).
+     * GET the raw model list from the Copilot API.
+     */
+    private async requestModelList(token: string): Promise<CopilotModelApiResponse[]> {
+        const response = await net.fetch(CONFIG.API_URLS.COPILOT_MODELS, {
+            method: 'GET',
+            headers: {
+                ...COPILOT_REQUEST_HEADERS,
+                Authorization: `Bearer ${token}`,
+            },
+        });
+
+        if (!response.ok) {
+            throw new Error(`HTTP error: ${response.status}`);
+        }
+
+        const data = (await response.json()) as { data: CopilotModelApiResponse[] };
+        return data.data;
+    }
+
+    /**
+     * Best-effort enable of a per-model policy (what VS Code does when the user
+     * picks a policy-gated model). A 200 no-op means the account's plan does not
+     * include the model; the caller re-checks the policy state afterwards.
+     */
+    private async enableModelPolicy(modelId: string, token: string): Promise<void> {
+        try {
+            await net.fetch(`${CONFIG.API_URLS.COPILOT_MODELS}/${encodeURIComponent(modelId)}/policy`, {
+                method: 'POST',
+                headers: {
+                    ...COPILOT_REQUEST_HEADERS,
+                    Authorization: `Bearer ${token}`,
+                    'content-type': 'application/json',
+                },
+                body: JSON.stringify({ state: 'enabled' }),
+            });
+        } catch {
+            // Best-effort: a failed enable just leaves the model policy-gated,
+            // and the post-enable re-list filters it out.
+        }
+    }
+
+    /**
+     * Fetch fresh models from the API (bypasses cache, then repopulates it).
      */
     async fetchModels(accountId?: string): Promise<CopilotModel[]> {
         try {
             const copilotToken = accountId ? await this.getTokenForAccount(accountId) : await this.getToken();
 
-            const response = await net.fetch(CONFIG.API_URLS.COPILOT_MODELS, {
-                method: 'GET',
-                headers: {
-                    ...COPILOT_REQUEST_HEADERS,
-                    Authorization: `Bearer ${copilotToken.token}`,
-                },
-            });
+            // Picker models only. GitHub stopped setting model_picker_enabled
+            // (always false since ~2026-06); the picker set is now signalled by
+            // model_picker_category, so accept either signal.
+            const isPickerModel = (model: CopilotModelApiResponse) =>
+                model.capabilities.type === 'chat' && (model.model_picker_enabled || model.model_picker_category != null);
 
-            if (!response.ok) {
-                throw new Error(`HTTP error: ${response.status}`);
+            let items = (await this.requestModelList(copilotToken.token)).filter(isPickerModel);
+
+            // Policy-gated models fail with model_not_supported until enabled.
+            // Try to enable them (paid plans), then re-list to see what stuck.
+            const policyGated = items.filter(model => model.policy?.state === 'disabled');
+            if (policyGated.length > 0) {
+                await Promise.all(policyGated.map(model => this.enableModelPolicy(model.id, copilotToken.token)));
+                items = (await this.requestModelList(copilotToken.token)).filter(isPickerModel);
             }
 
-            const data = (await response.json()) as { data: CopilotModelApiResponse[] };
-
-            // Filter models: only chat-capable and model_picker_enabled
-            const filteredModels = data.data.filter(model => model.capabilities.type === 'chat' && model.model_picker_enabled);
+            // Drop models still gated by policy (e.g. not included in the plan —
+            // Copilot Free accounts can't enable premium models via the API).
+            const filteredModels = items.filter(model => model.policy?.state !== 'disabled');
 
             // Group by name and keep the highest version
             const nameMap = new Map<string, CopilotModelApiResponse>();
@@ -688,6 +735,8 @@ class CopilotService {
                 };
             });
 
+            this.cachedModels = models;
+            this.modelsCacheTime = Date.now();
             return models;
         } catch (error) {
             console.error('Failed to get Copilot models:', error);
