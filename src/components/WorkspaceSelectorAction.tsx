@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, memo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react';
 import { FolderOpenIcon, FolderXIcon, PlusIcon, RefreshCwIcon, CheckIcon, Blocks, GitBranchIcon, SearchIcon } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
@@ -95,6 +95,23 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
         if (!query) return workspaces;
         return workspaces.filter(workspace => workspace.name.toLowerCase().includes(query) || workspace.path.toLowerCase().includes(query));
     }, [workspaces, searchQuery]);
+
+    // Center the selected project in the list when the popover opens (or the
+    // list arrives after opening) — otherwise a selection far down the list
+    // is invisible until the user scrolls.
+    const listRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (!isOpen || !currentWorkspaceId) return;
+        const raf = requestAnimationFrame(() => {
+            const container = listRef.current;
+            const selected = container?.querySelector<HTMLElement>('[data-selected="true"]');
+            if (!container || !selected) return;
+            // offsetTop is relative to the container (it's `relative`) and immune
+            // to the popover's entry-animation transform, unlike client rects.
+            container.scrollTop = Math.max(0, selected.offsetTop - (container.clientHeight - selected.offsetHeight) / 2);
+        });
+        return () => cancelAnimationFrame(raf);
+    }, [isOpen, currentWorkspaceId, workspaces]);
 
     const handleSelectDirectory = useCallback(async () => {
         if (typeof window === 'undefined' || !window.selectDirectory) {
@@ -251,7 +268,7 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                     actually shrink below the children's intrinsic size so the
                     popover never overflows the viewport — header / footer stay
                     pinned, the list takes whatever's left. */}
-                <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pt-3 pb-1">
+                <div ref={listRef} className="relative min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pt-3 pb-1">
                     {!searchQuery.trim() && (
                         <div
                             className={cn(
@@ -281,6 +298,7 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                         return (
                             <div
                                 key={workspace.id}
+                                data-selected={isSelected || undefined}
                                 className={cn(
                                     'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
                                     'hover:bg-primary/10',
