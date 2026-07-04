@@ -225,4 +225,27 @@ interface Window {
         getState: () => Promise<import('./preload').PluginStatusBarUpdateEvent>;
         executeCommand: (pluginId: string, command: string) => Promise<void>;
     };
+    /** Present only inside the iOS Capacitor build. The desktop renderer leaves this `undefined`. */
+    almaIOSConfig?: {
+        getApiBaseURL: () => Promise<string | null>;
+        setApiBaseURL: (url: string | null) => Promise<void>;
+        getBackendMode: () => Promise<'local' | 'remote'>;
+        setBackendMode: (mode: 'local' | 'remote') => Promise<void>;
+    };
+    /** iOS-only: Camera / Photo Library access via Capacitor. */
+    almaCamera?: {
+        pickImage: () => Promise<{ dataUrl: string; format: string; width?: number; height?: number } | null>;
+        takePhoto: () => Promise<{ dataUrl: string; format: string; width?: number; height?: number } | null>;
+        pickMany: (maxCount?: number) => Promise<Array<{ dataUrl: string; format: string }>>;
+    };
+    /** iOS-only: UIKit haptic feedback. */
+    almaHaptics?: {
+        impact: (intensity?: 'light' | 'medium' | 'heavy') => Promise<void>;
+        selection: () => Promise<void>;
+        notify: (kind?: 'success' | 'warning' | 'error') => Promise<void>;
+    };
+    /** iOS-only: APNs registration. */
+    almaPush?: {
+        register: () => Promise<{ ok: boolean; token?: string; error?: string }>;
+    };
 }

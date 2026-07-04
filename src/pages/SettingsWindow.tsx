@@ -34,6 +34,7 @@ import { ActivityRecorderSettings } from '@/components/settings/ActivityRecorder
 import { ComputerUseSettings } from '@/components/settings/ComputerUseSettings';
 import { AppshotsSettings } from '@/components/settings/AppshotsSettings';
 import { PermissionsSettings } from '@/components/settings/PermissionsSettings';
+import { IOSConnectionSettings } from '@/components/settings/IOSConnectionSettings';
 import {
     Bot,
     Cog,
@@ -64,6 +65,7 @@ import {
     Cpu,
     Shield,
     Camera,
+    Plug2,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
@@ -79,9 +81,19 @@ type SettingsTab = {
 
 export function SettingsWindow() {
     const { t } = useI18n();
-    const { isMac } = usePlatformContext();
+    const { isMac, isIOS } = usePlatformContext();
 
-    const settingsTabs: SettingsTab[] = [
+    const allSettingsTabs: SettingsTab[] = [
+        ...(isIOS
+            ? [
+                  {
+                      id: 'ios-connection',
+                      name: 'Connection',
+                      icon: <Plug2 size={18} strokeWidth={1.6} />,
+                      component: IOSConnectionSettings as unknown as SettingsTab['component'],
+                  } satisfies SettingsTab,
+              ]
+            : []),
         {
             id: 'general',
             name: t('settings.general.title'),
@@ -263,7 +275,19 @@ export function SettingsWindow() {
             component: AboutSettings,
         },
     ];
-    const [activeTab, setActiveTab] = useState('general');
+
+    // iOS runs as a thin remote-control client of the alma backend. Almost
+    // every Settings tab is fully driven by /api/* and works without
+    // modification. Only tabs whose UI explicitly manages the iOS device's
+    // own platform state (rather than the backend's) need to hide.
+    //
+    // - 'permissions': manages macOS-specific TCC permissions of the backend
+    //   process. On iOS the device has its own permissions managed via
+    //   iOS Settings → Alma, so the tab would be confusing/wrong.
+    const iosHiddenTabs: ReadonlySet<string> = new Set(['permissions']);
+    const settingsTabs: SettingsTab[] = isIOS ? allSettingsTabs.filter(tab => !iosHiddenTabs.has(tab.id)) : allSettingsTabs;
+
+    const [activeTab, setActiveTab] = useState(isIOS ? 'ios-connection' : 'general');
     const [localSettings, setLocalSettings] = useState<AppSettings>();
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
     const [isSaving, setIsSaving] = useState(false);

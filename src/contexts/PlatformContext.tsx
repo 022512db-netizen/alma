@@ -18,12 +18,17 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
         }
     }, []);
 
+    useEffect(() => {
+        document.body.dataset.platform = platform;
+    }, [platform]);
+
     const value = useMemo(
         () => ({
             platform,
             isMac: platform === 'darwin',
             isWindows: platform === 'win32',
             isLinux: platform === 'linux',
+            isIOS: platform === 'ios',
             isLoading,
         }),
         [platform, isLoading]

@@ -11,7 +11,7 @@ interface WindowControlsProps {
 
 export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
     const { t } = useI18n();
-    const { isMac } = usePlatformContext();
+    const { isMac, isIOS } = usePlatformContext();
     const [isMaximized, setIsMaximized] = useState(false);
     const [isFullScreen, setIsFullScreen] = useState(false);
     const [isFocused, setIsFocused] = useState(true);
@@ -74,6 +74,10 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
             await window.windowControls.close();
         }
     };
+
+    if (isIOS) {
+        return null;
+    }
 
     if (isMac) {
         return (

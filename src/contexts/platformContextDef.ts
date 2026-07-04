@@ -1,12 +1,13 @@
 import { createContext } from 'react';
 
-export type Platform = 'darwin' | 'win32' | 'linux';
+export type Platform = 'darwin' | 'win32' | 'linux' | 'ios';
 
 export interface PlatformContextValue {
     platform: Platform;
     isMac: boolean;
     isWindows: boolean;
     isLinux: boolean;
+    isIOS: boolean;
     isLoading: boolean;
 }
 

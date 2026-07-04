@@ -39,7 +39,7 @@ export function TitleBar({
     sidebarCollapsed = false,
 }: TitleBarProps) {
     const { t } = useI18n();
-    const { isMac } = usePlatformContext();
+    const { isMac, isIOS } = usePlatformContext();
     const [isMaximized, setIsMaximized] = useState(false);
     const [visibleThreadInfo, setVisibleThreadInfo] = useState(chatThreadInfo);
 
@@ -118,10 +118,27 @@ export function TitleBar({
         <ThreadMetaSummary chatThreadInfo={displayThreadInfo} align={isMac ? 'center' : 'left'} onOpenWorkspaceFolder={handleOpenWorkspaceFolder} />
     ) : null;
 
+    if (isIOS) {
+        return (
+            <div
+                className={cn(
+                    'desktop-title-bar flex items-center justify-center h-11 select-none relative z-50 transition-shadow duration-200',
+                    showBottomShadow && 'shadow-[0_2px_8px_rgba(0,0,0,0.15)] border-b border-border/50'
+                )}
+            >
+                {displayThreadInfo ? (
+                    <div className="text-sm font-medium truncate max-w-[70vw] px-3">
+                        {displayThreadInfo.title === 'New Chat' ? t('chat.newChat') : displayThreadInfo.title}
+                    </div>
+                ) : null}
+            </div>
+        );
+    }
+
     return (
         <div
             className={cn(
-                'flex items-center h-12 select-none relative z-50 transition-shadow duration-200',
+                'desktop-title-bar flex items-center h-12 select-none relative z-50 transition-shadow duration-200',
                 isMac ? 'justify-center' : 'justify-between',
                 showBottomShadow && 'shadow-[0_2px_8px_rgba(0,0,0,0.15)] border-b border-border/50'
             )}

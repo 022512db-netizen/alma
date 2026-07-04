@@ -21,7 +21,11 @@ import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
 import { GitStatus } from '@/types/git';
 import { ThreadFileChange } from '@/types';
 
-const tabs = [
+// Note: every artifact-sidebar tab is backed by REST/WS endpoints on the
+// alma backend (terminal via /ws/terminal/:id, commit via workspaceApiClient,
+// etc.). On iOS the renderer points at a remote alma backend (e.g. the
+// user's Mac), so these tabs work as a thin remote-control client.
+const allTabs = [
     { id: 'files' as const, label: 'Files', icon: FolderTree },
     { id: 'diff' as const, label: 'Changes', icon: FileDiff },
     { id: 'commit' as const, label: 'Commit', icon: GitCommitHorizontal },
@@ -58,6 +62,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     } = useArtifactWorkspaceContext();
     const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts } = useArtifactPanelContext();
     const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
+    const tabs = allTabs;
     const artifactPanelOccupiedWidth = artifactPanelOpen && artifacts.length > 0 ? artifactPanelWidth : 0;
 
     // Fetch git status to show badge on Commit tab
@@ -577,7 +582,9 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
 
                             {activeTab === 'commit' && <GitPanel />}
 
-                            {/* Terminal is always mounted to preserve state across tab switches */}
+                            {/* Terminal is always mounted to preserve state across tab switches.
+                                The pty runs on the alma backend; on iOS that's the user's remote Mac,
+                                so the terminal works as a remote shell via /ws/terminal/:id. */}
                             <div className={cn('flex-1 min-h-0', activeTab !== 'terminal' && 'hidden')}>
                                 <TerminalContainer isVisible={activeTab === 'terminal'} />
                             </div>

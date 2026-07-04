@@ -1,5 +1,6 @@
 // Export all hooks
 export { useProvidersWithSync } from './useProvidersWithSync';
+export { useHaptics } from './useHaptics';
 export { useSettings } from './useSettings';
 export { useI18n } from './useI18n';
 export { useTheme } from './useTheme';
