@@ -4,7 +4,10 @@ import { SidebarContext } from './sidebarContextDef';
 
 export function SidebarProvider({ children }: { children: ReactNode }) {
     const { settings, updateSettings } = useSettings();
-    const [collapsed, setCollapsed] = useState(false);
+    // On phones the sidebar overlays the (narrow) content, so start collapsed —
+    // a 280px rail would otherwise crowd out the chat on a ~390px screen.
+    const isPhone = typeof document !== 'undefined' && document.body.dataset.platform === 'ios';
+    const [collapsed, setCollapsed] = useState(isPhone);
     const [width, setWidthState] = useState<number>(settings?.ui?.sidebarWidth || 280);
     const [isResizing, setIsResizing] = useState(false);
 

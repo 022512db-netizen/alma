@@ -368,6 +368,26 @@ export const webUtils = {
     getPathForFile(_file: File): string { return ''; },
 };
 
+// Headless stubs for modules newer feature code imports. No-ops: the headless
+// server has no GUI/renderer, so theme, screen capture, and per-webContents
+// APIs are inert.
+type Listener = (...args: any[]) => void;
+export const nativeTheme = {
+    shouldUseDarkColors: false,
+    themeSource: 'system' as 'system' | 'light' | 'dark',
+    on(_event: string, _listener: Listener) { return this; },
+    removeListener(_event: string, _listener: Listener) { return this; },
+};
+
+export const desktopCapturer = {
+    async getSources(_opts: any): Promise<any[]> { return []; },
+};
+
+export const webContents = {
+    getAllWebContents(): any[] { return []; },
+    fromId(_id: number): any { return null; },
+};
+
 // Default export for `import electron from 'electron'` style
 export default {
     app,
@@ -389,4 +409,7 @@ export default {
     powerMonitor,
     contextBridge,
     webUtils,
+    nativeTheme,
+    desktopCapturer,
+    webContents,
 };

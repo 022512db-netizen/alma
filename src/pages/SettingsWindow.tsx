@@ -447,9 +447,10 @@ export function SettingsWindow() {
             {/* Background layer for transparent windows */}
             <div className={`absolute inset-0 bg-background ${isMac ? 'rounded-[26px]' : ''}`} />
 
-            {/* Sidebar (match main window visual style) */}
+            {/* Sidebar (match main window visual style). On phones it collapses
+                to an icon rail so the content column isn't crushed. */}
             <div
-                className={`m-2 w-64 min-w-[200px] max-w-[200px] flex flex-col shrink-0 relative z-10 overflow-hidden h-[calc(100vh-1rem)]
+                className={`m-2 ${isIOS ? 'w-16 min-w-[64px] max-w-[64px]' : 'w-64 min-w-[200px] max-w-[200px]'} flex flex-col shrink-0 relative z-10 overflow-hidden h-[calc(100vh-1rem)]
                 bg-white/80 dark:bg-sidebar/80 backdrop-blur-sm shadow-lg
                 border border-white/30 dark:border-white/20
                 ${isMac ? 'rounded-[18px] before:absolute before:inset-0 before:rounded-[18px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden after:absolute after:left-0 after:w-[1px] after:top-[1px] after:h-[calc(100%-2px)] after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none dark:after:bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.24)_20%,rgba(255,255,255,0.06)_68%,rgba(255,255,255,0)_100%)]' : 'rounded-md'}`}
@@ -465,14 +466,17 @@ export function SettingsWindow() {
                             <button
                                 key={tab.id}
                                 onClick={() => setActiveTab(tab.id)}
-                                className={`w-full flex items-center gap-3 px-6 py-3 text-left text-sm font-medium tracking-tight transition-colors ${
+                                title={isIOS ? tab.name : undefined}
+                                className={`w-full flex items-center text-left text-sm font-medium tracking-tight transition-colors ${
+                                    isIOS ? 'justify-center px-0 py-3.5' : 'gap-3 px-6 py-3'
+                                } ${
                                     isActive
                                         ? 'border-r-2 border-primary bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary'
                                         : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
                                 }`}
                             >
                                 <span className={`text-base transition-opacity duration-200 ${isActive ? 'opacity-100' : 'opacity-70'}`}>{tab.icon}</span>
-                                <span className="leading-tight text-left">{tab.name}</span>
+                                {!isIOS && <span className="leading-tight text-left">{tab.name}</span>}
                             </button>
                         );
                     })}
