@@ -122,7 +122,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
         window.dispatchEvent(new Event('app:focusNewChatHero'));
     }, [navigate]);
 
-    const { platform, isMac } = usePlatformContext();
+    const { platform, isMac, isIOS } = usePlatformContext();
 
     useEffect(() => {
         // On macOS, convert any Ctrl+ keybindings to Cmd+ (except for keybindings without modifiers like 'Enter')
@@ -246,7 +246,8 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
             {/* Main content area: titlebar above (without control buttons), content below */}
             <div
                 className={cn('flex-1 flex flex-col min-w-0 relative z-10', !isResizing && 'transition-all duration-500 ease-in-out')}
-                style={{ marginLeft: sidebarCollapsed ? 0 : sidebarWidth + 10 }}
+                // On phones the sidebar overlays as a drawer; content never shifts.
+                style={{ marginLeft: isIOS || sidebarCollapsed ? 0 : sidebarWidth + 10 }}
             >
                 <div
                     className={cn(
@@ -311,8 +312,9 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                     buttonsVisible ? 'opacity-100' : 'opacity-0'
                 )}
                 style={{
-                    top: '4px',
-                    left: sidebarCollapsed ? (isMac ? '74px' : '0px') : `${sidebarWidth - 100}px`,
+                    top: isIOS ? 'max(4px, env(safe-area-inset-top))' : '4px',
+                    // Phone: buttons live at a fixed spot; the drawer slides over them.
+                    left: isIOS ? '0px' : sidebarCollapsed ? (isMac ? '74px' : '0px') : `${sidebarWidth - 100}px`,
                     paddingLeft: '8px',
                     paddingRight: '8px',
                     transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,

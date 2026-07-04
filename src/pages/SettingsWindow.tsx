@@ -68,6 +68,8 @@ import {
     Camera,
     Plug2,
     Smartphone,
+    ChevronRight,
+    ChevronLeft,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
@@ -298,6 +300,9 @@ export function SettingsWindow() {
     const settingsTabs: SettingsTab[] = isIOS ? allSettingsTabs.filter(tab => !iosHiddenTabs.has(tab.id)) : allSettingsTabs;
 
     const [activeTab, setActiveTab] = useState(isIOS ? 'ios-connection' : 'general');
+    // iOS settings drill in like the native Settings app: a root list, then a
+    // pushed detail pane with a back chevron.
+    const [iosView, setIosView] = useState<'list' | 'detail'>('list');
     const [localSettings, setLocalSettings] = useState<AppSettings>();
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -442,15 +447,108 @@ export function SettingsWindow() {
     const activeTabConfig = settingsTabs.find(tab => tab.id === activeTab);
     const ActiveComponent = activeTabConfig?.component;
 
+    const renderActiveTab = () =>
+        isLoading ? (
+            <div className="flex items-center justify-center h-full">
+                <div className="text-center">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+                    <p className="text-muted-foreground">{t('settings.loadingSettings')}</p>
+                </div>
+            </div>
+        ) : (
+            ActiveComponent &&
+            localSettings && (
+                <ErrorBoundary
+                    key={activeTab}
+                    message={t('settings.tabRenderError', 'This settings page failed to load. The error has been reported.')}
+                    onError={(error, info) => {
+                        Sentry.captureException(error, {
+                            tags: { area: 'settings-tab', settingsTab: activeTab },
+                            extra: { componentStack: info.componentStack },
+                        });
+                    }}
+                >
+                    <ActiveComponent settings={localSettings} onUpdate={handleSettingsUpdate} onNavigateToProviders={() => setActiveTab('providers')} />
+                </ErrorBoundary>
+            )
+        );
+
+    // iOS: native drill-in navigation (root list ⇄ pushed detail) instead of a
+    // desktop two-pane window.
+    if (isIOS) {
+        return (
+            <div className="h-screen w-full bg-background text-foreground flex flex-col overflow-hidden">
+                <div className="relative flex-1 overflow-hidden">
+                    {/* Root list */}
+                    <div
+                        className="absolute inset-0 flex flex-col"
+                        style={{
+                            transform: iosView === 'detail' ? 'translateX(-28%)' : 'translateX(0)',
+                            transition: 'transform 320ms cubic-bezier(0.32,0.72,0,1)',
+                            filter: iosView === 'detail' ? 'brightness(0.96)' : 'none',
+                        }}
+                        aria-hidden={iosView === 'detail'}
+                    >
+                        <div className="px-5 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
+                            <h1 className="text-[28px] font-bold tracking-tight">{t('settings.title', 'Settings')}</h1>
+                        </div>
+                        <div className="flex-1 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                            <div className="mt-2 overflow-hidden rounded-2xl bg-muted/40">
+                                {settingsTabs.map((tab, i) => (
+                                    <button
+                                        key={tab.id}
+                                        onClick={() => {
+                                            setActiveTab(tab.id);
+                                            setIosView('detail');
+                                        }}
+                                        className={`flex w-full items-center gap-3 px-4 py-3.5 text-left ${
+                                            i !== 0 ? 'border-t border-border/50' : ''
+                                        } active:bg-muted`}
+                                    >
+                                        <span className="flex h-7 w-7 items-center justify-center text-muted-foreground">{tab.icon}</span>
+                                        <span className="flex-1 text-[15px] font-medium">{tab.name}</span>
+                                        <ChevronRight size={17} className="text-muted-foreground/60" />
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Pushed detail */}
+                    <div
+                        className="absolute inset-0 flex flex-col bg-background"
+                        style={{
+                            transform: iosView === 'detail' ? 'translateX(0)' : 'translateX(100%)',
+                            transition: 'transform 320ms cubic-bezier(0.32,0.72,0,1)',
+                            boxShadow: iosView === 'detail' ? '-8px 0 24px rgba(0,0,0,0.12)' : 'none',
+                        }}
+                    >
+                        {/* Nav bar */}
+                        <div className="flex items-center gap-1 border-b border-border px-2 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
+                            <button onClick={() => setIosView('list')} className="flex items-center gap-0.5 py-1 pl-1 pr-2 text-primary active:opacity-50">
+                                <ChevronLeft size={22} />
+                                <span className="text-[15px]">{t('settings.title', 'Settings')}</span>
+                            </button>
+                            <div className="flex-1 truncate text-center text-[15px] font-semibold">{activeTabConfig?.name}</div>
+                            <div className="w-[76px]" />
+                        </div>
+                        <div key={activeTab} className="flex-1 overflow-y-auto px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3">
+                            {renderActiveTab()}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div className={`settings-shell h-screen bg-transparent flex relative overflow-hidden ${isMac ? 'rounded-[26px]' : ''}`}>
             {/* Background layer for transparent windows */}
             <div className={`absolute inset-0 bg-background ${isMac ? 'rounded-[26px]' : ''}`} />
 
-            {/* Sidebar (match main window visual style). On phones it collapses
-                to an icon rail so the content column isn't crushed. */}
+            {/* Sidebar (match main window visual style) */}
             <div
-                className={`m-2 ${isIOS ? 'w-16 min-w-[64px] max-w-[64px]' : 'w-64 min-w-[200px] max-w-[200px]'} flex flex-col shrink-0 relative z-10 overflow-hidden h-[calc(100vh-1rem)]
+                className={`m-2 w-64 min-w-[200px] max-w-[200px] flex flex-col shrink-0 relative z-10 overflow-hidden h-[calc(100vh-1rem)]
                 bg-white/80 dark:bg-sidebar/80 backdrop-blur-sm shadow-lg
                 border border-white/30 dark:border-white/20
                 ${isMac ? 'rounded-[18px] before:absolute before:inset-0 before:rounded-[18px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden after:absolute after:left-0 after:w-[1px] after:top-[1px] after:h-[calc(100%-2px)] after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none dark:after:bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.24)_20%,rgba(255,255,255,0.06)_68%,rgba(255,255,255,0)_100%)]' : 'rounded-md'}`}
@@ -466,17 +564,14 @@ export function SettingsWindow() {
                             <button
                                 key={tab.id}
                                 onClick={() => setActiveTab(tab.id)}
-                                title={isIOS ? tab.name : undefined}
-                                className={`w-full flex items-center text-left text-sm font-medium tracking-tight transition-colors ${
-                                    isIOS ? 'justify-center px-0 py-3.5' : 'gap-3 px-6 py-3'
-                                } ${
+                                className={`w-full flex items-center gap-3 px-6 py-3 text-left text-sm font-medium tracking-tight transition-colors ${
                                     isActive
                                         ? 'border-r-2 border-primary bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary'
                                         : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
                                 }`}
                             >
                                 <span className={`text-base transition-opacity duration-200 ${isActive ? 'opacity-100' : 'opacity-70'}`}>{tab.icon}</span>
-                                {!isIOS && <span className="leading-tight text-left">{tab.name}</span>}
+                                <span className="leading-tight text-left">{tab.name}</span>
                             </button>
                         );
                     })}

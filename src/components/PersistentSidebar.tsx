@@ -1,9 +1,11 @@
 import { memo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Sidebar } from '@/components/Sidebar';
 import { GTDSidebar } from '@/components/GTDSidebar';
 import { ProjectSidebar } from '@/components/ProjectSidebar';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { useReveal } from '@/contexts/useRevealContext';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useSettings } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { SnowAccumulation } from '@/components/ChristmasEffects';
@@ -35,6 +37,11 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
     const { collapsed, toggleCollapsed, width, setWidth, isResizing, setIsResizing } = useSidebarContext();
     const { sidebarVisible, fadeDuration, immediate } = useReveal();
     const { settings } = useSettings();
+    // On phones the sidebar is a native-style overlay drawer, not a docked
+    // rail: it slides over the content with a dimmed backdrop and never
+    // squeezes the chat column. (Read from context at render time — a
+    // module-level DOM check races the pre-paint platform assignment.)
+    const { isIOS: IS_PHONE } = usePlatformContext();
 
     useEffect(() => {
         prewarmMoreMenuOnIdle();
@@ -43,6 +50,47 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
     // Determine which sidebar to render based on settings
     const sidebarMode = settings?.ui?.sidebarMode ?? 'simple';
     const SidebarComponent = sidebarMode === 'gtd' ? GTDSidebar : sidebarMode === 'project' ? ProjectSidebar : Sidebar;
+
+    const drawerWidth = IS_PHONE ? Math.min(320, Math.round((typeof window !== 'undefined' ? window.innerWidth : 375) * 0.85)) : width;
+
+    if (IS_PHONE) {
+        // Portal to <body> so the drawer + backdrop escape any transformed
+        // ancestor (which would otherwise scope `position: fixed`) and sit
+        // above all app content.
+        return createPortal(
+            <>
+                {/* Backdrop — tap to dismiss, like any native drawer */}
+                <div
+                    className={cn(
+                        'fixed inset-0 z-[200] bg-black/40 transition-opacity duration-300',
+                        collapsed ? 'pointer-events-none opacity-0' : 'opacity-100'
+                    )}
+                    onClick={toggleCollapsed}
+                />
+                <div
+                    className="fixed left-0 top-0 z-[201] h-full bg-background dark:bg-sidebar"
+                    style={{
+                        width: drawerWidth,
+                        transform: collapsed ? 'translateX(-100%)' : 'translateX(0)',
+                        transition: 'transform 340ms cubic-bezier(0.32, 0.72, 0, 1)',
+                        willChange: 'transform',
+                        boxShadow: collapsed ? 'none' : '4px 0 28px rgba(0,0,0,0.28)',
+                    }}
+                >
+                    <SidebarComponent
+                        collapsed={false}
+                        onToggle={toggleCollapsed}
+                        width={drawerWidth}
+                        onWidthChange={setWidth}
+                        onResizingChange={setIsResizing}
+                        minWidth={drawerWidth}
+                        maxWidth={drawerWidth}
+                    />
+                </div>
+            </>,
+            document.body
+        );
+    }
 
     return (
         <div
