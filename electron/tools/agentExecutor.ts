@@ -12,6 +12,7 @@ import type { SubagentExecutionOptions, SubagentStreamContext } from './subagent
 import { createSubagentContext } from './subagentStreaming';
 import type { MessageDelta, UIPart } from '../streaming-delta-types';
 import { toolHooksContext } from './toolHooks';
+import { repairToolCall } from './toolCallRepair';
 import { skillsManager } from '../skills/skillsManager';
 import { databaseService, type MCPServer, type Provider } from '../database-sqlite';
 import { agentTracingService } from '../services/agentTracingService';
@@ -1596,6 +1597,9 @@ export async function executeAgent(
                 },
             ],
             tools,
+            // Self-heal malformed tool calls (wrong param names, stringified
+            // numbers) instead of bouncing the validation error back to the model.
+            experimental_repairToolCall: repairToolCall,
             stopWhen: stepCountIs(maxSteps),
             abortSignal,
             onStepFinish: stepResult => agentTracingService.recordStep(traceMsgId, stepResult),

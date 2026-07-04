@@ -73,6 +73,7 @@ import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType } from './data
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName } from './tools/pluginTools';
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
+import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/toolCallRepair';
 import { ptcSessionManager } from './tools/ptcSession';
 import { createPtcExecutorTool } from './tools/ptcExecutorTool';
 import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/ptcResultShaping';
@@ -8864,6 +8865,20 @@ export class APIServer {
                 return res.status(404).json({ error: `Tool not found or not invocable: ${name}` });
             }
 
+            // Self-heal recoverable arg mistakes (stringified numbers, misnamed keys)
+            // against the tool's JSON Schema — this endpoint bypasses AI SDK input
+            // validation, so wrong types would otherwise flow straight into execute().
+            let effectiveArgs: unknown = args ?? {};
+            try {
+                const healed = healToolInput(getToolInputJsonSchema(toolObj), effectiveArgs, name);
+                if (healed.changed) {
+                    console.log(`[ToolCallRepair] healed /api/tools/invoke '${name}' args: ${healed.notes.join('; ')}`);
+                    effectiveArgs = healed.input;
+                }
+            } catch {
+                // healing is best-effort — run with the original args
+            }
+
             // Correlation id so the UI can match the live "running" event to its result.
             const innerCallId = `ptc-${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
             // Emit a live event so the inner call shows up under the run_script card
@@ -8873,20 +8888,20 @@ export class APIServer {
                     this.broadcastThreadSync('ptc_inner_call', { threadId: ctx.threadId, parentToolCallId, call });
                 }
             };
-            emitInnerCall({ id: innerCallId, name, args: serializeForUiPreview(args, 600), status: 'running', startedAt: new Date().toISOString() });
+            emitInnerCall({ id: innerCallId, name, args: serializeForUiPreview(effectiveArgs, 600), status: 'running', startedAt: new Date().toISOString() });
 
             const started = performance.now();
             let result: unknown;
             try {
                 const runTool = () =>
                     toolHooksContext.runWithContext({ threadId: ctx.threadId, messageId: ctx.messageId, source: ctx.source }, () =>
-                        toolObj.execute(args ?? {}, { toolCallId: innerCallId })
+                        toolObj.execute(effectiveArgs, { toolCallId: innerCallId })
                     );
                 result = invokeWorkspacePath ? await runWithWorkspaceAsync(invokeWorkspacePath, runTool) : await runTool();
             } catch (execErr) {
                 const durationMs = performance.now() - started;
                 const message = execErr instanceof Error ? execErr.message : String(execErr);
-                if (sessionId) ptcSessionManager.recordCall(sessionId, { name, args, ok: false, durationMs, error: message });
+                if (sessionId) ptcSessionManager.recordCall(sessionId, { name, args: effectiveArgs, ok: false, durationMs, error: message });
                 emitInnerCall({ id: innerCallId, name, status: 'error', durationMs: Math.round(durationMs), error: message });
                 return res.status(200).json({ error: message });
             }
@@ -8896,7 +8911,7 @@ export class APIServer {
             const resultText = typeof result === 'string' ? result : JSON.stringify(result ?? '');
             const resultTokens = estimateTokensFromText(resultText);
             const resultPreview = serializeForUiPreview(result, 1200);
-            if (sessionId) ptcSessionManager.recordCall(sessionId, { name, args, ok: true, durationMs, resultTokens, resultPreview });
+            if (sessionId) ptcSessionManager.recordCall(sessionId, { name, args: effectiveArgs, ok: true, durationMs, resultTokens, resultPreview });
             emitInnerCall({ id: innerCallId, name, status: 'completed', durationMs: Math.round(durationMs), resultTokens, resultPreview });
             return res.status(200).json({ result });
         } catch (err) {
@@ -9233,6 +9248,7 @@ export class APIServer {
                         model: aiModel,
                         messages: convertedMessages,
                         tools: selectedTools,
+                        experimental_repairToolCall: repairToolCall,
                     });
 
                     const completionId = `chatcmpl-${Date.now()}`;
@@ -17033,6 +17049,10 @@ Never:
                         messages: currentModelMessages,
                         abortSignal: abortController.signal,
                         tools: selectedTools,
+                        // Self-heal malformed tool calls (wrong param names, stringified
+                        // numbers, missing safe defaults) instead of bouncing the
+                        // validation error back to the model for a retry round-trip.
+                        experimental_repairToolCall: repairToolCall,
                         // Use activeTools to limit initially available tools (ToolSearch can expand this)
                         ...(initialActiveTools ? { activeTools: initialActiveTools } : {}),
                         // Set maxOutputTokens to ensure full output for Claude models
