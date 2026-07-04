@@ -105,6 +105,15 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
     useEffect(() => {
         if (!src) return;
 
+        // On thread switch this effect runs once with the PREVIOUS thread's
+        // workspacePath (context updates async) and again with the right one.
+        // Reset stale state up front and cancel the outgoing run: the first
+        // run's failure — or its late-arriving IPC rejection — must not
+        // survive into the rerun, whose cache-hit path doesn't touch
+        // error/loading.
+        let cancelled = false;
+        setError(null);
+
         // Unwrap our special local file format; also accept a direct file://
         // URL (shouldn't happen with the rehype plugin, but handle anyway).
         const localRef = extractLocalFileUrl(src) ?? (src.startsWith('file://') ? src : null);
@@ -136,15 +145,16 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
         const cached = fileUrlCache.get(fileUrl);
         if (cached) {
             setImageSrc(cached);
+            setIsLoading(false);
             return;
         }
 
         setIsLoading(true);
-        setError(null);
 
         window.systemFile
             ?.readAsDataUrl(fileUrl)
             .then(result => {
+                if (cancelled) return;
                 if (result.success && result.dataUrl) {
                     fileUrlCache.set(fileUrl, result.dataUrl);
                     setImageSrc(result.dataUrl);
@@ -154,13 +164,18 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
                 }
             })
             .catch(err => {
+                if (cancelled) return;
                 console.error('Failed to load local image:', err);
                 setError(err.message || 'Failed to load image');
                 setImageSrc(undefined);
             })
             .finally(() => {
-                setIsLoading(false);
+                if (!cancelled) setIsLoading(false);
             });
+
+        return () => {
+            cancelled = true;
+        };
     }, [src, workspacePath]);
 
     // Measure remote images to decide if they're real pictures (annotatable) or
