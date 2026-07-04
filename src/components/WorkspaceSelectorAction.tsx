@@ -280,19 +280,21 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                     </Button>
                 </div>
 
-                {onUseWorktreeChange && hasWorkspace && !currentWorkspace?.isWorktree && !enableArtifacts && (
+                {onUseWorktreeChange && !currentWorkspace?.isWorktree && !enableArtifacts && (
                     <div className="shrink-0 border-t px-4 py-3">
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2">
-                                <GitBranchIcon className={cn('size-4', worktreeEnabled ? 'text-primary' : 'text-muted-foreground')} />
+                                <GitBranchIcon className={cn('size-4', hasWorkspace && worktreeEnabled ? 'text-primary' : 'text-muted-foreground')} />
                                 <div>
-                                    <p className={cn('text-sm font-medium leading-tight', worktreeEnabled && 'text-primary')}>
+                                    <p className={cn('text-sm font-medium leading-tight', hasWorkspace && worktreeEnabled && 'text-primary')}>
                                         {t('workspace.worktree.title')}
                                     </p>
-                                    <p className="text-xs text-muted-foreground leading-snug">{t('workspace.worktree.description')}</p>
+                                    <p className="text-xs text-muted-foreground leading-snug">
+                                        {hasWorkspace ? t('workspace.worktree.description') : t('workspace.worktree.needsProject')}
+                                    </p>
                                 </div>
                             </div>
-                            <Switch checked={worktreeEnabled} onCheckedChange={onUseWorktreeChange} />
+                            <Switch checked={hasWorkspace && worktreeEnabled} onCheckedChange={onUseWorktreeChange} disabled={!hasWorkspace} />
                         </div>
                     </div>
                 )}

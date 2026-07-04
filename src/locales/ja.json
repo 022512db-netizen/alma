@@ -1998,6 +1998,7 @@
         "worktree": {
             "title": "Gitワークツリー",
             "description": "このチャットを独立したgitワークツリーで作業します",
+            "needsProject": "プロジェクトを選択すると有効化できます",
             "badge": "ワークツリー"
         }
     },

@@ -2104,6 +2104,7 @@
         "worktree": {
             "title": "Git Worktree",
             "description": "Work in an isolated git worktree for this chat",
+            "needsProject": "Select a project to enable",
             "badge": "Worktree"
         }
     },
