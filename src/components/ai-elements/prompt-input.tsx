@@ -736,7 +736,12 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     let deleteFrom = -1;
                     let deleteTo = -1;
                     if (e.key === 'Backspace') {
-                        const match = value.slice(0, selectionStart).match(/<([^>\n]+)>$/);
+                        // Swallow the single trailing space the slash picker
+                        // auto-inserts after the token, so the common flow
+                        // (pick skill → change your mind → Backspace) kills
+                        // the chip in ONE press instead of silently eating an
+                        // invisible space first.
+                        const match = value.slice(0, selectionStart).match(/<([^>\n]+)> ?$/);
                         if (match && tokenNames.has(match[1].trim())) {
                             deleteFrom = selectionStart - match[0].length;
                             deleteTo = selectionStart;
