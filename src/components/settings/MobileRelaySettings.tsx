@@ -8,13 +8,28 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { AppSettings, APIServerInfo } from '@/types';
-import { Copy, RefreshCw, Check, Loader2, Smartphone, QrCode, Server, ChevronDown, ChevronUp, Power, ShieldCheck, KeyRound, ExternalLink } from 'lucide-react';
+import {
+    Copy,
+    RefreshCw,
+    Check,
+    Loader2,
+    Smartphone,
+    QrCode,
+    Server,
+    ChevronDown,
+    ChevronUp,
+    Power,
+    ShieldCheck,
+    KeyRound,
+    ExternalLink,
+    AlertTriangle,
+} from 'lucide-react';
 import { useI18n } from '@/hooks';
 
 // The official shared relay + the community web app that mints access tokens
 // for it. Self-hosters can point at their own relay (which needs no token).
-const DEFAULT_RELAY_URL = 'https://alma-relay.yetoneful.workers.dev';
-const COMMUNITY_CONNECT_URL = 'https://alma-community.pages.dev/connect-desktop';
+const DEFAULT_RELAY_URL = 'https://relay.alma.now';
+const COMMUNITY_CONNECT_URL = 'https://community.alma.now/connect-desktop';
 
 interface MobileRelaySettingsProps {
     settings: AppSettings;
@@ -189,11 +204,25 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
 
     return (
         <div className="space-y-6">
+            {/* Beta notice */}
+            <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
+                <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                <p className="text-xs text-amber-700 dark:text-amber-300">
+                    {t(
+                        'settings.mobileRelay.betaNotice',
+                        'Remote Access is a Beta and still under active development — the mobile app and pairing flow are not finished, so expect rough edges and breaking changes.'
+                    )}
+                </p>
+            </div>
+
             {/* Relay connection */}
             <Card className="p-5">
-                <div className="flex items-center gap-3 mb-1">
+                <div className="flex items-center gap-2 mb-1">
                     <Smartphone size={20} className="text-muted-foreground" />
                     <h3 className="text-lg font-medium">{t('settings.mobileRelay.title', 'Remote Access')}</h3>
+                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                        Beta
+                    </span>
                 </div>
                 <p className="text-sm text-muted-foreground mb-4">
                     {t(

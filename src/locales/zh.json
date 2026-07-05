@@ -1160,7 +1160,8 @@
             "signInGoogle": "使用 Google 登录",
             "reSignIn": "重新登录",
             "signedInAs": "已登录:{{email}}",
-            "manualToken": "手动粘贴令牌"
+            "manualToken": "手动粘贴令牌",
+            "betaNotice": "远程访问目前是 Beta，仍在积极开发中——手机端 App 和配对流程都还没做完，可能有粗糙之处和不兼容变更。"
         },
         "data": {
             "title": "数据",

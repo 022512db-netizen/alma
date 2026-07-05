@@ -1160,7 +1160,8 @@
             "signInGoogle": "Sign in with Google",
             "reSignIn": "Sign in again",
             "signedInAs": "Signed in as {{email}}",
-            "manualToken": "Paste a token manually"
+            "manualToken": "Paste a token manually",
+            "betaNotice": "Remote Access is a Beta and still under active development — the mobile app and pairing flow are not finished, so expect rough edges and breaking changes."
         },
         "data": {
             "title": "Data",

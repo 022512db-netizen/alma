@@ -232,7 +232,7 @@ export function SettingsWindow() {
         },
         {
             id: 'mobileRelay',
-            name: t('settings.mobileRelay.title', 'Remote Access'),
+            name: `${t('settings.mobileRelay.title', 'Remote Access')} (Beta)`,
             icon: <Smartphone size={18} strokeWidth={1.6} />,
             component: MobileRelaySettings as unknown as SettingsTab['component'],
         },

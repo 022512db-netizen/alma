@@ -213,8 +213,8 @@ const AUTO_SKILL_SELECTION = '__auto_skill__';
 
 // Official mobile relay + the community web app that signs users in and mints
 // relay tokens (see relay-server/README.md, "Community-account gate").
-const DEFAULT_MOBILE_RELAY_URL = 'https://alma-relay.yetoneful.workers.dev';
-const ALMA_COMMUNITY_URL = 'https://alma-community.pages.dev';
+const DEFAULT_MOBILE_RELAY_URL = 'https://relay.alma.now';
+const ALMA_COMMUNITY_URL = 'https://community.alma.now';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 

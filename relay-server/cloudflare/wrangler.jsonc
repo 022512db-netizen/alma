@@ -7,5 +7,6 @@
         "bindings": [{ "name": "TUNNEL", "class_name": "TunnelDO" }]
     },
     "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TunnelDO"] }],
+    "routes": [{ "pattern": "relay.alma.now", "custom_domain": true }],
     "observability": { "enabled": true }
 }
