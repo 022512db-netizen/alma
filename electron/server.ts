@@ -215,6 +215,10 @@ const AUTO_SKILL_SELECTION = '__auto_skill__';
 // relay tokens (see relay-server/README.md, "Community-account gate").
 const DEFAULT_MOBILE_RELAY_URL = 'https://relay.alma.now';
 const ALMA_COMMUNITY_URL = 'https://community.alma.now';
+// Pre-alma.now official relay URL. Its workers.dev preview was disabled when
+// the custom domain landed, so persisted settings pointing at it are dead —
+// readMobileRelaySettings() transparently maps it to the new default.
+const LEGACY_MOBILE_RELAY_URL = 'https://alma-relay.yetoneful.workers.dev';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
@@ -25374,9 +25378,11 @@ ${result.logs}
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow?.settingsData ? JSON.parse(settingsRow.settingsData) : {};
             const relay = settings?.mobileRelay || {};
+            let serverUrl = typeof relay.serverUrl === 'string' ? relay.serverUrl.replace(/\/+$/, '') : '';
+            if (serverUrl === LEGACY_MOBILE_RELAY_URL) serverUrl = DEFAULT_MOBILE_RELAY_URL;
             return {
                 enabled: relay.enabled === true,
-                serverUrl: typeof relay.serverUrl === 'string' ? relay.serverUrl.replace(/\/+$/, '') : '',
+                serverUrl,
                 connectCode: typeof relay.connectCode === 'string' ? relay.connectCode : '',
                 registrationKey: typeof relay.registrationKey === 'string' && relay.registrationKey.length > 0 ? relay.registrationKey : undefined,
                 // Default on: new pairings are encrypted unless explicitly disabled.
