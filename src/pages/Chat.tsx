@@ -2369,18 +2369,22 @@ export function Chat({
             {/* Virtualized message list */}
             <div
                 ref={messagesContainerRef}
-                className="flex-1 min-w-0 min-h-0 pr-[51px]"
+                className="flex-1 min-w-0 min-h-0"
                 style={{
                     opacity: isThreadContentVisible ? 1 : 0,
                     visibility: isThreadContentVisible ? 'visible' : 'hidden',
-                    // Floating artifact bar is always rendered, so the right padding is
-                    // fixed and never animates — preventing the rightward "jump" the
-                    // user-message entry would otherwise show when the sidebar
-                    // auto-opens on new-chat arrival. 51px places the overlay scrollbar
-                    // pill (right:3px, 4px wide) 8px from the artifact bar (fixed
-                    // right-3, ~36px wide) — matching the 8px between user cards and
-                    // the pill (pr-[15px] rows in VirtualizedMessageList).
-                    transition: isThreadContentVisible ? 'opacity 120ms cubic-bezier(0.25, 0.1, 0.25, 1)' : 'none',
+                    // Collapsed sidebar: 51px clears the floating artifact bar (fixed
+                    // right-3, ~36px wide) — the overlay scrollbar pill lands 8px left
+                    // of the bar, matching the 8px between user cards and the pill
+                    // (pr-[15px] rows in VirtualizedMessageList). Docked sidebar: the
+                    // floating bar is hidden, so only the rows' own 15px remains and
+                    // cards sit close to the divider, mirroring the left edge (pl-3).
+                    // padding-right animates with the same 300ms ease-out as the
+                    // sidebar width, so open/close tracks smoothly instead of the
+                    // instant rightward "jump" a static swap used to cause on
+                    // new-chat auto-open.
+                    paddingRight: isArtifactSidebarOpen && workspaceId ? '0px' : '51px',
+                    transition: isThreadContentVisible ? 'opacity 120ms cubic-bezier(0.25, 0.1, 0.25, 1), padding-right 300ms ease-out' : 'none',
                 }}
             >
                 <VirtualizedMessageList
