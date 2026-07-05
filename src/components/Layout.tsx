@@ -251,7 +251,11 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
             >
                 <div
                     className={cn(
-                        'overflow-hidden h-12 relative ml-2 mr-2 ease-out',
+                        'overflow-hidden relative ml-2 mr-2 ease-out',
+                        // Phone: no thread open → no title to show; collapse the
+                        // strip instead of leaving a 48px blank band. The fixed
+                        // nav buttons live in the safe-area row already.
+                        isIOS && !chatThreadInfo ? 'h-0' : 'h-12',
                         !immediate && 'transition-opacity',
                         contentVisible ? 'opacity-100' : 'opacity-0'
                     )}
