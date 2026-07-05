@@ -68,12 +68,16 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
                     onClick={toggleCollapsed}
                 />
                 <div
-                    className="fixed left-0 top-0 z-[201] h-full bg-background dark:bg-sidebar"
+                    className="fixed left-0 top-0 z-[201] h-full overflow-hidden bg-background dark:bg-sidebar"
                     style={{
                         width: drawerWidth,
-                        transform: collapsed ? 'translateX(-100%)' : 'translateX(0)',
+                        // The Sidebar card carries its own margins so it's a hair
+                        // wider than this container; overflow-hidden clips it and
+                        // the extra px keeps any sub-pixel seam off-screen.
+                        transform: collapsed ? 'translateX(calc(-100% - 4px))' : 'translateX(0)',
                         transition: 'transform 340ms cubic-bezier(0.32, 0.72, 0, 1)',
                         willChange: 'transform',
+                        pointerEvents: collapsed ? 'none' : 'auto',
                         boxShadow: collapsed ? 'none' : '4px 0 28px rgba(0,0,0,0.28)',
                     }}
                 >
