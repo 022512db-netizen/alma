@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import { CircleX, GitBranch, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, CheckSquare, X } from 'lucide-react';
+import { CircleX, GitBranch, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, CheckSquare, X, Settings as SettingsIcon } from 'lucide-react';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, usePendingToolApprovalsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -39,7 +39,7 @@ interface SidebarProps {
     maxWidth?: number;
 }
 
-export function Sidebar({ className, collapsed = false, width, onWidthChange, onResizingChange, minWidth = 200, maxWidth = 400 }: SidebarProps) {
+export function Sidebar({ className, collapsed = false, onToggle, width, onWidthChange, onResizingChange, minWidth = 200, maxWidth = 400 }: SidebarProps) {
     const { t } = useI18n();
     const navigate = useNavigate();
     const location = useLocation();
@@ -85,7 +85,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const isRenameFocusedRef = useRef(false);
 
     // Platform detection for conditional styling
-    const { isMac } = usePlatformContext();
+    const { isMac, isIOS } = usePlatformContext();
 
     // Delete confirmation state
     const [deleteConfirmThread, setDeleteConfirmThread] = useState<{ thread: ChatThread; isActive: boolean } | null>(null);
@@ -954,18 +954,34 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
 
             {!collapsed && (
                 <div className="p-2 flex items-center justify-between">
-                    <Button
-                        ref={moreButtonRef}
-                        variant="ghost"
-                        size="icon"
-                        data-state={isMoreMenuOpen ? 'open' : undefined}
-                        className="rounded-lg data-[state=open]:bg-primary/15 dark:data-[state=open]:bg-primary/25"
-                        onMouseEnter={openMoreMenu}
-                        onMouseLeave={() => window.moreMenu?.scheduleClose()}
-                        onClick={openMoreMenu}
-                    >
-                        <MoreHorizontal size={14} />
-                    </Button>
+                    {/* Phone: the desktop more-menu is a separate BrowserWindow
+                        (no-op on iOS), so the drawer footer carries a proper
+                        Settings entry instead — the standard drawer pattern. */}
+                    {isIOS ? (
+                        <button
+                            onClick={() => {
+                                window.settingsWindow?.open().catch(() => {});
+                                onToggle?.();
+                            }}
+                            className="flex h-11 flex-1 items-center gap-3 rounded-lg px-3 text-[15px] font-medium text-sidebar-foreground active:bg-muted"
+                        >
+                            <SettingsIcon size={20} className="text-muted-foreground" />
+                            {t('settings.title', 'Settings')}
+                        </button>
+                    ) : (
+                        <Button
+                            ref={moreButtonRef}
+                            variant="ghost"
+                            size="icon"
+                            data-state={isMoreMenuOpen ? 'open' : undefined}
+                            className="rounded-lg data-[state=open]:bg-primary/15 dark:data-[state=open]:bg-primary/25"
+                            onMouseEnter={openMoreMenu}
+                            onMouseLeave={() => window.moreMenu?.scheduleClose()}
+                            onClick={openMoreMenu}
+                        >
+                            <MoreHorizontal size={14} />
+                        </Button>
+                    )}
 
                     {/* Update Badge */}
                     {hasUpdate && (
