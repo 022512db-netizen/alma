@@ -68,8 +68,10 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
                     onClick={toggleCollapsed}
                 />
                 <div
+                    data-ios-drawer
                     className="fixed left-0 top-0 z-[201] h-full overflow-hidden bg-background dark:bg-sidebar"
                     style={{
+                        paddingTop: 'env(safe-area-inset-top)',
                         width: drawerWidth,
                         // The Sidebar card carries its own margins so it's a hair
                         // wider than this container; overflow-hidden clips it and

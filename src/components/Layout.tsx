@@ -313,8 +313,9 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                 )}
                 style={{
                     top: isIOS ? 'max(4px, env(safe-area-inset-top))' : '4px',
-                    // Phone: buttons live at a fixed spot; the drawer slides over them.
+                    // Phone: a nav-bar row — drawer button left, actions right.
                     left: isIOS ? '0px' : sidebarCollapsed ? (isMac ? '74px' : '0px') : `${sidebarWidth - 100}px`,
+                    right: isIOS ? '0px' : undefined,
                     paddingLeft: '8px',
                     paddingRight: '8px',
                     transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
@@ -327,10 +328,16 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                                 variant="ghost"
                                 size="sm"
                                 onClick={toggleSidebar}
-                                className="relative h-7 w-7 p-0 opacity-60 hover:opacity-100 transition-opacity duration-200"
+                                className={cn(
+                                    'relative p-0 transition-opacity duration-200',
+                                    isIOS ? 'h-11 w-11 opacity-80 active:opacity-50' : 'h-7 w-7 opacity-60 hover:opacity-100'
+                                )}
                                 title={sidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}
                             >
-                                <PanelLeftDashed size={14} className={`transition-transform duration-300 ${sidebarCollapsed ? 'rotate-180' : ''}`} />
+                                <PanelLeftDashed
+                                    size={isIOS ? 20 : 14}
+                                    className={`transition-transform duration-300 ${sidebarCollapsed ? 'rotate-180' : ''}`}
+                                />
                                 {sidebarCollapsed && unreadCount > 0 && (
                                     <span className="absolute -right-0.5 -top-0.5 w-2 h-2 rounded-full bg-sky-400/70 ring-2 ring-background" />
                                 )}
@@ -339,6 +346,8 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                         <TooltipContent side="bottom">{sidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}</TooltipContent>
                     </Tooltip>
                 </div>
+                {/* Phone nav bar: push the actions to the trailing edge */}
+                {isIOS && <div className="flex-1" />}
                 <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     <Tooltip>
                         <TooltipTrigger asChild>
@@ -346,10 +355,13 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setSearchOpen(true)}
-                                className="h-7 w-7 p-0 opacity-60 hover:opacity-100 transition-opacity duration-200"
+                                className={cn(
+                                    'p-0 transition-opacity duration-200',
+                                    isIOS ? 'h-11 w-11 opacity-80 active:opacity-50' : 'h-7 w-7 opacity-60 hover:opacity-100'
+                                )}
                                 title="Search"
                             >
-                                <SearchIcon size={14} />
+                                <SearchIcon size={isIOS ? 20 : 14} />
                             </Button>
                         </TooltipTrigger>
                         <TooltipContent side="bottom">Search threads</TooltipContent>
@@ -362,9 +374,12 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                                 variant="ghost"
                                 size="sm"
                                 onClick={handleWriteClick}
-                                className="h-7 w-7 p-0 opacity-60 hover:opacity-100 transition-opacity duration-200"
+                                className={cn(
+                                    'p-0 transition-opacity duration-200',
+                                    isIOS ? 'h-11 w-11 opacity-80 active:opacity-50' : 'h-7 w-7 opacity-60 hover:opacity-100'
+                                )}
                             >
-                                <SquarePen size={14} />
+                                <SquarePen size={isIOS ? 20 : 14} />
                             </Button>
                         </TooltipTrigger>
                         <TooltipContent side="bottom">

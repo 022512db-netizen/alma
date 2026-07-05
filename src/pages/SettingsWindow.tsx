@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import * as Sentry from '@sentry/electron/renderer';
 import { Button } from '@/components/ui/button';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -303,6 +303,22 @@ export function SettingsWindow() {
     // iOS settings drill in like the native Settings app: a root list, then a
     // pushed detail pane with a back chevron.
     const [iosView, setIosView] = useState<'list' | 'detail'>('list');
+    // Edge-swipe-back: a rightward swipe that starts at the screen's left edge
+    // pops the detail pane, matching the system back gesture.
+    const iosSwipe = useRef<{ x: number; y: number; edge: boolean } | null>(null);
+    const handleIosTouchStart = (e: React.TouchEvent) => {
+        const t0 = e.touches[0];
+        iosSwipe.current = { x: t0.clientX, y: t0.clientY, edge: t0.clientX <= 28 };
+    };
+    const handleIosTouchEnd = (e: React.TouchEvent) => {
+        const start = iosSwipe.current;
+        iosSwipe.current = null;
+        if (!start?.edge) return;
+        const t0 = e.changedTouches[0];
+        if (t0.clientX - start.x > 70 && Math.abs(t0.clientY - start.y) < 60) {
+            setIosView('list');
+        }
+    };
     const [localSettings, setLocalSettings] = useState<AppSettings>();
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -517,6 +533,8 @@ export function SettingsWindow() {
                     {/* Pushed detail */}
                     <div
                         className="absolute inset-0 flex flex-col bg-background"
+                        onTouchStart={handleIosTouchStart}
+                        onTouchEnd={handleIosTouchEnd}
                         style={{
                             transform: iosView === 'detail' ? 'translateX(0)' : 'translateX(100%)',
                             transition: 'transform 320ms cubic-bezier(0.32,0.72,0,1)',
