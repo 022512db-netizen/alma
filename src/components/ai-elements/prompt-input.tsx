@@ -722,6 +722,50 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                 return;
             }
 
+            // Atomic skill-token deletion: a rendered <skill> badge deletes as
+            // one unit — Backspace with the caret right after a badge (or
+            // forward Delete right before one) removes the whole token.
+            // Implemented by selecting the token and running the native delete
+            // command so the browser undo stack stays intact (Cmd+Z restores
+            // the badge in one step).
+            if ((e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && !e.ctrlKey && !e.altKey && hasSkillTokens) {
+                const textarea = e.currentTarget;
+                const { selectionStart, selectionEnd, value } = textarea;
+                if (selectionStart === selectionEnd) {
+                    const tokenNames = new Set(skillTokens!.map(s => s.name));
+                    let deleteFrom = -1;
+                    let deleteTo = -1;
+                    if (e.key === 'Backspace') {
+                        const match = value.slice(0, selectionStart).match(/<([^>\n]+)>$/);
+                        if (match && tokenNames.has(match[1].trim())) {
+                            deleteFrom = selectionStart - match[0].length;
+                            deleteTo = selectionStart;
+                        }
+                    } else {
+                        const match = value.slice(selectionEnd).match(/^<([^>\n]+)>/);
+                        if (match && tokenNames.has(match[1].trim())) {
+                            deleteFrom = selectionEnd;
+                            deleteTo = selectionEnd + match[0].length;
+                        }
+                    }
+                    if (deleteFrom >= 0) {
+                        e.preventDefault();
+                        textarea.setSelectionRange(deleteFrom, deleteTo);
+                        if (!document.execCommand('delete')) {
+                            // Fallback if execCommand is unavailable: mutate via the
+                            // native setter and fire an input event so React's
+                            // controlled onChange still runs (loses undo grouping).
+                            const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+                            setter?.call(textarea, value.slice(0, deleteFrom) + value.slice(deleteTo));
+                            textarea.setSelectionRange(deleteFrom, deleteFrom);
+                            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                        }
+                        if (!useSystemCaret) scheduleCaretUpdate();
+                        return;
+                    }
+                }
+            }
+
             // For arrow keys, use setTimeout to ensure selection has changed before updating
             // This is necessary because onKeyDown fires before the selection changes
             const isArrowKey = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key);
