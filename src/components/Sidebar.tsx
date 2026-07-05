@@ -800,6 +800,11 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                                                                         navigate(`/chat/${thread.id}`);
                                                                     }
                                                                 }}
+                                                                onDoubleClick={() => {
+                                                                    if (!collapsed && editingThreadId !== thread.id) {
+                                                                        handleRenameClick(thread);
+                                                                    }
+                                                                }}
                                                             >
                                                                 {!collapsed && (
                                                                     <div className="flex-1 text-left min-w-0 pr-4">

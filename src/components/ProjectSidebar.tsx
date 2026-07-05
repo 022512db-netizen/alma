@@ -1692,6 +1692,11 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                     navigate(`/chat/${thread.id}`);
                                                                                 }
                                                                             }}
+                                                                            onDoubleClick={() => {
+                                                                                if (!collapsed && editingThreadId !== thread.id) {
+                                                                                    handleRenameClick(thread);
+                                                                                }
+                                                                            }}
                                                                         >
                                                                             {!collapsed && (
                                                                                 <div className="flex-1 text-left min-w-0 pr-3">

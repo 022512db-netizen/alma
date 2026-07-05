@@ -215,6 +215,11 @@ const ThreadItem = React.memo(function ThreadItem({
                             isSelectionMode && isSelected && 'bg-primary/20'
                         )}
                         onClick={handleClick}
+                        onDoubleClick={() => {
+                            if (!isSelectionMode && !isEditing) {
+                                onRenameClick();
+                            }
+                        }}
                     >
                         {isSelectionMode ? (
                             isSelected ? (
