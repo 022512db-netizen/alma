@@ -825,18 +825,23 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     // Render skill token as a rich inline badge
                     // Use ring (box-shadow) instead of border to avoid layout shift / cursor misalignment
                     // Angle brackets hidden, wand icon overlaid on '<' position
+                    // CRITICAL: the horizontal margins must sum to 0em so the badge
+                    // occupies exactly the width of the raw "<name>" text — the
+                    // textarea underneath (caret metrics, spellcheck, click
+                    // hit-testing) lays out the raw text, and any net width delta
+                    // shifts all overlay text after the badge out of alignment.
                     return (
                         <span
                             key={i}
                             className="inline-block align-baseline bg-primary/10 ring-1 ring-primary/25 rounded-[3px]"
                             style={{ boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' as never }}
                         >
-                            <span className="relative inline-block ml-[0.14em] mr-[0.44em]">
+                            <span className="relative inline-block mr-[0.38em]">
                                 <span className="text-transparent">{'<'}</span>
                                 <Wand2 className="absolute left-[86%] top-1/2 -translate-x-1/2 -translate-y-1/2 size-[0.62em] text-primary/85" />
                             </span>
                             <span className="text-primary">{part.content}</span>
-                            <span className="text-transparent -ml-[0.26em]">{'>'}</span>
+                            <span className="text-transparent -ml-[0.38em]">{'>'}</span>
                         </span>
                     );
                 }
