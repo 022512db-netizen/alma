@@ -29,6 +29,7 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [savingMode, setSavingMode] = useState(false);
+    const [modeError, setModeError] = useState<string | null>(null);
     const [status, setStatus] = useState<TestStatus>('idle');
     const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -57,9 +58,15 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
     const handleModeChange = async (next: Mode) => {
         if (next === mode) return;
         setSavingMode(true);
+        setModeError(null);
         try {
-            await window.almaIOSConfig?.setBackendMode(next);
+            const cfg = window.almaIOSConfig;
+            if (!cfg) throw new Error('Native config bridge unavailable — is this the iOS app?');
+            await cfg.setBackendMode(next);
             setModeState(next);
+        } catch (err) {
+            // Never let a failed native call become a silent dead tap — surface it.
+            setModeError(err instanceof Error ? err.message : String(err));
         } finally {
             setSavingMode(false);
         }
@@ -147,6 +154,13 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
                     {mode === 'remote' && <CheckCircle2 className="h-5 w-5 shrink-0 text-primary" />}
                 </button>
             </fieldset>
+
+            {modeError ? (
+                <div className="flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{modeError}</span>
+                </div>
+            ) : null}
 
             {mode === 'remote' && (
                 <div className="flex flex-col gap-4">
