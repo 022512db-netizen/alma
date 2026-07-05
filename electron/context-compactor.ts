@@ -8,7 +8,7 @@
 
 import type { UIMessage, LanguageModel, ModelMessage } from 'ai';
 import { generateText } from 'ai';
-import { estimateTokensFromText, estimateMessagesTokens } from './token-counter';
+import { estimateTokensFromText, estimateMessagesTokens, estimateMessageTokens } from './token-counter';
 
 /**
  * System prompt for generating conversation summaries
@@ -156,6 +156,62 @@ export function getKeepIndexByTurns(messages: Array<{ role: string }>, keepTurns
 
     // Fewer turns than requested — keep everything
     return 0;
+}
+
+/**
+ * Budget-aware keep boundary: start from the turn-based split, then shrink the kept tail
+ * (whole turns at a time, never below the final turn) until it fits within targetTokenLimit.
+ * Keeping N recent turns verbatim is pointless when those turns alone overflow the target —
+ * in agentic threads the bulk of the tokens usually lives in recent tool calls/results, so a
+ * fixed turn count compacts to essentially the original size.
+ */
+function budgetAwareKeepIndex<T extends { role: string }>(
+    messages: T[],
+    keepTurns: number,
+    targetTokenLimit: number | undefined,
+    estimateTokens: (message: T) => number
+): number {
+    let keepStartIndex = getKeepIndexByTurns(messages, keepTurns);
+    if (!targetTokenLimit || targetTokenLimit <= 0 || keepStartIndex >= messages.length) {
+        return keepStartIndex;
+    }
+
+    // The final turn is always kept intact, no matter how large it is.
+    const lastTurnIndex = getKeepIndexByTurns(messages, 1);
+    // Reserve part of the budget for the summary message that replaces the compacted history.
+    const keptBudget = Math.max(Math.floor(targetTokenLimit * 0.8), 1);
+
+    let keptTokens = 0;
+    for (let i = keepStartIndex; i < messages.length; i++) {
+        keptTokens += estimateTokens(messages[i]);
+    }
+
+    while (keptTokens > keptBudget && keepStartIndex < lastTurnIndex) {
+        // Drop the oldest kept turn: advance to the next turn boundary (user message).
+        let next = keepStartIndex + 1;
+        while (next < lastTurnIndex && messages[next].role !== 'user') {
+            next++;
+        }
+        for (let i = keepStartIndex; i < next; i++) {
+            keptTokens -= estimateTokens(messages[i]);
+        }
+        keepStartIndex = next;
+    }
+
+    return keepStartIndex;
+}
+
+/**
+ * Budget-aware keep boundary for UIMessages (see budgetAwareKeepIndex)
+ */
+export function getBudgetAwareKeepIndex(messages: UIMessage[], keepTurns: number, targetTokenLimit?: number): number {
+    return budgetAwareKeepIndex(messages, keepTurns, targetTokenLimit, estimateMessageTokens);
+}
+
+function estimateModelMessageTokens(message: ModelMessage): number {
+    const content = message.content;
+    const text = typeof content === 'string' ? content : JSON.stringify(content);
+    return estimateTokensFromText(text) + 10;
 }
 
 function sanitizeModelMessagesForCompactionOutput(messages: ModelMessage[]): ModelMessage[] {
@@ -344,15 +400,14 @@ function createSummaryAckMessage(): UIMessage {
  * Compact context by generating a summary of older messages
  */
 export async function compactContext(messages: UIMessage[], systemPrompt: string, options: CompactionOptions): Promise<CompactionResult> {
-    const { keepRecentMessages, model, onProgress } = options;
-    // Note: targetTokenLimit is available in options but not currently used
-    // It could be used in future to iteratively compact until under limit
+    const { keepRecentMessages, targetTokenLimit, model, onProgress } = options;
 
     // Calculate original token count
     const originalTokenCount = estimateMessagesTokens(messages) + estimateTokensFromText(systemPrompt);
 
-    // Split by conversational turns (user message + all subsequent responses = 1 turn)
-    const keepStartIndex = getKeepIndexByTurns(messages, keepRecentMessages);
+    // Split by conversational turns (user message + all subsequent responses = 1 turn),
+    // then shrink the kept tail until it fits the token budget
+    const keepStartIndex = getBudgetAwareKeepIndex(messages, keepRecentMessages, targetTokenLimit);
 
     // If nothing to compact, return as-is
     if (keepStartIndex === 0) {
@@ -582,10 +637,11 @@ export async function compactModelMessages(
     _systemPrompt: string,
     options: CompactionOptions
 ): Promise<ModelMessageCompactionResult | null> {
-    const { keepRecentMessages, model, onProgress } = options;
+    const { keepRecentMessages, targetTokenLimit, model, onProgress } = options;
 
-    // Split by conversational turns (always keep at least 1 turn)
-    const keepStartIndex = getKeepIndexByTurns(messages, Math.max(keepRecentMessages, 1));
+    // Split by conversational turns (always keep at least 1 turn), shrinking the kept
+    // tail until it fits the token budget
+    const keepStartIndex = budgetAwareKeepIndex(messages, Math.max(keepRecentMessages, 1), targetTokenLimit, estimateModelMessageTokens);
 
     // If nothing to compact, return null
     if (keepStartIndex <= 0) {

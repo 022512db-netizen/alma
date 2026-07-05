@@ -55,20 +55,20 @@ function extractTextFromPart(part: UIMessage['parts'][number]): string {
         return partAny.reasoning || partAny.text || '';
     }
 
-    // Handle tool-related parts (tool-invocation, tool-result, etc.)
-    if (part.type.startsWith('tool-')) {
+    // Handle tool parts. AI SDK v5 typed parts ('tool-<Name>', 'dynamic-tool') carry BOTH
+    // input and output on the same part; legacy parts ('tool-invocation'/'tool-result')
+    // carry one side each. Count both sides in full — they are all sent to the LLM, so
+    // truncating or skipping them here makes the estimate diverge wildly from real usage
+    // in tool-heavy threads (outputs went completely uncounted for v5 parts).
+    if (part.type.startsWith('tool-') || part.type === 'dynamic-tool') {
         const toolCallId = partAny.toolCallId || partAny.toolInvocationId || '';
         const toolName = partAny.toolName || '';
-        const args = partAny.args || partAny.input || {};
-        const result = partAny.result || partAny.output || '';
+        const args = partAny.args ?? partAny.input;
+        const result = partAny.result ?? partAny.output;
 
-        if (part.type.includes('result')) {
-            const resultText = typeof result === 'string' ? result : JSON.stringify(result);
-            return `${toolCallId} ${resultText}`.substring(0, 500); // Truncate long results
-        }
-
-        const argsText = typeof args === 'string' ? args : JSON.stringify(args);
-        return `${toolCallId} ${toolName} ${argsText}`;
+        const argsText = args === undefined || args === null ? '' : typeof args === 'string' ? args : JSON.stringify(args);
+        const resultText = result === undefined || result === null ? '' : typeof result === 'string' ? result : JSON.stringify(result);
+        return `${toolCallId} ${toolName} ${argsText} ${resultText}`;
     }
 
     if (part.type === 'file') {

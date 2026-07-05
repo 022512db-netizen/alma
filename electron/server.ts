@@ -203,7 +203,14 @@ import {
     type TokenUsage,
     OUTPUT_TOKEN_MAX,
 } from './token-counter';
-import { compactContext, fallbackCompaction, compactModelMessages, getKeepIndexByTurns, type CompactionResult } from './context-compactor';
+import {
+    compactContext,
+    fallbackCompaction,
+    compactModelMessages,
+    getKeepIndexByTurns,
+    getBudgetAwareKeepIndex,
+    type CompactionResult,
+} from './context-compactor';
 import { getModelCapabilities, getModelPricing, getModelPricingSync } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
 import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
@@ -10479,7 +10486,34 @@ export class APIServer {
             }
 
             const dbMessages = databaseService.getMessagesByThreadId(threadId);
-            if (dbMessages.length < 2) {
+
+            // Build the effective message list — the same view the LLM sees in generateChatResponse:
+            // skip already-compacted messages, and replace prior compaction indicators with their
+            // summary text (keeping the indicator's id so this compaction can mark it in turn).
+            // Feeding raw db messages here would re-summarize dead compacted content and inflate
+            // the token counts reported to the UI.
+            const messages: UIMessage[] = [];
+            for (const dbMsg of dbMessages) {
+                if (dbMsg.metadata?.isCompacted) continue;
+                if (dbMsg.metadata?.isCompactionIndicator) {
+                    if (dbMsg.metadata?.compactionSummary) {
+                        messages.push({
+                            id: dbMsg.message.id,
+                            role: 'user',
+                            parts: [
+                                {
+                                    type: 'text',
+                                    text: `<context_from_earlier_conversation>\n${dbMsg.metadata.compactionSummary}\n</context_from_earlier_conversation>`,
+                                },
+                            ],
+                        });
+                    }
+                    continue;
+                }
+                messages.push(dbMsg.message);
+            }
+
+            if (messages.length < 2) {
                 return res.status(400).json({
                     success: false,
                     error: 'Not enough messages to compact (minimum 2 required)',
@@ -10563,12 +10597,9 @@ export class APIServer {
             });
 
             // For manual compact, use a more aggressive value than auto-compact
-            // Cap at dbMessages.length - 1 to ensure at least some compaction when user explicitly requests it
+            // Cap at messages.length - 1 to ensure at least some compaction when user explicitly requests it
             const configuredKeep = autoCompactSettings?.keepRecentMessages || 4;
-            const keepRecentMessages = Math.min(configuredKeep, Math.max(dbMessages.length - 1, 1));
-
-            // Convert db messages to UIMessages
-            const messages = dbMessages.map(m => m.message);
+            const keepRecentMessages = Math.min(configuredKeep, Math.max(messages.length - 1, 1));
 
             // Perform compaction
             const compactionResult = await compactContext(messages, '', {
@@ -11516,7 +11547,7 @@ export class APIServer {
                     // Only use this usage if it comes after the last compaction
                     // (meaning it was generated with the post-compact context)
                     if (lastCompactionIndex === -1 || i > lastCompactionIndex) {
-                        totalTokens = usage.inputTokens + (usage.outputTokens ?? 0);
+                        totalTokens = computeTotalContextTokens(usage.inputTokens, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0);
                     }
                     break;
                 }
@@ -16233,6 +16264,22 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         } else {
                             // No previous usage data, fall back to character-based estimation with threshold
                             shouldDoCompact = shouldCompact(systemPrompt, messagesWithMemory, contextWindow, threshold);
+                        }
+
+                        // Churn guard: right after a compaction the history may hold nothing
+                        // meaningfully compactable (e.g. only the summary + the current turn).
+                        // Re-running compaction then just flashes a new "Context Compacted"
+                        // result at the user on every send without freeing any tokens.
+                        if (shouldDoCompact) {
+                            const prospectiveKeepIndex = getBudgetAwareKeepIndex(
+                                messagesWithMemory,
+                                configuredKeepRecentMessages,
+                                Math.floor(contextWindow * 0.6)
+                            );
+                            if (prospectiveKeepIndex <= 0) {
+                                shouldDoCompact = false;
+                                console.log('[AutoCompact] Skipping: nothing compactable before the keep boundary');
+                            }
                         }
 
                         // Check if we should compact

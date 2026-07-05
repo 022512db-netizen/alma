@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateText } from 'ai';
-import type { ModelMessage } from 'ai';
+import type { ModelMessage, UIMessage } from 'ai';
 
-import { compactModelMessages, getKeepIndexByTurns } from './context-compactor';
+import { compactModelMessages, getBudgetAwareKeepIndex, getKeepIndexByTurns } from './context-compactor';
 
 vi.mock('ai', async importOriginal => {
     const actual = await importOriginal<typeof import('ai')>();
@@ -61,6 +61,53 @@ describe('getKeepIndexByTurns', () => {
 
         // All 8 messages are a single turn — keeping 1 turn keeps everything
         expect(getKeepIndexByTurns(messages, 1)).toBe(0);
+    });
+});
+
+describe('getBudgetAwareKeepIndex', () => {
+    // ~1000 tokens of text per message (estimateTokensFromText ≈ chars / 4)
+    const bigText = 'x'.repeat(4000);
+
+    const uiMessage = (id: string, role: 'user' | 'assistant', text: string): UIMessage =>
+        ({
+            id,
+            role,
+            parts: [{ type: 'text', text }],
+        }) as UIMessage;
+
+    // 3 turns, each ~2020 tokens (user + assistant)
+    const messages: UIMessage[] = [
+        uiMessage('u1', 'user', bigText), // 0 - turn 1
+        uiMessage('a1', 'assistant', bigText), // 1
+        uiMessage('u2', 'user', bigText), // 2 - turn 2
+        uiMessage('a2', 'assistant', bigText), // 3
+        uiMessage('u3', 'user', bigText), // 4 - turn 3
+        uiMessage('a3', 'assistant', bigText), // 5
+    ];
+
+    it('matches the turn-based split when the kept turns fit the budget', () => {
+        expect(getBudgetAwareKeepIndex(messages, 2, 6000)).toBe(getKeepIndexByTurns(messages, 2));
+        expect(getBudgetAwareKeepIndex(messages, 2, 6000)).toBe(2);
+    });
+
+    it('matches the turn-based split when no budget is given', () => {
+        expect(getBudgetAwareKeepIndex(messages, 2, undefined)).toBe(2);
+        expect(getBudgetAwareKeepIndex(messages, 2, 0)).toBe(2);
+    });
+
+    it('drops whole turns from the kept tail until it fits the budget', () => {
+        // 2 turns kept ≈ 4040 tokens > 80% of 2600; dropping turn 2 leaves ~2020
+        expect(getBudgetAwareKeepIndex(messages, 2, 2600)).toBe(4);
+    });
+
+    it('never drops the final turn even when it alone exceeds the budget', () => {
+        expect(getBudgetAwareKeepIndex(messages, 3, 100)).toBe(4);
+    });
+
+    it('compacts even when there are fewer turns than keepTurns if they blow the budget', () => {
+        // Turn-based split alone would keep everything (index 0)
+        expect(getKeepIndexByTurns(messages, 5)).toBe(0);
+        expect(getBudgetAwareKeepIndex(messages, 5, 2600)).toBe(4);
     });
 });
 
@@ -172,6 +219,43 @@ describe('compactModelMessages', () => {
 
         expect(result).toBeNull();
         expect(generateTextMock).not.toHaveBeenCalled();
+    });
+
+    it('shrinks the kept tail when recent turns alone exceed the token budget', async () => {
+        const hugeResult = 'y'.repeat(40_000); // ~10k tokens
+        const messages: ModelMessage[] = [
+            // Turn 1
+            asModelMessage({ role: 'user', content: 'First task' }),
+            asModelMessage({ role: 'assistant', content: 'Done.' }),
+            // Turn 2 — giant tool result
+            asModelMessage({ role: 'user', content: 'Second task' }),
+            asModelMessage({
+                role: 'assistant',
+                content: [{ type: 'tool-call', toolName: 'Read', toolCallId: 'c1', input: {} }],
+            }),
+            asModelMessage({
+                role: 'tool',
+                content: [{ type: 'tool-result', toolCallId: 'c1', result: hugeResult }],
+            }),
+            // Turn 3 — small
+            asModelMessage({ role: 'user', content: 'Third task' }),
+            asModelMessage({ role: 'assistant', content: 'On it.' }),
+        ];
+
+        const result = await compactModelMessages(messages, '', {
+            targetTokenLimit: 5000,
+            keepRecentMessages: 2,
+            model: {} as never,
+        });
+
+        // A fixed 2-turn keep would retain the huge turn 2; the budget pushes the
+        // boundary to turn 3 so the compaction actually frees tokens.
+        expect(result).not.toBeNull();
+        expect(result?.compactedCount).toBe(5);
+        const compacted = result!.messages;
+        // summary + continuation + 2 kept messages from turn 3
+        expect(compacted).toHaveLength(4);
+        expect(String(compacted[2].content)).toContain('Third task');
     });
 
     it('retains all tool calls within a turn even when there are many', async () => {
