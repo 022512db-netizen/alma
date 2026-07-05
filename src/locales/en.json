@@ -1125,11 +1125,10 @@
         "mobileRelay": {
             "title": "Remote Access",
             "description": "Control this Alma from your phone, anywhere. The desktop keeps an outbound connection to a relay server — no port forwarding needed.",
-            "serverUrl": "Relay server URL",
+            "relayConnection": "Relay connection",
+            "officialRelayHint": "Uses the Alma relay ({{host}}).",
             "enable": "Enable",
             "disable": "Disable",
-            "apply": "Apply",
-            "urlChanged": "URL changed — apply to reconnect.",
             "status": "Status",
             "state": {
                 "stopped": "Off",
@@ -1142,9 +1141,6 @@
             "regenerate": "Regenerate",
             "regenerateConfirm": "Regenerate the connect code? Paired phones will lose access until they re-pair.",
             "secretHint": "This URL grants full access to this Alma — share it only with your own devices. Regenerate it to revoke access.",
-            "selfHostTitle": "Self-host the relay",
-            "selfHostDescription": "The relay is a single small Node service (relay-server/ in the Alma repo). Run it on any box with a public address, put TLS in front, and point the URL above at it.",
-            "selfHostTls": "Always front it with HTTPS (Caddy/nginx/Cloudflare). The connect code travels inside the URL path.",
             "e2eTitle": "End-to-end encryption",
             "e2eDescription": "Encrypt all traffic between your phone and this Mac so the relay server only ever sees ciphertext. Changing this re-pairs your phone.",
             "pairDescriptionE2E": "Scan with your phone camera to open Alma and connect over an encrypted channel. The QR carries the secret key — show it only to your own phone.",

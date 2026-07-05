@@ -4,30 +4,13 @@ import QRCode from 'qrcode';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { AppSettings, APIServerInfo } from '@/types';
-import {
-    Copy,
-    RefreshCw,
-    Check,
-    Loader2,
-    Smartphone,
-    QrCode,
-    Server,
-    ChevronDown,
-    ChevronUp,
-    Power,
-    ShieldCheck,
-    KeyRound,
-    ExternalLink,
-    AlertTriangle,
-} from 'lucide-react';
+import { Copy, RefreshCw, Check, Loader2, Smartphone, QrCode, Power, ShieldCheck, KeyRound, ExternalLink, AlertTriangle } from 'lucide-react';
 import { useI18n } from '@/hooks';
 
-// The official shared relay + the community web app that mints access tokens
-// for it. Self-hosters can point at their own relay (which needs no token).
+// The official relay + the community web app that mints access tokens for it.
 const DEFAULT_RELAY_URL = 'https://relay.alma.now';
 const COMMUNITY_CONNECT_URL = 'https://community.alma.now/connect-desktop';
 
@@ -52,14 +35,11 @@ interface RelayStatus {
 export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
     const { t } = useI18n();
     const [baseURL, setBaseURL] = useState<string | null>(null);
-    const [serverUrlInput, setServerUrlInput] = useState('');
-    const [serverUrlTouched, setServerUrlTouched] = useState(false);
     const [tokenInput, setTokenInput] = useState('');
     const [showManualToken, setShowManualToken] = useState(false);
     const [busy, setBusy] = useState(false);
     const [copied, setCopied] = useState(false);
     const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
-    const [showSelfHost, setShowSelfHost] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
@@ -84,18 +64,8 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
         dedupingInterval: 1000,
     });
 
-    // Seed the input from persisted settings once, defaulting to the official
-    // relay so users don't need to know the URL.
-    useEffect(() => {
-        if (!serverUrlTouched && status) {
-            setServerUrlInput(status.serverUrl || DEFAULT_RELAY_URL);
-        }
-    }, [status, serverUrlTouched]);
-
-    // The official relay requires a community account token; self-hosted relays
-    // (any other URL) don't.
-    const usingOfficialRelay = (serverUrlInput.trim() || DEFAULT_RELAY_URL).startsWith(DEFAULT_RELAY_URL);
-    const needsToken = usingOfficialRelay && !status?.hasToken;
+    // The relay requires a community account token.
+    const needsToken = !status?.hasToken;
     const looksUnauthorized = status?.state === 'error' && /token|sign in|account/i.test(status.lastError || '');
 
     // Render the pairing QR from the server-provided deep link. Scanning it
@@ -136,7 +106,7 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
 
     const handleEnable = () =>
         post('/api/mobile-relay/enable', {
-            serverUrl: serverUrlInput.trim() || DEFAULT_RELAY_URL,
+            serverUrl: DEFAULT_RELAY_URL,
             ...(tokenInput.trim() ? { relayToken: tokenInput.trim() } : {}),
         });
     const handleDisable = () => post('/api/mobile-relay/disable');
@@ -232,122 +202,104 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                 </p>
 
                 <div className="space-y-4">
-                    <div className="space-y-2">
-                        <Label htmlFor="relay-server-url">{t('settings.mobileRelay.serverUrl', 'Relay server URL')}</Label>
-                        <div className="flex items-center gap-2">
-                            <Input
-                                id="relay-server-url"
-                                placeholder="https://relay.example.com"
-                                value={serverUrlInput}
-                                onChange={e => {
-                                    setServerUrlTouched(true);
-                                    setServerUrlInput(e.target.value);
-                                }}
-                                disabled={busy}
-                                className="flex-1"
-                            />
-                            {status?.enabled ? (
-                                <Button
-                                    variant="outline"
-                                    onClick={handleDisable}
-                                    disabled={busy}
-                                    className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
-                                >
-                                    {busy ? <Loader2 size={14} className="animate-spin mr-1.5" /> : <Power size={14} className="mr-1.5" />}
-                                    {t('settings.mobileRelay.disable', 'Disable')}
-                                </Button>
-                            ) : (
-                                <Button onClick={handleEnable} disabled={busy || !/^https?:\/\/.+/.test(serverUrlInput.trim())}>
-                                    {busy ? <Loader2 size={14} className="animate-spin mr-1.5" /> : <Power size={14} className="mr-1.5" />}
-                                    {t('settings.mobileRelay.enable', 'Enable')}
-                                </Button>
-                            )}
+                    <div className="flex items-center justify-between gap-4">
+                        <div>
+                            <div className="text-left text-sm font-medium">{t('settings.mobileRelay.relayConnection', 'Relay connection')}</div>
+                            <p className="mt-1 text-left text-xs text-muted-foreground">
+                                {t('settings.mobileRelay.officialRelayHint', 'Uses the Alma relay ({{host}}).', {
+                                    host: new URL(DEFAULT_RELAY_URL).host,
+                                })}
+                            </p>
                         </div>
-                        {status?.enabled && serverUrlTouched && serverUrlInput.trim() !== status.serverUrl && (
-                            <div className="flex items-center gap-2">
-                                <p className="flex-1 text-left text-xs text-muted-foreground">
-                                    {t('settings.mobileRelay.urlChanged', 'URL changed — apply to reconnect.')}
-                                </p>
-                                <Button size="sm" variant="outline" onClick={handleEnable} disabled={busy}>
-                                    {t('settings.mobileRelay.apply', 'Apply')}
-                                </Button>
-                            </div>
+                        {status?.enabled ? (
+                            <Button
+                                variant="outline"
+                                onClick={handleDisable}
+                                disabled={busy}
+                                className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                            >
+                                {busy ? <Loader2 size={14} className="animate-spin mr-1.5" /> : <Power size={14} className="mr-1.5" />}
+                                {t('settings.mobileRelay.disable', 'Disable')}
+                            </Button>
+                        ) : (
+                            <Button onClick={handleEnable} disabled={busy}>
+                                {busy ? <Loader2 size={14} className="animate-spin mr-1.5" /> : <Power size={14} className="mr-1.5" />}
+                                {t('settings.mobileRelay.enable', 'Enable')}
+                            </Button>
                         )}
                     </div>
 
-                    {/* Alma account — required by the official shared relay */}
-                    {usingOfficialRelay && (
-                        <div className="space-y-3 rounded-md border border-border bg-muted/30 p-3">
-                            <div className="flex items-center gap-2">
-                                <KeyRound size={15} className={cn(status?.hasToken ? 'text-green-500' : 'text-muted-foreground')} />
-                                <span className="flex-1 text-left text-sm font-medium">{t('settings.mobileRelay.account', 'Alma account')}</span>
-                                {status?.hasToken && (
-                                    <span className="inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
-                                        <Check size={12} />
-                                        {status.accountEmail
-                                            ? t('settings.mobileRelay.signedInAs', 'Signed in as {{email}}', { email: status.accountEmail })
-                                            : t('settings.mobileRelay.tokenSaved', 'Saved')}
-                                    </span>
-                                )}
-                            </div>
-                            {!status?.hasToken && (
-                                <p className="text-left text-xs text-muted-foreground">
-                                    {t(
-                                        'settings.mobileRelay.accountHint',
-                                        'The shared relay is free for all Alma users — sign in once and this desktop is authorized automatically.'
-                                    )}
-                                </p>
-                            )}
-                            <div className="flex items-center gap-2">
-                                <Button onClick={handleSignIn} disabled={busy} size="sm">
-                                    {busy ? <Loader2 size={14} className="animate-spin mr-1.5" /> : <ExternalLink size={14} className="mr-1.5" />}
-                                    {status?.hasToken
-                                        ? t('settings.mobileRelay.reSignIn', 'Sign in again')
-                                        : t('settings.mobileRelay.signInGoogle', 'Sign in with Google')}
-                                </Button>
-                                <button
-                                    type="button"
-                                    onClick={() => setShowManualToken(v => !v)}
-                                    className="text-xs text-muted-foreground underline-offset-2 hover:underline"
-                                >
-                                    {t('settings.mobileRelay.manualToken', 'Paste a token manually')}
-                                </button>
-                            </div>
-                            {showManualToken && (
-                                <div className="space-y-2">
-                                    <div className="flex items-center gap-2">
-                                        <Input
-                                            id="relay-token"
-                                            type="password"
-                                            placeholder={
-                                                status?.hasToken ? '••••••••••••••••' : t('settings.mobileRelay.tokenPlaceholder', 'Paste your relay token')
-                                            }
-                                            value={tokenInput}
-                                            onChange={e => setTokenInput(e.target.value)}
-                                            disabled={busy}
-                                            spellCheck={false}
-                                            autoComplete="off"
-                                            className="flex-1 font-mono text-xs"
-                                        />
-                                        <Button size="sm" variant="outline" onClick={handleSaveToken} disabled={busy || !tokenInput.trim()}>
-                                            {t('settings.mobileRelay.saveToken', 'Save')}
-                                        </Button>
-                                    </div>
-                                    <Button variant="link" size="sm" onClick={handleGetToken} className="h-auto px-0 text-xs">
-                                        <ExternalLink size={12} className="mr-1" />
-                                        {t('settings.mobileRelay.getToken', 'Get a token from your Alma account')}
-                                    </Button>
-                                </div>
-                            )}
-                            {(needsToken || looksUnauthorized) && (
-                                <div className="rounded-md bg-yellow-500/10 border border-yellow-500/30 px-3 py-2">
-                                    <p className="text-xs text-yellow-600 dark:text-yellow-400">
-                                        {t('settings.mobileRelay.tokenRequired', 'This relay needs a valid account token before your phone can connect.')}
-                                    </p>
-                                </div>
+                    {/* Alma account — required by the relay */}
+                    <div className="space-y-3 rounded-md border border-border bg-muted/30 p-3">
+                        <div className="flex items-center gap-2">
+                            <KeyRound size={15} className={cn(status?.hasToken ? 'text-green-500' : 'text-muted-foreground')} />
+                            <span className="flex-1 text-left text-sm font-medium">{t('settings.mobileRelay.account', 'Alma account')}</span>
+                            {status?.hasToken && (
+                                <span className="inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
+                                    <Check size={12} />
+                                    {status.accountEmail
+                                        ? t('settings.mobileRelay.signedInAs', 'Signed in as {{email}}', { email: status.accountEmail })
+                                        : t('settings.mobileRelay.tokenSaved', 'Saved')}
+                                </span>
                             )}
                         </div>
-                    )}
+                        {!status?.hasToken && (
+                            <p className="text-left text-xs text-muted-foreground">
+                                {t(
+                                    'settings.mobileRelay.accountHint',
+                                    'The shared relay is free for all Alma users — sign in once and this desktop is authorized automatically.'
+                                )}
+                            </p>
+                        )}
+                        <div className="flex items-center gap-2">
+                            <Button onClick={handleSignIn} disabled={busy} size="sm">
+                                {busy ? <Loader2 size={14} className="animate-spin mr-1.5" /> : <ExternalLink size={14} className="mr-1.5" />}
+                                {status?.hasToken
+                                    ? t('settings.mobileRelay.reSignIn', 'Sign in again')
+                                    : t('settings.mobileRelay.signInGoogle', 'Sign in with Google')}
+                            </Button>
+                            <button
+                                type="button"
+                                onClick={() => setShowManualToken(v => !v)}
+                                className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                            >
+                                {t('settings.mobileRelay.manualToken', 'Paste a token manually')}
+                            </button>
+                        </div>
+                        {showManualToken && (
+                            <div className="space-y-2">
+                                <div className="flex items-center gap-2">
+                                    <Input
+                                        id="relay-token"
+                                        type="password"
+                                        placeholder={
+                                            status?.hasToken ? '••••••••••••••••' : t('settings.mobileRelay.tokenPlaceholder', 'Paste your relay token')
+                                        }
+                                        value={tokenInput}
+                                        onChange={e => setTokenInput(e.target.value)}
+                                        disabled={busy}
+                                        spellCheck={false}
+                                        autoComplete="off"
+                                        className="flex-1 font-mono text-xs"
+                                    />
+                                    <Button size="sm" variant="outline" onClick={handleSaveToken} disabled={busy || !tokenInput.trim()}>
+                                        {t('settings.mobileRelay.saveToken', 'Save')}
+                                    </Button>
+                                </div>
+                                <Button variant="link" size="sm" onClick={handleGetToken} className="h-auto px-0 text-xs">
+                                    <ExternalLink size={12} className="mr-1" />
+                                    {t('settings.mobileRelay.getToken', 'Get a token from your Alma account')}
+                                </Button>
+                            </div>
+                        )}
+                        {(needsToken || looksUnauthorized) && (
+                            <div className="rounded-md bg-yellow-500/10 border border-yellow-500/30 px-3 py-2">
+                                <p className="text-xs text-yellow-600 dark:text-yellow-400">
+                                    {t('settings.mobileRelay.tokenRequired', 'This relay needs a valid account token before your phone can connect.')}
+                                </p>
+                            </div>
+                        )}
+                    </div>
 
                     <div className="flex items-center justify-between">
                         <span className="text-sm text-muted-foreground">{t('settings.mobileRelay.status', 'Status')}</span>
@@ -439,36 +391,6 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                     </div>
                 </Card>
             )}
-
-            {/* Self-hosting guide */}
-            <Card className="p-5">
-                <button className="flex w-full items-center justify-between text-left" onClick={() => setShowSelfHost(!showSelfHost)}>
-                    <div className="flex items-center gap-3">
-                        <Server size={20} className="text-muted-foreground" />
-                        <h3 className="text-lg font-medium">{t('settings.mobileRelay.selfHostTitle', 'Self-host the relay')}</h3>
-                    </div>
-                    {showSelfHost ? <ChevronUp size={18} className="text-muted-foreground" /> : <ChevronDown size={18} className="text-muted-foreground" />}
-                </button>
-                {showSelfHost && (
-                    <div className="mt-4 space-y-3">
-                        <p className="text-sm text-muted-foreground">
-                            {t(
-                                'settings.mobileRelay.selfHostDescription',
-                                'The relay is a single small Node service (relay-server/ in the Alma repo). Run it on any box with a public address, put TLS in front, and point the URL above at it.'
-                            )}
-                        </p>
-                        <pre className="rounded-md bg-muted px-3 py-2 text-xs font-mono overflow-x-auto">
-                            {'cd relay-server && npm install && node index.mjs\n# or: docker build -t alma-relay . && docker run -p 8787:8787 alma-relay'}
-                        </pre>
-                        <p className="text-xs text-muted-foreground">
-                            {t(
-                                'settings.mobileRelay.selfHostTls',
-                                'Always front it with HTTPS (Caddy/nginx/Cloudflare). The connect code travels inside the URL path.'
-                            )}
-                        </p>
-                    </div>
-                )}
-            </Card>
         </div>
     );
 }
