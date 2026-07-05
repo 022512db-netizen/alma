@@ -1685,7 +1685,9 @@
         "heroSubtitle": "An idea, a half-thought, a paste — Alma takes it from there.",
         "inputPlaceholder": "Type something. Anything.",
         "send": "Send",
-        "suggestionsLoading": "Reading the room…"
+        "suggestionsLoading": "Reading the room…",
+        "connectToStartIOS": "Connect to your Mac — or configure a provider — to start chatting",
+        "openConnection": "Set up Connection"
     },
     "languageSwitcher": {
         "placeholder": "Language"

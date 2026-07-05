@@ -1685,7 +1685,9 @@
         "heroSubtitle": "一个想法、半句话、一段粘贴——剩下交给 Alma。",
         "inputPlaceholder": "随便说点什么…",
         "send": "发送",
-        "suggestionsLoading": "正在读取你的近期活动…"
+        "suggestionsLoading": "正在读取你的近期活动…",
+        "connectToStartIOS": "连接你的 Mac——或配置一个 AI 提供商——即可开始聊天",
+        "openConnection": "设置连接"
     },
     "languageSwitcher": {
         "placeholder": "语言"

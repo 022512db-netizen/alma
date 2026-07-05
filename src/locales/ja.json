@@ -1583,7 +1583,9 @@
         "heroSubtitle": "思いつき、書きかけ、貼り付け — あとはAlmaにお任せください。",
         "inputPlaceholder": "何か入力してみてください…",
         "send": "送信",
-        "suggestionsLoading": "最近のアクティビティを読み込み中…"
+        "suggestionsLoading": "最近のアクティビティを読み込み中…",
+        "connectToStartIOS": "Mac に接続する — またはプロバイダーを設定する — とチャットを開始できます",
+        "openConnection": "接続を設定"
     },
     "languageSwitcher": {
         "placeholder": "言語"

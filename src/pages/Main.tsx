@@ -50,6 +50,8 @@ export function Main() {
     const { mcpServers } = useMCPServers();
     const { mcpTools: allMcpTools } = useMCPClientTools();
     const hasNoProviders = !isLoadingProviders && providers.length === 0;
+    // Phone empty-state points at Connection (providers live on the desktop).
+    const isPhone = typeof document !== 'undefined' && document.body.dataset.platform === 'ios';
 
     const enabledMCPToolIds = useMemo(() => {
         const enabledNames = new Set(mcpServers.filter(s => s.enabled).map(s => s.name));
@@ -880,18 +882,41 @@ export function Main() {
                             willLeave && 'pointer-events-none opacity-0'
                         )}
                     >
-                        <p className="text-xs text-muted-foreground">{t('main.configureProvider')}</p>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                                if (window.settingsWindow) {
-                                    window.settingsWindow.open('providers').catch(console.error);
-                                }
-                            }}
-                        >
-                            {t('providers.configure') || 'Configure Providers'}
-                        </Button>
+                        {/* On the phone the primary path is connecting to your
+                            Mac (providers live on the desktop backend), so the
+                            empty state points at Connection, not at configuring
+                            API keys on the device. */}
+                        {isPhone ? (
+                            <>
+                                <p className="px-8 text-center text-xs text-muted-foreground">
+                                    {t('main.connectToStartIOS', 'Connect to your Mac — or configure a provider — to start chatting')}
+                                </p>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                        window.settingsWindow?.open('ios-connection').catch(console.error);
+                                    }}
+                                >
+                                    {t('main.openConnection', 'Set up Connection')}
+                                </Button>
+                            </>
+                        ) : (
+                            <>
+                                <p className="text-xs text-muted-foreground">{t('main.configureProvider')}</p>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                        if (window.settingsWindow) {
+                                            window.settingsWindow.open('providers').catch(console.error);
+                                        }
+                                    }}
+                                >
+                                    {t('providers.configure') || 'Configure Providers'}
+                                </Button>
+                            </>
+                        )}
                     </div>
                 )}
             </div>
