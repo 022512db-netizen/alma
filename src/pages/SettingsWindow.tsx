@@ -386,11 +386,15 @@ export function SettingsWindow() {
                 if (raw) {
                     const { tab, anchor } = parseTabAnchor(raw);
                     setActiveTab(tab);
+                    // Deep link straight into the tab on the phone (e.g.
+                    // "Configure Provider" → providers detail pane).
+                    if (isIOS) setIosView('detail');
                     if (anchor) scrollToAnchor(anchor);
                 }
             }
         };
         fetchInitialTab();
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only; isIOS is fixed for the app's lifetime
     }, []);
 
     // Listen for tab change requests from main process
@@ -505,8 +509,11 @@ export function SettingsWindow() {
                         }}
                         aria-hidden={iosView === 'detail'}
                     >
-                        <div className="px-5 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
+                        <div className="flex items-end justify-between px-5 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
                             <h1 className="text-[28px] font-bold tracking-tight">{t('settings.title', 'Settings')}</h1>
+                            <button onClick={handleCloseWindow} className="px-1 pb-1 text-[15px] font-medium text-primary active:opacity-50">
+                                {t('common.done', 'Done')}
+                            </button>
                         </div>
                         <div className="flex-1 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
                             <div className="mt-2 overflow-hidden rounded-2xl bg-muted/40">
