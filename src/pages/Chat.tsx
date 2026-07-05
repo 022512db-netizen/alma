@@ -37,9 +37,6 @@ import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
 import { PendingApprovalCards } from '@/components/PendingApprovalCards';
 
-function escapeRegExp(value: string): string {
-    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 import { Suggestions, Suggestion } from '@/components/ai-elements/suggestion';
 import { Button } from '@/components/ui/button';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
@@ -214,7 +211,6 @@ export function Chat({
     const [localIsLoading, setLocalIsLoading] = useState(false);
     const [generationError, setGenerationError] = useState<string | null>(null);
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
-    const [slashSelectedSkills, setSlashSelectedSkills] = useState<Array<{ id: string; name: string }>>([]);
     const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>([]);
     const [toolsCompactView, setToolsCompactView] = useState(false);
     const userHasModifiedToolsRef = useRef(false);
@@ -601,49 +597,6 @@ export function Chat({
         [getThreadState]
     );
 
-    const syncSlashSelectedSkillsFromInput = useCallback(
-        (value: string) => {
-            // Runs on every keystroke — skip the full-text regex scan unless the
-            // input can possibly contain a <skill> token at all.
-            if (!value.includes('<')) {
-                setSlashSelectedSkills(prev => (prev.length === 0 ? prev : []));
-                return;
-            }
-            const tokenNames = Array.from(value.matchAll(/<([^>\n]+)>/g), match => match[1].trim()).filter(Boolean);
-            const tokenNameSet = new Set(tokenNames);
-
-            setSlashSelectedSkills(prev => {
-                if (tokenNameSet.size === 0) {
-                    return prev.length === 0 ? prev : [];
-                }
-
-                const next: Array<{ id: string; name: string }> = [];
-                const seenNames = new Set<string>();
-
-                for (const skill of prev) {
-                    if (tokenNameSet.has(skill.name) && !seenNames.has(skill.name)) {
-                        next.push(skill);
-                        seenNames.add(skill.name);
-                    }
-                }
-
-                for (const skillName of tokenNames) {
-                    if (seenNames.has(skillName)) continue;
-                    const matchedSkill = enabledSkillsByName.get(skillName);
-                    if (!matchedSkill) continue;
-                    next.push(matchedSkill);
-                    seenNames.add(skillName);
-                }
-
-                if (next.length === prev.length && next.every((skill, index) => skill.id === prev[index].id && skill.name === prev[index].name)) {
-                    return prev;
-                }
-                return next;
-            });
-        },
-        [enabledSkillsByName]
-    );
-
     // Track previous threadId to detect actual thread switches
     const prevThreadIdForStateRef = useRef<string | undefined>(undefined);
     const pendingServerLoadingSyncThreadRef = useRef<string | null>(null);
@@ -684,7 +637,6 @@ export function Chat({
                 // (persisted effort from currentThread will be applied by a separate ref-guarded effect)
                 setReasoningEffort(state.reasoningEffort ?? 'medium');
                 setInput(state.input);
-                syncSlashSelectedSkillsFromInput(state.input);
                 // Use server-side isGenerating state only if currentThread matches the new threadId
                 // Otherwise use cached state (defaults to false for new threads)
                 const serverIsGenerating = isCurrentThreadSynced ? currentThread?.isGenerating : undefined;
@@ -736,7 +688,6 @@ export function Chat({
                 saveThreadState(prevThreadId, { queuedMessages: queuedMessagesRef.current });
             }
             setInput('');
-            setSlashSelectedSkills([]);
             setLocalIsLoading(false);
             setAttachedFiles([]);
             setSelectedTools(getDefaultToolSelection());
@@ -757,7 +708,6 @@ export function Chat({
         currentThread?.toolsCompactView,
         currentThread?.isGenerating,
         getDefaultToolSelection,
-        syncSlashSelectedSkillsFromInput,
     ]);
 
     useEffect(() => {
@@ -916,10 +866,8 @@ export function Chat({
                 setFilesPickerOpen(false);
                 setFilesSearchValue('');
             }
-
-            syncSlashSelectedSkillsFromInput(value);
         },
-        [threadId, saveThreadState, workspaceId, fileTree.length, syncSlashSelectedSkillsFromInput]
+        [threadId, saveThreadState, workspaceId, fileTree.length]
     );
 
     const handleSkillsChange = useCallback(
@@ -932,8 +880,8 @@ export function Chat({
     );
 
     // Slash-command picker: ChatComposer owns the mechanics (trigger detection,
-    // popup, plugin command execution, trigger-text cleanup); this config only
-    // defines what submit / skill selection mean on the thread page.
+    // popup, plugin command execution, trigger-text cleanup, skill-token
+    // toggling); this config only defines what submit means on the thread page.
     const slashPicker = useMemo<SlashPickerConfig>(
         () => ({
             acpCommands,
@@ -950,74 +898,8 @@ export function Chat({
                     }
                 }, 50);
             },
-            onSkillSelect: (skill, baseInput) => {
-                // Toggle token in input, and keep thread-level skill selection in sync
-                const currentSkillIds = currentThread?.skillIds;
-                const isAutoMode = currentSkillIds === AUTO_SKILL_SELECTION || currentSkillIds == null;
-                const skillTokenText = `<${skill.name}>`;
-                const skillTokenWithBoundary = new RegExp(`(?:^|\\s)${escapeRegExp(skillTokenText)}(?=\\s|$)`);
-                const hasTokenInInput = skillTokenWithBoundary.test(baseInput);
-
-                let updatedIds: SkillSelectionMode;
-                let enabled: boolean;
-
-                if (hasTokenInInput) {
-                    // Token already exists in input: toggle off (remove token and disable skill)
-                    enabled = false;
-                    if (isAutoMode) {
-                        updatedIds = [];
-                    } else {
-                        const currentIds = currentSkillIds as string[];
-                        updatedIds = currentIds.filter(id => id !== skill.id);
-                    }
-                } else {
-                    // Token does not exist: toggle on (insert token and ensure skill is enabled)
-                    enabled = true;
-                    if (isAutoMode) {
-                        // Switch from auto mode to manual with just this skill
-                        updatedIds = [skill.id];
-                    } else {
-                        const currentIds = currentSkillIds as string[];
-                        updatedIds = currentIds.includes(skill.id) ? currentIds : [...currentIds, skill.id];
-                    }
-                }
-
-                handleSkillsChange(updatedIds);
-
-                // Insert/remove skill token inline based on toggle state
-                let finalContent = baseInput;
-                if (enabled) {
-                    if (!skillTokenWithBoundary.test(baseInput)) {
-                        const insertedToken = baseInput ? `${baseInput} ${skillTokenText}` : skillTokenText;
-                        finalContent = `${insertedToken} `;
-                    } else if (baseInput) {
-                        finalContent = baseInput.endsWith(' ') ? baseInput : `${baseInput} `;
-                    } else {
-                        finalContent = `${skillTokenText} `;
-                    }
-                } else {
-                    const skillTokenGlobalWithBoundary = new RegExp(`(?:^|\\s)${escapeRegExp(skillTokenText.trim())}(?=\\s|$)`, 'g');
-                    finalContent = baseInput
-                        .replace(skillTokenGlobalWithBoundary, ' ')
-                        .replace(/\s{2,}/g, ' ')
-                        .trim();
-                }
-
-                // Focus textarea and move cursor to end
-                setTimeout(() => {
-                    if (textAreaRef.current) {
-                        textAreaRef.current.focus();
-                        const len = finalContent.length;
-                        textAreaRef.current.setSelectionRange(len, len);
-                    }
-                }, 0);
-
-                // Returned value is applied via onInputChange (handleInputChange),
-                // which persists to threadState and syncs slash-selected skills
-                return finalContent;
-            },
         }),
-        [acpCommands, builtInCommands, currentThread?.skillIds, handleSkillsChange]
+        [acpCommands, builtInCommands]
     );
 
     // Handle file selection from workspace files picker
@@ -2122,32 +2004,18 @@ export function Chat({
         const skillTokenNames = Array.from(messageContent.replace(/<appshot\b[^>]*>[\s\S]*?<\/appshot>/g, '').matchAll(/<([^>\n]+)>/g), match =>
             match[1].trim()
         ).filter(Boolean);
-        const skillTokenNameSet = new Set(skillTokenNames);
-        const skillsSnapshot =
-            skillTokenNameSet.size > 0
-                ? (() => {
-                      const nextSkills: Array<{ id: string; name: string }> = [];
-                      const seenNames = new Set<string>();
-
-                      for (const skill of slashSelectedSkills) {
-                          if (skillTokenNameSet.has(skill.name) && !seenNames.has(skill.name)) {
-                              nextSkills.push(skill);
-                              seenNames.add(skill.name);
-                          }
-                      }
-
-                      for (const skillName of skillTokenNames) {
-                          if (seenNames.has(skillName)) continue;
-                          const matchedSkill = enabledSkillsByName.get(skillName);
-                          if (!matchedSkill) continue;
-                          nextSkills.push(matchedSkill);
-                          seenNames.add(skillName);
-                      }
-
-                      return nextSkills.length > 0 ? nextSkills : undefined;
-                  })()
-                : undefined;
-        setSlashSelectedSkills([]);
+        const skillsSnapshot = (() => {
+            const nextSkills: Array<{ id: string; name: string }> = [];
+            const seenNames = new Set<string>();
+            for (const skillName of skillTokenNames) {
+                if (seenNames.has(skillName)) continue;
+                const matchedSkill = enabledSkillsByName.get(skillName);
+                if (!matchedSkill) continue;
+                nextSkills.push(matchedSkill);
+                seenNames.add(skillName);
+            }
+            return nextSkills.length > 0 ? nextSkills : undefined;
+        })();
         setFileQuote(null); // Clear quote after sending
         if (threadId) {
             saveThreadState(threadId, { attachedFiles: [] });
@@ -2745,7 +2613,6 @@ export function Chat({
                     onStop={stopCurrentGeneration}
                     errorMode={!!generationError}
                     textareaRef={textAreaRef}
-                    textareaSkillTokens={slashSelectedSkills}
                     onTextareaHeightChange={handleTextareaHeightChange}
                     overlay={
                         <div className="absolute z-50 pointer-events-none" style={{ top: '-14px', left: '-4px', right: '-4px', height: '42px' }}>

@@ -1,4 +1,4 @@
-import { type ReactNode, type Ref, type FormEvent, useMemo, useState, useCallback } from 'react';
+import { type ReactNode, type Ref, type FormEvent, type MutableRefObject, useMemo, useState, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import {
     PromptInput,
@@ -15,7 +15,7 @@ import {
 import { SpeechInputAction } from '@/components/SpeechInputAction';
 import { WorkspaceSelectorAction } from '@/components/WorkspaceSelectorAction';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
-import { SkillSelectorAction, type SkillSelectionMode } from '@/components/SkillSelectorAction';
+import { AUTO_SKILL_SELECTION, SkillSelectorAction, type SkillSelectionMode } from '@/components/SkillSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { ImageAspectAction } from '@/components/ImageAspectAction';
 import { IncognitoAction } from '@/components/IncognitoAction';
@@ -27,28 +27,31 @@ import type { ModelWithProvider } from '@/services';
 import { useI18n, useSettings, usePrompts, useSkills, usePluginCommands } from '@/hooks';
 import { PromptsPicker, type BuiltInCommand, type PickerSelectResult } from '@/components/PromptsPicker';
 import type { ACPAvailableCommand } from '@/types/acp';
-import type { Skill } from '@/types/skill';
 import { cn } from '@/lib/utils';
 
 const DEFAULT_ACCEPT = 'image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv';
 const DEFAULT_MAX_SIZE_MB = 10;
 
+function escapeRegExp(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const NO_SKILL_TOKENS: SkillToken[] = [];
+
 /**
  * Configuration for the built-in slash-command picker. When provided, the
  * composer owns the whole "/" mechanic: trigger detection, the candidate
  * popup (prompts / skills / plugin commands / optional ACP & built-in
- * commands), plugin command execution and trigger-text cleanup. Pages only
- * supply the bits that genuinely differ per page:
- *   • onSubmitContent — how to submit content immediately (prompt chosen, or
- *     a parameterless command)
- *   • onSkillSelect   — what choosing a skill means (thread-token toggle on
- *     Chat, composer skill-selection on Main); returns the new input text
+ * commands), plugin command execution, trigger-text cleanup, and skill
+ * selection (a visible <skill> token toggled in the input + the composer's
+ * skill selection kept in sync via onSkillsChange). Pages only supply
+ * onSubmitContent — how to submit content immediately (prompt chosen, or a
+ * parameterless command).
  */
 export interface SlashPickerConfig {
     acpCommands?: ACPAvailableCommand[];
     builtInCommands?: BuiltInCommand[];
     onSubmitContent: (content: string) => void;
-    onSkillSelect?: (skill: Skill, baseInput: string) => string | void;
 }
 
 export interface ChatComposerProps {
@@ -102,7 +105,6 @@ export interface ChatComposerProps {
     textareaResizable?: boolean;
     textareaAutoFocus?: boolean;
     textareaRef?: Ref<PromptInputTextareaRef>;
-    textareaSkillTokens?: SkillToken[];
     onTextareaHeightChange?: (h: number) => void;
 
     // Built-in slash-command picker (see SlashPickerConfig)
@@ -177,7 +179,6 @@ export function ChatComposer({
     textareaResizable = true,
     textareaAutoFocus = false,
     textareaRef,
-    textareaSkillTokens,
     onTextareaHeightChange,
 
     slashPicker,
@@ -199,6 +200,47 @@ export function ChatComposer({
     const { prompts } = usePrompts();
     const { enabledSkills } = useSkills();
     const { commands: pluginCommands, executeCommand: executePluginCommand } = usePluginCommands();
+
+    // Internal handle on the textarea (merged with the caller's textareaRef)
+    // so skill selection can restore focus/caret without page involvement.
+    const internalTextareaRef = useRef<PromptInputTextareaRef | null>(null);
+    const setTextareaRef = useCallback(
+        (node: PromptInputTextareaRef | null) => {
+            internalTextareaRef.current = node;
+            if (typeof textareaRef === 'function') {
+                textareaRef(node);
+            } else if (textareaRef) {
+                (textareaRef as MutableRefObject<PromptInputTextareaRef | null>).current = node;
+            }
+        },
+        [textareaRef]
+    );
+
+    const enabledSkillsByName = useMemo(() => {
+        const map = new Map<string, SkillToken>();
+        for (const skill of enabledSkills) {
+            map.set(skill.name, { id: skill.id, name: skill.name });
+        }
+        return map;
+    }, [enabledSkills]);
+
+    // Skill tokens rendered as inline badges in the textarea, derived from
+    // the controlled input value — so tokens arriving via any path (slash
+    // picker, restored drafts, deep-link prefill) badge up automatically.
+    const slashSelectedSkills = useMemo<SkillToken[]>(() => {
+        if (!input.includes('<')) return NO_SKILL_TOKENS;
+        const tokens: SkillToken[] = [];
+        const seenNames = new Set<string>();
+        for (const match of input.matchAll(/<([^>\n]+)>/g)) {
+            const name = match[1].trim();
+            if (!name || seenNames.has(name)) continue;
+            const skill = enabledSkillsByName.get(name);
+            if (!skill) continue;
+            tokens.push(skill);
+            seenNames.add(name);
+        }
+        return tokens.length > 0 ? tokens : NO_SKILL_TOKENS;
+    }, [input, enabledSkillsByName]);
 
     const handleInputChange = useCallback(
         (value: string) => {
@@ -256,11 +298,49 @@ export function ChatComposer({
                     slashPicker.onSubmitContent(baseInput ? `${baseInput} ${commandText}` : commandText);
                 }
             } else if (result.type === 'skill') {
-                const next = slashPicker.onSkillSelect?.(result.skill, baseInput);
-                onInputChange(typeof next === 'string' ? next : baseInput);
+                // Toggle a visible <skill> token in the input and keep the
+                // composer's skill selection in sync (same behavior on the
+                // new-chat hero and the thread page).
+                const skill = result.skill;
+                const skillTokenText = `<${skill.name}>`;
+                const skillTokenWithBoundary = new RegExp(`(?:^|\\s)${escapeRegExp(skillTokenText)}(?=\\s|$)`);
+                const enabled = !skillTokenWithBoundary.test(baseInput);
+
+                if (selectedSkillIds === AUTO_SKILL_SELECTION || selectedSkillIds == null) {
+                    // Switch from auto mode to manual with just this skill
+                    onSkillsChange(enabled ? [skill.id] : []);
+                } else {
+                    const ids = selectedSkillIds;
+                    if (enabled) {
+                        onSkillsChange(ids.includes(skill.id) ? ids : [...ids, skill.id]);
+                    } else {
+                        onSkillsChange(ids.filter(id => id !== skill.id));
+                    }
+                }
+
+                let finalContent: string;
+                if (enabled) {
+                    finalContent = baseInput ? `${baseInput} ${skillTokenText} ` : `${skillTokenText} `;
+                } else {
+                    const skillTokenGlobalWithBoundary = new RegExp(`(?:^|\\s)${escapeRegExp(skillTokenText)}(?=\\s|$)`, 'g');
+                    finalContent = baseInput
+                        .replace(skillTokenGlobalWithBoundary, ' ')
+                        .replace(/\s{2,}/g, ' ')
+                        .trim();
+                }
+                onInputChange(finalContent);
+
+                // Focus textarea and move cursor to end
+                setTimeout(() => {
+                    const node = internalTextareaRef.current;
+                    if (node) {
+                        node.focus();
+                        node.setSelectionRange(finalContent.length, finalContent.length);
+                    }
+                }, 0);
             }
         },
-        [slashPicker, input, onInputChange, executePluginCommand]
+        [slashPicker, input, onInputChange, executePluginCommand, selectedSkillIds, onSkillsChange]
     );
 
     const selectedModelMeta = useMemo(() => {
@@ -298,7 +378,7 @@ export function ChatComposer({
             >
                 <PromptInputAttachments attachments={attachments} onRemove={onRemoveAttachment} />
                 <PromptInputTextarea
-                    ref={textareaRef}
+                    ref={setTextareaRef}
                     value={input}
                     onChange={e => handleInputChange(e.target.value)}
                     onImagePaste={onImagePaste}
@@ -311,7 +391,7 @@ export function ChatComposer({
                     onHeightChange={onTextareaHeightChange}
                     submitKey={settings?.keybindings?.sendMessage}
                     useSystemCaret={settings?.ui?.useSystemCaret}
-                    skillTokens={textareaSkillTokens}
+                    skillTokens={slashSelectedSkills}
                 />
                 <PromptInputToolbar>
                     <PromptInputTools>

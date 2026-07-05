@@ -21,10 +21,6 @@ import { composerPrefillAtom } from '@/atoms/composerPrefill';
 import { appshotHiddenContextsAtom, pendingAppshotAtom } from '@/atoms/appshot';
 import almaLogo from '@/../public/AppIcons/alma.png';
 
-function escapeRegExp(value: string): string {
-    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 interface PendingNewChatSubmit {
     threadId: string;
     content: string;
@@ -91,9 +87,9 @@ export function Main() {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
 
-    // Slash-selected skills rendered as inline badges in the textarea —
-    // mirrors Chat.tsx so picking a skill via "/" is visible in the composer
-    // on the new-chat hero too, not just on the thread page.
+    // Enabled-skill lookup for the submit-time skills snapshot and the
+    // preview bubble's inline badges. The composer itself owns the in-input
+    // badge rendering (derived from the input text).
     const { enabledSkills } = useSkills();
     const enabledSkillsByName = useMemo(() => {
         const map = new Map<string, { id: string; name: string }>();
@@ -102,56 +98,6 @@ export function Main() {
         }
         return map;
     }, [enabledSkills]);
-    const [slashSelectedSkills, setSlashSelectedSkills] = useState<Array<{ id: string; name: string }>>([]);
-    const syncSlashSelectedSkillsFromInput = useCallback(
-        (value: string) => {
-            // Runs on every keystroke — skip the full-text regex scan unless the
-            // input can possibly contain a <skill> token at all.
-            if (!value.includes('<')) {
-                setSlashSelectedSkills(prev => (prev.length === 0 ? prev : []));
-                return;
-            }
-            const tokenNames = Array.from(value.matchAll(/<([^>\n]+)>/g), match => match[1].trim()).filter(Boolean);
-            const tokenNameSet = new Set(tokenNames);
-
-            setSlashSelectedSkills(prev => {
-                if (tokenNameSet.size === 0) {
-                    return prev.length === 0 ? prev : [];
-                }
-
-                const next: Array<{ id: string; name: string }> = [];
-                const seenNames = new Set<string>();
-
-                for (const skill of prev) {
-                    if (tokenNameSet.has(skill.name) && !seenNames.has(skill.name)) {
-                        next.push(skill);
-                        seenNames.add(skill.name);
-                    }
-                }
-
-                for (const skillName of tokenNames) {
-                    if (seenNames.has(skillName)) continue;
-                    const matchedSkill = enabledSkillsByName.get(skillName);
-                    if (!matchedSkill) continue;
-                    next.push(matchedSkill);
-                    seenNames.add(skillName);
-                }
-
-                if (next.length === prev.length && next.every((skill, index) => skill.id === prev[index].id && skill.name === prev[index].name)) {
-                    return prev;
-                }
-                return next;
-            });
-        },
-        [enabledSkillsByName]
-    );
-    const handleInputChange = useCallback(
-        (value: string) => {
-            setInput(value);
-            syncSlashSelectedSkillsFromInput(value);
-        },
-        [syncSlashSelectedSkillsFromInput]
-    );
 
     const [selectedModel, setSelectedModel] = useState<string>('');
     const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>(AUTO_TOOL_SELECTION);
@@ -190,9 +136,9 @@ export function Main() {
         if (!composerPrefill) return;
         if (consumedPrefillTokenRef.current === composerPrefill.token) return;
         consumedPrefillTokenRef.current = composerPrefill.token;
-        handleInputChange(composerPrefill.text);
+        setInput(composerPrefill.text);
         setComposerPrefill(null);
-    }, [composerPrefill, setComposerPrefill, handleInputChange]);
+    }, [composerPrefill, setComposerPrefill]);
 
     useEffect(() => {
         setSelectedTools(getDefaultToolSelection());
@@ -432,7 +378,7 @@ export function Main() {
             // Clear the textarea immediately so the typed text vanishes at
             // the moment of submit — the preview bubble already carries it
             // up to chat. Restored in the catch block if the submit fails.
-            handleInputChange('');
+            setInput('');
 
             // Persist the chosen model as the default for the next New Chat,
             // fire-and-forget so it doesn't block submit. Skip when unchanged.
@@ -603,7 +549,7 @@ export function Main() {
                 setIsSubmitting(false);
                 setWillLeave(false);
                 setSubmittedPreview(null);
-                handleInputChange(text);
+                setInput(text);
                 composerY.set(0);
                 composerWidth.set('100%');
             }
@@ -615,7 +561,6 @@ export function Main() {
             composerY,
             enableArtifacts,
             enabledSkillsByName,
-            handleInputChange,
             isIncognito,
             isSubmitting,
             mutate,
@@ -643,53 +588,11 @@ export function Main() {
     const slashPicker = useMemo<SlashPickerConfig>(
         () => ({
             onSubmitContent: content => {
-                handleInputChange(content);
+                setInput(content);
                 submit(content);
             },
-            onSkillSelect: (skill, baseInput) => {
-                // Toggle a visible <skill> token in the input (mirrors Chat.tsx)
-                // and keep the composer's skill selection in sync so the new
-                // thread is created with the skill enabled.
-                const skillTokenText = `<${skill.name}>`;
-                const skillTokenWithBoundary = new RegExp(`(?:^|\\s)${escapeRegExp(skillTokenText)}(?=\\s|$)`);
-                const hasTokenInInput = skillTokenWithBoundary.test(baseInput);
-                const enabled = !hasTokenInInput;
-
-                setSelectedSkillIds(prev => {
-                    if (prev === AUTO_SKILL_SELECTION || prev == null) return enabled ? [skill.id] : [];
-                    const ids = prev as string[];
-                    if (enabled) {
-                        return ids.includes(skill.id) ? ids : [...ids, skill.id];
-                    }
-                    return ids.filter(id => id !== skill.id);
-                });
-
-                let finalContent: string;
-                if (enabled) {
-                    finalContent = baseInput ? `${baseInput} ${skillTokenText} ` : `${skillTokenText} `;
-                } else {
-                    const skillTokenGlobalWithBoundary = new RegExp(`(?:^|\\s)${escapeRegExp(skillTokenText)}(?=\\s|$)`, 'g');
-                    finalContent = baseInput
-                        .replace(skillTokenGlobalWithBoundary, ' ')
-                        .replace(/\s{2,}/g, ' ')
-                        .trim();
-                }
-
-                // Focus textarea and move cursor to end
-                setTimeout(() => {
-                    if (textAreaRef.current) {
-                        textAreaRef.current.focus();
-                        const len = finalContent.length;
-                        textAreaRef.current.setSelectionRange(len, len);
-                    }
-                }, 0);
-
-                // Returned value is applied via onInputChange
-                // (handleInputChange), which syncs the inline skill badges.
-                return finalContent;
-            },
         }),
-        [submit, handleInputChange]
+        [submit]
     );
 
     const handlePillClick = (text: string) => {
@@ -876,9 +779,8 @@ export function Main() {
                 >
                     <ChatComposer
                         input={input}
-                        onInputChange={handleInputChange}
+                        onInputChange={setInput}
                         slashPicker={slashPicker}
-                        textareaSkillTokens={slashSelectedSkills}
                         attachments={attachedFiles}
                         onFileSelect={handleFileSelect}
                         onImagePaste={handleImagePaste}
