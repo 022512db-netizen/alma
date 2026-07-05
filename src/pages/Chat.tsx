@@ -31,6 +31,7 @@ import { QuoteDisplay } from '@/components/QuoteDisplay';
 import { fileQuoteAtom, formatQuoteForSubmission } from '@/atoms/quote';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
 import { appshotHiddenContextsAtom, pendingAppshotAtom, serialiseAppshotContexts } from '@/atoms/appshot';
+import { pendingElementPickAtom, elementPickHiddenContextsAtom, buildElementPickContext, serialiseElementPickContexts } from '@/atoms/elementPick';
 import { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
 import { ChatComposer, type SlashPickerConfig } from '@/components/ChatComposer';
 import { ModelWithProvider } from '@/services';
@@ -741,6 +742,11 @@ export function Chat({
     const [appshotHiddenContexts, setAppshotHiddenContexts] = useAtom(appshotHiddenContextsAtom);
     const consumedAppshotTokenRef = useRef<number | null>(null);
 
+    // Pending element pick from the preview browser — bound below too.
+    const [pendingElementPick, setPendingElementPick] = useAtom(pendingElementPickAtom);
+    const [elementPickHiddenContexts, setElementPickHiddenContexts] = useAtom(elementPickHiddenContextsAtom);
+    const consumedElementPickTokenRef = useRef<number | null>(null);
+
     // Track if we've already applied persisted reasoning effort / tools for this thread
     const appliedPersistedReasoningForThreadRef = useRef<string | null>(null);
     // Track if we've already applied persisted tools for this thread to avoid re-applying on every currentThread update
@@ -1031,6 +1037,51 @@ export function Chat({
         })();
     }, [pendingAppshot, setPendingAppshot, handleFileSelect, setAppshotHiddenContexts]);
 
+    // Pending element pick: the user clicked an element in the preview
+    // browser's inspect mode. Attach the cropped element screenshot as a
+    // normal composer chip and stash the structured context (selector, CSS
+    // provenance) in a hidden map keyed by a synthetic filePath — sendMessage
+    // injects it as a <picked-element>...</picked-element> block at submit.
+    useEffect(() => {
+        if (!pendingElementPick) return;
+        if (consumedElementPickTokenRef.current === pendingElementPick.token) return;
+        consumedElementPickTokenRef.current = pendingElementPick.token;
+
+        const pick = pendingElementPick;
+        (async () => {
+            try {
+                const p = pick.payload;
+                const contextText = buildElementPickContext(p);
+                if (!contextText) return;
+                const key = `elementpick-${pick.token}`;
+                const safeTag = (p.element?.tag || 'node').replace(/[^A-Za-z0-9_-]+/g, '_');
+                const fname = `element-${safeTag}-${pick.token}.png`;
+                let file = new File([], fname, { type: 'image/png' });
+                let attachmentUrl: string | undefined;
+                if (p.screenshot?.base64) {
+                    attachmentUrl = 'data:image/png;base64,' + p.screenshot.base64;
+                    try {
+                        // Same as appshots: upload to gallery_cache so the chip
+                        // carries a small HTTP URL instead of a fat base64 blob.
+                        const bytes = await (await fetch(attachmentUrl)).blob();
+                        file = new File([bytes], fname, { type: 'image/png' });
+                        const { url } = await apiClient.uploadAttachmentImage(bytes);
+                        attachmentUrl = url;
+                    } catch {
+                        // Fall back to the data URL attachment
+                    }
+                }
+                handleFileSelect(file, attachmentUrl, 'image/png', key);
+                setElementPickHiddenContexts(prev => ({ ...prev, [key]: contextText }));
+                // Focus the composer so the user can type "what should change"
+                // immediately after clicking the element.
+                textAreaRef.current?.focus();
+            } finally {
+                setPendingElementPick(null);
+            }
+        })();
+    }, [pendingElementPick, setPendingElementPick, handleFileSelect, setElementPickHiddenContexts]);
+
     // Handle file removal
     const handleRemoveFile = useCallback(
         (index: number) => {
@@ -1050,9 +1101,15 @@ export function Chat({
                     delete next[path];
                     return next;
                 });
+                setElementPickHiddenContexts(prev => {
+                    if (!(path in prev)) return prev;
+                    const next = { ...prev };
+                    delete next[path];
+                    return next;
+                });
             }
         },
-        [attachedFiles, threadId, saveThreadState, setAppshotHiddenContexts]
+        [attachedFiles, threadId, saveThreadState, setAppshotHiddenContexts, setElementPickHiddenContexts]
     );
 
     const handleSelectedToolsChange = useCallback(
@@ -1878,6 +1935,17 @@ export function Chat({
             messageContent = appshotXml + (messageContent.trim() ? '\n\n' + messageContent : '');
         }
 
+        // Same for element picks from the preview browser's inspect mode: the
+        // user only sees the cropped-element chip; the selector + CSS
+        // provenance ride invisibly as a <picked-element> block.
+        const elementPickXml = serialiseElementPickContexts(
+            elementPickHiddenContexts,
+            effectiveAttachments.map(a => a.filePath)
+        );
+        if (elementPickXml) {
+            messageContent = elementPickXml + (messageContent.trim() ? '\n\n' + messageContent : '');
+        }
+
         // Handle /compact command
         if (messageContent.trim().toLowerCase() === '/compact') {
             handleInputChange('');
@@ -1931,6 +1999,9 @@ export function Chat({
             setAttachedFiles([]);
             if (Object.keys(appshotHiddenContexts).length > 0) {
                 setAppshotHiddenContexts({});
+            }
+            if (Object.keys(elementPickHiddenContexts).length > 0) {
+                setElementPickHiddenContexts({});
             }
             if (threadId) {
                 saveThreadState(threadId, { attachedFiles: [] });
@@ -1998,11 +2069,18 @@ export function Chat({
         if (Object.keys(appshotHiddenContexts).length > 0) {
             setAppshotHiddenContexts({});
         }
-        // Strip the injected <appshot> blocks before they leak into skill
-        // token detection — they look like skill tags (`<appshot ...>`) but
+        if (Object.keys(elementPickHiddenContexts).length > 0) {
+            setElementPickHiddenContexts({});
+        }
+        // Strip the injected <appshot> / <picked-element> blocks before they
+        // leak into skill token detection — they look like skill tags but
         // aren't, and the slash-skills matcher mustn't pick them up.
-        const skillTokenNames = Array.from(messageContent.replace(/<appshot\b[^>]*>[\s\S]*?<\/appshot>/g, '').matchAll(/<([^>\n]+)>/g), match =>
-            match[1].trim()
+        const skillTokenNames = Array.from(
+            messageContent
+                .replace(/<appshot\b[^>]*>[\s\S]*?<\/appshot>/g, '')
+                .replace(/<picked-element\b[^>]*>[\s\S]*?<\/picked-element>/g, '')
+                .matchAll(/<([^>\n]+)>/g),
+            match => match[1].trim()
         ).filter(Boolean);
         const skillsSnapshot = (() => {
             const nextSkills: Array<{ id: string; name: string }> = [];

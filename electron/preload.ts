@@ -74,6 +74,15 @@ contextBridge.exposeInMainWorld('apiServer', {
 contextBridge.exposeInMainWorld('almaIab', {
     register: (workspaceId: string, webContentsId: number) => ipcRenderer.invoke('iab:register', workspaceId, webContentsId),
     unregister: (workspaceId: string) => ipcRenderer.invoke('iab:unregister', workspaceId),
+    // Inspect mode (element picker): toggle the in-page picker overlay and
+    // receive the picked-element payload (selector + CSS provenance + shot).
+    startInspect: (workspaceId: string) => ipcRenderer.invoke('iab:start-inspect', workspaceId),
+    stopInspect: (workspaceId: string) => ipcRenderer.invoke('iab:stop-inspect', workspaceId),
+    onElementPicked: (callback: (payload: unknown) => void) => {
+        const handler = (_: unknown, payload: unknown) => callback(payload);
+        ipcRenderer.on('iab:element-picked', handler);
+        return () => ipcRenderer.removeListener('iab:element-picked', handler);
+    },
 });
 
 // Expose settings window API
@@ -542,7 +551,6 @@ contextBridge.exposeInMainWorld('claudeSubscription', {
     getQuota: () => ipcRenderer.invoke('claude-subscription-get-quota') as Promise<ClaudeSubscriptionQuota>,
     getCliStatus: () => ipcRenderer.invoke('claude-subscription-get-cli-status') as Promise<ClaudeSubscriptionCliStatus>,
 });
-
 
 // MCP OAuth types
 export interface MCPOAuthStatus {

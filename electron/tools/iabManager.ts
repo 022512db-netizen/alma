@@ -20,6 +20,25 @@ export interface IabTarget {
     dbg: Debugger;
     // Whether the Playwright-facade engine has been injected for the current document.
     engineInstalled: boolean;
+    // Live inspect-element session (comment mode), if any.
+    inspectSession?: IabInspectSession;
+}
+
+interface IabStyleSheetHeader {
+    styleSheetId: string;
+    sourceURL?: string;
+    isInline?: boolean;
+    startLine?: number;
+}
+
+interface IabInspectSession {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    onPicked: (payload: any) => void;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    msgHandler: (event: unknown, method: string, params: any) => void;
+    // styleSheetId → header, harvested from CSS.styleSheetAdded so matched
+    // rules can be attributed back to their source file (CSS provenance).
+    styleSheets: Map<string, IabStyleSheetHeader>;
 }
 
 export interface IabActionResult {
@@ -109,6 +128,14 @@ export class IabManager {
     }
 
     private releaseTarget(t: IabTarget): void {
+        if (t.inspectSession) {
+            try {
+                t.dbg.removeListener('message', t.inspectSession.msgHandler);
+            } catch {
+                // best effort
+            }
+            t.inspectSession = undefined;
+        }
         try {
             if (!t.wc.isDestroyed() && t.dbg.isAttached()) {
                 t.dbg.detach();
@@ -402,7 +429,184 @@ export class IabManager {
             return { success: false, error: e instanceof Error ? e.message : String(e) };
         }
     }
+    // ---------------------------------------------------------------------
+    // Inspect mode (comment mode): hover-highlight overlay in the guest page,
+    // click → element handoff with CSS provenance + cropped screenshot.
+    // ---------------------------------------------------------------------
+
+    /**
+     * Enter inspect mode: inject a picker overlay into the page. When the user
+     * clicks an element, `onPicked` fires once with the enriched payload
+     * (selector / matched CSS rules with source attribution / element
+     * screenshot) and the session ends. Escape cancels (payload.cancelled).
+     */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    async startInspect(workspaceId: string | undefined, onPicked: (payload: any) => void): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            if (t.inspectSession) {
+                await this.stopInspect(t.workspaceId);
+            }
+
+            const styleSheets = new Map<string, IabStyleSheetHeader>();
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const msgHandler = (_event: unknown, method: string, params: any) => {
+                if (method === 'CSS.styleSheetAdded' && params?.header?.styleSheetId) {
+                    styleSheets.set(params.header.styleSheetId, params.header);
+                } else if (method === 'Runtime.bindingCalled' && params?.name === INSPECT_BINDING) {
+                    void this.handleInspectPick(t, String(params.payload ?? ''));
+                }
+            };
+            t.dbg.on('message', msgHandler);
+            t.inspectSession = { onPicked, msgHandler, styleSheets };
+
+            // Order matters: the message listener must be live before CSS.enable
+            // so we catch the styleSheetAdded burst for already-loaded sheets.
+            await t.dbg.sendCommand('Runtime.enable').catch(() => {});
+            await t.dbg.sendCommand('DOM.enable').catch(() => {});
+            await t.dbg.sendCommand('CSS.enable').catch(() => {});
+            await t.dbg.sendCommand('Page.enable').catch(() => {});
+            await t.dbg.sendCommand('Runtime.addBinding', { name: INSPECT_BINDING }).catch(() => {
+                // Binding already registered from a previous session — fine.
+            });
+            await this.evalInPage(t, IAB_INSPECT_SCRIPT, false);
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    /** Leave inspect mode (user toggled off, panel unmounted, or pick done). */
+    async stopInspect(workspaceId?: string): Promise<IabActionResult> {
+        let t: IabTarget;
+        try {
+            t = this.resolve(workspaceId);
+        } catch {
+            return { success: true };
+        }
+        const s = t.inspectSession;
+        if (!s) return { success: true };
+        t.inspectSession = undefined;
+        try {
+            t.dbg.removeListener('message', s.msgHandler);
+        } catch {
+            // best effort
+        }
+        try {
+            await this.evalInPage(t, `window.__almaIabInspect ? (window.__almaIabInspect.cleanup(), true) : true`, false);
+        } catch {
+            // page may have navigated away — nothing to clean
+        }
+        return { success: true };
+    }
+
+    private async handleInspectPick(t: IabTarget, payloadJson: string): Promise<void> {
+        const s = t.inspectSession;
+        if (!s) return;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let parsed: any = null;
+        try {
+            parsed = JSON.parse(payloadJson);
+        } catch {
+            // fall through to cancel
+        }
+        if (!parsed || parsed.cancelled) {
+            await this.stopInspect(t.workspaceId);
+            s.onPicked({ workspaceId: t.workspaceId, cancelled: true });
+            return;
+        }
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const result: any = {
+            workspaceId: t.workspaceId,
+            cancelled: false,
+            url: safeUrl(t.wc),
+            title: t.wc.getTitle(),
+            element: parsed,
+            cssRules: [],
+            inlineStyle: null,
+            screenshot: null,
+        };
+
+        // CSS provenance: resolve the picked element (stashed by the picker
+        // script) to a DOM nodeId, then ask Blink which rules matched it.
+        try {
+            const evalRes = await t.dbg.sendCommand('Runtime.evaluate', {
+                expression: 'window.__almaIabInspectPickedEl',
+                returnByValue: false,
+            });
+            const objectId = evalRes?.result?.objectId;
+            if (objectId) {
+                const desc = await t.dbg.sendCommand('DOM.describeNode', { objectId });
+                const backendNodeId = desc?.node?.backendNodeId;
+                // getDocument primes the DOM agent so backend ids can be pushed.
+                await t.dbg.sendCommand('DOM.getDocument', { depth: 0 });
+                if (backendNodeId) {
+                    const pushed = await t.dbg.sendCommand('DOM.pushNodesByBackendIdsToFrontend', { backendNodeIds: [backendNodeId] });
+                    const nodeId = pushed?.nodeIds?.[0];
+                    if (nodeId) {
+                        const matched = await t.dbg.sendCommand('CSS.getMatchedStylesForNode', { nodeId });
+                        result.inlineStyle = matched?.inlineStyle?.cssText?.trim() || null;
+                        const rules: Array<{ selector: string; source?: string; cssText: string }> = [];
+                        for (const rm of matched?.matchedCSSRules ?? []) {
+                            const rule = rm?.rule;
+                            if (!rule || rule.origin === 'user-agent') continue;
+                            const header = rule.styleSheetId ? s.styleSheets.get(rule.styleSheetId) : undefined;
+                            let source: string | undefined;
+                            if (header?.sourceURL) {
+                                const line = rule.style?.range ? (header.startLine ?? 0) + rule.style.range.startLine + 1 : undefined;
+                                source = header.sourceURL + (line ? `:${line}` : '');
+                            } else if (header?.isInline) {
+                                source = 'inline <style>';
+                            }
+                            const cssText = String(rule.style?.cssText ?? '')
+                                .trim()
+                                .replace(/\s+/g, ' ')
+                                .slice(0, 500);
+                            if (!cssText) continue;
+                            rules.push({ selector: rule.selectorList?.text ?? '', source, cssText });
+                        }
+                        // Cascade order = least→most specific; keep the tail (the
+                        // rules that actually win) if a utility framework matches dozens.
+                        result.cssRules = rules.slice(-24);
+                    }
+                }
+            }
+        } catch {
+            // provenance is best-effort — the selector/classes alone are useful
+        }
+
+        // Cropped element screenshot (the picker overlay is already removed).
+        try {
+            const pr = parsed.pageRect || parsed.rect;
+            if (pr && pr.width >= 1 && pr.height >= 1) {
+                const pad = 8;
+                const clip = {
+                    x: Math.max(0, pr.x - pad),
+                    y: Math.max(0, pr.y - pad),
+                    width: Math.min(pr.width + pad * 2, 4000),
+                    height: Math.min(pr.height + pad * 2, 4000),
+                    scale: 1,
+                };
+                const shot = await t.dbg.sendCommand('Page.captureScreenshot', {
+                    format: 'png',
+                    clip,
+                    captureBeyondViewport: true,
+                });
+                if (shot?.data) {
+                    result.screenshot = { base64: shot.data, width: Math.round(clip.width), height: Math.round(clip.height) };
+                }
+            }
+        } catch {
+            // screenshot is best-effort too
+        }
+
+        await this.stopInspect(t.workspaceId);
+        s.onPicked(result);
+    }
 }
+
+const INSPECT_BINDING = '__almaIabInspectReport';
 
 function safeUrl(wc: WebContents): string {
     try {
@@ -616,6 +820,162 @@ const IAB_PAGE_ENGINE = `(() => {
   }
 
   window.__almaIab = { run, snapshot, resolve, version: 1 };
+  return true;
+})()`;
+
+// The inspect-mode picker overlay. Injected on startInspect; one-shot — the
+// first click reports the element through the Runtime.addBinding bridge
+// (window.__almaIabInspectReport) and tears the overlay down, Escape cancels.
+// All pointer events are swallowed in the capture phase so hovering/clicking
+// never triggers the page's own handlers while picking.
+const IAB_INSPECT_SCRIPT = `(() => {
+  if (window.__almaIabInspect) { try { window.__almaIabInspect.cleanup(); } catch (e) {} }
+  const Z = 2147483647;
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;z-index:' + Z + ';pointer-events:none;border:1.5px solid #3b82f6;background:rgba(59,130,246,0.10);border-radius:2px;display:none;box-sizing:border-box;margin:0;padding:0;';
+  const badge = document.createElement('div');
+  badge.style.cssText = 'position:fixed;z-index:' + Z + ';pointer-events:none;background:#1e293b;color:#f8fafc;font:11px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;padding:1px 7px;border-radius:4px;display:none;max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.35);margin:0;';
+  document.documentElement.appendChild(box);
+  document.documentElement.appendChild(badge);
+  const prevCursor = document.documentElement.style.cursor;
+  document.documentElement.style.cursor = 'crosshair';
+  let current = null;
+
+  function shortLabel(el) {
+    let s = el.tagName.toLowerCase();
+    if (el.id) s += '#' + el.id;
+    else if (el.classList.length) s += '.' + [...el.classList].slice(0, 3).join('.');
+    return s;
+  }
+
+  function onMove(e) {
+    const el = e.target;
+    if (!(el instanceof Element) || el === box || el === badge || el === document.documentElement) return;
+    current = el;
+    const r = el.getBoundingClientRect();
+    box.style.display = 'block';
+    box.style.left = r.left + 'px'; box.style.top = r.top + 'px';
+    box.style.width = r.width + 'px'; box.style.height = r.height + 'px';
+    badge.style.display = 'block';
+    badge.textContent = shortLabel(el) + ' \\u00b7 ' + Math.round(r.width) + '\\u00d7' + Math.round(r.height);
+    badge.style.left = Math.max(4, r.left) + 'px';
+    badge.style.top = (r.top > 26 ? r.top - 24 : Math.min(innerHeight - 24, r.bottom + 4)) + 'px';
+  }
+
+  function cssPath(el) {
+    if (el.id) return '#' + CSS.escape(el.id);
+    const parts = [];
+    let n = el;
+    while (n && n.nodeType === 1 && n.tagName !== 'BODY' && n.tagName !== 'HTML' && parts.length < 7) {
+      if (n.id) { parts.unshift('#' + CSS.escape(n.id)); break; }
+      const dt = n.getAttribute && n.getAttribute('data-testid');
+      if (dt) { parts.unshift('[data-testid="' + dt + '"]'); break; }
+      let sel = n.tagName.toLowerCase();
+      const parent = n.parentElement;
+      if (parent) {
+        const same = [...parent.children].filter(c => c.tagName === n.tagName);
+        if (same.length > 1) sel += ':nth-of-type(' + (same.indexOf(n) + 1) + ')';
+      }
+      parts.unshift(sel);
+      n = parent;
+    }
+    return parts.join(' > ');
+  }
+
+  function reactInfo(el) {
+    try {
+      let node = el;
+      let fiberKey = null;
+      // The fiber may live on an ancestor if the clicked node is text-ish.
+      for (let hops = 0; node && hops < 4 && !fiberKey; hops++, node = node.parentElement) {
+        fiberKey = Object.keys(node).find(k => k.startsWith('__reactFiber$')) || null;
+        if (fiberKey) break;
+      }
+      if (!fiberKey || !node) return null;
+      let fiber = node[fiberKey];
+      const components = [];
+      let source = null;
+      while (fiber && components.length < 5) {
+        const t = fiber.type;
+        let name = null;
+        if (typeof t === 'function') name = t.displayName || t.name || null;
+        else if (t && typeof t === 'object') name = t.displayName || (t.render && t.render.name) || null;
+        if (name && name !== components[components.length - 1]) components.push(name);
+        if (!source && fiber._debugSource && fiber._debugSource.fileName) {
+          source = fiber._debugSource.fileName + ':' + fiber._debugSource.lineNumber;
+        }
+        fiber = fiber.return;
+      }
+      if (components.length === 0 && !source) return null;
+      return { components, source };
+    } catch (e) { return null; }
+  }
+
+  function payloadFor(el) {
+    const r = el.getBoundingClientRect();
+    const attrs = {};
+    try {
+      for (const a of el.attributes) {
+        if (a.name === 'class' || a.name === 'style' || a.name === 'id') continue;
+        attrs[a.name] = String(a.value).slice(0, 120);
+        if (Object.keys(attrs).length >= 8) break;
+      }
+    } catch (e) {}
+    return {
+      selector: cssPath(el),
+      tag: el.tagName.toLowerCase(),
+      id: el.id || null,
+      classes: [...el.classList].slice(0, 24),
+      role: el.getAttribute('role') || null,
+      text: (el.innerText || el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 200),
+      html: el.outerHTML.slice(0, 600),
+      rect: { x: r.x, y: r.y, width: r.width, height: r.height },
+      pageRect: { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height },
+      attrs,
+      react: reactInfo(el),
+    };
+  }
+
+  function report(p) { try { window.${INSPECT_BINDING}(JSON.stringify(p)); } catch (e) {} }
+  function swallow(e) { e.preventDefault(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); else e.stopPropagation(); }
+
+  function cleanup() {
+    window.removeEventListener('mousemove', onMove, true);
+    window.removeEventListener('pointerdown', swallow, true);
+    window.removeEventListener('mousedown', swallow, true);
+    window.removeEventListener('mouseup', swallow, true);
+    window.removeEventListener('click', onClick, true);
+    window.removeEventListener('keydown', onKey, true);
+    try { box.remove(); badge.remove(); } catch (e) {}
+    document.documentElement.style.cursor = prevCursor;
+    delete window.__almaIabInspect;
+  }
+
+  function onClick(e) {
+    swallow(e);
+    const el = (e.target instanceof Element && e.target !== box && e.target !== badge) ? e.target : current;
+    if (!el) return;
+    window.__almaIabInspectPickedEl = el;
+    cleanup();
+    report(payloadFor(el));
+  }
+
+  function onKey(e) {
+    if (e.key === 'Escape') {
+      swallow(e);
+      cleanup();
+      report({ cancelled: true });
+    }
+  }
+
+  window.addEventListener('mousemove', onMove, true);
+  window.addEventListener('pointerdown', swallow, true);
+  window.addEventListener('mousedown', swallow, true);
+  window.addEventListener('mouseup', swallow, true);
+  window.addEventListener('click', onClick, true);
+  window.addEventListener('keydown', onKey, true);
+
+  window.__almaIabInspect = { cleanup };
   return true;
 })()`;
 

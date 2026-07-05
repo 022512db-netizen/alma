@@ -14,11 +14,13 @@ import {
     Globe,
     Lock,
     Wand2,
+    SquareDashedMousePointer,
 } from 'lucide-react';
 import { useSetAtom } from 'jotai';
 import { cn } from '@/lib/utils';
 import { stripAnsi } from '@/lib/stripAnsi';
 import { composerPrefillAtom, makeComposerPrefill } from '@/atoms/composerPrefill';
+import { pendingElementPickAtom, makePendingElementPick, type PickedElementPayload } from '@/atoms/elementPick';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { Button } from '@/components/ui/button';
 import { OverflowContainer } from '@/components/ui/overflow-container';
@@ -47,6 +49,13 @@ interface WebviewElement extends HTMLElement {
 interface AlmaIabBridge {
     register: (workspaceId: string, webContentsId: number) => Promise<{ success: boolean; error?: string }>;
     unregister: (workspaceId: string) => Promise<{ success: boolean }>;
+    startInspect?: (workspaceId: string) => Promise<{ success: boolean; error?: string }>;
+    stopInspect?: (workspaceId: string) => Promise<{ success: boolean }>;
+    onElementPicked?: (callback: (payload: PickedElementPayload) => void) => () => void;
+}
+
+function getIabBridge(): AlmaIabBridge | undefined {
+    return (window as unknown as { almaIab?: AlmaIabBridge }).almaIab;
 }
 
 export const PreviewContainer = memo(function PreviewContainer() {
@@ -120,6 +129,47 @@ export const PreviewContainer = memo(function PreviewContainer() {
     const [canGoForward, setCanGoForward] = useState(false);
 
     const setComposerPrefill = useSetAtom(composerPrefillAtom);
+    const setPendingElementPick = useSetAtom(pendingElementPickAtom);
+    const [isInspecting, setIsInspecting] = useState(false);
+
+    // Inspect mode (comment mode): a picker overlay in the webview lets the
+    // user click any element; the pick (selector + CSS provenance + cropped
+    // screenshot) lands in the chat composer as an attachment + hidden context.
+    const handleToggleInspect = useCallback(async () => {
+        const iab = getIabBridge();
+        if (!workspaceId || !iab?.startInspect || !iab.stopInspect) return;
+        if (isInspecting) {
+            setIsInspecting(false);
+            await iab.stopInspect(workspaceId);
+        } else {
+            const r = await iab.startInspect(workspaceId);
+            if (r?.success) setIsInspecting(true);
+        }
+    }, [isInspecting, workspaceId]);
+
+    useEffect(() => {
+        const iab = getIabBridge();
+        if (!workspaceId || !iab?.onElementPicked) return;
+        const off = iab.onElementPicked(payload => {
+            if (payload?.workspaceId && payload.workspaceId !== workspaceId) return;
+            setIsInspecting(false);
+            if (payload?.cancelled || !payload?.element) return;
+            setPendingElementPick(makePendingElementPick(payload));
+        });
+        return off;
+    }, [workspaceId, setPendingElementPick]);
+
+    // The overlay lives inside the guest page — a navigation or webview remount
+    // silently kills it, so drop the toggle state (and the CDP session) with it.
+    useEffect(() => {
+        if (!isInspecting) return;
+        return () => {
+            setIsInspecting(false);
+            const iab = getIabBridge();
+            if (workspaceId && iab?.stopInspect) void iab.stopInspect(workspaceId);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isInspecting, currentUrl, webviewKey, workspaceId]);
 
     // Drop the preview failure (message + log) into the chat composer so the user
     // can one-click ask the AI to fix it.
@@ -380,6 +430,16 @@ export const PreviewContainer = memo(function PreviewContainer() {
                     </Button>
                     <Button variant="ghost" size="icon" className="size-6" onClick={handleRefresh} title="Refresh" disabled={!currentUrl}>
                         <RefreshCw className="size-3.5" />
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className={cn('size-6', isInspecting && 'bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary')}
+                        onClick={handleToggleInspect}
+                        title={isInspecting ? 'Click an element in the page to edit it with AI (Esc to cancel)' : 'Select an element to edit with AI'}
+                        disabled={!currentUrl}
+                    >
+                        <SquareDashedMousePointer className="size-3.5" />
                     </Button>
                 </div>
 

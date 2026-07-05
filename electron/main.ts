@@ -1,3 +1,5 @@
+// Keep this first: it re-points userData in dev before any module captures it.
+import './devUserDataOverride';
 import {
     app,
     BrowserWindow,
@@ -1010,6 +1012,21 @@ ipcMain.handle('iab:register', (_event, workspaceId: string, webContentsId: numb
 ipcMain.handle('iab:unregister', (_event, workspaceId: string) => {
     iabManager.unbindGuest(workspaceId);
     return { success: true };
+});
+// Inspect mode (comment mode): the renderer toggles a picker overlay in the
+// preview <webview>; when the user clicks an element, the enriched payload
+// (selector + CSS provenance + cropped screenshot) is pushed back to the
+// renderer window that started the session.
+ipcMain.handle('iab:start-inspect', (event, workspaceId?: string) => {
+    const sender = event.sender;
+    return iabManager.startInspect(workspaceId, payload => {
+        if (!sender.isDestroyed()) {
+            sender.send('iab:element-picked', payload);
+        }
+    });
+});
+ipcMain.handle('iab:stop-inspect', (_event, workspaceId?: string) => {
+    return iabManager.stopInspect(workspaceId);
 });
 
 ipcMain.handle('app-get-info', () => {

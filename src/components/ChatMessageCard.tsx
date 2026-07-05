@@ -81,6 +81,7 @@ import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { UserMessageQuote } from '@/components/UserMessageQuote';
 import { parseQuoteFromText } from '@/atoms/quote';
 import { stripAppshotBlocks } from '@/atoms/appshot';
+import { stripElementPickBlocks } from '@/atoms/elementPick';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 import { isGenerativeUITool } from '@/components/generative-ui';
 import { GenerativeUIBlock } from '@/components/generative-ui/generative-ui-block';
@@ -1406,7 +1407,9 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
         // content), but the user shouldn't see the raw XML in their bubble.
         // The screenshot itself is rendered separately by ChatMessageCard's
         // file-part handling.
-        const remainingText = stripAppshotBlocks(afterQuote);
+        // <picked-element> blocks (preview-browser element picks) ride along
+        // the same way and are hidden from the bubble too.
+        const remainingText = stripElementPickBlocks(stripAppshotBlocks(afterQuote));
 
         // Render text with inline skill badges if present
         const renderUserText = (content: string) => {
