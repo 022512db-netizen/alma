@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useSWRConfig } from 'swr';
 import { useAtom, useSetAtom } from 'jotai';
 import { motion, useMotionValue, animate } from 'framer-motion';
+import { Wand2 } from 'lucide-react';
 import type { TextUIPart, FileUIPart } from 'ai';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -12,13 +13,17 @@ import { AUTO_SKILL_SELECTION, type SkillSelectionMode } from '@/components/Skil
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { newChatThreadManager as chatThreadManager, ChatThread, ChatMessage, ChatThreadWithMessages } from '@/lib/newChatThreads';
 import type { AttachmentDraft } from '@/lib/attachmentUtils';
-import { useI18n, useProviders, useActivitySuggestions, useSettings, useModelsWithSync, useMCPServers, useMCPClientTools } from '@/hooks';
+import { useI18n, useProviders, useActivitySuggestions, useSettings, useModelsWithSync, useMCPServers, useMCPClientTools, useSkills } from '@/hooks';
 import type { SlashPickerConfig } from '@/components/ChatComposer';
 import { ALL_TOOL_KEYS, AUTO_TOOL_SELECTION, type ExtendedToolSelectionMode } from '@/constants/tools';
 import { apiClient } from '@/services';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
 import { appshotHiddenContextsAtom, pendingAppshotAtom } from '@/atoms/appshot';
 import almaLogo from '@/../public/AppIcons/alma.png';
+
+function escapeRegExp(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 interface PendingNewChatSubmit {
     threadId: string;
@@ -86,6 +91,68 @@ export function Main() {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
 
+    // Slash-selected skills rendered as inline badges in the textarea —
+    // mirrors Chat.tsx so picking a skill via "/" is visible in the composer
+    // on the new-chat hero too, not just on the thread page.
+    const { enabledSkills } = useSkills();
+    const enabledSkillsByName = useMemo(() => {
+        const map = new Map<string, { id: string; name: string }>();
+        for (const skill of enabledSkills) {
+            map.set(skill.name, { id: skill.id, name: skill.name });
+        }
+        return map;
+    }, [enabledSkills]);
+    const [slashSelectedSkills, setSlashSelectedSkills] = useState<Array<{ id: string; name: string }>>([]);
+    const syncSlashSelectedSkillsFromInput = useCallback(
+        (value: string) => {
+            // Runs on every keystroke — skip the full-text regex scan unless the
+            // input can possibly contain a <skill> token at all.
+            if (!value.includes('<')) {
+                setSlashSelectedSkills(prev => (prev.length === 0 ? prev : []));
+                return;
+            }
+            const tokenNames = Array.from(value.matchAll(/<([^>\n]+)>/g), match => match[1].trim()).filter(Boolean);
+            const tokenNameSet = new Set(tokenNames);
+
+            setSlashSelectedSkills(prev => {
+                if (tokenNameSet.size === 0) {
+                    return prev.length === 0 ? prev : [];
+                }
+
+                const next: Array<{ id: string; name: string }> = [];
+                const seenNames = new Set<string>();
+
+                for (const skill of prev) {
+                    if (tokenNameSet.has(skill.name) && !seenNames.has(skill.name)) {
+                        next.push(skill);
+                        seenNames.add(skill.name);
+                    }
+                }
+
+                for (const skillName of tokenNames) {
+                    if (seenNames.has(skillName)) continue;
+                    const matchedSkill = enabledSkillsByName.get(skillName);
+                    if (!matchedSkill) continue;
+                    next.push(matchedSkill);
+                    seenNames.add(skillName);
+                }
+
+                if (next.length === prev.length && next.every((skill, index) => skill.id === prev[index].id && skill.name === prev[index].name)) {
+                    return prev;
+                }
+                return next;
+            });
+        },
+        [enabledSkillsByName]
+    );
+    const handleInputChange = useCallback(
+        (value: string) => {
+            setInput(value);
+            syncSlashSelectedSkillsFromInput(value);
+        },
+        [syncSlashSelectedSkillsFromInput]
+    );
+
     const [selectedModel, setSelectedModel] = useState<string>('');
     const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>(AUTO_TOOL_SELECTION);
     const [toolsCompactView, setToolsCompactView] = useState(false);
@@ -123,9 +190,9 @@ export function Main() {
         if (!composerPrefill) return;
         if (consumedPrefillTokenRef.current === composerPrefill.token) return;
         consumedPrefillTokenRef.current = composerPrefill.token;
-        setInput(composerPrefill.text);
+        handleInputChange(composerPrefill.text);
         setComposerPrefill(null);
-    }, [composerPrefill, setComposerPrefill]);
+    }, [composerPrefill, setComposerPrefill, handleInputChange]);
 
     useEffect(() => {
         setSelectedTools(getDefaultToolSelection());
@@ -345,12 +412,27 @@ export function Main() {
             const trimmed = text.trim();
             const attachments = options?.attachments ?? attachedFiles;
             if ((!trimmed && attachments.length === 0) || isSubmitting) return;
+            // Snapshot slash-selected skills from the content so the optimistic
+            // message renders the same inline badges Chat.tsx will produce —
+            // no raw "<skill>" text flashing across the preview→real handoff.
+            const skillsSnapshot: Array<{ id: string; name: string }> = [];
+            {
+                const seenNames = new Set<string>();
+                for (const match of trimmed.matchAll(/<([^>\n]+)>/g)) {
+                    const name = match[1].trim();
+                    if (!name || seenNames.has(name)) continue;
+                    const matchedSkill = enabledSkillsByName.get(name);
+                    if (!matchedSkill) continue;
+                    skillsSnapshot.push(matchedSkill);
+                    seenNames.add(name);
+                }
+            }
             setIsSubmitting(true);
             setWillLeave(true);
             // Clear the textarea immediately so the typed text vanishes at
             // the moment of submit — the preview bubble already carries it
             // up to chat. Restored in the catch block if the submit fails.
-            setInput('');
+            handleInputChange('');
 
             // Persist the chosen model as the default for the next New Chat,
             // fire-and-forget so it doesn't block submit. Skip when unchanged.
@@ -484,6 +566,7 @@ export function Main() {
                         versionIndex: 0,
                         versionCount: 1,
                         fromNewChatPreview: true,
+                        ...(skillsSnapshot.length > 0 ? { slashSelectedSkills: skillsSnapshot } : {}),
                     },
                 };
                 await mutate(
@@ -520,7 +603,7 @@ export function Main() {
                 setIsSubmitting(false);
                 setWillLeave(false);
                 setSubmittedPreview(null);
-                setInput(text);
+                handleInputChange(text);
                 composerY.set(0);
                 composerWidth.set('100%');
             }
@@ -531,6 +614,8 @@ export function Main() {
             composerWidth,
             composerY,
             enableArtifacts,
+            enabledSkillsByName,
+            handleInputChange,
             isIncognito,
             isSubmitting,
             mutate,
@@ -558,22 +643,53 @@ export function Main() {
     const slashPicker = useMemo<SlashPickerConfig>(
         () => ({
             onSubmitContent: content => {
-                setInput(content);
+                handleInputChange(content);
                 submit(content);
             },
             onSkillSelect: (skill, baseInput) => {
-                // No thread yet — toggle the skill in the composer's skill
-                // selection instead of inserting a text token
+                // Toggle a visible <skill> token in the input (mirrors Chat.tsx)
+                // and keep the composer's skill selection in sync so the new
+                // thread is created with the skill enabled.
+                const skillTokenText = `<${skill.name}>`;
+                const skillTokenWithBoundary = new RegExp(`(?:^|\\s)${escapeRegExp(skillTokenText)}(?=\\s|$)`);
+                const hasTokenInInput = skillTokenWithBoundary.test(baseInput);
+                const enabled = !hasTokenInInput;
+
                 setSelectedSkillIds(prev => {
-                    if (prev === AUTO_SKILL_SELECTION || prev == null) return [skill.id];
+                    if (prev === AUTO_SKILL_SELECTION || prev == null) return enabled ? [skill.id] : [];
                     const ids = prev as string[];
-                    return ids.includes(skill.id) ? ids : [...ids, skill.id];
+                    if (enabled) {
+                        return ids.includes(skill.id) ? ids : [...ids, skill.id];
+                    }
+                    return ids.filter(id => id !== skill.id);
                 });
-                setTimeout(() => textAreaRef.current?.focus(), 0);
-                return baseInput;
+
+                let finalContent: string;
+                if (enabled) {
+                    finalContent = baseInput ? `${baseInput} ${skillTokenText} ` : `${skillTokenText} `;
+                } else {
+                    const skillTokenGlobalWithBoundary = new RegExp(`(?:^|\\s)${escapeRegExp(skillTokenText)}(?=\\s|$)`, 'g');
+                    finalContent = baseInput
+                        .replace(skillTokenGlobalWithBoundary, ' ')
+                        .replace(/\s{2,}/g, ' ')
+                        .trim();
+                }
+
+                // Focus textarea and move cursor to end
+                setTimeout(() => {
+                    if (textAreaRef.current) {
+                        textAreaRef.current.focus();
+                        const len = finalContent.length;
+                        textAreaRef.current.setSelectionRange(len, len);
+                    }
+                }, 0);
+
+                // Returned value is applied via onInputChange
+                // (handleInputChange), which syncs the inline skill badges.
+                return finalContent;
             },
         }),
-        [submit]
+        [submit, handleInputChange]
     );
 
     const handlePillClick = (text: string) => {
@@ -667,6 +783,43 @@ export function Main() {
         return () => observer.disconnect();
     }, []);
 
+    // Render the preview bubble's text with inline skill badges (same badge
+    // style ChatMessageCard uses for user messages) so the preview→real
+    // handoff doesn't flash raw "<skill>" text.
+    const renderPreviewText = (text: string) => {
+        if (!text.includes('<')) return text;
+        const parts: Array<{ type: 'text' | 'skill'; content: string }> = [];
+        const regex = /<([^>\n]+)>/g;
+        let lastIndex = 0;
+        let match;
+        while ((match = regex.exec(text)) !== null) {
+            const skillName = match[1].trim();
+            if (!enabledSkillsByName.has(skillName)) continue;
+            if (match.index > lastIndex) {
+                parts.push({ type: 'text', content: text.slice(lastIndex, match.index) });
+            }
+            parts.push({ type: 'skill', content: skillName });
+            lastIndex = match.index + match[0].length;
+        }
+        if (parts.length === 0) return text;
+        if (lastIndex < text.length) {
+            parts.push({ type: 'text', content: text.slice(lastIndex) });
+        }
+        return parts.map((part, i) =>
+            part.type === 'skill' ? (
+                <span
+                    key={i}
+                    className="inline-flex items-center gap-0.5 rounded border border-current/30 bg-current/10 px-1 py-px text-xs font-medium text-current align-baseline"
+                >
+                    <Wand2 className="size-3" />
+                    {part.content}
+                </span>
+            ) : (
+                <span key={i}>{part.content}</span>
+            )
+        );
+    };
+
     return (
         <div ref={pageContainerRef} className="flex h-full items-center justify-center overflow-y-auto">
             {/* User-message preview that slides up while the composer slides
@@ -689,7 +842,7 @@ export function Main() {
                     }}
                     className="min-w-0 overflow-hidden rounded-[24px_4px_24px_24px] bg-[var(--chat-user-bg)] px-4 py-3 text-ui-base whitespace-pre-wrap break-words text-[var(--chat-user-foreground)] shadow-sm"
                 >
-                    {submittedPreview.text}
+                    {renderPreviewText(submittedPreview.text)}
                 </motion.div>
             )}
             <div className="mx-auto flex w-full max-w-2xl flex-col items-center px-8 py-12">
@@ -723,8 +876,9 @@ export function Main() {
                 >
                     <ChatComposer
                         input={input}
-                        onInputChange={setInput}
+                        onInputChange={handleInputChange}
                         slashPicker={slashPicker}
+                        textareaSkillTokens={slashSelectedSkills}
                         attachments={attachedFiles}
                         onFileSelect={handleFileSelect}
                         onImagePaste={handleImagePaste}
