@@ -52,6 +52,7 @@ import {
     Database,
     Info,
     Plug,
+    ChevronLeft,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
@@ -987,6 +988,9 @@ export function NewProvidersSettings() {
     const [providers, setProviders] = useState<ProviderWithModels[]>([]);
     const [activeTab, setActiveTab] = useState('');
     const activeTabInitialized = useRef(false);
+    // Phone: the two-pane master/detail becomes a native list → drill-in.
+    const isIOS = typeof document !== 'undefined' && document.body.dataset.platform === 'ios';
+    const [mobileDetail, setMobileDetail] = useState(false);
     // Track providers currently being updated to prevent race condition with WebSocket sync
     const updatingProvidersRef = useRef<Set<string>>(new Set());
     const [showCustomDialog, setShowCustomDialog] = useState(false);
@@ -1983,8 +1987,9 @@ export function NewProvidersSettings() {
 
     return (
         <div className="flex h-full min-h-0 min-w-0 w-full flex-col overflow-hidden pl-1 pt-1">
-            <div className="mb-6 flex items-center gap-3 flex-shrink-0">
-                <div className="relative flex min-w-[8rem] max-w-[16rem] flex-1">
+            {/* Header — hidden on the phone's drill-in detail view */}
+            <div className={cn('mb-6 flex-shrink-0 gap-3', isIOS ? 'flex flex-col' : 'flex items-center', isIOS && mobileDetail && 'hidden')}>
+                <div className={cn('relative flex', isIOS ? 'w-full' : 'min-w-[8rem] max-w-[16rem] flex-1')}>
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
                     <Input
                         placeholder={t('settings.providers.searchProvidersPlaceholder') || 'Search providers...'}
@@ -1993,12 +1998,14 @@ export function NewProvidersSettings() {
                         className="pl-10"
                     />
                 </div>
-                <div className="ml-auto flex-shrink-0 flex gap-2">
-                    <Button variant="outline" onClick={() => setShowCustomACPDialog(true)}>
+                <div className={cn('flex-shrink-0 flex gap-2', isIOS ? 'w-full' : 'ml-auto')}>
+                    <Button variant="outline" className={isIOS ? 'flex-1' : ''} onClick={() => setShowCustomACPDialog(true)}>
                         <Terminal className="h-4 w-4 mr-1.5" />
-                        Add Custom ACP Provider
+                        {isIOS ? 'Custom ACP' : 'Add Custom ACP Provider'}
                     </Button>
-                    <Button onClick={() => setShowCustomDialog(true)}>Add Custom Provider</Button>
+                    <Button className={isIOS ? 'flex-1' : ''} onClick={() => setShowCustomDialog(true)}>
+                        {isIOS ? 'Custom' : 'Add Custom Provider'}
+                    </Button>
                 </div>
             </div>
 
@@ -2007,17 +2014,31 @@ export function NewProvidersSettings() {
                     value={activeTab}
                     orientation="vertical"
                     onValueChange={setActiveTab}
-                    className="flex h-full min-h-0 min-w-0 w-full flex-row items-stretch gap-6"
+                    className={cn('flex h-full min-h-0 min-w-0 w-full', isIOS ? 'flex-col gap-0' : 'flex-row items-stretch gap-6')}
                 >
-                    <div className="flex max-h-full min-h-0 w-64 flex-shrink-0 flex-col overflow-hidden rounded-xl border border-border/50 bg-white/60 dark:bg-background shadow-sm">
-                        <TabsList className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden rounded-none bg-transparent p-2">
+                    <div
+                        className={cn(
+                            'flex max-h-full min-h-0 flex-shrink-0 flex-col overflow-hidden',
+                            isIOS ? cn('w-full', mobileDetail && 'hidden') : 'w-64 rounded-xl border border-border/50 bg-white/60 dark:bg-background shadow-sm'
+                        )}
+                    >
+                        <TabsList
+                            className={cn(
+                                'flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden rounded-none bg-transparent',
+                                isIOS ? 'gap-2 p-0' : 'gap-2 p-2'
+                            )}
+                        >
                             {sidebarProviders.map(item => {
                                 const statusMeta = getProviderStatusMeta(item.providerInstance);
                                 return (
                                     <TabsTrigger
                                         key={item.id}
                                         value={item.id}
-                                        className="w-full justify-between rounded-lg border bg-white/70 dark:bg-background px-3 py-3 text-left data-[state=active]:border-primary data-[state=active]:bg-primary/10"
+                                        onClick={() => isIOS && setMobileDetail(true)}
+                                        className={cn(
+                                            'w-full justify-between rounded-lg border bg-white/70 dark:bg-background text-left data-[state=active]:border-primary data-[state=active]:bg-primary/10',
+                                            isIOS ? 'px-4 py-3.5 active:bg-muted' : 'px-3 py-3'
+                                        )}
                                     >
                                         <div className="flex w-full items-center gap-3">
                                             <ProviderLogo
@@ -2039,6 +2060,7 @@ export function NewProvidersSettings() {
                                                 )}
                                             </div>
                                             <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${statusMeta.dotClass}`} />
+                                            {isIOS && <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50" />}
                                         </div>
                                     </TabsTrigger>
                                 );
@@ -2073,6 +2095,17 @@ export function NewProvidersSettings() {
                         </div>
                     </div>
 
+                    {/* Phone: one native back bar above the drilled-in detail pane */}
+                    {isIOS && mobileDetail && (
+                        <button
+                            onClick={() => setMobileDetail(false)}
+                            className="mb-2 -ml-1 flex shrink-0 items-center gap-0.5 self-start py-1 pr-2 text-[15px] text-primary active:opacity-50"
+                        >
+                            <ChevronLeft className="h-5 w-5" />
+                            {t('settings.providers.title', 'Providers')}
+                        </button>
+                    )}
+
                     {sortedPredefinedProviders.map(predefinedProvider => {
                         const provider = getProviderForPredefined(predefinedProvider);
                         const isActive = activeTab === predefinedProvider.id;
@@ -2081,11 +2114,11 @@ export function NewProvidersSettings() {
                             <TabsContent
                                 key={predefinedProvider.id}
                                 value={predefinedProvider.id}
-                                className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+                                className={cn('mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden', isIOS && !mobileDetail && 'hidden')}
                                 forceMount={isActive ? true : undefined}
                             >
                                 {isActive && (
-                                    <Card className="flex h-full w-full flex-col overflow-hidden p-6">
+                                    <Card className={cn('flex h-full w-full flex-col overflow-hidden', isIOS ? 'border-0 p-1 shadow-none' : 'p-6')}>
                                         <div className="flex items-start justify-between">
                                             <div>
                                                 <h3 className="flex items-center gap-2 text-lg font-medium">
@@ -2947,11 +2980,11 @@ export function NewProvidersSettings() {
                             <TabsContent
                                 key={provider.id}
                                 value={provider.id}
-                                className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+                                className={cn('mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden', isIOS && !mobileDetail && 'hidden')}
                                 forceMount={isActive ? true : undefined}
                             >
                                 {isActive && (
-                                    <Card className="flex h-full w-full flex-col overflow-hidden p-6">
+                                    <Card className={cn('flex h-full w-full flex-col overflow-hidden', isIOS ? 'border-0 p-1 shadow-none' : 'p-6')}>
                                         <div className="flex items-start justify-between gap-4">
                                             <div className="min-w-0 flex-1">
                                                 <h3 className="flex items-center gap-2 text-lg font-medium">
@@ -3232,11 +3265,11 @@ export function NewProvidersSettings() {
                             <TabsContent
                                 key={provider.id}
                                 value={provider.id}
-                                className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+                                className={cn('mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden', isIOS && !mobileDetail && 'hidden')}
                                 forceMount={isActive ? true : undefined}
                             >
                                 {isActive && (
-                                    <Card className="flex h-full w-full flex-col overflow-hidden p-6">
+                                    <Card className={cn('flex h-full w-full flex-col overflow-hidden', isIOS ? 'border-0 p-1 shadow-none' : 'p-6')}>
                                         <div className="flex items-start justify-between gap-4">
                                             <div className="min-w-0 flex-1">
                                                 <h3 className="flex items-center gap-2 text-lg font-medium">
@@ -3664,11 +3697,11 @@ export function NewProvidersSettings() {
                             <TabsContent
                                 key={provider.id}
                                 value={provider.id}
-                                className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+                                className={cn('mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden', isIOS && !mobileDetail && 'hidden')}
                                 forceMount={isActive ? true : undefined}
                             >
                                 {isActive && (
-                                    <Card className="flex h-full w-full flex-col overflow-hidden p-6">
+                                    <Card className={cn('flex h-full w-full flex-col overflow-hidden', isIOS ? 'border-0 p-1 shadow-none' : 'p-6')}>
                                         <div className="flex items-center justify-between gap-4">
                                             <div className="flex items-center gap-2 min-w-0">
                                                 <h3 className="text-lg font-medium">{provider.name}</h3>

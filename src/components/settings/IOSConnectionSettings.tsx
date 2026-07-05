@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Plug2, CheckCircle2, AlertTriangle, Smartphone, Laptop } from 'lucide-react';
+import { Loader2, Plug2, CheckCircle2, AlertTriangle, Smartphone, Laptop, QrCode, Wifi } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 
 type TestStatus = 'idle' | 'testing' | 'ok' | 'error';
@@ -139,10 +138,10 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
                 >
                     <Laptop className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
                     <div className="flex-1">
-                        <div className="text-sm font-medium">Connected (advanced)</div>
+                        <div className="text-sm font-medium">Connect to your Mac (relay)</div>
                         <div className="mt-1 text-xs text-muted-foreground">
-                            Point Alma at a running desktop backend. Unlocks Terminal, Computer Use, local MCP servers, git, workspace file watcher, etc. —
-                            features that need a Mac to run on.
+                            Control a running desktop Alma from your phone — anywhere, over the relay. Unlocks Terminal, Computer Use, local MCP servers, git,
+                            and the workspace file watcher.
                         </div>
                     </div>
                     {mode === 'remote' && <CheckCircle2 className="h-5 w-5 shrink-0 text-primary" />}
@@ -150,12 +149,25 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
             </fieldset>
 
             {mode === 'remote' && (
-                <div className="flex flex-col gap-4 rounded-lg border border-border p-4">
-                    <div className="flex flex-col gap-2">
-                        <Label htmlFor="ios-api-url">API base URL</Label>
+                <div className="flex flex-col gap-4">
+                    {/* Primary path: relay pairing via QR */}
+                    <div className="flex flex-col gap-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
+                        <div className="flex items-center gap-2">
+                            <QrCode className="h-5 w-5 text-primary" />
+                            <h3 className="text-sm font-semibold">Pair over the relay</h3>
+                        </div>
+                        <ol className="ml-1 flex flex-col gap-1.5 text-xs text-muted-foreground">
+                            <li>
+                                1. On the desktop, open <span className="font-medium text-foreground">Settings → Remote Access</span> and enable the relay.
+                            </li>
+                            <li>2. Point your phone camera at the QR code shown there — Alma opens and connects automatically. No typing.</li>
+                        </ol>
+                        <p className="text-xs text-muted-foreground">
+                            Or paste the relay link below. It looks like <code className="rounded bg-muted px-1">https://relay…/c/…</code>.
+                        </p>
                         <Input
                             id="ios-api-url"
-                            placeholder="http://192.168.1.20:23001"
+                            placeholder="https://relay.example.com/c/…"
                             value={url}
                             onChange={e => setUrl(e.target.value)}
                             disabled={loading || saving}
@@ -163,27 +175,27 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
                             autoComplete="off"
                             autoCapitalize="off"
                             autoCorrect="off"
+                            className="font-mono text-xs"
                         />
-                        <p className="text-xs text-muted-foreground">
-                            On macOS the desktop app exposes the API on port <code className="rounded bg-muted px-1">23001</code>. Find your Mac's LAN IP in
-                            System Settings → Network.
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                            Away from home? On the desktop open <span className="font-medium">Settings → Remote Access</span>, enable the relay, and scan the QR
-                            code with your camera — Alma connects automatically. Relay URLs look like{' '}
-                            <code className="rounded bg-muted px-1">https://relay.example.com/c/…</code> and also work pasted here.
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button onClick={handleTest} disabled={!url.trim() || status === 'testing'} variant="outline" size="sm">
+                                {status === 'testing' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                                Test connection
+                            </Button>
+                            <Button onClick={handleSave} disabled={!dirty || saving || !url.trim()} size="sm">
+                                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                                Save
+                            </Button>
+                        </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Button onClick={handleTest} disabled={!url.trim() || status === 'testing'} variant="outline">
-                            {status === 'testing' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                            Test connection
-                        </Button>
-                        <Button onClick={handleSave} disabled={!dirty || saving || !url.trim()}>
-                            {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                            Save
-                        </Button>
+                    {/* Secondary path: same-LAN direct URL */}
+                    <div className="flex items-start gap-2 rounded-lg border border-border p-3">
+                        <Wifi className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                        <p className="text-xs text-muted-foreground">
+                            On the same Wi-Fi? You can also paste your Mac's LAN address above, e.g.{' '}
+                            <code className="rounded bg-muted px-1">http://192.168.1.20:23001</code> (port 23001; find the IP in System Settings → Network).
+                        </p>
                     </div>
 
                     {statusMessage ? (

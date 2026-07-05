@@ -103,6 +103,12 @@ function detectSubWindow(): boolean {
     return SUB_WINDOW_HASH_PREFIXES.some(prefix => hash.startsWith(prefix));
 }
 
+// The mobile app has no welcome cinematic — a native phone app drops you
+// straight into the UI. body[data-platform] is set pre-paint by the iOS entry.
+function isMobilePlatform(): boolean {
+    return typeof document !== 'undefined' && document.body.dataset.platform === 'ios';
+}
+
 // Local mirror of `onboarding.dismissed`. Written the first time we observe
 // a returning-user state from the API; once set, we never replay the
 // cinematic even if a subsequent /api/settings request fails or transiently
@@ -143,6 +149,16 @@ function AppContent() {
 
     useEffect(() => {
         if (isSubWindow) return;
+        // Mobile: no welcome cinematic, no Permissions gate — go straight in.
+        if (isMobilePlatform()) {
+            markHasLaunchedBefore();
+            setIsMainVisible(true);
+            setIsOnboardingVisible(false);
+            setIsPermissionsVisible(false);
+            startReveal(true);
+            setIsLoading(false);
+            return;
+        }
         // Load onboarding state from database
         const loadOnboardingState = async () => {
             const hasLaunchedBefore = readHasLaunchedBefore();
