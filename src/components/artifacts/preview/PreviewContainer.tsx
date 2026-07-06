@@ -218,6 +218,17 @@ export const PreviewContainer = memo(function PreviewContainer() {
         setComposerPrefill(makeComposerPrefill(body));
     }, [previewServer?.logOutput, previewServer?.lastError, setComposerPrefill]);
 
+    // Stop must also unload the guest page. Killing the server alone leaves the
+    // already-loaded page running (timers, animations, requests) inside the
+    // <webview>; clearing the URL unmounts it, destroying the WebContents so the
+    // page truly stops. currentUrl isn't a dep of the auto-refresh effect below,
+    // so this won't get immediately re-loaded while the server is winding down.
+    const handleStop = useCallback(() => {
+        void stopPreview();
+        setCurrentUrl('');
+        setAddressBarValue('');
+    }, [stopPreview]);
+
     const handleRefresh = useCallback(() => {
         if (webviewRef.current) {
             webviewRef.current.reload();
@@ -447,7 +458,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
                         <>
                             <button
                                 className="inline-flex items-center justify-center h-6 px-1.5 text-xs text-destructive rounded-md hover:bg-destructive/10 transition-colors"
-                                onClick={stopPreview}
+                                onClick={handleStop}
                             >
                                 <Square className="size-2.5 mr-1" />
                                 Stop
