@@ -3,15 +3,17 @@ import { atom } from 'jotai';
 /**
  * Element pick handoff from the artifact-preview in-app browser.
  *
- * When the user toggles inspect mode in the Preview panel and clicks an
- * element, the main process (IabManager) reports the pick — selector, CSS
- * provenance from CSS.getMatchedStylesForNode, and a cropped screenshot —
- * back to the renderer. PreviewContainer pushes it into
- * `pendingElementPickAtom`; the active chat page consumes it once, attaches
- * the screenshot as a composer chip, and stashes the structured context in
- * `elementPickHiddenContextsAtom` keyed by the attachment's synthetic
- * filePath. At submit time the context rides invisibly in the message as a
- * `<picked-element>` block (same mechanism as appshots' `<appshot>` blocks).
+ * When the user toggles inspect mode in the Preview panel, an in-page review
+ * panel lets them click any number of elements and describe a change for each,
+ * building up a queue. On "Send" the main process (IabManager) reports the
+ * whole batch — for each item: selector, CSS provenance from
+ * CSS.getMatchedStylesForNode, viewport box, React owner, plus the user's
+ * `message` — back to the renderer. PreviewContainer pushes it into
+ * `pendingElementPickAtom`; the active chat page consumes it once and
+ * auto-submits, with the structured locations riding invisibly in one
+ * `<picked-element>` block (same mechanism as appshots' `<appshot>` blocks) and
+ * a readable summary of the requested changes shown in the bubble. No
+ * screenshot is captured — the coding agent edits by provenance, not pixels.
  */
 
 export interface PickedElementInfo {
@@ -33,15 +35,22 @@ export interface PickedElementCssRule {
     cssText: string;
 }
 
+/** One picked element + the change the user requested for it. */
+export interface PickedElementItem {
+    element: PickedElementInfo;
+    /** What the user typed in the in-page panel about what should change. */
+    message?: string;
+    cssRules?: PickedElementCssRule[];
+    inlineStyle?: string | null;
+}
+
 export interface PickedElementPayload {
     workspaceId?: string;
     cancelled?: boolean;
     url?: string;
     title?: string;
-    element?: PickedElementInfo;
-    cssRules?: PickedElementCssRule[];
-    inlineStyle?: string | null;
-    screenshot?: { base64: string; width: number; height: number } | null;
+    /** One or more elements the user marked, in the order they queued them. */
+    items?: PickedElementItem[];
 }
 
 export interface PendingElementPick {
@@ -60,43 +69,131 @@ export const pendingElementPickAtom = atom<PendingElementPick | null>(null);
  */
 export const elementPickHiddenContextsAtom = atom<Record<string, string>>({});
 
-/** Build the invisible `<picked-element>` context block for one pick. */
-export function buildElementPickContext(p: PickedElementPayload): string {
-    const el = p.element;
-    if (!el) return '';
-    const lines: string[] = [
-        "The user point-and-clicked this element in the artifact preview browser (a cropped screenshot of it is attached). Their message describes what should change about it. Locate the source in this thread's workspace that renders/styles this element and make the change.",
-        '',
-    ];
-    if (p.url) lines.push(`- page: ${p.url}${p.title ? ` (${p.title})` : ''}`);
-    lines.push(`- selector: ${el.selector}`);
+/** A short human label for an element, e.g. `button#submit` or `div.card`. */
+function shortElementLabel(el: PickedElementInfo): string {
+    if (el.id) return `${el.tag}#${el.id}`;
+    if (el.classes && el.classes.length > 0) return `${el.tag}.${el.classes[0]}`;
+    return el.tag;
+}
+
+/** Emit the `- ...` location detail lines for one picked element. */
+function elementDetailLines(item: PickedElementItem, indent: string): string[] {
+    const el = item.element;
+    const lines: string[] = [];
+    lines.push(`${indent}- selector: ${el.selector}`);
     const idPart = el.id ? ` id="${el.id}"` : '';
     const clsPart = el.classes && el.classes.length > 0 ? ` class="${el.classes.join(' ')}"` : '';
-    lines.push(`- element: <${el.tag}${idPart}${clsPart}>`);
-    if (el.role) lines.push(`- role: ${el.role}`);
-    if (el.text) lines.push(`- text: "${el.text}"`);
+    lines.push(`${indent}- element: <${el.tag}${idPart}${clsPart}>`);
+    if (el.role) lines.push(`${indent}- role: ${el.role}`);
+    if (el.text) lines.push(`${indent}- text: "${el.text}"`);
     if (el.rect) {
-        lines.push(`- box: ${Math.round(el.rect.width)}×${Math.round(el.rect.height)} at (${Math.round(el.rect.x)}, ${Math.round(el.rect.y)}) in the viewport`);
+        lines.push(
+            `${indent}- box: ${Math.round(el.rect.width)}×${Math.round(el.rect.height)} at (${Math.round(el.rect.x)}, ${Math.round(el.rect.y)}) in the viewport`
+        );
     }
     if (el.attrs && Object.keys(el.attrs).length > 0) {
         lines.push(
-            `- attributes: ${Object.entries(el.attrs)
+            `${indent}- attributes: ${Object.entries(el.attrs)
                 .map(([k, v]) => `${k}="${v}"`)
                 .join(' ')}`
         );
     }
-    if (el.html) lines.push(`- outerHTML (truncated): ${el.html}`);
+    if (el.html) lines.push(`${indent}- outerHTML (truncated): ${el.html}`);
     if (el.react && el.react.components.length > 0) {
-        lines.push(`- React owner components (innermost first): ${el.react.components.join(' < ')}${el.react.source ? ` — ${el.react.source}` : ''}`);
+        lines.push(`${indent}- React owner components (innermost first): ${el.react.components.join(' < ')}${el.react.source ? ` — ${el.react.source}` : ''}`);
     }
-    if (p.cssRules && p.cssRules.length > 0) {
-        lines.push('- matched CSS rules (cascade order, later rules win):');
-        p.cssRules.forEach((r, i) => {
-            lines.push(`  ${i + 1}. ${r.selector}${r.source ? ` — ${r.source}` : ''} { ${r.cssText} }`);
+    if (item.cssRules && item.cssRules.length > 0) {
+        lines.push(`${indent}- matched CSS rules (cascade order, later rules win):`);
+        item.cssRules.forEach((r, i) => {
+            lines.push(`${indent}  ${i + 1}. ${r.selector}${r.source ? ` — ${r.source}` : ''} { ${r.cssText} }`);
         });
     }
-    if (p.inlineStyle) lines.push(`- inline style: ${p.inlineStyle}`);
-    return `<picked-element>\n${lines.join('\n')}\n</picked-element>`;
+    if (item.inlineStyle) lines.push(`${indent}- inline style: ${item.inlineStyle}`);
+    return lines;
+}
+
+/** Short source location for the card, e.g. `Clock.tsx:42`. */
+function shortSource(item: PickedElementItem): string | undefined {
+    const reactSrc = item.element.react?.source || undefined;
+    const cssSrc = item.cssRules?.find(r => r.source && !r.source.startsWith('inline'))?.source;
+    const raw = reactSrc || cssSrc;
+    if (!raw) return undefined;
+    // Keep only the trailing `File.ext:line`, dropping any long path prefix.
+    const base = raw.split(/[\\/]/).pop() || raw;
+    return base.slice(0, 42);
+}
+
+/** Compact per-element data the user message card renders (short keys keep it tiny). */
+export interface PickedElementCardItem {
+    l: string; // label, e.g. div#seconds
+    t: string; // tag
+    n?: string; // the requested change
+    b?: string; // box, e.g. 104×150
+    src?: string; // source location, e.g. Clock.tsx:42
+    sel?: string; // full CSS selector, used to re-highlight the element in the preview
+}
+
+function pickCardData(item: PickedElementItem): PickedElementCardItem {
+    const el = item.element;
+    const note = (item.message || '').trim();
+    return {
+        l: shortElementLabel(el),
+        t: el.tag,
+        n: note || undefined,
+        b: el.rect ? `${Math.round(el.rect.width)}×${Math.round(el.rect.height)}` : undefined,
+        src: shortSource(item),
+        sel: el.selector || undefined,
+    };
+}
+
+/**
+ * The CSS selector currently hovered in a picked-elements card (or null). The
+ * artifact Preview panel watches this and draws the inspector overlay over the
+ * matching element in its <webview>, so hovering a row lights up the element.
+ */
+export const previewHighlightAtom = atom<string | null>(null);
+
+/** Marker prefix the message card looks for on a `<system-reminder>` line. */
+export const PICKED_ELEMENTS_MARKER = 'alma-picked-elements:';
+
+/**
+ * Turn a batch of element picks into the outgoing message pieces:
+ *  - `content`: what gets submitted — a `<picked-element>` block with full
+ *    provenance + each requested change (stripped from the bubble, sent to the
+ *    model), plus a `<system-reminder>alma-picked-elements:…</system-reminder>`
+ *    marker the user message card parses to render the elements beautifully
+ *    (never shown as raw text).
+ *  - `summary`: a plain-text fallback, used only when no model is selected yet.
+ */
+export function buildElementPickMessage(p: PickedElementPayload): { content: string; summary: string } {
+    const items = (p.items || []).filter(it => it && it.element);
+    if (items.length === 0) return { content: '', summary: '' };
+    const single = items.length === 1;
+
+    const intro = single
+        ? "The user point-and-clicked this element in the artifact preview browser and described what should change about it. Use the location details below (selector, viewport box, matched CSS source, React owner) to locate the source in this thread's workspace that renders/styles this element, and make the change."
+        : `The user marked ${items.length} elements in the artifact preview browser and described a change for each. For every numbered item below, use its location details (selector, viewport box, matched CSS source, React owner) to locate the source in this thread's workspace and make the requested change.`;
+    const lines: string[] = [intro, ''];
+    if (p.url) lines.push(`page: ${p.url}${p.title ? ` (${p.title})` : ''}`, '');
+
+    items.forEach((item, i) => {
+        const note = (item.message || '').trim();
+        const prefix = single ? '' : `[${i + 1}] `;
+        lines.push(`${prefix}requested change: "${note}"`);
+        lines.push(...elementDetailLines(item, single ? '' : '  '));
+        lines.push('');
+    });
+    const block = `<picked-element>\n${lines.join('\n').replace(/\n+$/, '')}\n</picked-element>`;
+
+    // Compact data for the message card, kept to a single line so the reminder
+    // parser (which reads only the marker's first line) picks it up intact.
+    const cardJson = JSON.stringify({ els: items.map(pickCardData) });
+    const content = `${block}\n\n<system-reminder>${PICKED_ELEMENTS_MARKER}${cardJson}</system-reminder>`;
+
+    const summary = single
+        ? (items[0].message || '').trim()
+        : items.map((item, i) => `${i + 1}. [${shortElementLabel(item.element)}] ${(item.message || '').trim()}`).join('\n');
+    return { content, summary };
 }
 
 /**

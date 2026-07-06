@@ -32,7 +32,7 @@ import { QuoteDisplay } from '@/components/QuoteDisplay';
 import { fileQuoteAtom, formatQuoteForSubmission } from '@/atoms/quote';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
 import { appshotHiddenContextsAtom, pendingAppshotAtom, serialiseAppshotContexts } from '@/atoms/appshot';
-import { pendingElementPickAtom, elementPickHiddenContextsAtom, buildElementPickContext, serialiseElementPickContexts } from '@/atoms/elementPick';
+import { pendingElementPickAtom, elementPickHiddenContextsAtom, buildElementPickMessage, serialiseElementPickContexts } from '@/atoms/elementPick';
 import { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
 import { ChatComposer, type SlashPickerConfig } from '@/components/ChatComposer';
 import { ModelWithProvider } from '@/services';
@@ -1041,49 +1041,42 @@ export function Chat({
     }, [pendingAppshot, setPendingAppshot, handleFileSelect, setAppshotHiddenContexts]);
 
     // Pending element pick: the user clicked an element in the preview
-    // browser's inspect mode. Attach the cropped element screenshot as a
-    // normal composer chip and stash the structured context (selector, CSS
-    // provenance) in a hidden map keyed by a synthetic filePath — sendMessage
-    // injects it as a <picked-element>...</picked-element> block at submit.
+    // browser's inspect mode and typed what should change in the in-page
+    // panel. Auto-submit their message with the element's location riding
+    // invisibly as a <picked-element>...</picked-element> block — no
+    // screenshot, and no second trip through the composer.
     useEffect(() => {
         if (!pendingElementPick) return;
         if (consumedElementPickTokenRef.current === pendingElementPick.token) return;
         consumedElementPickTokenRef.current = pendingElementPick.token;
 
         const pick = pendingElementPick;
-        (async () => {
-            try {
-                const p = pick.payload;
-                const contextText = buildElementPickContext(p);
-                if (!contextText) return;
-                const key = `elementpick-${pick.token}`;
-                const safeTag = (p.element?.tag || 'node').replace(/[^A-Za-z0-9_-]+/g, '_');
-                const fname = `element-${safeTag}-${pick.token}.png`;
-                let file = new File([], fname, { type: 'image/png' });
-                let attachmentUrl: string | undefined;
-                if (p.screenshot?.base64) {
-                    attachmentUrl = 'data:image/png;base64,' + p.screenshot.base64;
-                    try {
-                        // Same as appshots: upload to gallery_cache so the chip
-                        // carries a small HTTP URL instead of a fat base64 blob.
-                        const bytes = await (await fetch(attachmentUrl)).blob();
-                        file = new File([bytes], fname, { type: 'image/png' });
-                        const { url } = await apiClient.uploadAttachmentImage(bytes);
-                        attachmentUrl = url;
-                    } catch {
-                        // Fall back to the data URL attachment
-                    }
-                }
-                handleFileSelect(file, attachmentUrl, 'image/png', key);
-                setElementPickHiddenContexts(prev => ({ ...prev, [key]: contextText }));
-                // Focus the composer so the user can type "what should change"
-                // immediately after clicking the element.
-                textAreaRef.current?.focus();
-            } finally {
-                setPendingElementPick(null);
-            }
-        })();
-    }, [pendingElementPick, setPendingElementPick, handleFileSelect, setElementPickHiddenContexts]);
+        setPendingElementPick(null);
+
+        // `content` = the full submitted message (provenance block + the card
+        // marker); `summary` = a plain-text fallback for the no-model case.
+        const { content, summary } = buildElementPickMessage(pick.payload);
+        if (!content) return;
+
+        // No model selected yet: don't silently drop the edits — surface the
+        // requests in the composer so the user can pick a model and send.
+        if (!selectedModel) {
+            handleInputChange(summary);
+            textAreaRef.current?.focus();
+            toast.error('Select a model first, then send your edits.');
+            return;
+        }
+
+        // The user already hit "Send" in the in-page panel, so submit straight
+        // away. ChatMessageCard strips the <picked-element> block and renders
+        // the card marker as a rich element card in the user bubble.
+        pendingPromptContentRef.current = content;
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                sendMessageRef.current();
+            });
+        });
+    }, [pendingElementPick, setPendingElementPick, selectedModel, handleInputChange]);
 
     // Handle file removal
     const handleRemoveFile = useCallback(

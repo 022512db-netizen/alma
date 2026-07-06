@@ -81,7 +81,8 @@ import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { UserMessageQuote } from '@/components/UserMessageQuote';
 import { parseQuoteFromText } from '@/atoms/quote';
 import { stripAppshotBlocks } from '@/atoms/appshot';
-import { stripElementPickBlocks } from '@/atoms/elementPick';
+import { useSetAtom } from 'jotai';
+import { stripElementPickBlocks, PICKED_ELEMENTS_MARKER, previewHighlightAtom, type PickedElementCardItem } from '@/atoms/elementPick';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 import { isGenerativeUITool } from '@/components/generative-ui';
 import { GenerativeUIBlock } from '@/components/generative-ui/generative-ui-block';
@@ -1388,6 +1389,67 @@ const ImageEditMessageCard = memo(function ImageEditMessageCard({ meta, title }:
     );
 });
 
+interface PickedElementsMeta {
+    els: PickedElementCardItem[];
+}
+
+// Parse the `alma-picked-elements:{json}` marker the preview element-picker puts
+// on a system-reminder line — drives a rich element card instead of raw text.
+function parsePickedElementsMeta(reminderContent: string): PickedElementsMeta | null {
+    const trimmed = reminderContent.trimStart();
+    if (!trimmed.startsWith(PICKED_ELEMENTS_MARKER)) return null;
+    try {
+        const data = JSON.parse(trimmed.slice(PICKED_ELEMENTS_MARKER.length).split('\n')[0]) as PickedElementsMeta;
+        return Array.isArray(data.els) && data.els.length > 0 ? data : null;
+    } catch {
+        return null;
+    }
+}
+
+// The elements the user marked in the preview browser, rendered as an elegant
+// card in their message bubble (element chip + source + the requested change).
+const PickedElementsCard = memo(function PickedElementsCard({ meta }: { meta: PickedElementsMeta }) {
+    const multi = meta.els.length > 1;
+    // Hovering a row lights up the matching element in the artifact preview.
+    const setHighlight = useSetAtom(previewHighlightAtom);
+    return (
+        <div className="not-prose my-2 rounded-xl border border-border bg-card/40 p-3" onMouseLeave={() => setHighlight(null)}>
+            <div className="mb-2.5 flex items-center gap-2">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <SquareDashedMousePointer className="size-3.5" />
+                </span>
+                <span className="text-sm font-medium text-foreground">{multi ? `${meta.els.length} element edits` : 'Element edit'}</span>
+            </div>
+            <div className="space-y-1">
+                {meta.els.map((el, i) => (
+                    <div
+                        key={i}
+                        className={cn(
+                            '-mx-1.5 flex items-start gap-2.5 rounded-lg px-1.5 py-1 transition-colors',
+                            el.sel && 'cursor-default hover:bg-muted/50'
+                        )}
+                        onMouseEnter={() => setHighlight(el.sel ?? null)}
+                    >
+                        {multi && (
+                            <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">
+                                {i + 1}
+                            </span>
+                        )}
+                        <div className="min-w-0 flex-1 text-left">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">{el.l}</code>
+                                {el.src && <span className="truncate font-mono text-[11px] text-muted-foreground">{el.src}</span>}
+                                {el.b && <span className="rounded bg-muted/60 px-1 py-px font-mono text-[10px] text-muted-foreground">{el.b}</span>}
+                            </div>
+                            {el.n && <p className="mt-1 text-sm leading-relaxed text-foreground/90">{el.n}</p>}
+                        </div>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+});
+
 const MemoizedTextPart = memo(function MemoizedTextPart({
     messageId,
     partIndex,
@@ -1518,13 +1580,14 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
         return (
             <div key={`${messageId}-${partIndex}`} className="break-words max-w-none">
                 {quote && <UserMessageQuote quote={quote} />}
-                {reminderSegments.map((seg, i) =>
-                    seg.type === 'reminder' ? (
-                        <SystemReminderNote key={`sr-${i}`} content={seg.content} />
-                    ) : seg.content.trim() ? (
-                        <div key={`t-${i}`}>{renderUserText(seg.content)}</div>
-                    ) : null
-                )}
+                {reminderSegments.map((seg, i) => {
+                    if (seg.type === 'reminder') {
+                        const picked = parsePickedElementsMeta(seg.content);
+                        if (picked) return <PickedElementsCard key={`pe-${i}`} meta={picked} />;
+                        return <SystemReminderNote key={`sr-${i}`} content={seg.content} />;
+                    }
+                    return seg.content.trim() ? <div key={`t-${i}`}>{renderUserText(seg.content)}</div> : null;
+                })}
             </div>
         );
     }

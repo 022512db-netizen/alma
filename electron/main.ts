@@ -1013,10 +1013,11 @@ ipcMain.handle('iab:unregister', (_event, workspaceId: string) => {
     iabManager.unbindGuest(workspaceId);
     return { success: true };
 });
-// Inspect mode (comment mode): the renderer toggles a picker overlay in the
-// preview <webview>; when the user clicks an element, the enriched payload
-// (selector + CSS provenance + cropped screenshot) is pushed back to the
-// renderer window that started the session.
+// Inspect mode (review mode): the renderer toggles a picker overlay in the
+// preview <webview>; the user marks one or more elements, describing a change
+// for each in an in-page panel. On Send the enriched batch payload
+// ({ items: [{ selector + CSS provenance + viewport box + message }] }) is
+// pushed back to the renderer window that started the session.
 ipcMain.handle('iab:start-inspect', (event, workspaceId?: string) => {
     const sender = event.sender;
     return iabManager.startInspect(workspaceId, payload => {
@@ -1027,6 +1028,14 @@ ipcMain.handle('iab:start-inspect', (event, workspaceId?: string) => {
 });
 ipcMain.handle('iab:stop-inspect', (_event, workspaceId?: string) => {
     return iabManager.stopInspect(workspaceId);
+});
+// Hover highlight: the chat's picked-elements card asks the preview to draw the
+// inspector overlay over an element when the user hovers its row.
+ipcMain.handle('iab:highlight', (_event, workspaceId: string | undefined, selector: string) => {
+    return iabManager.highlightSelector(workspaceId, selector);
+});
+ipcMain.handle('iab:clear-highlight', (_event, workspaceId?: string) => {
+    return iabManager.clearHighlight(workspaceId);
 });
 
 ipcMain.handle('app-get-info', () => {

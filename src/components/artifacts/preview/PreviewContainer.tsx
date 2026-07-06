@@ -16,11 +16,11 @@ import {
     Wand2,
     SquareDashedMousePointer,
 } from 'lucide-react';
-import { useSetAtom } from 'jotai';
+import { useSetAtom, useAtomValue } from 'jotai';
 import { cn } from '@/lib/utils';
 import { stripAnsi } from '@/lib/stripAnsi';
 import { composerPrefillAtom, makeComposerPrefill } from '@/atoms/composerPrefill';
-import { pendingElementPickAtom, makePendingElementPick, type PickedElementPayload } from '@/atoms/elementPick';
+import { pendingElementPickAtom, makePendingElementPick, previewHighlightAtom, type PickedElementPayload } from '@/atoms/elementPick';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { Button } from '@/components/ui/button';
 import { OverflowContainer } from '@/components/ui/overflow-container';
@@ -52,6 +52,8 @@ interface AlmaIabBridge {
     startInspect?: (workspaceId: string) => Promise<{ success: boolean; error?: string }>;
     stopInspect?: (workspaceId: string) => Promise<{ success: boolean }>;
     onElementPicked?: (callback: (payload: PickedElementPayload) => void) => () => void;
+    highlightElement?: (workspaceId: string, selector: string) => Promise<{ success: boolean; error?: string }>;
+    clearHighlight?: (workspaceId: string) => Promise<{ success: boolean }>;
 }
 
 function getIabBridge(): AlmaIabBridge | undefined {
@@ -131,10 +133,16 @@ export const PreviewContainer = memo(function PreviewContainer() {
     const setComposerPrefill = useSetAtom(composerPrefillAtom);
     const setPendingElementPick = useSetAtom(pendingElementPickAtom);
     const [isInspecting, setIsInspecting] = useState(false);
+    // Mirror for webview event handlers, so they can react to the latest
+    // inspect state without re-subscribing the listeners on every toggle.
+    const isInspectingRef = useRef(false);
+    isInspectingRef.current = isInspecting;
 
-    // Inspect mode (comment mode): a picker overlay in the webview lets the
-    // user click any element; the pick (selector + CSS provenance + cropped
-    // screenshot) lands in the chat composer as an attachment + hidden context.
+    // Inspect mode (review mode): a picker overlay in the webview lets the user
+    // click any number of elements, describing a change for each in an in-page
+    // panel and queueing them up. On Send the whole batch (each element's
+    // selector + CSS provenance + viewport box + the user's note) is auto-sent
+    // to the chat as one message — no screenshot.
     const handleToggleInspect = useCallback(async () => {
         const iab = getIabBridge();
         if (!workspaceId || !iab?.startInspect || !iab.stopInspect) return;
@@ -153,14 +161,18 @@ export const PreviewContainer = memo(function PreviewContainer() {
         const off = iab.onElementPicked(payload => {
             if (payload?.workspaceId && payload.workspaceId !== workspaceId) return;
             setIsInspecting(false);
-            if (payload?.cancelled || !payload?.element) return;
+            if (payload?.cancelled || !(payload?.items && payload.items.length)) return;
             setPendingElementPick(makePendingElementPick(payload));
         });
         return off;
     }, [workspaceId, setPendingElementPick]);
 
-    // The overlay lives inside the guest page — a navigation or webview remount
-    // silently kills it, so drop the toggle state (and the CDP session) with it.
+    // The overlay lives inside the guest page, so a webview remount kills it —
+    // drop the toggle state (and the CDP session) with it. A *full* page
+    // navigation is handled in the did-navigate listener below; we deliberately
+    // do NOT tear down on every currentUrl change, because an in-page navigation
+    // (SPA routing / history.pushState / hash change) fires did-navigate-in-page
+    // yet leaves the overlay — and the user's queued review — perfectly alive.
     useEffect(() => {
         if (!isInspecting) return;
         return () => {
@@ -169,7 +181,27 @@ export const PreviewContainer = memo(function PreviewContainer() {
             if (workspaceId && iab?.stopInspect) void iab.stopInspect(workspaceId);
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isInspecting, currentUrl, webviewKey, workspaceId]);
+    }, [isInspecting, webviewKey, workspaceId]);
+
+    // Hover-to-highlight: when the user hovers an element row in a chat
+    // picked-elements card, draw the inspector overlay over the matching
+    // element in this preview. `Overlay.highlightNode` replaces any prior
+    // highlight, so switching rows just re-highlights — no clear/flicker.
+    const highlightSelector = useAtomValue(previewHighlightAtom);
+    useEffect(() => {
+        const iab = getIabBridge();
+        if (!workspaceId || !currentUrl || !iab?.highlightElement || !iab.clearHighlight) return;
+        if (highlightSelector) void iab.highlightElement(workspaceId, highlightSelector);
+        else void iab.clearHighlight(workspaceId);
+    }, [highlightSelector, workspaceId, currentUrl]);
+
+    // Clear a leftover highlight when the preview unmounts (or rebinds).
+    useEffect(() => {
+        return () => {
+            const iab = getIabBridge();
+            if (workspaceId && iab?.clearHighlight) void iab.clearHighlight(workspaceId);
+        };
+    }, [workspaceId]);
 
     // Drop the preview failure (message + log) into the chat composer so the user
     // can one-click ask the AI to fix it.
@@ -266,6 +298,10 @@ export const PreviewContainer = memo(function PreviewContainer() {
             setCanGoBack(webview.canGoBack());
             setCanGoForward(webview.canGoForward());
             setIsLoading(false);
+            // A full navigation/reload (incl. dev-server HMR full reload) replaces
+            // the document, so the injected inspect overlay is gone — reflect that
+            // in the UI. In-page navigation keeps its own handler and is left alone.
+            if (isInspectingRef.current) setIsInspecting(false);
         };
 
         const handleDidNavigateInPage = (event: Event & { url?: string }) => {
@@ -436,7 +472,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
                         size="icon"
                         className={cn('size-6', isInspecting && 'bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary')}
                         onClick={handleToggleInspect}
-                        title={isInspecting ? 'Click an element in the page to edit it with AI (Esc to cancel)' : 'Select an element to edit with AI'}
+                        title={isInspecting ? 'Click elements to describe changes, then Send (Esc to cancel)' : 'Select elements to edit with AI'}
                         disabled={!currentUrl}
                     >
                         <SquareDashedMousePointer className="size-3.5" />

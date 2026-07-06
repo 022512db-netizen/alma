@@ -500,6 +500,55 @@ export class IabManager {
         return { success: true };
     }
 
+    // ---------------------------------------------------------------------
+    // Hover highlight: when the user hovers an element in the chat's
+    // picked-elements card, draw the native DevTools node highlight over the
+    // matching element in the preview. Uses the CDP Overlay domain, so there's
+    // no injected DOM to inject/clean up.
+    // ---------------------------------------------------------------------
+
+    /** Highlight the element matching `selector` with the inspector overlay. */
+    async highlightSelector(workspaceId: string | undefined, selector: string): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            await t.dbg.sendCommand('DOM.enable').catch(() => {});
+            await t.dbg.sendCommand('Overlay.enable').catch(() => {});
+            const doc = await t.dbg.sendCommand('DOM.getDocument', { depth: 0 });
+            const rootNodeId = doc?.root?.nodeId;
+            if (!rootNodeId) return { success: false, error: 'no document' };
+            const found = await t.dbg.sendCommand('DOM.querySelector', { nodeId: rootNodeId, selector });
+            const nodeId = found?.nodeId;
+            if (!nodeId) {
+                await t.dbg.sendCommand('Overlay.hideHighlight').catch(() => {});
+                return { success: false, error: 'element not found' };
+            }
+            await t.dbg.sendCommand('Overlay.highlightNode', {
+                highlightConfig: {
+                    showInfo: false,
+                    contentColor: { r: 91, g: 155, b: 255, a: 0.28 },
+                    paddingColor: { r: 91, g: 155, b: 255, a: 0.12 },
+                    borderColor: { r: 91, g: 155, b: 255, a: 0.65 },
+                    marginColor: { r: 91, g: 155, b: 255, a: 0.08 },
+                },
+                nodeId,
+            });
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    /** Clear any hover highlight drawn by highlightSelector. */
+    async clearHighlight(workspaceId?: string): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            await t.dbg.sendCommand('Overlay.hideHighlight').catch(() => {});
+            return { success: true };
+        } catch {
+            return { success: true };
+        }
+    }
+
     private async handleInspectPick(t: IabTarget, payloadJson: string): Promise<void> {
         const s = t.inspectSession;
         if (!s) return;
@@ -516,93 +565,88 @@ export class IabManager {
             return;
         }
 
+        // The panel reports a batch: { items: [{ ...element, message }] }. The
+        // element refs live in `window.__almaIabInspectPickedEls`, aligned by
+        // index, so we can pull CSS provenance for each. No screenshot — the
+        // agent edits by provenance, not pixels.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const result: any = {
+        const rawItems: any[] = Array.isArray(parsed.items) ? parsed.items : [parsed];
+        // getDocument once so backend ids can be pushed for every item below.
+        await t.dbg.sendCommand('DOM.getDocument', { depth: 0 }).catch(() => {});
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const items: any[] = [];
+        for (let i = 0; i < rawItems.length; i++) {
+            const el = rawItems[i] || {};
+            const message = typeof el.message === 'string' ? el.message : '';
+            delete el.message;
+            const prov = await this.resolveCssProvenance(t, s, `window.__almaIabInspectPickedEls[${i}]`);
+            items.push({ element: el, message, cssRules: prov.cssRules, inlineStyle: prov.inlineStyle });
+        }
+
+        const result = {
             workspaceId: t.workspaceId,
             cancelled: false,
             url: safeUrl(t.wc),
             title: t.wc.getTitle(),
-            element: parsed,
-            cssRules: [],
-            inlineStyle: null,
-            screenshot: null,
+            items,
         };
-
-        // CSS provenance: resolve the picked element (stashed by the picker
-        // script) to a DOM nodeId, then ask Blink which rules matched it.
-        try {
-            const evalRes = await t.dbg.sendCommand('Runtime.evaluate', {
-                expression: 'window.__almaIabInspectPickedEl',
-                returnByValue: false,
-            });
-            const objectId = evalRes?.result?.objectId;
-            if (objectId) {
-                const desc = await t.dbg.sendCommand('DOM.describeNode', { objectId });
-                const backendNodeId = desc?.node?.backendNodeId;
-                // getDocument primes the DOM agent so backend ids can be pushed.
-                await t.dbg.sendCommand('DOM.getDocument', { depth: 0 });
-                if (backendNodeId) {
-                    const pushed = await t.dbg.sendCommand('DOM.pushNodesByBackendIdsToFrontend', { backendNodeIds: [backendNodeId] });
-                    const nodeId = pushed?.nodeIds?.[0];
-                    if (nodeId) {
-                        const matched = await t.dbg.sendCommand('CSS.getMatchedStylesForNode', { nodeId });
-                        result.inlineStyle = matched?.inlineStyle?.cssText?.trim() || null;
-                        const rules: Array<{ selector: string; source?: string; cssText: string }> = [];
-                        for (const rm of matched?.matchedCSSRules ?? []) {
-                            const rule = rm?.rule;
-                            if (!rule || rule.origin === 'user-agent') continue;
-                            const header = rule.styleSheetId ? s.styleSheets.get(rule.styleSheetId) : undefined;
-                            let source: string | undefined;
-                            if (header?.sourceURL) {
-                                const line = rule.style?.range ? (header.startLine ?? 0) + rule.style.range.startLine + 1 : undefined;
-                                source = header.sourceURL + (line ? `:${line}` : '');
-                            } else if (header?.isInline) {
-                                source = 'inline <style>';
-                            }
-                            const cssText = String(rule.style?.cssText ?? '')
-                                .trim()
-                                .replace(/\s+/g, ' ')
-                                .slice(0, 500);
-                            if (!cssText) continue;
-                            rules.push({ selector: rule.selectorList?.text ?? '', source, cssText });
-                        }
-                        // Cascade order = least→most specific; keep the tail (the
-                        // rules that actually win) if a utility framework matches dozens.
-                        result.cssRules = rules.slice(-24);
-                    }
-                }
-            }
-        } catch {
-            // provenance is best-effort — the selector/classes alone are useful
-        }
-
-        // Cropped element screenshot (the picker overlay is already removed).
-        try {
-            const pr = parsed.pageRect || parsed.rect;
-            if (pr && pr.width >= 1 && pr.height >= 1) {
-                const pad = 8;
-                const clip = {
-                    x: Math.max(0, pr.x - pad),
-                    y: Math.max(0, pr.y - pad),
-                    width: Math.min(pr.width + pad * 2, 4000),
-                    height: Math.min(pr.height + pad * 2, 4000),
-                    scale: 1,
-                };
-                const shot = await t.dbg.sendCommand('Page.captureScreenshot', {
-                    format: 'png',
-                    clip,
-                    captureBeyondViewport: true,
-                });
-                if (shot?.data) {
-                    result.screenshot = { base64: shot.data, width: Math.round(clip.width), height: Math.round(clip.height) };
-                }
-            }
-        } catch {
-            // screenshot is best-effort too
-        }
-
         await this.stopInspect(t.workspaceId);
         s.onPicked(result);
+    }
+
+    /**
+     * Resolve a picked element (referenced by an in-page JS expression) to its
+     * matched CSS rules + inline style, with source-file attribution. Best
+     * effort — the selector/classes alone are still useful on failure.
+     */
+    private async resolveCssProvenance(
+        t: IabTarget,
+        s: IabInspectSession,
+        expression: string
+    ): Promise<{ cssRules: Array<{ selector: string; source?: string; cssText: string }>; inlineStyle: string | null }> {
+        const out: { cssRules: Array<{ selector: string; source?: string; cssText: string }>; inlineStyle: string | null } = {
+            cssRules: [],
+            inlineStyle: null,
+        };
+        try {
+            const evalRes = await t.dbg.sendCommand('Runtime.evaluate', { expression, returnByValue: false });
+            const objectId = evalRes?.result?.objectId;
+            if (!objectId) return out;
+            const desc = await t.dbg.sendCommand('DOM.describeNode', { objectId });
+            const backendNodeId = desc?.node?.backendNodeId;
+            if (!backendNodeId) return out;
+            const pushed = await t.dbg.sendCommand('DOM.pushNodesByBackendIdsToFrontend', { backendNodeIds: [backendNodeId] });
+            const nodeId = pushed?.nodeIds?.[0];
+            if (!nodeId) return out;
+            const matched = await t.dbg.sendCommand('CSS.getMatchedStylesForNode', { nodeId });
+            out.inlineStyle = matched?.inlineStyle?.cssText?.trim() || null;
+            const rules: Array<{ selector: string; source?: string; cssText: string }> = [];
+            for (const rm of matched?.matchedCSSRules ?? []) {
+                const rule = rm?.rule;
+                if (!rule || rule.origin === 'user-agent') continue;
+                const header = rule.styleSheetId ? s.styleSheets.get(rule.styleSheetId) : undefined;
+                let source: string | undefined;
+                if (header?.sourceURL) {
+                    const line = rule.style?.range ? (header.startLine ?? 0) + rule.style.range.startLine + 1 : undefined;
+                    source = header.sourceURL + (line ? `:${line}` : '');
+                } else if (header?.isInline) {
+                    source = 'inline <style>';
+                }
+                const cssText = String(rule.style?.cssText ?? '')
+                    .trim()
+                    .replace(/\s+/g, ' ')
+                    .slice(0, 500);
+                if (!cssText) continue;
+                rules.push({ selector: rule.selectorList?.text ?? '', source, cssText });
+            }
+            // Cascade order = least→most specific; keep the tail (the rules that
+            // actually win) if a utility framework matches dozens.
+            out.cssRules = rules.slice(-24);
+        } catch {
+            // provenance is best-effort
+        }
+        return out;
     }
 }
 
@@ -823,23 +867,145 @@ const IAB_PAGE_ENGINE = `(() => {
   return true;
 })()`;
 
-// The inspect-mode picker overlay. Injected on startInspect; one-shot — the
-// first click reports the element through the Runtime.addBinding bridge
-// (window.__almaIabInspectReport) and tears the overlay down, Escape cancels.
-// All pointer events are swallowed in the capture phase so hovering/clicking
-// never triggers the page's own handlers while picking.
+// The inspect-mode picker overlay. Injected on startInspect. Two-phase, in-page:
+//   1. hover  — a highlight box tracks the cursor; the first click *locks* onto
+//               an element (it does NOT report yet).
+//   2. compose — a floating "describe what should change" input is anchored to
+//               the locked element. Submit reports { ...element, message }
+//               through the Runtime.addBinding bridge and tears the overlay
+//               down; Cancel returns to hover to re-pick; Escape cancels.
+// All page pointer/key events are swallowed in the capture phase so the guest
+// page's own handlers never fire while picking — except events aimed at our
+// own panel, which are let through so the textarea and buttons work.
 const IAB_INSPECT_SCRIPT = `(() => {
   if (window.__almaIabInspect) { try { window.__almaIabInspect.cleanup(); } catch (e) {} }
   const Z = 2147483647;
   const box = document.createElement('div');
-  box.style.cssText = 'position:fixed;z-index:' + Z + ';pointer-events:none;border:1.5px solid #3b82f6;background:rgba(59,130,246,0.10);border-radius:2px;display:none;box-sizing:border-box;margin:0;padding:0;';
+  box.style.cssText = 'position:fixed;z-index:' + Z + ';pointer-events:none;border:1.5px solid rgba(91,155,255,0.9);background:rgba(91,155,255,0.10);border-radius:4px;display:none;box-sizing:border-box;margin:0;padding:0;box-shadow:0 0 0 3px rgba(91,155,255,0.14),0 6px 20px rgba(59,110,220,0.22);';
   const badge = document.createElement('div');
-  badge.style.cssText = 'position:fixed;z-index:' + Z + ';pointer-events:none;background:#1e293b;color:#f8fafc;font:11px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;padding:1px 7px;border-radius:4px;display:none;max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.35);margin:0;';
+  badge.style.cssText = 'position:fixed;z-index:' + Z + ';pointer-events:none;background:rgba(15,19,30,0.9);color:#cdd6e6;font:600 11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;padding:2px 8px;border-radius:7px;border:1px solid rgba(255,255,255,0.08);display:none;max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,0.45);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);margin:0;';
   document.documentElement.appendChild(box);
   document.documentElement.appendChild(badge);
   const prevCursor = document.documentElement.style.cursor;
   document.documentElement.style.cursor = 'crosshair';
-  let current = null;
+  let current = null;   // element under the cursor (pick phase)
+  let picked = null;    // element being annotated right now
+  let editIndex = -1;   // queue index the panel is editing, or -1 for a new one
+  let phase = 'pick';   // 'pick' = choosing an element · 'edit' = writing a note
+  const queue = [];     // [{ el, message }] — the batch of changes to send
+
+  // Floating review panel. In 'edit' it anchors to the element being annotated
+  // (icon + selector + textarea); after "Add" it drops to a docked bar at the
+  // bottom listing the queued changes with a Send button, so the user can mark
+  // several elements and submit them together. Styling lives in a scoped
+  // <style> (all rules prefixed .alma-eip-*) for :hover / :focus / ::placeholder
+  // states + entrance animation; frosted glass + layered shadows for a refined,
+  // native-feeling surface.
+  try { const stale = document.getElementById('__almaIabInspectStyle'); if (stale) stale.remove(); } catch (e) {}
+  const styleEl = document.createElement('style');
+  styleEl.id = '__almaIabInspectStyle';
+  styleEl.textContent = [
+    '.alma-eip-panel{position:fixed;z-index:2147483647;display:none;flex-direction:column;gap:11px;width:302px;max-width:92vw;padding:14px;box-sizing:border-box;color:#e6eaf2;text-align:left;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;font-size:13px;line-height:1.5;background:rgba(21,26,39,0.94);border:1px solid rgba(255,255,255,0.11);border-radius:16px;box-shadow:0 24px 64px -16px rgba(0,0,0,0.72),0 10px 24px -12px rgba(0,0,0,0.55);-webkit-backdrop-filter:blur(24px) saturate(1.4);backdrop-filter:blur(24px) saturate(1.4);}',
+    '.alma-eip-panel.alma-eip-dock{left:0;right:0;bottom:18px;top:auto;margin-inline:auto;}',
+    '.alma-eip-panel.alma-eip-in{animation:almaEipIn .22s cubic-bezier(0.16,1,0.3,1);}',
+    '@keyframes almaEipIn{from{opacity:0;transform:translateY(9px) scale(0.965);}to{opacity:1;transform:none;}}',
+    '.alma-eip-head{display:flex;align-items:center;gap:8px;min-width:0;padding:0 2px;}',
+    '.alma-eip-ico{flex:none;display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;color:#5b9bff;}',
+    '.alma-eip-ico svg{width:15px;height:15px;display:block;}',
+    '.alma-eip-panel.alma-eip-dock .alma-eip-ico{animation:almaEipPulse 1.9s ease-in-out infinite;}',
+    '@keyframes almaEipPulse{0%,100%{opacity:1;transform:scale(1);}50%{opacity:0.5;transform:scale(0.88);}}',
+    '.alma-eip-tag{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11.5px;letter-spacing:0.2px;color:#9db6e6;}',
+    '.alma-eip-panel.alma-eip-dock .alma-eip-tag{font-family:inherit;font-size:12.5px;letter-spacing:0.1px;color:#c7d2e6;}',
+    '.alma-eip-close{flex:none;width:22px;height:22px;margin-right:-3px;padding:0;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;color:#8b93a7;background:transparent;border:none;cursor:pointer;font-size:17px;line-height:1;transition:background .14s ease,color .14s ease;}',
+    '.alma-eip-close:hover{background:rgba(255,255,255,0.09);color:#eef1f7;}',
+    '.alma-eip-input{width:100%;box-sizing:border-box;resize:none;min-height:68px;max-height:180px;background:rgba(255,255,255,0.045);color:#eef1f7;caret-color:#5b9bff;border:1px solid rgba(255,255,255,0.11);border-radius:11px;padding:10px 12px;font:inherit;outline:none;transition:border-color .16s ease,box-shadow .16s ease,background .16s ease;}',
+    '.alma-eip-input::placeholder{color:#6f7a91;}',
+    '.alma-eip-input:focus{border-color:rgba(91,155,255,0.7);background:rgba(255,255,255,0.065);box-shadow:0 0 0 3px rgba(91,155,255,0.17);}',
+    '.alma-eip-panel.alma-eip-dock .alma-eip-input,.alma-eip-panel.alma-eip-dock .alma-eip-add{display:none;}',
+    '.alma-eip-list{display:none;flex-direction:column;gap:5px;max-height:150px;overflow-y:auto;margin:-1px 0;}',
+    '.alma-eip-row{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 8px;border-radius:9px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.06);cursor:pointer;transition:background .14s ease,border-color .14s ease;}',
+    '.alma-eip-row:hover{background:rgba(255,255,255,0.075);border-color:rgba(91,155,255,0.4);}',
+    '.alma-eip-rn{flex:none;width:18px;height:18px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font:700 10.5px/1 inherit;color:#cfe0ff;background:rgba(91,155,255,0.18);border:1px solid rgba(91,155,255,0.32);}',
+    '.alma-eip-rsel{flex:none;max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;color:#9db6e6;}',
+    '.alma-eip-rnote{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#aeb7c9;font-size:12px;}',
+    '.alma-eip-rx{flex:none;width:19px;height:19px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:#8b93a7;background:transparent;border:none;cursor:pointer;font-size:15px;line-height:1;transition:background .14s ease,color .14s ease;}',
+    '.alma-eip-rx:hover{background:rgba(255,90,99,0.16);color:#ff7a85;}',
+    '.alma-eip-foot{display:flex;align-items:center;gap:8px;justify-content:flex-end;}',
+    '.alma-eip-btn{display:inline-flex;align-items:center;gap:6px;appearance:none;-webkit-appearance:none;cursor:pointer;font:600 12.5px/1 inherit;letter-spacing:0.2px;border-radius:9px;padding:8px 13px;border:1px solid transparent;transition:transform .12s ease,background .16s ease,color .16s ease,box-shadow .16s ease,opacity .16s ease,filter .16s ease;}',
+    '.alma-eip-btn:active{transform:translateY(0.5px);}',
+    '.alma-eip-btn:disabled{cursor:default;opacity:0.4;}',
+    '.alma-eip-add{margin-right:auto;}',
+    '.alma-eip-ghost{background:transparent;color:#aab3c7;}',
+    '.alma-eip-ghost:hover:not(:disabled){background:rgba(255,255,255,0.07);color:#eef1f7;}',
+    '.alma-eip-primary{color:#fff;background:#3b82f6;box-shadow:0 3px 11px -1px rgba(37,99,235,0.45);}',
+    '.alma-eip-primary:hover:not(:disabled){background:#4f92ff;transform:translateY(-1px);box-shadow:0 7px 18px -3px rgba(37,99,235,0.55);}',
+    '.alma-eip-primary:disabled{transform:none;box-shadow:none;}',
+    '.alma-eip-btn svg{width:13px;height:13px;display:block;}'
+  ].join('');
+  (document.head || document.documentElement).appendChild(styleEl);
+
+  const panel = document.createElement('div');
+  panel.className = 'alma-eip-panel';
+  const head = document.createElement('div');
+  head.className = 'alma-eip-head';
+  const ico = document.createElement('span');
+  ico.className = 'alma-eip-ico';
+  ico.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z"/><path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h2"/><path d="M14 3h1"/><path d="M3 9v1"/><path d="M21 9v2"/><path d="M3 14v1"/></svg>';
+  const title = document.createElement('span');
+  title.className = 'alma-eip-tag';
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'alma-eip-close';
+  closeBtn.setAttribute('aria-label', 'Close');
+  closeBtn.textContent = '\\u00d7';
+  head.appendChild(ico); head.appendChild(title); head.appendChild(closeBtn);
+  const ta = document.createElement('textarea');
+  ta.className = 'alma-eip-input';
+  ta.setAttribute('placeholder', 'Describe what should change\\u2026');
+  ta.rows = 3;
+  const list = document.createElement('div');
+  list.className = 'alma-eip-list';
+  const foot = document.createElement('div');
+  foot.className = 'alma-eip-foot';
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button';
+  addBtn.className = 'alma-eip-btn alma-eip-ghost alma-eip-add';
+  addBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span>Add</span>';
+  const sendBtn = document.createElement('button');
+  sendBtn.type = 'button';
+  sendBtn.className = 'alma-eip-btn alma-eip-primary';
+  sendBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg><span>Send</span>';
+  const sendLabel = sendBtn.querySelector('span');
+  foot.appendChild(addBtn); foot.appendChild(sendBtn);
+  panel.appendChild(head); panel.appendChild(ta); panel.appendChild(list); panel.appendChild(foot);
+  document.documentElement.appendChild(panel);
+
+  function syncButtons() {
+    const curLen = ta.value.trim().length;
+    addBtn.disabled = curLen === 0;
+    // In edit mode a fresh element (editIndex < 0) with text counts as +1;
+    // when editing an existing item it's already in the queue.
+    const pending = queue.length + (phase === 'edit' && editIndex < 0 && curLen > 0 ? 1 : 0);
+    sendBtn.disabled = pending === 0;
+    if (sendLabel) sendLabel.textContent = pending > 1 ? 'Send ' + pending : 'Send';
+  }
+
+  function renderList() {
+    list.textContent = '';
+    if (!queue.length) { list.style.display = 'none'; return; }
+    list.style.display = 'flex';
+    queue.forEach(function (q, i) {
+      const r = document.createElement('div'); r.className = 'alma-eip-row';
+      const n = document.createElement('span'); n.className = 'alma-eip-rn'; n.textContent = String(i + 1);
+      const sel = document.createElement('span'); sel.className = 'alma-eip-rsel'; sel.textContent = shortLabel(q.el);
+      const note = document.createElement('span'); note.className = 'alma-eip-rnote'; note.textContent = q.message;
+      const x = document.createElement('button'); x.type = 'button'; x.className = 'alma-eip-rx'; x.textContent = '\\u00d7';
+      x.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); removeItem(i); });
+      r.addEventListener('click', function (e) { e.stopPropagation(); enterEdit(q.el); });
+      r.appendChild(n); r.appendChild(sel); r.appendChild(note); r.appendChild(x);
+      list.appendChild(r);
+    });
+  }
 
   function shortLabel(el) {
     let s = el.tagName.toLowerCase();
@@ -848,18 +1014,88 @@ const IAB_INSPECT_SCRIPT = `(() => {
     return s;
   }
 
-  function onMove(e) {
-    const el = e.target;
-    if (!(el instanceof Element) || el === box || el === badge || el === document.documentElement) return;
-    current = el;
+  function boxTo(el) {
     const r = el.getBoundingClientRect();
     box.style.display = 'block';
     box.style.left = r.left + 'px'; box.style.top = r.top + 'px';
     box.style.width = r.width + 'px'; box.style.height = r.height + 'px';
+    return r;
+  }
+
+  function positionPanel(r) {
+    panel.style.display = 'flex';
+    const pw = panel.offsetWidth || 302;
+    const ph = panel.offsetHeight || 140;
+    let left = r.left;
+    if (left + pw > innerWidth - 8) left = innerWidth - pw - 8;
+    if (left < 8) left = 8;
+    let top = r.bottom + 8;
+    if (top + ph > innerHeight - 8) top = r.top - ph - 8;
+    if (top < 8) top = 8;
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+  }
+
+  // Restart the entrance animation (replays each time the panel (re)appears).
+  function playIn() {
+    panel.classList.remove('alma-eip-in');
+    void panel.offsetWidth;
+    panel.classList.add('alma-eip-in');
+  }
+
+  function onMove(e) {
+    if (phase !== 'pick') return;
+    const el = e.target;
+    if (!(el instanceof Element) || el === box || el === badge || el === document.documentElement) return;
+    if (panel.contains(el)) { box.style.display = 'none'; badge.style.display = 'none'; return; }
+    current = el;
+    const r = boxTo(el);
     badge.style.display = 'block';
     badge.textContent = shortLabel(el) + ' \\u00b7 ' + Math.round(r.width) + '\\u00d7' + Math.round(r.height);
     badge.style.left = Math.max(4, r.left) + 'px';
     badge.style.top = (r.top > 26 ? r.top - 24 : Math.min(innerHeight - 24, r.bottom + 4)) + 'px';
+  }
+
+  // Anchor the panel to an element and open its note editor. If the element is
+  // already queued, load its note so the user edits in place.
+  function enterEdit(el) {
+    phase = 'edit';
+    picked = el;
+    current = el;
+    editIndex = queue.findIndex(function (q) { return q.el === el; });
+    badge.style.display = 'none';
+    document.documentElement.style.cursor = prevCursor;
+    panel.classList.remove('alma-eip-dock');
+    title.textContent = shortLabel(el);
+    ta.value = editIndex >= 0 ? queue[editIndex].message : '';
+    renderList();
+    syncButtons();
+    positionPanel(boxTo(el));
+    playIn();
+    setTimeout(function () { try { ta.focus(); } catch (e) {} }, 0);
+  }
+
+  function hidePanel() {
+    panel.classList.remove('alma-eip-in');
+    panel.style.display = 'none';
+  }
+
+  // Leave edit mode. With a queue, drop to the docked review bar (Send button +
+  // the queued changes); with nothing queued, just hide and keep picking.
+  function toPick() {
+    phase = 'pick';
+    picked = null;
+    editIndex = -1;
+    box.style.display = 'none';
+    document.documentElement.style.cursor = 'crosshair';
+    if (!queue.length) { hidePanel(); return; }
+    title.textContent = 'Click an element to add a change';
+    renderList();
+    syncButtons();
+    panel.style.left = ''; panel.style.top = '';
+    panel.classList.add('alma-eip-dock');
+    panel.style.display = 'flex';
+    playIn();
   }
 
   function cssPath(el) {
@@ -938,42 +1174,102 @@ const IAB_INSPECT_SCRIPT = `(() => {
 
   function report(p) { try { window.${INSPECT_BINDING}(JSON.stringify(p)); } catch (e) {} }
   function swallow(e) { e.preventDefault(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); else e.stopPropagation(); }
+  function inPanel(t) { return t instanceof Node && panel.contains(t); }
 
   function cleanup() {
     window.removeEventListener('mousemove', onMove, true);
-    window.removeEventListener('pointerdown', swallow, true);
-    window.removeEventListener('mousedown', swallow, true);
-    window.removeEventListener('mouseup', swallow, true);
+    window.removeEventListener('pointerdown', onDown, true);
+    window.removeEventListener('mousedown', onDown, true);
+    window.removeEventListener('mouseup', onDown, true);
     window.removeEventListener('click', onClick, true);
     window.removeEventListener('keydown', onKey, true);
-    try { box.remove(); badge.remove(); } catch (e) {}
+    window.removeEventListener('scroll', repositionAll, true);
+    window.removeEventListener('resize', repositionAll, true);
+    try { box.remove(); badge.remove(); panel.remove(); styleEl.remove(); } catch (e) {}
     document.documentElement.style.cursor = prevCursor;
     delete window.__almaIabInspect;
   }
 
-  function onClick(e) {
-    swallow(e);
-    const el = (e.target instanceof Element && e.target !== box && e.target !== badge) ? e.target : current;
-    if (!el) return;
-    window.__almaIabInspectPickedEl = el;
+  function repositionAll() {
+    if (phase === 'edit' && picked) positionPanel(boxTo(picked));
+  }
+
+  // Commit the textarea to the queue — updating the item being edited, or
+  // appending a new one. Returns false when there's nothing to commit.
+  function commitCurrent() {
+    const msg = ta.value.trim();
+    if (!msg || !picked) return false;
+    if (editIndex >= 0) queue[editIndex].message = msg;
+    else { queue.push({ el: picked, message: msg }); editIndex = queue.length - 1; }
+    renderList();
+    return true;
+  }
+
+  function addAnother() { if (commitCurrent()) toPick(); }
+
+  function removeItem(i) {
+    queue.splice(i, 1);
+    if (editIndex === i) editIndex = -1; else if (editIndex > i) editIndex -= 1;
+    renderList();
+    if (phase === 'pick' && !queue.length) { hidePanel(); return; }
+    syncButtons();
+  }
+
+  function sendAll() {
+    if (phase === 'edit') commitCurrent();
+    if (!queue.length) return;
+    // Stash the element refs by index so the main process can pull CSS
+    // provenance for each; then report the whole batch.
+    window.__almaIabInspectPickedEls = queue.map(function (q) { return q.el; });
+    const items = queue.map(function (q) { const p = payloadFor(q.el); p.message = q.message; return p; });
     cleanup();
-    report(payloadFor(el));
+    report({ items: items });
+  }
+
+  function cancelAll() { cleanup(); report({ cancelled: true }); }
+
+  // Capture-phase page guards: swallow everything the guest page would react
+  // to, but let anything aimed at our panel through so the inputs work.
+  function onDown(e) { if (inPanel(e.target)) return; swallow(e); }
+
+  function onClick(e) {
+    if (inPanel(e.target)) return;
+    swallow(e);
+    if (phase !== 'pick') return;   // in edit mode, clicking the page is a no-op
+    const el = (e.target instanceof Element && e.target !== box && e.target !== badge) ? e.target : current;
+    if (!el || panel.contains(el)) return;
+    enterEdit(el);
   }
 
   function onKey(e) {
-    if (e.key === 'Escape') {
-      swallow(e);
-      cleanup();
-      report({ cancelled: true });
-    }
+    if (inPanel(e.target)) return;   // typing is handled by the textarea itself
+    // Progressive escape: from edit, drop back to picking (keep the queue);
+    // from picking, exit inspect entirely (discard the queue).
+    if (e.key === 'Escape') { swallow(e); if (phase === 'edit') toPick(); else cancelAll(); }
   }
 
+  closeBtn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); cancelAll(); });
+  addBtn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); addAnother(); });
+  sendBtn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); sendAll(); });
+  ta.addEventListener('input', syncButtons);
+  ta.addEventListener('keydown', function (e) {
+    e.stopPropagation();   // don't let the guest page's global shortcuts see it
+    if (e.key === 'Escape') { e.preventDefault(); toPick(); return; }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); addAnother(); return; }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendAll(); }
+  });
+  // Keep bubble-phase pointer events inside the panel from reaching the page.
+  panel.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+  panel.addEventListener('click', function (e) { e.stopPropagation(); });
+
   window.addEventListener('mousemove', onMove, true);
-  window.addEventListener('pointerdown', swallow, true);
-  window.addEventListener('mousedown', swallow, true);
-  window.addEventListener('mouseup', swallow, true);
+  window.addEventListener('pointerdown', onDown, true);
+  window.addEventListener('mousedown', onDown, true);
+  window.addEventListener('mouseup', onDown, true);
   window.addEventListener('click', onClick, true);
   window.addEventListener('keydown', onKey, true);
+  window.addEventListener('scroll', repositionAll, true);
+  window.addEventListener('resize', repositionAll, true);
 
   window.__almaIabInspect = { cleanup };
   return true;
