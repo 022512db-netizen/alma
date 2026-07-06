@@ -262,7 +262,7 @@ export function Chat({
     // Inline-edit + drag-reorder state for the queued messages panel
     const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null);
     const [editingQueuedContent, setEditingQueuedContent] = useState('');
-    const [dragQueuedIndex, setDragQueuedIndex] = useState<number | null>(null);
+    const [dragQueuedId, setDragQueuedId] = useState<string | null>(null);
     // File quote for referencing code from file preview
     const [fileQuote, setFileQuote] = useAtom(fileQuoteAtom);
     // Memoize the index of the message being retried to avoid O(n^2) lookups in render
@@ -1742,15 +1742,23 @@ export function Chat({
         setQueuedMessages(prev => prev.map(m => (m.id === id ? { ...m, content } : m)));
     }, []);
 
-    // Function to reorder queued messages by drag-and-drop
-    const reorderQueuedMessages = useCallback((fromIndex: number, toIndex: number) => {
+    // Move the dragged queued message (by id) relative to the row it is hovering.
+    // `placeAfter` decides whether it lands before or after the hovered row, based on
+    // which half of that row the cursor is in. Working off ids inside the functional
+    // update keeps it correct regardless of React state lag during a fast drag.
+    const moveQueuedMessage = useCallback((dragId: string, overId: string, placeAfter: boolean) => {
+        if (dragId === overId) return;
         setQueuedMessages(prev => {
-            if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= prev.length || toIndex >= prev.length) {
-                return prev;
-            }
+            const from = prev.findIndex(m => m.id === dragId);
+            const overIndex = prev.findIndex(m => m.id === overId);
+            if (from === -1 || overIndex === -1) return prev;
+            let target = placeAfter ? overIndex + 1 : overIndex;
+            // Account for the gap left once the dragged item is removed.
+            if (from < target) target -= 1;
+            if (target === from) return prev;
             const next = [...prev];
-            const [moved] = next.splice(fromIndex, 1);
-            next.splice(toIndex, 0, moved);
+            const [moved] = next.splice(from, 1);
+            next.splice(target, 0, moved);
             return next;
         });
     }, []);
@@ -2691,34 +2699,35 @@ export function Chat({
                                                 el.style.backgroundColor = '';
                                                 el.style.borderRadius = '';
                                                 el.style.boxShadow = '';
-                                                setDragQueuedIndex(index);
+                                                setDragQueuedId(msg.id);
                                             });
                                         }}
                                         onDragEnd={() => {
-                                            setDragQueuedIndex(null);
+                                            setDragQueuedId(null);
                                         }}
                                         onDragOver={e => {
-                                            if (dragQueuedIndex === null) return;
+                                            if (dragQueuedId === null) return;
                                             // Always mark this as a valid drop target — otherwise releasing over the
                                             // dragged row's own slot rejects the drop and the browser plays the
                                             // "snap back to origin" animation.
                                             e.preventDefault();
                                             e.dataTransfer.dropEffect = 'move';
-                                            if (dragQueuedIndex === index) return;
-                                            // Live-reorder: the dragged item's translucent placeholder slides to
-                                            // where the cursor is, previewing the drop position.
-                                            reorderQueuedMessages(dragQueuedIndex, index);
-                                            setDragQueuedIndex(index);
+                                            if (dragQueuedId === msg.id) return;
+                                            // Live-reorder: land before/after this row depending on which half of
+                                            // it the cursor is over, so the placeholder tracks the real drop slot.
+                                            const rect = e.currentTarget.getBoundingClientRect();
+                                            const placeAfter = e.clientY > rect.top + rect.height / 2;
+                                            moveQueuedMessage(dragQueuedId, msg.id, placeAfter);
                                         }}
                                         onDrop={e => {
                                             e.preventDefault();
-                                            setDragQueuedIndex(null);
+                                            setDragQueuedId(null);
                                         }}
                                         className={cn(
                                             'group flex items-start gap-2 px-3 py-2 transition-colors',
                                             !isEditing && 'cursor-grab active:cursor-grabbing',
                                             index !== queuedMessages.length - 1 && 'border-b border-border/20',
-                                            dragQueuedIndex === index && 'rounded-md border border-dashed border-primary/40 bg-primary/5 opacity-50'
+                                            dragQueuedId === msg.id && 'rounded-md border border-dashed border-primary/40 bg-primary/5 opacity-50'
                                         )}
                                     >
                                         {/* Drag handle (visual affordance — whole row is draggable) */}
