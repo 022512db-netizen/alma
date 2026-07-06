@@ -509,7 +509,8 @@ export function SettingsWindow() {
                         }}
                         aria-hidden={iosView === 'detail'}
                     >
-                        <div className="flex items-end justify-between px-5 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
+                        {/* #root already pads env(safe-area-inset-top); only add a small gap here (avoid double inset). */}
+                        <div className="flex items-end justify-between px-5 pb-2 pt-3">
                             <h1 className="text-[28px] font-bold tracking-tight">{t('settings.title', 'Settings')}</h1>
                             <button onClick={handleCloseWindow} className="px-1 pb-1 text-[15px] font-medium text-primary active:opacity-50">
                                 {t('common.done', 'Done')}
@@ -548,8 +549,8 @@ export function SettingsWindow() {
                             boxShadow: iosView === 'detail' ? '-8px 0 24px rgba(0,0,0,0.12)' : 'none',
                         }}
                     >
-                        {/* Nav bar */}
-                        <div className="flex items-center gap-1 border-b border-border px-2 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
+                        {/* Nav bar — #root already pads the safe-area top; only add a small gap. */}
+                        <div className="flex items-center gap-1 border-b border-border px-2 pb-2 pt-3">
                             <button onClick={() => setIosView('list')} className="flex items-center gap-0.5 py-1 pl-1 pr-2 text-primary active:opacity-50">
                                 <ChevronLeft size={22} />
                                 <span className="text-[15px]">{t('settings.title', 'Settings')}</span>
