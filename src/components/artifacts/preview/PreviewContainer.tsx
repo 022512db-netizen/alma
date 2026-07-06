@@ -225,7 +225,12 @@ export const PreviewContainer = memo(function PreviewContainer() {
     }, []);
 
     const handleOpenExternal = useCallback(() => {
-        if (currentUrl) {
+        if (!currentUrl) return;
+        // Open in the OS default browser (shell.openExternal), not a new
+        // in-app window. Fall back to window.open only if the bridge is absent.
+        if (window.systemFile?.openExternal) {
+            void window.systemFile.openExternal(currentUrl);
+        } else {
             window.open(currentUrl, '_blank');
         }
     }, [currentUrl]);
