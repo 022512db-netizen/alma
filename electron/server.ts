@@ -80,6 +80,7 @@ import { ptcSessionManager } from './tools/ptcSession';
 import { createPtcExecutorTool } from './tools/ptcExecutorTool';
 import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/ptcResultShaping';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos } from './tools/todoState';
+import * as planWeave from './plan-weave';
 import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState';
 import { setCreateThreadBroadcastCallback } from './tools/createThread';
 import { setDeleteThreadBroadcastCallback } from './tools/deleteThread';
@@ -5053,6 +5054,19 @@ export class APIServer {
         this.app.get('/api/plan-mode', this.getPlanModeApi.bind(this));
         this.app.post('/api/plan-mode/enter', this.enterPlanModeApi.bind(this));
         this.app.post('/api/plan-mode/exit', this.exitPlanModeApi.bind(this));
+
+        // Plan Weave — file-backed task-graph plans (driven by `alma plan` CLI)
+        this.app.get('/api/plan', this.getPlanApi.bind(this));
+        this.app.post('/api/plan', this.setPlanApi.bind(this));
+        this.app.delete('/api/plan', this.deletePlanApi.bind(this));
+        this.app.get('/api/plan/block', this.getPlanBlockApi.bind(this));
+        this.app.post('/api/plan/claim', this.claimPlanApi.bind(this));
+        this.app.post('/api/plan/submit', this.submitPlanResultApi.bind(this));
+        this.app.post('/api/plan/review', this.submitPlanReviewApi.bind(this));
+        this.app.post('/api/plan/resolve', this.resolvePlanFeedbackApi.bind(this));
+        this.app.post('/api/plan/blocked', this.setPlanBlockedApi.bind(this));
+        this.app.post('/api/plan/reset', this.resetPlanApi.bind(this));
+        this.app.post('/api/plan/archive', this.archivePlanApi.bind(this));
 
         // Heartbeat API
         this.app.get('/api/heartbeat/config', (_req, res) => {
@@ -26398,6 +26412,132 @@ Return a JSON array of 4-5 suggestion strings.`;
         } catch (error) {
             return res.status(500).json({ error: String(error) });
         }
+    }
+
+    // ── Plan Weave (file-backed task-graph plans) ───────────────────
+
+    /** Get the workspace directory a thread's plan lives in (artifact workspace wins). */
+    private threadWorkspaceDir(threadId: string): string | null {
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread) return null;
+        const workspaceId = thread.enableArtifacts && thread.artifactWorkspaceId ? thread.artifactWorkspaceId : thread.workspaceId;
+        if (!workspaceId) return null;
+        return databaseService.getWorkspaceById(workspaceId)?.path ?? null;
+    }
+
+    /**
+     * Resolve the plan root from an explicit dir (agent cwd — walked up like git)
+     * and/or a threadId (falls back to the thread's workspace).
+     */
+    private resolvePlanRoot(dir?: unknown, threadId?: unknown): string | null {
+        if (typeof dir === 'string' && dir.trim()) {
+            const found = planWeave.findPlanRoot(dir);
+            if (found) return found;
+        }
+        if (typeof threadId === 'string' && threadId.trim()) {
+            const wsDir = this.threadWorkspaceDir(threadId);
+            if (wsDir) return planWeave.findPlanRoot(wsDir) ?? wsDir;
+        }
+        if (typeof dir === 'string' && dir.trim() && fs.existsSync(dir)) return path.resolve(dir);
+        return null;
+    }
+
+    private broadcastPlanUpdate(rootDir: string, threadId?: unknown): void {
+        try {
+            const snapshot = planWeave.getSnapshot(rootDir);
+            this.broadcastThreadSync('plan_update', {
+                threadId: typeof threadId === 'string' && threadId ? threadId : null,
+                workspacePath: rootDir,
+                snapshot,
+            });
+        } catch (error) {
+            console.error('[PlanWeave] Failed to broadcast plan update:', error);
+        }
+    }
+
+    private handlePlanApi(
+        req: express.Request,
+        res: express.Response,
+        action: (rootDir: string) => unknown,
+        options?: { broadcast?: boolean }
+    ) {
+        const params = { ...req.query, ...(req.body ?? {}) } as Record<string, unknown>;
+        try {
+            const rootDir = this.resolvePlanRoot(params.dir, params.threadId);
+            if (!rootDir) {
+                return res.status(400).json({ error: 'Cannot resolve a workspace — pass "dir" (workspace path) or "threadId".' });
+            }
+            const result = action(rootDir);
+            if (options?.broadcast !== false) this.broadcastPlanUpdate(rootDir, params.threadId);
+            return res.json(result);
+        } catch (error) {
+            if (error instanceof planWeave.PlanWeaveError) {
+                return res.status(error.statusCode).json({ error: error.message });
+            }
+            console.error('[PlanWeave] API error:', error);
+            return res.status(500).json({ error: String(error) });
+        }
+    }
+
+    private async getPlanApi(req: express.Request, res: express.Response) {
+        this.handlePlanApi(req, res, rootDir => planWeave.getSnapshot(rootDir), { broadcast: false });
+    }
+
+    private async setPlanApi(req: express.Request, res: express.Response) {
+        this.handlePlanApi(req, res, rootDir => planWeave.setPlan(rootDir, req.body?.plan, { force: req.body?.force === true }));
+    }
+
+    private async deletePlanApi(req: express.Request, res: express.Response) {
+        this.handlePlanApi(req, res, rootDir => {
+            planWeave.deletePlan(rootDir);
+            return { deleted: true };
+        });
+    }
+
+    private async getPlanBlockApi(req: express.Request, res: express.Response) {
+        this.handlePlanApi(req, res, rootDir => planWeave.getBlockDetail(rootDir, String(req.query.ref ?? '')), { broadcast: false });
+    }
+
+    private async claimPlanApi(req: express.Request, res: express.Response) {
+        this.handlePlanApi(req, res, rootDir => planWeave.claimNext(rootDir));
+    }
+
+    private async submitPlanResultApi(req: express.Request, res: express.Response) {
+        this.handlePlanApi(req, res, rootDir => planWeave.submitResult(rootDir, String(req.body?.ref ?? ''), String(req.body?.report ?? '')));
+    }
+
+    private async submitPlanReviewApi(req: express.Request, res: express.Response) {
+        this.handlePlanApi(req, res, rootDir =>
+            planWeave.submitReview(
+                rootDir,
+                String(req.body?.ref ?? ''),
+                req.body?.verdict as planWeave.ReviewVerdict,
+                String(req.body?.notes ?? '')
+            )
+        );
+    }
+
+    private async resolvePlanFeedbackApi(req: express.Request, res: express.Response) {
+        this.handlePlanApi(req, res, rootDir => planWeave.resolveFeedback(rootDir, String(req.body?.report ?? '')));
+    }
+
+    private async setPlanBlockedApi(req: express.Request, res: express.Response) {
+        this.handlePlanApi(req, res, rootDir =>
+            planWeave.setBlocked(
+                rootDir,
+                String(req.body?.ref ?? ''),
+                req.body?.blocked !== false,
+                typeof req.body?.reason === 'string' ? req.body.reason : undefined
+            )
+        );
+    }
+
+    private async resetPlanApi(req: express.Request, res: express.Response) {
+        this.handlePlanApi(req, res, rootDir => planWeave.resetPlan(rootDir));
+    }
+
+    private async archivePlanApi(req: express.Request, res: express.Response) {
+        this.handlePlanApi(req, res, rootDir => planWeave.archivePlan(rootDir));
     }
 
     // ── End Skills-first API endpoints ──────────────────────────────

@@ -146,6 +146,11 @@
             "progress": "已完成 {{completed}} / {{total}} 个任务",
             "clear": "清除任务列表"
         },
+        "plan": {
+            "rework": "正在返工 {{ref}} 的评审反馈",
+            "feedbackOpen": "评审 {{ref}} 要求返工",
+            "after": "先做 {{deps}}"
+        },
         "crew": {
             "title": "Crew",
             "kicker": "Agent Crew",

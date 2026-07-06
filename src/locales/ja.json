@@ -146,6 +146,11 @@
             "progress": "{{completed}} / {{total}} タスク完了",
             "clear": "タスクリストをクリア"
         },
+        "plan": {
+            "rework": "{{ref}} のフィードバックに対応中",
+            "feedbackOpen": "レビュー {{ref}} から修正依頼あり",
+            "after": "{{deps}} の後"
+        },
         "messageMenu": {
             "copy": "コピー",
             "copyAsMarkdown": "Markdown でコピー",

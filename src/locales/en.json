@@ -146,6 +146,11 @@
             "progress": "{{completed}} out of {{total}} tasks completed",
             "clear": "Clear todo list"
         },
+        "plan": {
+            "rework": "Reworking feedback from {{ref}}",
+            "feedbackOpen": "Rework requested by review {{ref}}",
+            "after": "after {{deps}}"
+        },
         "crew": {
             "title": "Crew",
             "kicker": "Agent Crew",

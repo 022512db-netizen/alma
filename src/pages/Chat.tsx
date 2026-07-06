@@ -22,9 +22,11 @@ import type {
     SkillExtractionProgressData,
     ExtractedSkillInfo,
 } from '@/types/chat';
-import { useI18n, useSettings, useSkills, useMCPServers, useMCPClientTools, useThreadTodos } from '@/hooks';
+import { useI18n, useSettings, useSkills, useMCPServers, useMCPClientTools, useThreadTodos, usePlanWeave } from '@/hooks';
 import { TypingIndicator } from '@/components/TypingIndicator';
 import { TodoListIndicator } from '@/components/TodoListIndicator';
+import { PlanWeaveIndicator } from '@/components/PlanWeaveIndicator';
+import type { PlanUpdateBroadcast } from '@/services/planApiClient';
 import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpIcon } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { QuoteDisplay } from '@/components/QuoteDisplay';
@@ -302,6 +304,8 @@ export function Chat({
     // Todo list from hook - extracts from message history
     const uiMessages = useMemo(() => currentThread?.messages?.map(m => m.message), [currentThread?.messages]);
     const { todos, updateTodos, clearRealtimeTodos, clearTodos } = useThreadTodos(uiMessages, threadId);
+    // Plan Weave — live view of the workspace task-graph plan (driven by `alma plan` CLI)
+    const { planSnapshot, handlePlanUpdate } = usePlanWeave(threadId);
 
     // Quick reply suggestions - only show if the LAST assistant message has suggestions
     const quickReplySuggestions = useMemo(() => {
@@ -1526,13 +1530,15 @@ export function Chat({
                 };
                 if (todoData.threadId !== threadId) return;
                 updateTodos(todoData.todos);
+            } else if (message.type === 'plan_update') {
+                handlePlanUpdate(message.data as PlanUpdateBroadcast);
             }
         });
 
         return () => {
             unsubscribeThreads();
         };
-    }, [threadId, handleIsLoadingChange, saveThreadState, getThreadState, t, updateTodos, globalMutate, selectedModel]);
+    }, [threadId, handleIsLoadingChange, saveThreadState, getThreadState, t, updateTodos, handlePlanUpdate, globalMutate, selectedModel]);
 
     // Clear retryingMessageId when the message is no longer in the thread (replaced by new response)
     useEffect(() => {
@@ -2577,6 +2583,9 @@ export function Chat({
                         </button>
                     </div>
                 )}
+
+                {/* Plan Weave indicator (workspace task-graph plan) */}
+                {planSnapshot?.exists && <PlanWeaveIndicator snapshot={planSnapshot} className="mb-2" isGenerating={localIsLoading} />}
 
                 {/* Todo list indicator */}
                 {todos.length > 0 && <TodoListIndicator todos={todos} className="mb-2" isGenerating={localIsLoading} onClear={clearTodos} />}

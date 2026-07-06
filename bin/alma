@@ -372,6 +372,17 @@ Usage:
                                          alma project create <name>
                                          alma project assign $ALMA_THREAD_ID <id>
 
+  alma plan template                   Print an example plan.json (task graph format)
+  alma plan set --file <f|->           Create the workspace plan from JSON (--force to replace)
+  alma plan status [--json]            Show the task graph with block statuses
+  alma plan claim                      Claim the next work item, print its work packet
+  alma plan show <taskId:blockId>      Inspect one block (status, artifacts)
+  alma plan submit <ref> --report <f|->   Submit an implementation report, mark block done
+  alma plan review <ref> --verdict <passed|needs_changes> --notes <text|f|->  Close a review gate
+  alma plan resolve --report <f|->     Resolve open review feedback (rework report)
+  alma plan block <ref> --reason <t>   Mark a block externally blocked (unblock to undo)
+  alma plan reset|archive|delete       Reset state / archive plan / delete plan
+
   alma memory list                     List all memories
   alma memory search <query>           Search memories
   alma memory add <content>            Add a new memory
@@ -2370,6 +2381,232 @@ Environment:
     }
 
     // ── Workspace ───────────────────────────────────────────
+    // ── Plan Weave (file-backed task-graph plans) ────────────
+    if (cmd === 'plan') {
+        const subcmd = args[1];
+        const planCtx = () => {
+            const ctx = { dir: process.cwd() };
+            if (process.env.ALMA_THREAD_ID) ctx.threadId = process.env.ALMA_THREAD_ID;
+            return ctx;
+        };
+        const planQuery = () => {
+            const params = new URLSearchParams(planCtx());
+            return params.toString();
+        };
+        const wantsJson = args.includes('--json');
+        const flagValue = name => {
+            const idx = args.indexOf(name);
+            return idx !== -1 ? args[idx + 1] : undefined;
+        };
+        /** Read content from "-" (stdin) or a file path. */
+        const readContentArg = (value, label) => {
+            if (!value) {
+                console.error(`Error: ${label} is required`);
+                process.exit(1);
+            }
+            if (value === '-') return _fs.readFileSync(0, 'utf-8');
+            if (_fs.existsSync(value)) return _fs.readFileSync(value, 'utf-8');
+            return value; // literal text (e.g. short review notes)
+        };
+        const statusGlyph = block => {
+            if (block.status === 'done') return block.outcome === 'max_cycles' ? '◐' : '✔';
+            if (block.status === 'in_progress') return '▶';
+            if (block.status === 'ready') return '○';
+            if (block.status === 'blocked') return '✖';
+            return '·';
+        };
+        const printSnapshot = snapshot => {
+            if (!snapshot.exists) {
+                console.log('No plan in this workspace. Create one with: alma plan set --file <plan.json>');
+                console.log('See the format with: alma plan template');
+                return;
+            }
+            console.log(`Plan: ${snapshot.title}  (${snapshot.progress.done}/${snapshot.progress.total} blocks done)`);
+            console.log(`Goal: ${snapshot.goal}`);
+            console.log('');
+            for (const task of snapshot.tasks) {
+                const deps = task.deps.length > 0 ? `  needs:${task.deps.join(',')}` : '';
+                console.log(`[${task.status}] ${task.id}  ${task.title}${deps}`);
+                for (const block of task.blocks) {
+                    const cycles = block.type === 'review' && block.cycles > 0 ? `  cycles:${block.cycles}/${block.maxReviewCycles}` : '';
+                    const runs = block.type === 'implementation' && block.runs > 1 ? `  runs:${block.runs}` : '';
+                    const blocked = block.status === 'blocked' ? `  (${block.blockedReason || 'blocked'})` : '';
+                    const outcome = block.outcome === 'max_cycles' ? '  ⚠ closed at cycle limit' : '';
+                    console.log(`  ${statusGlyph(block)} ${block.ref}  ${block.title}  [${block.type} · ${block.status}]${runs}${cycles}${outcome}${blocked}`);
+                }
+            }
+            console.log('');
+            if (snapshot.current) console.log(`Current: ${snapshot.current.kind} ${snapshot.current.id} (claimed ${formatDate(snapshot.current.claimedAt)})`);
+            if (snapshot.openFeedback) console.log(`Open feedback: ${snapshot.openFeedback.id} from ${snapshot.openFeedback.sourceRef} — resolve with: alma plan claim`);
+            if (!snapshot.current && !snapshot.openFeedback) {
+                const allDone = snapshot.progress.total > 0 && snapshot.progress.done === snapshot.progress.total;
+                console.log(allDone ? '🎉 Plan complete.' : 'Next: alma plan claim');
+            }
+        };
+
+        if (subcmd === 'template') {
+            console.log(JSON.stringify({
+                title: 'Short plan name',
+                goal: 'What "done" means for the whole plan',
+                tasks: [
+                    {
+                        id: 'T1',
+                        title: 'First task',
+                        description: 'Optional context for every block in this task',
+                        acceptance: ['Concrete, verifiable criterion', 'Another criterion'],
+                        blocks: [
+                            { id: 'B1', type: 'implementation', title: 'Do the work', instructions: 'Exactly what to build/change, scoped and verifiable.' },
+                            { id: 'R1', type: 'review', title: 'Review the work', instructions: 'Judge against the acceptance criteria. Do not fix anything yourself.', deps: ['B1'], maxReviewCycles: 3 },
+                        ],
+                    },
+                    {
+                        id: 'T2',
+                        title: 'Second task (runs after T1)',
+                        deps: ['T1'],
+                        blocks: [
+                            { id: 'B1', type: 'implementation', title: 'Follow-up work', instructions: 'What to do once T1 is fully done.' },
+                        ],
+                    },
+                ],
+            }, null, 2));
+            return;
+        }
+
+        if (subcmd === 'set') {
+            const file = flagValue('--file');
+            const content = readContentArg(file, '--file <plan.json|->');
+            let plan;
+            try {
+                plan = JSON.parse(content);
+            } catch (e) {
+                console.error(`Error: plan file is not valid JSON — ${e.message}`);
+                process.exit(1);
+            }
+            const body = { ...planCtx(), plan, force: args.includes('--force') };
+            const snapshot = await api('POST', '/api/plan', body);
+            if (wantsJson) return prettyPrint(snapshot);
+            console.log(`✅ Plan "${snapshot.title}" created — ${snapshot.progress.total} blocks across ${snapshot.tasks.length} tasks.`);
+            console.log('Start executing with: alma plan claim');
+            return;
+        }
+
+        if (subcmd === 'status' || !subcmd) {
+            const snapshot = await api('GET', `/api/plan?${planQuery()}`);
+            if (wantsJson) return prettyPrint(snapshot);
+            printSnapshot(snapshot);
+            return;
+        }
+
+        if (subcmd === 'claim') {
+            const claim = await api('POST', '/api/plan/claim', planCtx());
+            if (wantsJson) return prettyPrint(claim);
+            if (claim.kind === 'none') {
+                console.log(claim.reason);
+                return;
+            }
+            if (claim.alreadyClaimed) console.log('(resuming the item you already claimed)\n');
+            if (claim.agent) console.log(`Suggested agent: ${claim.agent}\n`);
+            console.log(claim.packet);
+            return;
+        }
+
+        if (subcmd === 'show') {
+            const ref = args[2];
+            if (!ref) {
+                console.error('Usage: alma plan show <taskId:blockId>');
+                process.exit(1);
+            }
+            const detail = await api('GET', `/api/plan/block?${planQuery()}&ref=${encodeURIComponent(ref)}`);
+            prettyPrint(detail);
+            return;
+        }
+
+        if (subcmd === 'submit') {
+            const ref = args[2];
+            if (!ref || ref.startsWith('--')) {
+                console.error('Usage: alma plan submit <taskId:blockId> --report <file|->');
+                process.exit(1);
+            }
+            const report = readContentArg(flagValue('--report'), '--report <file|->');
+            const result = await api('POST', '/api/plan/submit', { ...planCtx(), ref, report });
+            if (wantsJson) return prettyPrint(result);
+            console.log(`✅ ${result.ref} done (run ${result.runId}). Report: ${result.reportPath}`);
+            console.log(`Next: ${result.next}`);
+            return;
+        }
+
+        if (subcmd === 'review') {
+            const ref = args[2];
+            const verdict = flagValue('--verdict');
+            if (!ref || ref.startsWith('--') || !verdict) {
+                console.error('Usage: alma plan review <taskId:blockId> --verdict <passed|needs_changes> --notes <text|file|->');
+                process.exit(1);
+            }
+            const notes = readContentArg(flagValue('--notes') ?? '', '--notes') || '';
+            const result = await api('POST', '/api/plan/review', { ...planCtx(), ref, verdict, notes });
+            if (wantsJson) return prettyPrint(result);
+            if (result.verdict === 'passed') {
+                console.log(`✅ ${result.ref} passed review.`);
+            } else if (result.outcome === 'max_cycles') {
+                console.log(`⚠️ ${result.ref} hit its review cycle limit (${result.cycles}) — gate closed as max_cycles.`);
+            } else {
+                console.log(`↩️ ${result.ref} needs changes — feedback ${result.feedbackId} opened (cycle ${result.cycles}).`);
+            }
+            console.log(`Next: ${result.next}`);
+            return;
+        }
+
+        if (subcmd === 'resolve') {
+            const report = readContentArg(flagValue('--report'), '--report <file|->');
+            const result = await api('POST', '/api/plan/resolve', { ...planCtx(), report });
+            if (wantsJson) return prettyPrint(result);
+            console.log(`✅ Feedback ${result.feedbackId} resolved — ${result.reviewRef} is ready for re-review.`);
+            console.log(`Next: ${result.next}`);
+            return;
+        }
+
+        if (subcmd === 'block' || subcmd === 'unblock') {
+            const ref = args[2];
+            if (!ref || ref.startsWith('--')) {
+                console.error(`Usage: alma plan ${subcmd} <taskId:blockId>${subcmd === 'block' ? ' --reason <text>' : ''}`);
+                process.exit(1);
+            }
+            const body = { ...planCtx(), ref, blocked: subcmd === 'block', reason: flagValue('--reason') };
+            const snapshot = await api('POST', '/api/plan/blocked', body);
+            if (wantsJson) return prettyPrint(snapshot);
+            console.log(subcmd === 'block' ? `✖ ${ref} blocked.` : `✅ ${ref} unblocked.`);
+            return;
+        }
+
+        if (subcmd === 'reset') {
+            const snapshot = await api('POST', '/api/plan/reset', planCtx());
+            if (wantsJson) return prettyPrint(snapshot);
+            console.log('✅ Plan state reset — all results cleared, manifest kept.');
+            return;
+        }
+
+        if (subcmd === 'archive') {
+            const result = await api('POST', '/api/plan/archive', planCtx());
+            if (wantsJson) return prettyPrint(result);
+            console.log(result.archivedTo ? `✅ Plan archived to: ${result.archivedTo}` : 'No plan to archive.');
+            return;
+        }
+
+        if (subcmd === 'delete') {
+            if (!args.includes('--force')) {
+                console.error('This permanently deletes the plan, its state, and all results.');
+                console.error('Use "alma plan archive" to keep a copy, or re-run with --force.');
+                process.exit(1);
+            }
+            await api('DELETE', '/api/plan', planCtx());
+            console.log('✅ Plan deleted.');
+            return;
+        }
+
+        console.error('Usage: alma plan <template|set|status|claim|show|submit|review|resolve|block|unblock|reset|archive|delete>');
+        process.exit(1);
+    }
+
     if (cmd === 'workspace') {
         const subcmd = args[1];
 

@@ -33,6 +33,7 @@ export {
     useResolvedToolApprovalsByThread,
 } from './usePendingToolApprovals';
 export { useThreadTodos } from './useThreadTodos';
+export { usePlanWeave } from './usePlanWeave';
 export { useWorkspaces } from './useWorkspaces';
 export type { TodoItem, TodoStatus, TodoState } from './useThreadTodos';
 export { ImageContextMenuProvider, useImageContextMenuHandler } from './useImageContextMenu';

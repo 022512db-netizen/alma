@@ -126,6 +126,7 @@ export interface BroadcastMessage {
         | 'context_compacted'
         | 'context_usage_update'
         | 'todo_update'
+        | 'plan_update'
         | 'subagent_message_added'
         | 'subagent_message_delta'
         | 'subagent_message_completed'

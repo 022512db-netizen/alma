@@ -50,6 +50,8 @@ export {
     type UpdatePermissionInput,
 } from './pluginsApiClient';
 export { threadLabelsApiClient } from './threadLabelsApiClient';
+export { planApiClient } from './planApiClient';
+export type { PlanSnapshot, PlanSnapshotTask, PlanSnapshotBlock, PlanUpdateBroadcast } from './planApiClient';
 export { hooksApiClient, type HooksConfig, type HookRuleConfig, type HookCommandConfig, type HooksConfigResponse } from './hooksApiClient';
 export type { ThreadLabel, CreateThreadLabelInput, UpdateThreadLabelInput, LabelColor } from '@/types/threadLabel';
 export { LABEL_COLORS } from '@/types/threadLabel';
