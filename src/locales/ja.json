@@ -133,7 +133,8 @@
             "count": "{{count}} 件の待機中メッセージ",
             "count_plural": "{{count}} 件の待機中メッセージ",
             "sendNow": "待機中のメッセージを今すぐ送信",
-            "files": "ファイル"
+            "files": "ファイル",
+            "clickToEdit": "クリックして編集"
         },
         "taskResume": {
             "resumeAsNewRun": "新しい実行として再開",
@@ -1643,6 +1644,7 @@
         "save": "保存",
         "delete": "削除",
         "edit": "編集",
+        "dragToReorder": "ドラッグして並べ替え",
         "add": "追加",
         "close": "閉じる",
         "back": "戻る",

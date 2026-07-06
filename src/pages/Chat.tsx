@@ -26,7 +26,7 @@ import { TypingIndicator } from '@/components/TypingIndicator';
 import { TodoListIndicator } from '@/components/TodoListIndicator';
 import { PlanWeaveIndicator } from '@/components/PlanWeaveIndicator';
 import type { PlanUpdateBroadcast } from '@/services/planApiClient';
-import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpIcon } from 'lucide-react';
+import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpIcon, GripVertical } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { QuoteDisplay } from '@/components/QuoteDisplay';
 import { fileQuoteAtom, formatQuoteForSubmission } from '@/atoms/quote';
@@ -38,6 +38,7 @@ import { ChatComposer, type SlashPickerConfig } from '@/components/ChatComposer'
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
 import { PendingApprovalCards } from '@/components/PendingApprovalCards';
+import { PendingUserQuestionCards } from '@/components/AskUserQuestionCard';
 
 import { Suggestions, Suggestion } from '@/components/ai-elements/suggestion';
 import { Button } from '@/components/ui/button';
@@ -258,6 +259,10 @@ export function Chat({
     // Ref to track current queuedMessages for thread switching (avoids dependency cycle in effect)
     const queuedMessagesRef = useRef<QueuedMessage[]>([]);
     queuedMessagesRef.current = queuedMessages;
+    // Inline-edit + drag-reorder state for the queued messages panel
+    const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null);
+    const [editingQueuedContent, setEditingQueuedContent] = useState('');
+    const [dragQueuedIndex, setDragQueuedIndex] = useState<number | null>(null);
     // File quote for referencing code from file preview
     const [fileQuote, setFileQuote] = useAtom(fileQuoteAtom);
     // Memoize the index of the message being retried to avoid O(n^2) lookups in render
@@ -1732,6 +1737,24 @@ export function Chat({
         setQueuedMessages(prev => prev.filter(m => m.id !== id));
     }, []);
 
+    // Function to edit a queued message's content
+    const updateQueuedMessageContent = useCallback((id: string, content: string) => {
+        setQueuedMessages(prev => prev.map(m => (m.id === id ? { ...m, content } : m)));
+    }, []);
+
+    // Function to reorder queued messages by drag-and-drop
+    const reorderQueuedMessages = useCallback((fromIndex: number, toIndex: number) => {
+        setQueuedMessages(prev => {
+            if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= prev.length || toIndex >= prev.length) {
+                return prev;
+            }
+            const next = [...prev];
+            const [moved] = next.splice(fromIndex, 1);
+            next.splice(toIndex, 0, moved);
+            return next;
+        });
+    }, []);
+
     // Function to send queued messages (called when generation completes)
     const sendQueuedMessages = useCallback(async () => {
         if (queuedMessages.length === 0 || !currentThread || !selectedModel) return;
@@ -2427,6 +2450,8 @@ export function Chat({
                         <>
                             {/* Standalone approval cards for pending approvals without matching tool parts */}
                             <PendingApprovalCards threadId={threadId} messages={visibleMessages} />
+                            {/* Interactive AskUserQuestion cards (ACP elicitation / requestUserInput) */}
+                            <PendingUserQuestionCards threadId={threadId} messages={visibleMessages} />
                             {/* Typing indicator */}
                             {((localIsLoading || retryingMessageId) &&
                                 visibleMessages.length > 0 &&
@@ -2632,29 +2657,123 @@ export function Chat({
                                 <ArrowUpIcon className="h-4 w-4" />
                             </Button>
                         </div>
-                        {/* Queued message list */}
-                        <div className="max-h-32 overflow-y-auto">
-                            {queuedMessages.map((msg, index) => (
-                                <div
-                                    key={msg.id}
-                                    className={cn(
-                                        'flex items-start justify-between gap-2 px-3 py-2',
-                                        index !== queuedMessages.length - 1 && 'border-b border-border/20'
-                                    )}
-                                >
-                                    <p className="flex-1 text-sm text-foreground line-clamp-2 break-words">
-                                        {msg.content || (msg.attachedFiles.length > 0 ? `[${msg.attachedFiles.length} ${t('chat.queuedMessages.files')}]` : '')}
-                                    </p>
-                                    <button
-                                        type="button"
-                                        aria-label={t('common.delete')}
-                                        className="shrink-0 rounded-full p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                                        onClick={() => removeQueuedMessage(msg.id)}
+                        {/* Queued message list — inline-editable + drag-to-reorder */}
+                        <div className="max-h-40 overflow-y-auto">
+                            {queuedMessages.map((msg, index) => {
+                                const isEditing = editingQueuedId === msg.id;
+                                const commitEdit = () => {
+                                    updateQueuedMessageContent(msg.id, editingQueuedContent.trim());
+                                    setEditingQueuedId(null);
+                                    setEditingQueuedContent('');
+                                };
+                                const cancelEdit = () => {
+                                    setEditingQueuedId(null);
+                                    setEditingQueuedContent('');
+                                };
+                                return (
+                                    <div
+                                        key={msg.id}
+                                        // Whole row is draggable (disabled while editing so text selection works)
+                                        draggable={!isEditing}
+                                        onDragStart={e => {
+                                            e.dataTransfer.effectAllowed = 'move';
+                                            // Firefox requires data to be set for drag to start
+                                            e.dataTransfer.setData('text/plain', msg.id);
+                                            // The row itself has no background, so the browser's default drag
+                                            // snapshot would be transparent. Style the source as an opaque "lifted
+                                            // card" synchronously so the snapshot captures it, then revert on the
+                                            // next frame (after capture) so the left-behind placeholder looks faded.
+                                            const el = e.currentTarget;
+                                            el.style.backgroundColor = 'var(--popover)';
+                                            el.style.borderRadius = '0.5rem';
+                                            el.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.18)';
+                                            requestAnimationFrame(() => {
+                                                el.style.backgroundColor = '';
+                                                el.style.borderRadius = '';
+                                                el.style.boxShadow = '';
+                                                setDragQueuedIndex(index);
+                                            });
+                                        }}
+                                        onDragEnd={() => {
+                                            setDragQueuedIndex(null);
+                                        }}
+                                        onDragOver={e => {
+                                            if (dragQueuedIndex === null) return;
+                                            // Always mark this as a valid drop target — otherwise releasing over the
+                                            // dragged row's own slot rejects the drop and the browser plays the
+                                            // "snap back to origin" animation.
+                                            e.preventDefault();
+                                            e.dataTransfer.dropEffect = 'move';
+                                            if (dragQueuedIndex === index) return;
+                                            // Live-reorder: the dragged item's translucent placeholder slides to
+                                            // where the cursor is, previewing the drop position.
+                                            reorderQueuedMessages(dragQueuedIndex, index);
+                                            setDragQueuedIndex(index);
+                                        }}
+                                        onDrop={e => {
+                                            e.preventDefault();
+                                            setDragQueuedIndex(null);
+                                        }}
+                                        className={cn(
+                                            'group flex items-start gap-2 px-3 py-2 transition-colors',
+                                            !isEditing && 'cursor-grab active:cursor-grabbing',
+                                            index !== queuedMessages.length - 1 && 'border-b border-border/20',
+                                            dragQueuedIndex === index && 'rounded-md border border-dashed border-primary/40 bg-primary/5 opacity-50'
+                                        )}
                                     >
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
-                                </div>
-                            ))}
+                                        {/* Drag handle (visual affordance — whole row is draggable) */}
+                                        <span
+                                            aria-hidden
+                                            title={t('common.dragToReorder')}
+                                            className="mt-0.5 shrink-0 rounded p-0.5 text-muted-foreground/50 opacity-0 transition-opacity group-hover:opacity-100"
+                                        >
+                                            <GripVertical className="h-3.5 w-3.5" />
+                                        </span>
+
+                                        {/* Content — click to edit */}
+                                        {isEditing ? (
+                                            <textarea
+                                                autoFocus
+                                                rows={1}
+                                                value={editingQueuedContent}
+                                                onChange={e => setEditingQueuedContent(e.target.value)}
+                                                onBlur={commitEdit}
+                                                onKeyDown={e => {
+                                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                                        e.preventDefault();
+                                                        commitEdit();
+                                                    } else if (e.key === 'Escape') {
+                                                        e.preventDefault();
+                                                        cancelEdit();
+                                                    }
+                                                }}
+                                                className="flex-1 resize-none rounded border border-border/50 bg-background px-2 py-1 text-sm text-foreground outline-none focus:border-primary/50"
+                                            />
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setEditingQueuedId(msg.id);
+                                                    setEditingQueuedContent(msg.content);
+                                                }}
+                                                title={t('chat.queuedMessages.clickToEdit')}
+                                                className="flex-1 cursor-text text-left text-sm text-foreground line-clamp-2 break-words hover:text-foreground"
+                                            >
+                                                {msg.content ||
+                                                    (msg.attachedFiles.length > 0 ? `[${msg.attachedFiles.length} ${t('chat.queuedMessages.files')}]` : '')}
+                                            </button>
+                                        )}
+                                        <button
+                                            type="button"
+                                            aria-label={t('common.delete')}
+                                            className="shrink-0 rounded-full p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                                            onClick={() => removeQueuedMessage(msg.id)}
+                                        >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                        </button>
+                                    </div>
+                                );
+                            })}
                         </div>
                     </div>
                 )}

@@ -133,7 +133,8 @@
             "count": "{{count}} queued message",
             "count_plural": "{{count}} queued messages",
             "sendNow": "Send queued messages now",
-            "files": "file(s)"
+            "files": "file(s)",
+            "clickToEdit": "Click to edit"
         },
         "taskResume": {
             "resumeAsNewRun": "Resume as New Run",
@@ -1745,6 +1746,7 @@
         "save": "Save",
         "delete": "Delete",
         "edit": "Edit",
+        "dragToReorder": "Drag to reorder",
         "add": "Add",
         "close": "Close",
         "back": "Back",
