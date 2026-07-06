@@ -360,20 +360,20 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
                     <Button
                         variant="outline"
                         size="sm"
-                        className="h-10 rounded-full border-border/70 bg-background/80 pl-3 pr-2 shadow-lg backdrop-blur supports-[backdrop-filter]:bg-background/65"
+                        className="h-7 gap-1.5 rounded-full border-border/60 bg-background/60 px-2.5 text-xs font-medium text-foreground/90 shadow-sm backdrop-blur transition-colors hover:bg-muted/60 supports-[backdrop-filter]:bg-background/45"
                     >
-                        <Users className="mr-2 size-4" />
-                        <span className="text-sm font-medium">{t('chat.crew.title', 'Crew')}</span>
-                        <Badge variant="secondary" className="ml-2 rounded-full px-2 py-0 text-[11px] font-semibold">
+                        <Users className="size-3.5 text-muted-foreground" />
+                        <span>{t('chat.crew.title', 'Crew')}</span>
+                        <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-muted px-1 text-[10px] font-semibold tabular-nums text-muted-foreground">
                             {totals.runs}
-                        </Badge>
+                        </span>
                     </Button>
                 </PopoverTrigger>
 
                 <PopoverContent
-                    side="left"
-                    align="start"
-                    sideOffset={12}
+                    side="bottom"
+                    align="end"
+                    sideOffset={8}
                     style={{ width: `${panelWidth}px` }}
                     className="relative max-w-[calc(100vw-2rem)] overflow-hidden rounded-[28px] border p-0 shadow-md"
                 >

@@ -6,6 +6,7 @@ import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { ThreadTitle } from '@/components/ThreadTitle';
+import { AgentCrewPanel } from '@/components/AgentCrewPanel';
 
 interface ChatThreadInfo {
     threadId?: string;
@@ -239,6 +240,23 @@ export function TitleBar({
                         </button>
                     </div>
                 </>
+            )}
+
+            {/* Agent Crew badge — lives here (out of the message column) so it never covers the
+                first user message nor reserves an empty row in the conversation. Renders null when
+                the active thread has no crew. inset-y-0 + items-center vertically centres the pill
+                within the title bar regardless of its height. The right offset clears the floating
+                artifact icon rail below (fixed right-3, ~36px wide → occupies ~rightGap 12–48): at
+                right-14 (56px) the pill's right edge sits left of the rail's column, so neither the
+                pill nor its right-aligned dropdown collide with that rail's top button. On
+                Windows/Linux, offset further left of the window controls (3 × w-9 ≈ 108px). */}
+            {activeThreadId && (
+                <div
+                    className={cn('absolute inset-y-0 z-10 flex items-center', isMac ? 'right-14' : 'right-[116px]')}
+                    style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                >
+                    <AgentCrewPanel threadId={activeThreadId} />
+                </div>
             )}
         </div>
     );

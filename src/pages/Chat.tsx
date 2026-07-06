@@ -6,7 +6,6 @@ import { useAtom } from 'jotai';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { ConversationTimeline } from '@/components/ConversationTimeline';
 import { VirtualizedMessageList, VirtualizedMessageListHandle } from '@/components/VirtualizedMessageList';
-import { AgentCrewPanel } from '@/components/AgentCrewPanel';
 import { apiClient, chatApiClient } from '@/services';
 import { BroadcastMessage } from '@/services';
 import type {
@@ -2372,14 +2371,13 @@ export function Chat({
     return (
         <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative">
             {isThreadContentVisible && (currentThread.messages.length > 0 || currentThread.isGenerating) && (
-                <div
-                    className={cn(
-                        'relative z-20 flex shrink-0 justify-end pb-2 pt-3 transition-[padding] duration-300 ease-out',
-                        artifactSidebarVisiblyOpen ? 'pr-3' : 'pr-16'
-                    )}
-                >
-                    <AgentCrewPanel threadId={currentThread.id} />
-                </div>
+                // Top breath above the first message (pt-3 + pb-2 = 20px). The Crew pill used to
+                // live here, but as a top-right badge it unavoidably either covered the (right-
+                // aligned) first user message or reserved a whole empty row for itself — so it now
+                // lives in the title bar, out of the message column entirely (see TitleBar.tsx).
+                // This stays as a pure spacer: its 20px is the value the submit animation in
+                // Main.tsx anchors the first user message to.
+                <div className="shrink-0 pb-2 pt-3" aria-hidden />
             )}
 
             {/* Virtualized message list */}
