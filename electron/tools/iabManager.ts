@@ -1043,17 +1043,39 @@ const IAB_INSPECT_SCRIPT = `(() => {
     panel.classList.add('alma-eip-in');
   }
 
+  function paintBadge(el, r) {
+    badge.style.display = 'block';
+    badge.textContent = shortLabel(el) + ' \\u00b7 ' + Math.round(r.width) + '\\u00d7' + Math.round(r.height);
+    badge.style.left = Math.max(4, r.left) + 'px';
+    badge.style.top = (r.top > 26 ? r.top - 24 : Math.min(innerHeight - 24, r.bottom + 4)) + 'px';
+  }
+
   function onMove(e) {
     if (phase !== 'pick') return;
     const el = e.target;
     if (!(el instanceof Element) || el === box || el === badge || el === document.documentElement) return;
     if (panel.contains(el)) { box.style.display = 'none'; badge.style.display = 'none'; return; }
     current = el;
-    const r = boxTo(el);
-    badge.style.display = 'block';
-    badge.textContent = shortLabel(el) + ' \\u00b7 ' + Math.round(r.width) + '\\u00d7' + Math.round(r.height);
-    badge.style.left = Math.max(4, r.left) + 'px';
-    badge.style.top = (r.top > 26 ? r.top - 24 : Math.min(innerHeight - 24, r.bottom + 4)) + 'px';
+    paintBadge(el, boxTo(el));
+  }
+
+  // Figma-layers-style DOM navigation (after @flowstated): with an element
+  // highlighted, walk the tree by keyboard instead of hunting with the mouse —
+  // Tab/Shift+Tab across siblings, Enter into the first child, Shift+Enter out
+  // to the parent. Our own overlay nodes are skipped.
+  function isOwn(n) { return n === box || n === badge || n === panel; }
+  function firstEl(n) { let c = n && n.firstElementChild; while (c && isOwn(c)) c = c.nextElementSibling; return c || null; }
+  function nextEl(n) { let s = n && n.nextElementSibling; while (s && isOwn(s)) s = s.nextElementSibling; return s || null; }
+  function prevEl(n) { let s = n && n.previousElementSibling; while (s && isOwn(s)) s = s.previousElementSibling; return s || null; }
+  function parentEl(n) { const p = n && n.parentElement; return (!p || p === document.documentElement) ? null : p; }
+
+  function navTo(el) {
+    if (!el || isOwn(el)) return;
+    current = el;
+    // behavior:instant so the box is drawn against the settled rect even on
+    // pages that set scroll-behavior:smooth.
+    try { el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }); } catch (e) {}
+    paintBadge(el, boxTo(el));
   }
 
   // Anchor the panel to an element and open its note editor. If the element is
@@ -1236,16 +1258,37 @@ const IAB_INSPECT_SCRIPT = `(() => {
     if (inPanel(e.target)) return;
     swallow(e);
     if (phase !== 'pick') return;   // in edit mode, clicking the page is a no-op
-    const el = (e.target instanceof Element && e.target !== box && e.target !== badge) ? e.target : current;
+    // Commit the highlighted element (set by hover OR keyboard navigation), so a
+    // click confirms wherever the highlight is, not only what's under the cursor.
+    const el = current || (e.target instanceof Element && e.target !== box && e.target !== badge ? e.target : null);
     if (!el || panel.contains(el)) return;
     enterEdit(el);
   }
 
   function onKey(e) {
-    if (inPanel(e.target)) return;   // typing is handled by the textarea itself
+    if (inPanel(e.target)) return;   // typing is handled by the panel itself
     // Progressive escape: from edit, drop back to picking (keep the queue);
     // from picking, exit inspect entirely (discard the queue).
-    if (e.key === 'Escape') { swallow(e); if (phase === 'edit') toPick(); else cancelAll(); }
+    if (e.key === 'Escape') { swallow(e); if (phase === 'edit') toPick(); else cancelAll(); return; }
+    if (phase !== 'pick') return;
+    // Figma-layers DOM navigation: Tab/Shift+Tab = siblings, Enter/Shift+Enter =
+    // child/parent. Space (or a click) commits the highlighted element.
+    if (e.key === 'Tab') {
+      swallow(e);
+      if (!current) { navTo(document.body); return; }
+      navTo(e.shiftKey ? prevEl(current) : nextEl(current));
+      return;
+    }
+    if (e.key === 'Enter' && !e.isComposing) {
+      swallow(e);
+      if (!current) { navTo(document.body); return; }
+      navTo(e.shiftKey ? parentEl(current) : firstEl(current));
+      return;
+    }
+    if ((e.key === ' ' || e.key === 'Spacebar') && current && !isOwn(current)) {
+      swallow(e);
+      enterEdit(current);
+    }
   }
 
   closeBtn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); cancelAll(); });
