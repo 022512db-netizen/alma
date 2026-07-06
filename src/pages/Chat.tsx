@@ -2358,10 +2358,20 @@ export function Chat({
 
     const isThreadContentVisible = messagesVisible && threadContentReady && threadContentReadyThreadId === threadId;
 
+    // The floating artifact icon bar (fixed right-3, ~36px wide) only renders while the
+    // sidebar is docked-closed; once the sidebar is open it's hidden, so the right-side
+    // clearance reserved for it can be reclaimed.
+    const artifactSidebarVisiblyOpen = isArtifactSidebarOpen && !!workspaceId;
+
     return (
         <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative">
             {isThreadContentVisible && (currentThread.messages.length > 0 || currentThread.isGenerating) && (
-                <div className="relative z-20 flex shrink-0 justify-end pb-2 pt-3 pr-16">
+                <div
+                    className={cn(
+                        'relative z-20 flex shrink-0 justify-end pb-2 pt-3 transition-[padding] duration-300 ease-out',
+                        artifactSidebarVisiblyOpen ? 'pr-3' : 'pr-16'
+                    )}
+                >
                     <AgentCrewPanel threadId={currentThread.id} />
                 </div>
             )}
@@ -2379,11 +2389,14 @@ export function Chat({
                     // (pr-[15px] rows in VirtualizedMessageList). Docked sidebar: the
                     // floating bar is hidden, so only the rows' own 15px remains and
                     // cards sit close to the divider, mirroring the left edge (pl-3).
-                    // padding-right animates with the same 300ms ease-out as the
-                    // sidebar width, so open/close tracks smoothly instead of the
-                    // instant rightward "jump" a static swap used to cause on
-                    // new-chat auto-open.
-                    paddingRight: isArtifactSidebarOpen && workspaceId ? '0px' : '51px',
+                    // Exception: when the conversation timeline ruler is shown it docks
+                    // 12px left of the sidebar (w-8, so it needs ~44px of clearance), so
+                    // keep the 51px in that case to stop right-aligned bubbles sliding
+                    // under the ruler. padding-right animates with the same 300ms
+                    // ease-out as the sidebar width, so open/close tracks smoothly
+                    // instead of the instant rightward "jump" a static swap used to
+                    // cause on new-chat auto-open.
+                    paddingRight: artifactSidebarVisiblyOpen && !showTimeline ? '0px' : '51px',
                     transition: isThreadContentVisible ? 'opacity 120ms cubic-bezier(0.25, 0.1, 0.25, 1), padding-right 300ms ease-out' : 'none',
                 }}
             >
