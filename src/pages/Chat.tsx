@@ -38,7 +38,6 @@ import { ChatComposer, type SlashPickerConfig } from '@/components/ChatComposer'
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
 import { PendingApprovalCards } from '@/components/PendingApprovalCards';
-import { PendingUserQuestionCards } from '@/components/AskUserQuestionCard';
 
 import { Suggestions, Suggestion } from '@/components/ai-elements/suggestion';
 import { Button } from '@/components/ui/button';
@@ -2458,8 +2457,6 @@ export function Chat({
                         <>
                             {/* Standalone approval cards for pending approvals without matching tool parts */}
                             <PendingApprovalCards threadId={threadId} messages={visibleMessages} />
-                            {/* Interactive AskUserQuestion cards (ACP elicitation / requestUserInput) */}
-                            <PendingUserQuestionCards threadId={threadId} messages={visibleMessages} />
                             {/* Typing indicator */}
                             {((localIsLoading || retryingMessageId) &&
                                 visibleMessages.length > 0 &&
