@@ -137,10 +137,20 @@ export async function isGitRepo(workspacePath: string): Promise<boolean> {
     }
 }
 
+// Alma's own workspace artifact directories — always local, never committed.
+// Kept in sync with DEFAULT_GITIGNORE's "# Alma" section so they can be ensured
+// even when a workspace already has a hand-written .gitignore.
+const ALMA_GITIGNORE_ENTRIES = ['.alma-attachments/', '.alma-snapshots/'];
+
 // Common gitignore patterns
-const DEFAULT_GITIGNORE = `# Dependencies
+const DEFAULT_GITIGNORE = `# Alma
+.alma-attachments/
+.alma-snapshots/
+
+# Dependencies
 node_modules/
 .pnpm-store/
+.yarn/
 
 # Build outputs
 dist/
@@ -149,6 +159,9 @@ out/
 .next/
 .nuxt/
 .output/
+.svelte-kit/
+.vite/
+.turbo/
 
 # IDE and editors
 .idea/
@@ -182,20 +195,62 @@ pnpm-debug.log*
 # Test coverage
 coverage/
 
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Rust / Java build
+target/
+
 # Temporary files
 tmp/
 temp/
 *.tmp
 `;
 
+// Append the given entries to a workspace's .gitignore when they are not already
+// present (creating the file if needed). Entries are matched ignoring a trailing
+// slash, so ".alma-attachments" and ".alma-attachments/" are treated as the same.
+export function ensureGitignoreEntries(workspacePath: string, entries: string[]): void {
+    const gitignorePath = path.join(workspacePath, '.gitignore');
+    let content = '';
+    try {
+        content = fs.readFileSync(gitignorePath, 'utf-8');
+    } catch {
+        // .gitignore doesn't exist yet
+    }
+
+    const existing = new Set<string>();
+    for (const line of content.split('\n')) {
+        const normalized = line.trim().replace(/\/+$/, '');
+        if (normalized) existing.add(normalized);
+    }
+
+    const missing = entries.filter((entry) => !existing.has(entry.trim().replace(/\/+$/, '')));
+    if (missing.length === 0) return;
+
+    const separator = content.length === 0 ? '' : content.endsWith('\n') ? '\n' : '\n\n';
+    fs.writeFileSync(gitignorePath, `${content}${separator}# Alma\n${missing.join('\n')}\n`, 'utf-8');
+}
+
 // Initialize a new git repository
 export async function initRepo(workspacePath: string): Promise<void> {
     await runGit(workspacePath, ['init']);
 
-    // Create .gitignore if it doesn't exist
+    // Seed a sensible .gitignore. When one already exists (e.g. the folder was
+    // an existing project), don't clobber it — just make sure Alma's own local
+    // artifact directories are ignored so they never get committed.
     const gitignorePath = path.join(workspacePath, '.gitignore');
     if (!fs.existsSync(gitignorePath)) {
         fs.writeFileSync(gitignorePath, DEFAULT_GITIGNORE, 'utf-8');
+    } else {
+        ensureGitignoreEntries(workspacePath, ALMA_GITIGNORE_ENTRIES);
     }
 }
 

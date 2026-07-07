@@ -24065,19 +24065,9 @@ Rules:
             // Ensure directory exists
             await fs.mkdir(logsDir, { recursive: true });
 
-            // Add .alma-attachments to .gitignore if not already present
-            const gitignorePath = path.join(workspace.path, '.gitignore');
+            // Make sure .alma-attachments is ignored so CI logs never get committed
             try {
-                let gitignoreContent = '';
-                try {
-                    gitignoreContent = await fs.readFile(gitignorePath, 'utf-8');
-                } catch {
-                    // .gitignore doesn't exist yet
-                }
-                if (!gitignoreContent.includes(attachmentsDir)) {
-                    const newLine = gitignoreContent.endsWith('\n') || gitignoreContent === '' ? '' : '\n';
-                    await fs.writeFile(gitignorePath, `${gitignoreContent}${newLine}${attachmentsDir}/\n`, 'utf-8');
-                }
+                gitService.ensureGitignoreEntries(workspace.path, [`${attachmentsDir}/`]);
             } catch (err) {
                 console.warn('Failed to update .gitignore:', err);
             }
