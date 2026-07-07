@@ -20,6 +20,7 @@ import {
     Square,
     X,
 } from 'lucide-react';
+import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, useSettings, useThreads } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -277,7 +278,7 @@ const ThreadItem = React.memo(function ThreadItem({
                         </div>
                     </Button>
                     {thread.isGenerating ? (
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-muted-foreground/60 animate-pulse" />
+                        <WorkingIndicator className="absolute right-3 top-1/2 -translate-y-1/2" />
                     ) : (
                         isUnread && (
                             <span

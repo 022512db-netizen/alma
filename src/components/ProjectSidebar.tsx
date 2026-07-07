@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { CheckSquare, ChevronRight, CircleX, FolderPlus, MoreHorizontal, Pencil, Plus, Star, Trash2, ArrowUpCircle, X } from 'lucide-react';
+import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, usePendingToolApprovalsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -1783,10 +1784,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                         </Button>
                                                                         {!collapsed &&
                                                                             (thread.isGenerating ? (
-                                                                                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center justify-center">
-                                                                                    <span className="w-1.5 h-1.5 rounded-full bg-primary/50 animate-pulse" />
-                                                                                    <span className="absolute w-2.5 h-2.5 rounded-full bg-primary/15 animate-ping" />
-                                                                                </span>
+                                                                                <WorkingIndicator className="absolute right-2.5 top-1/2 -translate-y-1/2" />
                                                                             ) : (
                                                                                 <>
                                                                                     {isUnread && (
