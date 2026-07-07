@@ -1,10 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import { cn } from '@/lib/utils';
 
-// Canonical CLI "dots" spinner frames — the dot-matrix wheel used by terminal
-// tooling. Reads as a crafted developer-tool affordance rather than a generic
-// loading ring or an AI-slop breathing orb.
-const FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+// The canonical ora/npm "dots" spinner. Every frame lights 7 of 8 braille dots
+// and only the *missing* dot rotates around the cell — so the ink fills the full
+// cell height every frame and its vertical center never moves. That keeps the
+// spinner from bobbing vertically and makes any two instances line up perfectly,
+// unlike the sparse ⠋⠙⠹… variant whose few lit dots drift up and down per frame.
+const FRAMES = ['⣾', '⣽', '⣻', '⢿', '⡿', '⣟', '⣯', '⣷'];
 const FRAME_MS = 80;
 
 // One shared ticker drives every visible indicator so they stay in phase and we

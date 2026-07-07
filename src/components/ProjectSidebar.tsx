@@ -954,6 +954,19 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         return set;
     }, [projectGroups, unreadIds]);
 
+    // Workspace groups that contain at least one actively-generating thread, so a
+    // collapsed group header can surface the "working" spinner without expanding.
+    const groupsWithWorking = useMemo(() => {
+        const set = new Set<string>();
+        projectGroups.forEach(group => {
+            const workspaceId = group.workspace?.id ?? '__uncategorized__';
+            if (group.threads.some(thread => thread.isGenerating)) {
+                set.add(workspaceId);
+            }
+        });
+        return set;
+    }, [projectGroups]);
+
     const currentProjectOrderIds = useMemo(() => {
         return projectGroups.map(group => group.workspace?.id ?? '__uncategorized__');
     }, [projectGroups]);
@@ -1291,6 +1304,9 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         // Surface an unread reminder on the header only while collapsed; once
         // expanded, the per-thread dots take over.
         const showGroupUnreadDot = isGroupCollapsed && groupsWithUnread.has(workspaceId);
+        // Likewise surface the working spinner while collapsed so an in-progress
+        // thread is visible without expanding the group.
+        const showGroupWorking = isGroupCollapsed && groupsWithWorking.has(workspaceId);
 
         return (
             <div
@@ -1328,18 +1344,27 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                         {groupThreadCount}
                     </span>
                 </div>
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-[22px] w-[22px] rounded-md opacity-0 group-hover:opacity-100 transition-all duration-200 flex-shrink-0 hover:bg-foreground/[0.06]"
-                    onClick={e => {
-                        e.stopPropagation();
-                        handleNewThreadInWorkspace(workspace?.id ?? null);
-                    }}
-                    title={t('chat.newChat')}
-                >
-                    <Plus size={12} />
-                </Button>
+                {/* Fixed-width trailing slot shared by the working spinner (at rest) and
+                    the new-thread "+" button (on hover). Because this slot sits at the same
+                    far-right position on every header, multiple working spinners line up in
+                    a clean vertical column regardless of each row's count-badge width. */}
+                <div className="relative flex items-center justify-center h-[22px] w-[22px] flex-shrink-0">
+                    {showGroupWorking && (
+                        <WorkingIndicator className="absolute inset-0 m-auto group-hover:opacity-0 transition-opacity duration-200" />
+                    )}
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-[18px] w-[18px] rounded-md opacity-0 group-hover:opacity-100 transition-all duration-200 text-muted-foreground/70 hover:text-foreground hover:bg-transparent dark:hover:bg-transparent"
+                        onClick={e => {
+                            e.stopPropagation();
+                            handleNewThreadInWorkspace(workspace?.id ?? null);
+                        }}
+                        title={t('chat.newChat')}
+                    >
+                        <Plus size={12} />
+                    </Button>
+                </div>
             </div>
         );
     };
