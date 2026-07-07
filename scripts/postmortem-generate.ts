@@ -5,8 +5,10 @@
  *
  * This script analyzes fix commits in a release and generates new postmortem reports.
  *
+ * Uses the DeepSeek API (OpenAI-compatible Chat Completions endpoint).
+ *
  * Usage:
- *   OPENAI_API_KEY=xxx npx tsx scripts/postmortem-generate.ts [base_ref] [head_ref]
+ *   DEEPSEEK_API_KEY=xxx npx tsx scripts/postmortem-generate.ts [base_ref] [head_ref]
  *
  * Example:
  *   npx tsx scripts/postmortem-generate.ts v0.0.200 v0.0.205
@@ -18,6 +20,17 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 const POSTMORTEM_DIR = path.join(process.cwd(), 'postmortem');
+
+// DeepSeek is OpenAI-compatible via its Chat Completions endpoint.
+const DEEPSEEK_BASE_URL = process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com';
+const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-v4-pro';
+
+function createClient(): OpenAI {
+    return new OpenAI({
+        apiKey: process.env.DEEPSEEK_API_KEY,
+        baseURL: DEEPSEEK_BASE_URL,
+    });
+}
 
 interface CommitInfo {
     hash: string;
@@ -132,16 +145,18 @@ interface PostmortemCategoryRaw {
 }
 
 async function categorizeCommits(commits: CommitInfo[]): Promise<(PostmortemCategory & { titleEnglish: string })[]> {
-    const client = new OpenAI();
+    const client = createClient();
 
     const commitsInfo = commits
         .slice(0, 50)
         .map(c => `[${c.shortHash}] ${c.message}\nDate: ${c.date}\nFiles: ${c.files.join(', ')}`)
         .join('\n\n---\n\n');
 
-    const response = await client.responses.create({
-        model: 'gpt-5.4',
-        input: [
+    const response = await client.chat.completions.create({
+        model: DEEPSEEK_MODEL,
+        max_tokens: 8192,
+        response_format: { type: 'json_object' },
+        messages: [
             {
                 role: 'user',
                 content: `You are an expert at analyzing software fix commits and categorizing them into incident groups.
@@ -187,7 +202,7 @@ Only create categories with 2+ related commits. Single isolated fixes should be 
         ],
     });
 
-    const text = response.output_text || '';
+    const text = response.choices[0]?.message?.content || '';
 
     try {
         const jsonMatch = text.match(/\{[\s\S]*\}/);
@@ -210,7 +225,7 @@ Only create categories with 2+ related commits. Single isolated fixes should be 
 }
 
 async function generatePostmortem(category: PostmortemCategory & { titleEnglish: string }, id: number, samplePostmortem: string): Promise<string> {
-    const client = new OpenAI();
+    const client = createClient();
 
     // Prepare detailed commit information with full diffs
     const commitsDetail = category.commits
@@ -236,9 +251,10 @@ ${c.fullDiff}
     // Create commit reference table
     const commitRefTable = category.commits.map(c => `| \`${c.shortHash}\` | ${c.message} |`).join('\n');
 
-    const response = await client.responses.create({
-        model: 'gpt-5.4',
-        input: [
+    const response = await client.chat.completions.create({
+        model: DEEPSEEK_MODEL,
+        max_tokens: 16384,
+        messages: [
             {
                 role: 'user',
                 content: `You are an expert at writing professional, detailed postmortem reports for software incidents.
@@ -366,7 +382,7 @@ Output ONLY the postmortem document, no additional commentary.`,
         ],
     });
 
-    return response.output_text || '';
+    return response.choices[0]?.message?.content || '';
 }
 
 function updateReadme(newReports: Array<{ id: number; title: string; severity: string; count: number }>): void {
@@ -415,7 +431,7 @@ async function main() {
 
     // Dry run mode
     if (dryRun) {
-        console.log('\n🔍 DRY RUN MODE - Skipping OpenAI API call');
+        console.log('\n🔍 DRY RUN MODE - Skipping DeepSeek API call');
         console.log('\n📋 Fix commits to analyze:');
         commits.slice(0, 10).forEach(c => console.log(`   [${c.hash}] ${c.message}`));
         if (commits.length > 10) {
@@ -427,14 +443,14 @@ async function main() {
     }
 
     // Check for API key
-    if (!process.env.OPENAI_API_KEY) {
-        console.error('\n❌ OPENAI_API_KEY environment variable is not set');
+    if (!process.env.DEEPSEEK_API_KEY) {
+        console.error('\n❌ DEEPSEEK_API_KEY environment variable is not set');
         console.error('   Use --dry-run to test without API call');
         process.exit(1);
     }
 
     // Categorize commits
-    console.log('🤖 Categorizing commits with OpenAI...');
+    console.log('🤖 Categorizing commits with DeepSeek...');
     const categories = await categorizeCommits(commits);
     console.log(`📊 Found ${categories.length} incident categories`);
 

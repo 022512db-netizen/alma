@@ -72,7 +72,7 @@ jobs:
       - name: Generate postmortem reports
         id: generate
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
           npx tsx scripts/postmortem-generate.ts "${{ steps.refs.outputs.base_ref }}" "${{ steps.refs.outputs.head_ref }}"
 

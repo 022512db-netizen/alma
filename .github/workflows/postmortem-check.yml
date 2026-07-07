@@ -50,7 +50,7 @@ jobs:
       - name: Run postmortem check
         id: check
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
           # Run the check script and capture exit code
           set +e

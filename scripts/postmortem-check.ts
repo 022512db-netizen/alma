@@ -6,8 +6,10 @@
  * This script analyzes commits in a release to check if any might trigger
  * issues documented in existing postmortem reports.
  *
+ * Uses the DeepSeek API (OpenAI-compatible Chat Completions endpoint).
+ *
  * Usage:
- *   OPENAI_API_KEY=xxx npx tsx scripts/postmortem-check.ts [base_ref] [head_ref]
+ *   DEEPSEEK_API_KEY=xxx npx tsx scripts/postmortem-check.ts [base_ref] [head_ref]
  *
  * Example:
  *   npx tsx scripts/postmortem-check.ts v0.0.200 HEAD
@@ -19,6 +21,17 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 const POSTMORTEM_DIR = path.join(process.cwd(), 'postmortem');
+
+// DeepSeek is OpenAI-compatible via its Chat Completions endpoint.
+const DEEPSEEK_BASE_URL = process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com';
+const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-v4-pro';
+
+function createClient(): OpenAI {
+    return new OpenAI({
+        apiKey: process.env.DEEPSEEK_API_KEY,
+        baseURL: DEEPSEEK_BASE_URL,
+    });
+}
 
 interface PostmortemSummary {
     id: string;
@@ -112,7 +125,7 @@ async function analyzeWithLLM(
         recommendation: string;
     }>;
 }> {
-    const client = new OpenAI();
+    const client = createClient();
 
     const postmortemSummary = postmortems
         .map(
@@ -134,9 +147,11 @@ Files: ${pm.filesInvolved.join(', ')}
         })
         .join('\n---\n');
 
-    const response = await client.responses.create({
-        model: 'gpt-5.4',
-        input: [
+    const response = await client.chat.completions.create({
+        model: DEEPSEEK_MODEL,
+        max_tokens: 8192,
+        response_format: { type: 'json_object' },
+        messages: [
             {
                 role: 'user',
                 content: `You are a code review expert. Analyze the following commits and check if any of them might trigger issues documented in the postmortem reports.
@@ -171,7 +186,7 @@ If no issues found, return {"hasIssues": false, "issues": []}`,
         ],
     });
 
-    const text = response.output_text || '';
+    const text = response.choices[0]?.message?.content || '';
 
     try {
         // Extract JSON from response
@@ -220,7 +235,7 @@ async function main() {
 
     // Dry run mode - skip API call
     if (dryRun) {
-        console.log('\n🔍 DRY RUN MODE - Skipping OpenAI API call');
+        console.log('\n🔍 DRY RUN MODE - Skipping DeepSeek API call');
         console.log('\n📋 Would analyze these commits:');
         commits.slice(0, 10).forEach(c => console.log(`   ${c}`));
         if (commits.length > 10) {
@@ -236,14 +251,14 @@ async function main() {
     }
 
     // Check for API key
-    if (!process.env.OPENAI_API_KEY) {
-        console.error('\n❌ OPENAI_API_KEY environment variable is not set');
+    if (!process.env.DEEPSEEK_API_KEY) {
+        console.error('\n❌ DEEPSEEK_API_KEY environment variable is not set');
         console.error('   Use --dry-run to test without API call');
         process.exit(1);
     }
 
     // Analyze with LLM
-    console.log('🤖 Analyzing with OpenAI...');
+    console.log('🤖 Analyzing with DeepSeek...');
     const result = await analyzeWithLLM(commits, commitDiffs, postmortems);
 
     if (result.hasIssues) {
