@@ -223,6 +223,11 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                 description: snapshot.description,
                 background: true,
                 startedAt: snapshot.startedAt,
+                status: 'running',
+                completed: false,
+                notice:
+                    `Started in the background — it is RUNNING and has NOT finished. ` +
+                    `Do not report it as complete; use BashOutput with bash_id="${snapshot.id}" to read output and confirm it has exited.`,
             };
         }
 
@@ -290,7 +295,11 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                 flushBuffer();
             }
 
-            // If the command was auto-promoted to background, return background result
+            // If the command was auto-promoted to background, return background result.
+            // CRITICAL: the command is STILL RUNNING — say so explicitly, otherwise the
+            // model reads `background: true` and prematurely tells the user it finished
+            // (the process then exits later and fires a redundant "background task finished"
+            // system-note). The status/notice below make the not-done state unmissable.
             if ('promoted' in result && result.promoted) {
                 return {
                     bash_id: result.snapshot.id,
@@ -298,6 +307,13 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                     description: result.snapshot.description,
                     background: true,
                     startedAt: result.snapshot.startedAt,
+                    status: 'running',
+                    completed: false,
+                    notice:
+                        `This command exceeded ${Math.round(AUTO_PROMOTE_MS / 1000)}s and was automatically moved to the background. ` +
+                        `It is STILL RUNNING and has NOT finished — do NOT tell the user it completed. ` +
+                        `Poll BashOutput with bash_id="${result.snapshot.id}" to read its output and confirm it has exited; ` +
+                        `only report completion once BashOutput shows the process has actually exited.`,
                 };
             }
 
