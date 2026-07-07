@@ -70,7 +70,7 @@ import {
 } from './memory-service';
 import { memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
-import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
+import type { MemoryMetadata, MemoryDurability, MCPServerConfigData, ToolGroupSummaryText } from './database-schema';
 import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName } from './tools/pluginTools';
@@ -130,6 +130,7 @@ import {
     type ModelCapabilities,
 } from './model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
+import { generateToolGroupSummary, type ToolGroupCall } from './tool-group-summary';
 import { parseModelString, extractModelId } from './model-utils';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
@@ -1965,6 +1966,8 @@ export class APIServer {
     private port: number;
     private wss: WebSocketServer | null = null;
     private threadSyncClients = new Set<WebSocket>();
+    // In-flight tool-group-summary generations, keyed by segmentKey (dedupe storms).
+    private toolGroupSummaryInFlight = new Set<string>();
     private settingsSyncClients = new Set<WebSocket>();
     private providerSyncClients = new Set<WebSocket>();
     private memorySyncClients = new Set<WebSocket>();
@@ -2809,6 +2812,7 @@ export class APIServer {
         this.app.get('/api/threads', this.getThreads.bind(this));
         this.app.get('/api/threads/:id', this.getThread.bind(this));
         this.app.post('/api/threads', this.createThread.bind(this));
+        this.app.post('/api/tool-group-summary', this.handleToolGroupSummary.bind(this));
         this.app.put('/api/threads/:id', this.updateThread.bind(this));
         this.app.delete('/api/threads/:id', this.deleteThread.bind(this));
         this.app.post('/api/threads/archive', (_req: Request, res: Response) => {
@@ -13317,6 +13321,81 @@ English only. Match the storage format. No quotes around output.`,
         }
 
         return { context: '', usedMemories: [] };
+    }
+
+    // POST /api/tool-group-summary — get-or-generate a localized title for a group
+    // of tool calls. Returns the cached row instantly when present; otherwise
+    // generates via the tool model, persists, and broadcasts. The `segmentKey`
+    // is computed by the renderer (hash of ordered tool-call ids) and stored verbatim.
+    private async handleToolGroupSummary(req: express.Request, res: express.Response) {
+        try {
+            const { messageId, toolCallIds, segmentKey } = req.body ?? {};
+            if (typeof messageId !== 'string' || typeof segmentKey !== 'string' || !Array.isArray(toolCallIds)) {
+                return res.status(400).json({ error: 'messageId, toolCallIds[], and segmentKey are required' });
+            }
+            const result = await this.ensureToolGroupSummary(messageId, toolCallIds, segmentKey);
+            res.json(result ?? { segmentKey, summaries: null });
+        } catch (error) {
+            console.error('Error generating tool group summary:', error);
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+
+    // Pull the group's tool calls (name + input, in the requested order) out of the
+    // stored assistant message, plus the nearest body text for intent hinting.
+    private extractToolGroupContext(messageId: string, toolCallIds: string[]): { threadId: string; tools: ToolGroupCall[]; adjacentText?: string } | null {
+        const row = databaseService.getMessageById(messageId);
+        if (!row) return null;
+        const parts = Array.isArray(row.message?.parts) ? row.message.parts : [];
+        const byId = new Map<string, ToolGroupCall>();
+        for (const part of parts as Array<Record<string, unknown>>) {
+            const type = typeof part?.type === 'string' ? part.type : '';
+            let name: string | undefined;
+            if (type === 'dynamic-tool') name = typeof part.toolName === 'string' ? part.toolName : undefined;
+            else if (type.startsWith('tool-')) name = type.slice('tool-'.length);
+            const toolCallId = typeof part.toolCallId === 'string' ? part.toolCallId : undefined;
+            if (name && toolCallId) byId.set(toolCallId, { name, input: part.input });
+        }
+        const tools = toolCallIds.map(id => byId.get(id)).filter((t): t is ToolGroupCall => !!t);
+        if (tools.length < 2) return null;
+        const adjacentText = this.extractTextFromUIMessage(row.message).trim().slice(0, 400) || undefined;
+        return { threadId: row.threadId, tools, adjacentText };
+    }
+
+    private async ensureToolGroupSummary(
+        messageId: string,
+        toolCallIds: string[],
+        segmentKey: string
+    ): Promise<{ segmentKey: string; summaries: ToolGroupSummaryText } | null> {
+        const existing = databaseService.getToolGroupSummary(segmentKey);
+        if (existing) return { segmentKey, summaries: existing.summaries };
+        if (this.toolGroupSummaryInFlight.has(segmentKey)) return null;
+
+        const ctx = this.extractToolGroupContext(messageId, toolCallIds);
+        if (!ctx) return null;
+
+        this.toolGroupSummaryInFlight.add(segmentKey);
+        try {
+            const generated = await generateToolGroupSummary(ctx.tools, ctx.adjacentText);
+            if (!generated) return null;
+            databaseService.upsertToolGroupSummary({
+                segmentKey,
+                threadId: ctx.threadId,
+                messageId,
+                toolSignature: ctx.tools.map(t => t.name).join(','),
+                summaries: generated.summaries,
+                model: generated.model,
+            });
+            this.broadcastThreadSync('tool_group_summary', {
+                segmentKey,
+                messageId,
+                threadId: ctx.threadId,
+                summaries: generated.summaries,
+            });
+            return { segmentKey, summaries: generated.summaries };
+        } finally {
+            this.toolGroupSummaryInFlight.delete(segmentKey);
+        }
     }
 
     // Generate a concise title for a thread based on conversation content

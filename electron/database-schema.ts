@@ -821,6 +821,30 @@ export const threadDiffStatsCache = sqliteTable('thread_diff_stats_cache', {
 export type ThreadDiffStatsCache = InferSelectModel<typeof threadDiffStatsCache>;
 export type NewThreadDiffStatsCache = InferInsertModel<typeof threadDiffStatsCache>;
 
+// Localized model-generated title for a group of consecutive tool calls.
+export interface ToolGroupSummaryText {
+    en: string;
+    zh: string;
+    ja: string;
+}
+
+// Persisted, model-generated summaries for tool-call groups. Keyed by a stable
+// hash of the group's ordered tool-call ids so a summary is generated once and
+// reused across reloads. See src/lib/toolGroupSummary.
+export const toolGroupSummaries = sqliteTable('tool_group_summaries', {
+    segmentKey: text('segment_key').primaryKey(), // hash of ordered tool-call ids (client-computed)
+    threadId: text('thread_id').notNull(),
+    messageId: text('message_id').notNull(),
+    toolSignature: text('tool_signature'), // debug aid, e.g. "Read,LS,Bash"
+    summaries: text('summaries', { mode: 'json' }).$type<ToolGroupSummaryText>().notNull(),
+    model: text('model'), // providerId:modelId used to generate
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type ToolGroupSummaryRow = InferSelectModel<typeof toolGroupSummaries>;
+export type NewToolGroupSummaryRow = InferInsertModel<typeof toolGroupSummaries>;
+
 // MCP Server configuration schema - supports both stdio and remote transports
 export interface MCPStdioConfigData {
     command: string;

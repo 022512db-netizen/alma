@@ -97,6 +97,10 @@ import {
     threadDiffStatsCache,
     type ThreadDiffStatsCache,
     type NewThreadDiffStatsCache,
+    toolGroupSummaries,
+    type ToolGroupSummaryRow,
+    type NewToolGroupSummaryRow,
+    type ToolGroupSummaryText,
     channelMappings,
     type ChannelMapping,
     type NewChannelMapping,
@@ -432,6 +436,19 @@ export class DatabaseService {
                 additions INTEGER NOT NULL DEFAULT 0,
                 deletions INTEGER NOT NULL DEFAULT 0,
                 files_changed INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
+        const createToolGroupSummariesTable = `
+            CREATE TABLE IF NOT EXISTS tool_group_summaries (
+                segment_key TEXT PRIMARY KEY,
+                thread_id TEXT NOT NULL,
+                message_id TEXT NOT NULL,
+                tool_signature TEXT,
+                summaries TEXT NOT NULL,
+                model TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )
@@ -931,6 +948,7 @@ export class DatabaseService {
         this.sqlite.exec(createModelCapabilitiesCacheTable);
         this.sqlite.exec(createProviderModelsCacheTable);
         this.sqlite.exec(createThreadDiffStatsCacheTable);
+        this.sqlite.exec(createToolGroupSummariesTable);
         this.sqlite.exec(createPromptAppsTable);
         this.sqlite.exec(createPromptAppExecutionsTable);
         this.sqlite.exec(createGalleryImagesTable);
@@ -4427,6 +4445,56 @@ export class DatabaseService {
         }
         const result = this.db.delete(threadDiffStatsCache).where(eq(threadDiffStatsCache.id, threadId)).run();
         return result.changes > 0;
+    }
+
+    // --- Tool-call group summaries (model-generated, localized) ---
+
+    getToolGroupSummary(segmentKey: string): ToolGroupSummaryRow | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(toolGroupSummaries).where(eq(toolGroupSummaries.segmentKey, segmentKey)).get();
+    }
+
+    upsertToolGroupSummary(entry: {
+        segmentKey: string;
+        threadId: string;
+        messageId: string;
+        toolSignature?: string;
+        summaries: ToolGroupSummaryText;
+        model?: string | null;
+    }): ToolGroupSummaryRow {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        const now = new Date().toISOString();
+        const existing = this.getToolGroupSummary(entry.segmentKey);
+        if (existing) {
+            return this.db
+                .update(toolGroupSummaries)
+                .set({
+                    threadId: entry.threadId,
+                    messageId: entry.messageId,
+                    toolSignature: entry.toolSignature ?? null,
+                    summaries: entry.summaries,
+                    model: entry.model ?? null,
+                    updatedAt: now,
+                })
+                .where(eq(toolGroupSummaries.segmentKey, entry.segmentKey))
+                .returning()
+                .get();
+        }
+        const newEntry: NewToolGroupSummaryRow = {
+            segmentKey: entry.segmentKey,
+            threadId: entry.threadId,
+            messageId: entry.messageId,
+            toolSignature: entry.toolSignature ?? null,
+            summaries: entry.summaries,
+            model: entry.model ?? null,
+            createdAt: now,
+            updatedAt: now,
+        };
+        return this.db.insert(toolGroupSummaries).values(newEntry).returning().get();
     }
 
     searchThreads(keyword: string, options?: { limit?: number; contextSize?: number; maxMessagesPerThread?: number }): ThreadSearchResult[] {

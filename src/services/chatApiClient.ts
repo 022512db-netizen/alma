@@ -10,6 +10,7 @@ import {
     UIMessage,
 } from '@/types';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
+import type { ToolGroupSummaryText } from '@/lib/toolGroupSummary';
 
 // --- Agent operation tracing (first-class execution snapshots) ---
 export interface AgentOpTrace {
@@ -262,6 +263,20 @@ class ChatAPIClient {
 
     async getSubagentMessages(threadId: string): Promise<ChatMessage[]> {
         return this.request<ChatMessage[]>(`/api/threads/${threadId}/subagent-messages`);
+    }
+
+    // Get-or-generate a localized title for a group of tool calls. Returns the
+    // cached summaries immediately when present, otherwise triggers generation
+    // (result arrives via the 'tool_group_summary' thread-sync broadcast).
+    async ensureToolGroupSummary(
+        messageId: string,
+        toolCallIds: string[],
+        segmentKey: string
+    ): Promise<{ segmentKey: string; summaries: ToolGroupSummaryText | null }> {
+        return this.request(`/api/tool-group-summary`, {
+            method: 'POST',
+            body: JSON.stringify({ messageId, toolCallIds, segmentKey }),
+        });
     }
 
     async getThreadAgentCrew(threadId: string): Promise<AgentCrewTimeline> {

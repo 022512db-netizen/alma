@@ -133,7 +133,8 @@ export interface BroadcastMessage {
         | 'ptc_inner_call'
         | 'workspace_created'
         | 'workspace_updated'
-        | 'workspace_deleted';
+        | 'workspace_deleted'
+        | 'tool_group_summary';
 
     data:
         | ChatThread
