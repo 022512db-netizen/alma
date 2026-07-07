@@ -419,6 +419,7 @@
             "copyPath": "パスをコピー",
             "pathCopied": "パスをコピーしました",
             "copyLink": "リンクをコピー",
+            "linkCopied": "リンクをコピーしました",
             "websiteSubtitle": "ウェブサイト",
             "documentFileType": "ドキュメント · {{extension}}",
             "spreadsheetFileType": "スプレッドシート · {{extension}}",

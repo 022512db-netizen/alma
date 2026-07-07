@@ -449,6 +449,7 @@
             "copyPath": "复制路径",
             "pathCopied": "路径已复制",
             "copyLink": "复制链接",
+            "linkCopied": "链接已复制",
             "websiteSubtitle": "网页",
             "documentFileType": "文档 · {{extension}}",
             "spreadsheetFileType": "电子表格 · {{extension}}",

@@ -11,7 +11,10 @@ interface EndResourceCardsProps {
 export const EndResourceCards = memo(function EndResourceCards({ resources, workspacePath = null }: EndResourceCardsProps) {
     if (!resources?.length) return null;
     return (
-        <div className="mt-4 flex flex-col gap-2">
+        // Compact auto-fit grid: as many ~16rem columns as the message width allows,
+        // collapsing to a single full-width column when narrow (container-driven, so it
+        // adapts even when the sidebar/artifact panel squeezes the chat column).
+        <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] gap-2">
             {resources.map((resource, idx) => {
                 const key = resource.path ?? resource.target ?? `resource-${idx}`;
                 return <EndResourceCard key={`${key}-${idx}`} resource={resource} workspacePath={workspacePath} />;

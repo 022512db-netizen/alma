@@ -449,6 +449,7 @@
             "copyPath": "Copy path",
             "pathCopied": "Path copied",
             "copyLink": "Copy link",
+            "linkCopied": "Link copied",
             "websiteSubtitle": "Website",
             "documentFileType": "Document · {{extension}}",
             "spreadsheetFileType": "Spreadsheet · {{extension}}",
