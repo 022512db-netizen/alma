@@ -43,7 +43,8 @@ const CollapsibleSection = memo(function CollapsibleSection({
 
     return (
         <div className="space-y-1 min-w-0">
-            <div className="flex items-center gap-1.5">
+            {/* pl-3 (ml-1 + px-2) aligns the master checkbox with the per-row checkboxes below */}
+            <div className="flex items-center gap-2 pl-3">
                 {onToggleAll &&
                     (isLoading ? (
                         <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
@@ -62,8 +63,6 @@ const CollapsibleSection = memo(function CollapsibleSection({
                     <span>{title}</span>
                     <span className="text-muted-foreground">({count})</span>
                 </button>
-
-                <div className="flex-1" />
             </div>
 
             {isOpen && <div className="ml-1 min-w-0">{children}</div>}
