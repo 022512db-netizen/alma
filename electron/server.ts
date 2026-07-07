@@ -8562,6 +8562,20 @@ export class APIServer {
                     acpModel = acpProvider.languageModel();
                 } else {
                     acpModel = acpProvider.languageModel(normalizedModelId);
+                    // Explicitly push the selected model to the agent. The ACP provider only applies a
+                    // model to the live session (via unstable_setSessionModel) inside startSession(),
+                    // which already ran during initSession() above — at that point the language model
+                    // carried no modelId (provider.initSession() lazily creates it with modelId=undefined),
+                    // so setModel was skipped. startSession() also early-returns for a persisted/reused
+                    // session, so a mid-thread model switch would never reach the agent either. Without
+                    // this call the agent silently keeps its own default, so picking e.g. "Opus" still ran
+                    // the agent default (Fable). Guarded: some agents don't implement session/set_model.
+                    try {
+                        await acpProvider.setModel(normalizedModelId);
+                        console.log(`[ACP] Applied session model: ${normalizedModelId}`);
+                    } catch (setModelError) {
+                        console.warn(`[ACP] Could not set session model "${normalizedModelId}":`, setModelError);
+                    }
                 }
 
                 model = acpModel;
