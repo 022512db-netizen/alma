@@ -2,8 +2,8 @@ import { memo, useCallback, useState } from 'react';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { GitFileChange } from '@/types/git';
 import { GitFileItem } from './GitFileItem';
-import { Button } from '@/components/ui/button';
-import { ChevronDown, ChevronRight, Plus, Minus, Loader2, AlertTriangle } from 'lucide-react';
+import { Checkbox } from '@/components/ui/checkbox';
+import { ChevronDown, ChevronRight, Loader2, AlertTriangle } from 'lucide-react';
 
 interface GitChangesSectionProps {
     workspaceId: string;
@@ -20,8 +20,11 @@ interface CollapsibleSectionProps {
     children: React.ReactNode;
     defaultOpen?: boolean;
     variant?: 'staged' | 'unstaged' | 'conflicted';
-    onStageAll?: () => void;
-    onUnstageAll?: () => void;
+    // When provided, a master "select all" checkbox is shown in the header.
+    // allSelected reflects whether every file in the section is already selected
+    // (staged); toggling it stages/unstages the whole section at once.
+    allSelected?: boolean;
+    onToggleAll?: (checked: boolean) => void;
     isLoading?: boolean;
 }
 
@@ -30,9 +33,8 @@ const CollapsibleSection = memo(function CollapsibleSection({
     count,
     children,
     defaultOpen = true,
-    variant,
-    onStageAll,
-    onUnstageAll,
+    allSelected,
+    onToggleAll,
     isLoading,
 }: CollapsibleSectionProps) {
     const [isOpen, setIsOpen] = useState(defaultOpen);
@@ -41,7 +43,20 @@ const CollapsibleSection = memo(function CollapsibleSection({
 
     return (
         <div className="space-y-1 min-w-0">
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
+                {onToggleAll &&
+                    (isLoading ? (
+                        <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+                    ) : (
+                        <Checkbox
+                            checked={allSelected}
+                            onCheckedChange={checked => onToggleAll(checked === true)}
+                            className="size-3.5 shrink-0"
+                            title={allSelected ? 'Unselect all' : 'Select all'}
+                            aria-label={allSelected ? `Unselect all ${count} files` : `Select all ${count} files`}
+                        />
+                    ))}
+
                 <button className="flex items-center gap-1 text-xs font-medium hover:text-foreground text-muted-foreground" onClick={() => setIsOpen(!isOpen)}>
                     {isOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
                     <span>{title}</span>
@@ -49,18 +64,6 @@ const CollapsibleSection = memo(function CollapsibleSection({
                 </button>
 
                 <div className="flex-1" />
-
-                {variant === 'unstaged' && onStageAll && (
-                    <Button variant="ghost" size="sm" className="h-5 px-1.5 text-xs" onClick={onStageAll} disabled={isLoading} title="Stage all">
-                        {isLoading ? <Loader2 className="size-3 animate-spin" /> : <Plus className="size-3" />}
-                    </Button>
-                )}
-
-                {variant === 'staged' && onUnstageAll && (
-                    <Button variant="ghost" size="sm" className="h-5 px-1.5 text-xs" onClick={onUnstageAll} disabled={isLoading} title="Unstage all">
-                        {isLoading ? <Loader2 className="size-3 animate-spin" /> : <Minus className="size-3" />}
-                    </Button>
-                )}
             </div>
 
             {isOpen && <div className="ml-1 min-w-0">{children}</div>}
@@ -177,7 +180,10 @@ export const GitChangesSection = memo(function GitChangesSection({
                 title="Staged Changes"
                 count={staged.length}
                 variant="staged"
-                onUnstageAll={handleUnstageAll}
+                allSelected={true}
+                onToggleAll={checked => {
+                    if (!checked) handleUnstageAll();
+                }}
                 isLoading={isUnstaging}
                 defaultOpen={true}
             >
@@ -187,7 +193,17 @@ export const GitChangesSection = memo(function GitChangesSection({
             </CollapsibleSection>
 
             {/* Unstaged changes */}
-            <CollapsibleSection title="Changes" count={unstaged.length} variant="unstaged" onStageAll={handleStageAll} isLoading={isStaging} defaultOpen={true}>
+            <CollapsibleSection
+                title="Changes"
+                count={unstaged.length}
+                variant="unstaged"
+                allSelected={false}
+                onToggleAll={checked => {
+                    if (checked) handleStageAll();
+                }}
+                isLoading={isStaging}
+                defaultOpen={true}
+            >
                 {unstaged.map(file => (
                     <GitFileItem
                         key={file.path}
