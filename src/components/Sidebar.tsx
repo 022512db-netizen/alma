@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import { CircleX, GitBranch, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, CheckSquare, X, Settings as SettingsIcon } from 'lucide-react';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
-import { useI18n, usePendingToolApprovalsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
+import { useI18n, usePendingToolApprovalsByThread, usePendingUserQuestionsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useUnreadThreads } from '@/contexts/useUnreadThreads';
@@ -105,6 +105,7 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
     const [canScrollUp, setCanScrollUp] = useState(false);
     const [canScrollDown, setCanScrollDown] = useState(false);
     const pendingToolApprovalsByThread = usePendingToolApprovalsByThread();
+    const pendingUserQuestionsByThread = usePendingUserQuestionsByThread();
 
     // Listen for auto-update status
     useEffect(() => {
@@ -727,6 +728,7 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                                 const isActive = isDeleting && snapshot ? snapshot.wasActive : location.pathname === `/chat/${thread.id}`;
                                 const isHighlighted = highlightedThread === thread.id;
                                 const pendingApprovalCount = pendingToolApprovalsByThread.get(thread.id)?.length ?? 0;
+                                const pendingQuestionCount = pendingUserQuestionsByThread.get(thread.id)?.length ?? 0;
                                 const isUnread = !thread.isGenerating && unreadIds.has(thread.id);
 
                                 return (
@@ -782,6 +784,11 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                                                                         {pendingApprovalCount > 1
                                                                             ? `${pendingApprovalCount} permission requests pending`
                                                                             : 'Permission request pending'}
+                                                                    </div>
+                                                                )}
+                                                                {pendingQuestionCount > 0 && (
+                                                                    <div className="truncate text-[10px] mt-0.5 text-primary/70 dark:text-primary/75">
+                                                                        {t('askUserQuestion.sidebarWaiting')}
                                                                     </div>
                                                                 )}
                                                             </div>
@@ -874,6 +881,11 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                                                                                 {pendingApprovalCount > 1
                                                                                     ? `${pendingApprovalCount} permission requests pending`
                                                                                     : 'Permission request pending'}
+                                                                            </div>
+                                                                        )}
+                                                                        {pendingQuestionCount > 0 && (
+                                                                            <div className="truncate text-[10px] mt-0.5 text-primary/70 dark:text-primary/75">
+                                                                                {t('askUserQuestion.sidebarWaiting')}
                                                                             </div>
                                                                         )}
                                                                     </div>

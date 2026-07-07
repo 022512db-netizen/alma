@@ -1,0 +1,253 @@
+/**
+ * Main-process dispatcher for interactive AskUserQuestion cards.
+ *
+ * Mirrors `tool-approval.ts`: the main process asks the renderer to show a
+ * question card and awaits the user's answers over IPC. Unlike tool approval
+ * (a single boolean serialized through one queue), questions are keyed by
+ * requestId and can be pending concurrently (e.g. a subagent and the main agent
+ * both asking, in different threads).
+ *
+ * IPC channels:
+ *   - `user-question-dialog-show`      main → renderer (present the card)
+ *   - `user-question-dialog-respond`   renderer → main (submit / decline / cancel)
+ *   - `user-question-dialog-resolved`  main → renderer (dismiss on all windows)
+ */
+import { BrowserWindow, ipcMain } from 'electron';
+import { channelMappingService } from './channels/channel-mapping';
+import { databaseService } from './database-sqlite';
+import type { AskUserQuestionAnswer, AskUserQuestionItem, AskUserQuestionSource } from './acp-ask-user-question';
+
+export type UserQuestionAction = 'accept' | 'decline' | 'cancel';
+export type UserQuestionReason = 'answered' | 'declined' | 'cancelled' | 'timeout' | 'no-window';
+
+export interface UserQuestionRequestInput {
+    source: AskUserQuestionSource;
+    questions: AskUserQuestionItem[];
+    threadId?: string;
+    metadata?: Record<string, unknown>;
+    timeoutMs?: number;
+    /** When aborted (e.g. the agent turn is cancelled), the pending card is dismissed as cancelled. */
+    signal?: AbortSignal;
+}
+
+export interface UserQuestionDialogRequest {
+    requestId: string;
+    source: AskUserQuestionSource;
+    questions: AskUserQuestionItem[];
+    threadId?: string;
+    metadata?: Record<string, unknown>;
+}
+
+export interface UserQuestionDialogResponse {
+    action: UserQuestionAction;
+    answers?: AskUserQuestionAnswer[];
+}
+
+export interface UserQuestionDialogResolution {
+    requestId: string;
+    action: UserQuestionAction;
+    reason: UserQuestionReason;
+}
+
+export interface UserQuestionResult {
+    requestId: string;
+    action: UserQuestionAction;
+    answers: AskUserQuestionAnswer[];
+    reason: UserQuestionReason;
+}
+
+interface PendingQuestion {
+    request: UserQuestionDialogRequest;
+    resolve: (result: UserQuestionResult) => void;
+    timeoutHandle: ReturnType<typeof setTimeout> | null;
+}
+
+// Questions can legitimately take a while to answer; cap the wait so a forgotten
+// card can't pin an agent turn open forever. On timeout we decline (user skipped).
+const DEFAULT_QUESTION_TIMEOUT_MS = 10 * 60 * 1000;
+const MAX_QUESTION_TIMEOUT_MS = 30 * 60 * 1000;
+
+const pending = new Map<string, PendingQuestion>();
+let handlerRegistered = false;
+
+function createRequestId(): string {
+    return `user-question-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function normalizeTimeoutMs(timeoutMs?: number): number {
+    if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+        return DEFAULT_QUESTION_TIMEOUT_MS;
+    }
+    return Math.min(timeoutMs, MAX_QUESTION_TIMEOUT_MS);
+}
+
+function sanitizeAnswers(answers: unknown, questionCount: number): AskUserQuestionAnswer[] {
+    const result: AskUserQuestionAnswer[] = Array.from({ length: questionCount }, () => ({ selected: [] }));
+    if (!Array.isArray(answers)) return result;
+    for (let i = 0; i < questionCount; i++) {
+        const raw = answers[i];
+        if (!raw || typeof raw !== 'object') continue;
+        const record = raw as Record<string, unknown>;
+        const selected = Array.isArray(record.selected) ? record.selected.filter((s): s is string => typeof s === 'string') : [];
+        const custom = typeof record.custom === 'string' ? record.custom : undefined;
+        result[i] = { selected, ...(custom !== undefined ? { custom } : {}) };
+    }
+    return result;
+}
+
+function actionToReason(action: UserQuestionAction): UserQuestionReason {
+    switch (action) {
+        case 'accept':
+            return 'answered';
+        case 'decline':
+            return 'declined';
+        case 'cancel':
+        default:
+            return 'cancelled';
+    }
+}
+
+function normalizeDialogResponse(raw: unknown, questionCount: number): { action: UserQuestionAction; answers: AskUserQuestionAnswer[] } {
+    if (raw && typeof raw === 'object') {
+        const action = (raw as { action?: unknown }).action;
+        if (action === 'accept') {
+            return { action: 'accept', answers: sanitizeAnswers((raw as { answers?: unknown }).answers, questionCount) };
+        }
+        if (action === 'decline') {
+            return { action: 'decline', answers: [] };
+        }
+    }
+    return { action: 'cancel', answers: [] };
+}
+
+function broadcastResolution(resolution: UserQuestionDialogResolution): void {
+    for (const window of BrowserWindow.getAllWindows()) {
+        if (window.isDestroyed()) continue;
+        try {
+            window.webContents.send('user-question-dialog-resolved', resolution);
+        } catch (error) {
+            console.warn('[UserQuestion] Failed to broadcast resolution:', error);
+        }
+    }
+}
+
+function sendRequestToWindows(request: UserQuestionDialogRequest): boolean {
+    const windows = BrowserWindow.getAllWindows().filter(window => !window.isDestroyed());
+    if (windows.length === 0) return false;
+    let sent = false;
+    for (const window of windows) {
+        try {
+            window.webContents.send('user-question-dialog-show', request);
+            sent = true;
+        } catch (error) {
+            console.warn('[UserQuestion] Failed to send request to window:', error);
+        }
+    }
+    return sent;
+}
+
+function finalize(requestId: string, action: UserQuestionAction, answers: AskUserQuestionAnswer[], reason?: UserQuestionReason): void {
+    const entry = pending.get(requestId);
+    if (!entry) return;
+    pending.delete(requestId);
+    if (entry.timeoutHandle) clearTimeout(entry.timeoutHandle);
+
+    const resolvedReason = reason ?? actionToReason(action);
+    entry.resolve({ requestId, action, answers, reason: resolvedReason });
+    broadcastResolution({ requestId, action, reason: resolvedReason });
+}
+
+function ensureHandler(): void {
+    if (handlerRegistered) return;
+    handlerRegistered = true;
+    if (typeof ipcMain?.handle !== 'function') return;
+
+    ipcMain.handle('user-question-dialog-respond', (_event, requestId: string, response: UserQuestionDialogResponse) => {
+        const entry = pending.get(requestId);
+        if (!entry) return { ok: false };
+        const normalized = normalizeDialogResponse(response, entry.request.questions.length);
+        finalize(requestId, normalized.action, normalized.answers);
+        return { ok: true };
+    });
+}
+
+/** Automated threads (channels, cron) have no interactive human to answer — decline. */
+function isNonInteractiveThread(threadId?: string): boolean {
+    if (!threadId) return false;
+    try {
+        const thread = databaseService.getThreadById(threadId);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        if (thread && ((thread.metadata as any)?.isCron || thread.title?.startsWith('⏰ Cron:'))) {
+            return true;
+        }
+        const mapping = channelMappingService.getAnyMappingByThreadId(threadId);
+        if (mapping) {
+            return mapping.platform === 'telegram' || mapping.platform === 'discord' || mapping.platform === 'feishu' || mapping.platform === 'lark';
+        }
+    } catch (error) {
+        console.warn('[UserQuestion] Failed to inspect thread for interactivity:', error);
+    }
+    return false;
+}
+
+function declined(reason: UserQuestionReason): UserQuestionResult {
+    return { requestId: createRequestId(), action: 'decline', answers: [], reason };
+}
+
+/**
+ * Present a question card to the user and await their answers. Resolves with the
+ * collected answers on submit, or a decline/cancel outcome when the user skips,
+ * dismisses, times out, or no window is available to render the card.
+ */
+export async function requestUserQuestion(input: UserQuestionRequestInput): Promise<UserQuestionResult> {
+    ensureHandler();
+
+    if (process.env.ALMA_HEADLESS === '1') {
+        return declined('declined');
+    }
+    if (input.metadata?.isSubagent === true) {
+        // Subagents have no dedicated UI surface; treat as skipped rather than blocking.
+        return declined('declined');
+    }
+    if (isNonInteractiveThread(input.threadId)) {
+        return declined('declined');
+    }
+    if (!Array.isArray(input.questions) || input.questions.length === 0) {
+        return declined('declined');
+    }
+
+    const requestId = createRequestId();
+    const request: UserQuestionDialogRequest = {
+        requestId,
+        source: input.source,
+        questions: input.questions,
+        threadId: input.threadId,
+        metadata: input.metadata,
+    };
+
+    const delivered = sendRequestToWindows(request);
+    if (!delivered) {
+        return { requestId, action: 'decline', answers: [], reason: 'no-window' };
+    }
+
+    if (input.signal?.aborted) {
+        return { requestId, action: 'cancel', answers: [], reason: 'cancelled' };
+    }
+
+    return new Promise<UserQuestionResult>(resolve => {
+        const timeoutHandle = setTimeout(() => {
+            finalize(requestId, 'decline', [], 'timeout');
+        }, normalizeTimeoutMs(input.timeoutMs));
+        pending.set(requestId, { request, resolve, timeoutHandle });
+        input.signal?.addEventListener('abort', () => finalize(requestId, 'cancel', [], 'cancelled'), { once: true });
+    });
+}
+
+/** Cancel any pending question for a thread (e.g. when its ACP session is torn down). */
+export function cancelPendingQuestionsForThread(threadId: string): void {
+    for (const [requestId, entry] of pending) {
+        if (entry.request.threadId === threadId) {
+            finalize(requestId, 'cancel', [], 'cancelled');
+        }
+    }
+}

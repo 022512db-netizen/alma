@@ -2113,6 +2113,14 @@
             }
         }
     },
+    "askUserQuestion": {
+        "previous": "前の質問",
+        "next": "次の質問",
+        "submit": "送信",
+        "customPlaceholder": "カスタム回答を入力...",
+        "fallbackTitle": "入力が必要です",
+        "sidebarWaiting": "回答を待っています"
+    },
     "commandPalette": {
         "placeholder": "スレッド、設定、アクションを検索...",
         "searching": "検索中...",

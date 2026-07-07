@@ -829,6 +829,55 @@ contextBridge.exposeInMainWorld('toolApprovalDialog', {
     respond: (requestId: string, response: boolean | ToolApprovalDialogResponse) => ipcRenderer.invoke('tool-approval-dialog-respond', requestId, response),
 });
 
+// --- AskUserQuestion interactive question card ---
+interface UserQuestionOption {
+    label: string;
+    description?: string;
+    preview?: string;
+}
+interface UserQuestionItem {
+    header: string;
+    question: string;
+    multiSelect: boolean;
+    allowCustomAnswer: boolean;
+    isSecret?: boolean;
+    options: UserQuestionOption[];
+}
+interface UserQuestionDialogRequest {
+    requestId: string;
+    source: 'claude' | 'codex';
+    questions: UserQuestionItem[];
+    threadId?: string;
+    metadata?: Record<string, unknown>;
+}
+interface UserQuestionDialogResolution {
+    requestId: string;
+    action: 'accept' | 'decline' | 'cancel';
+    reason: 'answered' | 'declined' | 'cancelled' | 'timeout' | 'no-window';
+}
+interface UserQuestionAnswer {
+    selected: string[];
+    custom?: string;
+}
+interface UserQuestionDialogResponse {
+    action: 'accept' | 'decline' | 'cancel';
+    answers?: UserQuestionAnswer[];
+}
+
+contextBridge.exposeInMainWorld('userQuestionDialog', {
+    onShow: (callback: (request: UserQuestionDialogRequest) => void) => {
+        const handler = (_: Electron.IpcRendererEvent, request: UserQuestionDialogRequest) => callback(request);
+        ipcRenderer.on('user-question-dialog-show', handler);
+        return () => ipcRenderer.removeListener('user-question-dialog-show', handler);
+    },
+    onResolved: (callback: (resolution: UserQuestionDialogResolution) => void) => {
+        const handler = (_: Electron.IpcRendererEvent, resolution: UserQuestionDialogResolution) => callback(resolution);
+        ipcRenderer.on('user-question-dialog-resolved', handler);
+        return () => ipcRenderer.removeListener('user-question-dialog-resolved', handler);
+    },
+    respond: (requestId: string, response: UserQuestionDialogResponse) => ipcRenderer.invoke('user-question-dialog-respond', requestId, response),
+});
+
 // Notification request interface
 interface PluginNotificationRequest {
     message: string;

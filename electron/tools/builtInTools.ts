@@ -43,6 +43,7 @@ import {
 } from './chromeRelay';
 // Screenshot is now a skill (uses Bash + screencapture), not a built-in tool
 import { widgetReadmeTool, widgetRendererTool, pieChartTool, barChartTool } from './generativeUI';
+import { askUserQuestionTool } from './askUserQuestion';
 import { WORKSPACE_ROOT } from './utils';
 import { wrapToolsWithHooks } from './toolHooks';
 
@@ -103,6 +104,7 @@ const rawBuiltInTools = {
     // System
     AttemptCompletion: attemptCompletionTool,
     SlashCommand: slashCommandTool,
+    AskUserQuestion: askUserQuestionTool,
 };
 
 // Wrap all built-in tools with plugin hook triggers

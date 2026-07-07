@@ -6,11 +6,19 @@
  */
 
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
+import {
+    buildElicitationResponseContent,
+    buildPermissionOutcomeMeta,
+    parseAskUserQuestionElicitation,
+    parseAskUserQuestionPermissionMeta,
+    type AskUserQuestionParsed,
+} from './acp-ask-user-question';
 import { buildAcpEnv } from './acp-launch';
 import type { MCPServer } from './database-schema';
 import { isMCPStdioConfig } from './database-schema';
 import { requestToolApproval } from './tool-approval';
 import { toolHooksContext } from './tools/toolHooks';
+import { cancelPendingQuestionsForThread, requestUserQuestion } from './user-question';
 
 export interface PersistedApprovalDecision {
     action: 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason';
@@ -327,6 +335,42 @@ class ACPSessionManager {
                 console.log(`[ACP] Patched client.sessionUpdate for ${sessionKey} (parentage capture)`);
             }
 
+            // AskUserQuestion elicitation bridge. When we advertise
+            // `clientCapabilities.elicitation.form`, the agent surfaces its
+            // AskUserQuestion tool as an `elicitation/create` request. Alma's bundled
+            // ACP SDK (0.14.1) predates elicitation, but its ClientSideConnection routes
+            // any unknown agent→client method to `client.extMethod` — so we handle it
+            // there, render the interactive question card, and fold the answers back.
+            if (client && !client.__almaExtMethodPatched) {
+                client.__almaExtMethodPatched = true;
+                const requestThreadIdForElicit = () => session.config.requestThreadId || session.threadId;
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const previousExtMethod = typeof client.extMethod === 'function' ? client.extMethod.bind(client) : null;
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                client.extMethod = async (method: string, params: any) => {
+                    if (method === 'elicitation/create') {
+                        return this.handleElicitationCreate(params, requestThreadIdForElicit(), providerId);
+                    }
+                    if (previousExtMethod) {
+                        return previousExtMethod(method, params);
+                    }
+                    const error = new Error(`Method not found: ${method}`) as Error & { code?: number };
+                    error.code = -32601;
+                    throw error;
+                };
+                // The agent sends `elicitation/complete` (a notification) only for
+                // url-mode elicitations, which we don't render — swallow it so the SDK
+                // doesn't log a spurious method-not-found for the notification.
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const previousExtNotification = typeof client.extNotification === 'function' ? client.extNotification.bind(client) : null;
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                client.extNotification = async (method: string, params: any) => {
+                    if (method === 'elicitation/complete') return;
+                    if (previousExtNotification) return previousExtNotification(method, params);
+                };
+                console.log(`[ACP] Patched client.extMethod for ${sessionKey} (elicitation bridge)`);
+            }
+
             if (client && typeof client.setSessionUpdateHandler === 'function') {
                 // Wrap the setSessionUpdateHandler method to intercept all notifications
                 // This is necessary because doStream() sets a new handler on every message
@@ -438,6 +482,14 @@ class ACPSessionManager {
                         const hooksContext = toolHooksContext.getContext();
                         const isSubagentExecution = hooksContext?.sessionId?.startsWith('subagent:') === true;
                         const requestThreadId = session.config.requestThreadId || session.threadId;
+
+                        // AskUserQuestion surfaced as a permission request (older Claude, or
+                        // Codex's requestUserInput): render the interactive question card
+                        // instead of the binary allow/deny dialog and select the answer option.
+                        const parsedQuestion = parseAskUserQuestionPermissionMeta((params as { _meta?: unknown })._meta);
+                        if (parsedQuestion) {
+                            return this.handlePermissionAskUserQuestion(parsedQuestion, params, requestThreadId, providerId, isSubagentExecution);
+                        }
 
                         if (this.toolExecutionResultCallback) {
                             this.toolExecutionResultCallback({
@@ -568,6 +620,99 @@ class ACPSessionManager {
     }
 
     /**
+     * Handle an `elicitation/create` request carrying a Claude AskUserQuestion form.
+     * Renders the interactive question card and returns a `CreateElicitationResponse`
+     * (`accept` with folded answers, or `decline`/`cancel`).
+     */
+    private async handleElicitationCreate(params: unknown, threadId: string, providerId: string): Promise<Record<string, unknown>> {
+        const parsed = parseAskUserQuestionElicitation(params);
+        if (!parsed) {
+            // Not an AskUserQuestion-shaped form (url mode, or a generic MCP form we
+            // can't render) — decline so the agent treats it as skipped, not aborted.
+            return { action: 'decline' };
+        }
+
+        const toolCallId = this.extractToolCallId(params);
+        const result = await requestUserQuestion({
+            source: parsed.source,
+            questions: parsed.questions,
+            threadId,
+            metadata: { providerId, ...(toolCallId ? { toolCallId } : {}), source: toolHooksContext.getContext()?.source, isSubagent: this.isSubagentContext() },
+        });
+
+        if (result.action === 'cancel') return { action: 'cancel' };
+        if (result.action === 'decline') return { action: 'decline' };
+        return { action: 'accept', content: buildElicitationResponseContent(parsed, result.answers) };
+    }
+
+    /**
+     * Handle an AskUserQuestion surfaced via `session/request_permission` (older
+     * Claude, or Codex `requestUserInput`). Renders the same question card, then
+     * selects an allow-style permission option and attaches the answers via `_meta`.
+     */
+    private async handlePermissionAskUserQuestion(
+        parsed: AskUserQuestionParsed,
+        params: ACPRequestPermissionRequest,
+        threadId: string,
+        providerId: string,
+        isSubagent: boolean
+    ): Promise<ACPRequestPermissionResponse> {
+        if (this.toolExecutionResultCallback) {
+            this.toolExecutionResultCallback({
+                toolCallId: params.toolCall.toolCallId,
+                toolName: params.toolCall.title || 'AskUserQuestion',
+                output: null,
+                isError: false,
+                status: 'permission-requested',
+                threadId,
+                providerId,
+            });
+        }
+
+        const result = await requestUserQuestion({
+            source: parsed.source,
+            questions: parsed.questions,
+            threadId,
+            metadata: { providerId, toolCallId: params.toolCall.toolCallId, source: toolHooksContext.getContext()?.source, isSubagent },
+        });
+
+        // Cancel → decline the permission (no selectable option). The agent aborts
+        // the tool call, matching the "user dismissed the question" outcome.
+        if (result.action === 'cancel') {
+            return { outcome: { outcome: 'cancelled' } };
+        }
+
+        // Pick an option to satisfy the permission response. AskUserQuestion permission
+        // requests expose a single proceed/allow option; prefer an allow-kind option,
+        // else fall back to the first available option.
+        const options = Array.isArray(params.options) ? params.options : [];
+        const allowOption = options.find(o => o.kind === 'allow_once') ?? options.find(o => o.kind === 'allow_always') ?? options[0];
+        if (!allowOption) {
+            return { outcome: { outcome: 'cancelled' } };
+        }
+
+        const answersMeta = result.action === 'accept' ? buildPermissionOutcomeMeta(parsed, result.answers) : {};
+        return {
+            outcome: {
+                outcome: 'selected',
+                optionId: allowOption.optionId,
+                ...(Object.keys(answersMeta).length > 0 ? { _meta: answersMeta } : {}),
+            },
+        } as ACPRequestPermissionResponse;
+    }
+
+    /** Extract a toolCallId from an elicitation request (agent forwards it verbatim). */
+    private extractToolCallId(params: unknown): string | undefined {
+        if (typeof params !== 'object' || params === null) return undefined;
+        const value = (params as { toolCallId?: unknown }).toolCallId;
+        return typeof value === 'string' && value ? value : undefined;
+    }
+
+    private isSubagentContext(): boolean {
+        return toolHooksContext.getContext()?.sessionId?.startsWith('subagent:') === true;
+    }
+
+    /**
      * Get an existing session or create a new one for a thread
      * If the cwd or apiProviderEnv has changed, recreate the session
      */
@@ -625,6 +770,19 @@ class ACPSessionManager {
                 // but TypeScript types may differ slightly
                 mcpServers: mcpServersConfig as Parameters<typeof createACPProvider>[0]['session']['mcpServers'],
             },
+            // Advertise form-elicitation support so the agent (acp-extension-claude)
+            // enables the AskUserQuestion tool and surfaces its questions to us as an
+            // `elicitation/create` request (handled via `client.extMethod` below).
+            // Without this capability the agent hard-disables AskUserQuestion.
+            // `elicitation` is newer than Alma's bundled SDK types, hence the cast; the
+            // client-side `initialize` forwards clientCapabilities verbatim (no strip).
+            initialize: {
+                clientCapabilities: {
+                    fs: { readTextFile: false, writeTextFile: false },
+                    terminal: false,
+                    elicitation: { form: true },
+                },
+            } as unknown as Parameters<typeof createACPProvider>[0]['initialize'],
             persistSession: true,
         };
 
@@ -675,6 +833,9 @@ class ACPSessionManager {
      */
     async cleanupSession(threadId: string): Promise<void> {
         const keysToDelete: string[] = [];
+
+        // Dismiss any pending question card for this thread so it can't outlive the session.
+        cancelPendingQuestionsForThread(threadId);
 
         for (const [key, session] of this.sessions.entries()) {
             if (session.threadId === threadId) {

@@ -2264,6 +2264,14 @@
         "disabled": "Disabled",
         "inactive": "Inactive"
     },
+    "askUserQuestion": {
+        "previous": "Previous",
+        "next": "Next",
+        "submit": "Submit",
+        "customPlaceholder": "Enter a custom answer...",
+        "fallbackTitle": "Your input is needed",
+        "sidebarWaiting": "Waiting for your answer"
+    },
     "commandPalette": {
         "placeholder": "Search threads, settings, actions...",
         "searching": "Searching...",

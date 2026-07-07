@@ -320,6 +320,38 @@ interface Window {
                   }
         ) => Promise<{ ok: boolean }>;
     };
+    userQuestionDialog?: {
+        onShow: (
+            callback: (request: {
+                requestId: string;
+                source: 'claude' | 'codex';
+                questions: {
+                    header: string;
+                    question: string;
+                    multiSelect: boolean;
+                    allowCustomAnswer: boolean;
+                    isSecret?: boolean;
+                    options: { label: string; description?: string; preview?: string }[];
+                }[];
+                threadId?: string;
+                metadata?: Record<string, unknown>;
+            }) => void
+        ) => () => void;
+        onResolved: (
+            callback: (resolution: {
+                requestId: string;
+                action: 'accept' | 'decline' | 'cancel';
+                reason: 'answered' | 'declined' | 'cancelled' | 'timeout' | 'no-window';
+            }) => void
+        ) => () => void;
+        respond: (
+            requestId: string,
+            response: {
+                action: 'accept' | 'decline' | 'cancel';
+                answers?: { selected: string[]; custom?: string }[];
+            }
+        ) => Promise<{ ok: boolean }>;
+    };
     pluginNotification?: {
         onShow: (callback: (request: { message: string; type: 'info' | 'success' | 'warning' | 'error'; duration?: number }) => void) => () => void;
     };

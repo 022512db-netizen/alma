@@ -32,6 +32,8 @@ export {
     useResolvedToolApprovals,
     useResolvedToolApprovalsByThread,
 } from './usePendingToolApprovals';
+export { usePendingUserQuestions, usePendingUserQuestionsByThread, respondToUserQuestion } from './usePendingUserQuestions';
+export type { PendingUserQuestion, UserQuestionItem, UserQuestionOption } from './usePendingUserQuestions';
 export { useThreadTodos } from './useThreadTodos';
 export { usePlanWeave } from './usePlanWeave';
 export { useWorkspaces } from './useWorkspaces';

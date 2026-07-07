@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import { CheckSquare, ChevronRight, CircleX, FolderPlus, MoreHorizontal, Pencil, Plus, Star, Trash2, ArrowUpCircle, X } from 'lucide-react';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
-import { useI18n, usePendingToolApprovalsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
+import { useI18n, usePendingToolApprovalsByThread, usePendingUserQuestionsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useUnreadThreads } from '@/contexts/useUnreadThreads';
@@ -279,6 +279,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     const [canScrollDown, setCanScrollDown] = useState(false);
     const [stickyHeader, setStickyHeader] = useState<{ workspaceId: string; workspace: Workspace | null } | null>(null);
     const pendingToolApprovalsByThread = usePendingToolApprovalsByThread();
+    const pendingUserQuestionsByThread = usePendingUserQuestionsByThread();
 
     // Listen for auto-update status
     useEffect(() => {
@@ -1601,6 +1602,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                         const isActive = isDeleting && snapshot ? snapshot.wasActive : location.pathname === `/chat/${thread.id}`;
                                         const isHighlighted = highlightedThread === thread.id;
                                         const pendingApprovalCount = pendingToolApprovalsByThread.get(thread.id)?.length ?? 0;
+                                        const pendingQuestionCount = pendingUserQuestionsByThread.get(thread.id)?.length ?? 0;
                                         const isUnread = !thread.isGenerating && unreadIds.has(thread.id);
                                         const relativeTime = formatRelativeTime(thread.updatedAt);
                                         const threadWorkspace = thread.workspaceId ? workspaceById.get(thread.workspaceId) : null;
@@ -1673,6 +1675,11 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                     {pendingApprovalCount > 1
                                                                                         ? `${pendingApprovalCount} permission requests pending`
                                                                                         : 'Permission request pending'}
+                                                                                </div>
+                                                                            )}
+                                                                            {pendingQuestionCount > 0 && (
+                                                                                <div className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75">
+                                                                                    {t('askUserQuestion.sidebarWaiting')}
                                                                                 </div>
                                                                             )}
                                                                         </div>
@@ -1777,6 +1784,11 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                             {pendingApprovalCount > 1
                                                                                                 ? `${pendingApprovalCount} permission requests pending`
                                                                                                 : 'Permission request pending'}
+                                                                                        </div>
+                                                                                    )}
+                                                                                    {pendingQuestionCount > 0 && (
+                                                                                        <div className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75 tracking-[0.01em]">
+                                                                                            {t('askUserQuestion.sidebarWaiting')}
                                                                                         </div>
                                                                                     )}
                                                                                 </div>
