@@ -39,6 +39,7 @@ export function RevealProvider({ children, initialRevealed = true }: RevealProvi
         isRevealing: initialRevealed, // Start revealing immediately if already past onboarding
         fadeDuration: initialRevealed ? FAST_FADE_DURATION : SLOW_FADE_DURATION,
         immediate: false,
+        revealNonce: 0,
     }));
 
     const startReveal = useCallback((fast?: boolean) => {
@@ -57,6 +58,11 @@ export function RevealProvider({ children, initialRevealed = true }: RevealProvi
             isRevealing: true,
             fadeDuration: useFast ? FAST_FADE_DURATION : SLOW_FADE_DURATION,
             immediate: true,
+            // Bump the nonce so the reveal-timer effect re-runs and re-arms its
+            // one-shot timers even if isRevealing was already true. This makes a
+            // second startReveal restart the reveal cleanly instead of leaving
+            // sidebarVisible reset-to-false with no timer left to flip it back.
+            revealNonce: prev.revealNonce + 1,
         }));
 
         // After a frame, enable transitions for the reveal animation
@@ -71,7 +77,8 @@ export function RevealProvider({ children, initialRevealed = true }: RevealProvi
     }, []);
 
     const skipReveal = useCallback(() => {
-        setState({
+        setState(prev => ({
+            ...prev,
             sidebarVisible: true,
             buttonsVisible: true,
             contentVisible: true,
@@ -80,11 +87,12 @@ export function RevealProvider({ children, initialRevealed = true }: RevealProvi
             isRevealing: false,
             fadeDuration: FAST_FADE_DURATION,
             immediate: false,
-        });
+        }));
     }, []);
 
     const hideAllImmediately = useCallback(() => {
-        setState({
+        setState(prev => ({
+            ...prev,
             sidebarVisible: false,
             buttonsVisible: false,
             contentVisible: false,
@@ -93,7 +101,7 @@ export function RevealProvider({ children, initialRevealed = true }: RevealProvi
             isRevealing: false,
             fadeDuration: SLOW_FADE_DURATION,
             immediate: true,
-        });
+        }));
     }, []);
 
     useEffect(() => {
@@ -165,7 +173,9 @@ export function RevealProvider({ children, initialRevealed = true }: RevealProvi
             window.clearTimeout(inputTimer);
             window.clearTimeout(completeTimer);
         };
-    }, [state.isRevealing]);
+        // revealNonce is included so every startReveal() re-arms the timers,
+        // even when isRevealing is already true (see startReveal).
+    }, [state.isRevealing, state.revealNonce]);
 
     return <RevealContext.Provider value={{ ...state, startReveal, skipReveal, hideAllImmediately }}>{children}</RevealContext.Provider>;
 }
