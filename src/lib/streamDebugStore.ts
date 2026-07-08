@@ -44,3 +44,22 @@ function getSnapshot() {
 export function useStreamDebugInfo(): StreamDebugInfo {
     return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
+
+/**
+ * Selector hook that returns ONLY the stream phase.
+ *
+ * `updateStreamDebug` fires on every smooth-stream RAF tick, and each call
+ * replaces `_state` with a fresh object. Any component reading the whole object
+ * via `useStreamDebugInfo` therefore re-renders every frame during generation.
+ * VirtualizedMessageList only needs `phase` (to keep auto-follow alive through
+ * the `flushing` tail), so it subscribes here instead: getSnapshot returns the
+ * phase string, and React's Object.is check bails unless the phase actually
+ * transitions — a few times per turn instead of every frame.
+ */
+function getPhaseSnapshot(): StreamDebugInfo['phase'] {
+    return _state.phase;
+}
+
+export function useStreamPhase(): StreamDebugInfo['phase'] {
+    return useSyncExternalStore(subscribe, getPhaseSnapshot, getPhaseSnapshot);
+}

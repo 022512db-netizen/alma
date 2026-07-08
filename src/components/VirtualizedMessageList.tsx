@@ -21,7 +21,7 @@ import type { SubagentMessage } from '@/types/streaming';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { logScrollEvent, updateScrollMetrics } from '@/lib/scrollDebugLog';
-import { useStreamDebugInfo } from '@/lib/streamDebugStore';
+import { useStreamPhase } from '@/lib/streamDebugStore';
 
 export interface VirtualizedMessageListProps {
     messages: ChatMessage[];
@@ -223,6 +223,13 @@ export const VirtualizedMessageList = memo(
             const scrollbarHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
             const scrollbarTrackRef = useRef<HTMLDivElement | null>(null);
             const scrollbarThumbRef = useRef<HTMLDivElement | null>(null);
+            // Cached track height. Reading track.clientHeight forces a synchronous
+            // layout reflow, and updateScrollbarGeometry runs on every scroll event
+            // AND after every render — reading it each time was the single hottest
+            // function during scroll (layout thrash). The track only changes height
+            // on container resize, so we cache it and re-read lazily after the
+            // ResizeObserver invalidates it (0 = needs re-read).
+            const scrollbarTrackHeightRef = useRef(0);
             const scrollbarDragRef = useRef<{ grabOffsetY: number; scrollPerPx: number; trackTop: number } | null>(null);
             const visibleMessageNotifyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
             const lastVisibleMessageIdRef = useRef<string | null>(null);
@@ -246,8 +253,8 @@ export const VirtualizedMessageList = memo(
             const autoFollowScrollUntilRef = useRef(0);
             const recentUserScrollInputUntilRef = useRef(0);
             const userAutoFollowPauseUntilRef = useRef(0);
-            const streamDebug = useStreamDebugInfo();
-            const isFollowingGeneratedContent = isLoading || streamDebug.phase === 'flushing';
+            const streamPhase = useStreamPhase();
+            const isFollowingGeneratedContent = isLoading || streamPhase === 'flushing';
             const getBottomTargetIndex = useCallback(() => Math.max(0, messages.length - 1), [messages.length]);
 
             // Capture the current scroll anchor — the top-visible item + how far we've scrolled into
@@ -297,6 +304,9 @@ export const VirtualizedMessageList = memo(
                 let lastWidth = el.clientWidth;
                 let endTimer: number | null = null;
                 const ro = new ResizeObserver(() => {
+                    // Any resize (width or height) may change the scrollbar track
+                    // height — invalidate the cache so it's re-read once, lazily.
+                    scrollbarTrackHeightRef.current = 0;
                     const w = el.clientWidth;
                     if (w === lastWidth) return;
                     lastWidth = w;
@@ -747,7 +757,13 @@ export const VirtualizedMessageList = memo(
                 const scrollable = scrollSize > viewportSize + 1;
                 track.dataset.scrollable = scrollable ? 'true' : 'false';
                 if (!scrollable) return;
-                const trackHeight = track.clientHeight;
+                // Lazily re-read clientHeight only when the cache was invalidated
+                // (mount or resize); otherwise reuse it to avoid a forced reflow.
+                let trackHeight = scrollbarTrackHeightRef.current;
+                if (!trackHeight) {
+                    trackHeight = track.clientHeight;
+                    scrollbarTrackHeightRef.current = trackHeight;
+                }
                 const MIN_THUMB_PX = 48;
                 const thumbHeight = Math.min(trackHeight, Math.max(MIN_THUMB_PX, (viewportSize / scrollSize) * trackHeight));
                 const maxTop = trackHeight - thumbHeight;
