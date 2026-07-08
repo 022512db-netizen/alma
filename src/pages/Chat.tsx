@@ -210,6 +210,16 @@ export function Chat({
 
     const { threadId } = useParams<{ threadId: string }>();
     const navigate = useNavigate();
+    // Mirror the latest thread into a ref so callbacks handed to memoized message
+    // cards (e.g. onBranchRequest) can read it WITHOUT listing currentThread as a
+    // dependency. currentThread gets a fresh object reference on every streaming
+    // delta (ChatLayout does setCurrentThread({ ...prev, messages })), so a callback
+    // that closes over it would be rebuilt every delta — which changes the prop
+    // identity on every ChatMessageCard and defeats their react-fast-compare memo,
+    // forcing every mounted card to re-render (markdown re-parse) each delta. That
+    // is the scroll-during-generation jank / beach-ball. See PM-019 / PM-118.
+    const currentThreadRef = useRef(currentThread);
+    currentThreadRef.current = currentThread;
     const [input, setInput] = useState('');
     const [localIsLoading, setLocalIsLoading] = useState(false);
     const [generationError, setGenerationError] = useState<string | null>(null);
@@ -938,9 +948,10 @@ export function Chat({
 
     const handleBranchRequest = useCallback(
         async (messageId: string) => {
-            if (!currentThread) return;
+            const thread = currentThreadRef.current;
+            if (!thread) return;
             try {
-                const newThread = await chatThreadManager.branchThreadFromMessage(currentThread, messageId);
+                const newThread = await chatThreadManager.branchThreadFromMessage(thread, messageId);
                 if (newThread) {
                     navigate(`/chat/${newThread.id}`);
                 }
@@ -948,7 +959,7 @@ export function Chat({
                 console.error('Failed to create branch:', error);
             }
         },
-        [currentThread, navigate]
+        [navigate]
     );
 
     // Handle rollback request from message menu
