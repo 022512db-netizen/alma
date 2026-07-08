@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import { CircleX, GitBranch, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, CheckSquare, X, Settings as SettingsIcon } from 'lucide-react';
+import { GitBranch, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, CheckSquare, X, Settings as SettingsIcon } from 'lucide-react';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, usePendingToolApprovalsByThread, usePendingUserQuestionsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
@@ -17,6 +17,7 @@ import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import type { ChatThread } from '@/lib/newChatThreads';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { ThreadTitle } from './ThreadTitle';
+import { ThreadDeleteButton } from './ThreadDeleteButton';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import {
     AlertDialog,
@@ -902,20 +903,10 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                                                                                 title={t('sidebar.unreadCompletion')}
                                                                             />
                                                                         )}
-                                                                        <button
-                                                                            className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
-                                                                            onClick={e => {
-                                                                                e.stopPropagation();
-                                                                                if (e.shiftKey) {
-                                                                                    handleThreadDelete(thread, isActive);
-                                                                                } else {
-                                                                                    setDeleteConfirmThread({ thread, isActive });
-                                                                                }
-                                                                            }}
-                                                                            title={t('common.delete')}
-                                                                        >
-                                                                            <CircleX size={14} />
-                                                                        </button>
+                                                                        <ThreadDeleteButton
+                                                                            className="right-1.5"
+                                                                            onDelete={() => handleThreadDelete(thread, isActive)}
+                                                                        />
                                                                     </>
                                                                 ))}
                                                         </>

@@ -2,7 +2,7 @@ import * as React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { CheckSquare, ChevronRight, CircleX, FolderPlus, MoreHorizontal, Pencil, Plus, Star, Trash2, ArrowUpCircle, X } from 'lucide-react';
+import { CheckSquare, ChevronRight, FolderPlus, MoreHorizontal, Pencil, Plus, Star, Trash2, ArrowUpCircle, X } from 'lucide-react';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, usePendingToolApprovalsByThread, usePendingUserQuestionsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
@@ -16,6 +16,7 @@ import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import type { ChatThread } from '@/lib/newChatThreads';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { ThreadTitle } from './ThreadTitle';
+import { ThreadDeleteButton } from './ThreadDeleteButton';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import {
@@ -1349,9 +1350,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     far-right position on every header, multiple working spinners line up in
                     a clean vertical column regardless of each row's count-badge width. */}
                 <div className="relative flex items-center justify-center h-[22px] w-[22px] flex-shrink-0">
-                    {showGroupWorking && (
-                        <WorkingIndicator className="absolute inset-0 m-auto group-hover:opacity-0 transition-opacity duration-200" />
-                    )}
+                    {showGroupWorking && <WorkingIndicator className="absolute inset-0 m-auto group-hover:opacity-0 transition-opacity duration-200" />}
                     <Button
                         variant="ghost"
                         size="icon"
@@ -1830,20 +1829,11 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                             title={t('sidebar.unreadCompletion')}
                                                                                         />
                                                                                     )}
-                                                                                    <button
-                                                                                        className="absolute cursor-pointer right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground/40 hover:text-destructive/75 opacity-0 group-hover:opacity-100 transition-all duration-200 p-1 rounded-md"
-                                                                                        onClick={e => {
-                                                                                            e.stopPropagation();
-                                                                                            if (e.shiftKey) {
-                                                                                                handleThreadDelete(thread, isActive);
-                                                                                            } else {
-                                                                                                setDeleteConfirmThread({ thread, isActive });
-                                                                                            }
-                                                                                        }}
-                                                                                        title={t('common.delete')}
-                                                                                    >
-                                                                                        <CircleX size={13} />
-                                                                                    </button>
+                                                                                    <ThreadDeleteButton
+                                                                                        className="right-1.5"
+                                                                                        iconSize={13}
+                                                                                        onDelete={() => handleThreadDelete(thread, isActive)}
+                                                                                    />
                                                                                 </>
                                                                             ))}
                                                                     </>
