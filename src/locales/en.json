@@ -1746,6 +1746,7 @@
         "cancel": "Cancel",
         "save": "Save",
         "delete": "Delete",
+        "confirmDelete": "Click again to confirm",
         "edit": "Edit",
         "dragToReorder": "Drag to reorder",
         "add": "Add",
@@ -2270,7 +2271,11 @@
         "submit": "Submit",
         "customPlaceholder": "Enter a custom answer...",
         "fallbackTitle": "Your input is needed",
-        "sidebarWaiting": "Waiting for your answer"
+        "sidebarWaiting": "Waiting for your answer",
+        "waiting": "Waiting for your answer…",
+        "yourAnswer": "Your answer",
+        "dismissed": "Dismissed",
+        "goToQuestion": "Go to question {{index}}"
     },
     "commandPalette": {
         "placeholder": "Search threads, settings, actions...",

@@ -2,6 +2,8 @@ import { chatApiClient, type ChatMessage } from '@/services';
 import { useSettings } from '@/hooks/useSettings';
 import isEqual from 'react-fast-compare';
 import { SkillExtractionCard } from '@/components/SkillExtractionCard';
+import { AskUserQuestionResultCard } from '@/components/AskUserQuestionCard';
+import { normalizeToolName } from '@/lib/toolGroupSummary/toolRegistry';
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { ResponseWithCitations } from '@/components/ai-elements/response-with-citations';
@@ -390,6 +392,16 @@ function buildAcpSubagentMessages(
     ];
 }
 
+/**
+ * AskUserQuestion always renders as its own standalone block (never folded into a
+ * collapsed "N tool calls" group), so the answer summary the user submitted stays
+ * visible in the thread instead of hiding behind a group header.
+ */
+function isAskUserQuestionPart(part: UIPart): boolean {
+    if (!(isToolUIPart(part) || isDynamicToolPart(part))) return false;
+    return normalizeToolName(extractRawToolName(part as ToolUIPart | DynamicToolUIPart)) === 'ask_user_question';
+}
+
 function groupPartsForRendering(originalParts: NonNullable<ChatMessage['message']['parts']>): {
     groups: GroupedPart[];
     acpChildrenByTask: AcpChildrenByTask;
@@ -440,11 +452,16 @@ function groupPartsForRendering(originalParts: NonNullable<ChatMessage['message'
             const toolParts: Array<{ part: UIPart; index: number }> = [];
             const startIndex = i;
             while (i < parts.length && (isToolUIPart(parts[i]) || isDynamicToolPart(parts[i]))) {
+                const isAuq = isAskUserQuestionPart(parts[i]);
+                // AskUserQuestion is a grouping boundary: stop before one that would join
+                // an existing group, so it always forms its own single-item group.
+                if (isAuq && toolParts.length > 0) break;
                 const cid = getPartToolCallId(parts[i]);
                 if (!(cid && childToolCallIds.has(cid))) {
                     toolParts.push({ part: parts[i], index: i });
                 }
                 i++;
+                if (isAuq) break; // ...and never absorb following tool calls into its group.
             }
             // A group made up entirely of children collapses to nothing.
             if (toolParts.length > 0) {
@@ -1070,52 +1087,71 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
         [approval, isRespondingApproval]
     );
 
+    // AskUserQuestion renders a dedicated, always-visible answer summary (which
+    // option the user submitted) instead of the generic collapsible JSON block —
+    // the interactive card is dismissed once answered, so this is the durable,
+    // in-thread record of the user's choice.
+    const isAskUserQuestion = normalizeToolName(rawToolName) === 'ask_user_question';
+
     return (
         <div className="space-y-2 min-w-[300px] max-w-xl">
-            <ToolCollapsible defaultOpen={shouldAutoExpand}>
-                <ToolHeader
-                    type={toolName}
-                    state={part.state}
-                    durationLabel={formattedDuration}
-                    toolName={toolName}
+            {isAskUserQuestion ? (
+                <AskUserQuestionResultCard
+                    toolCallId={part.toolCallId}
                     input={'input' in part ? part.input : undefined}
+                    output={'output' in part ? part.output : undefined}
+                    state={part.state}
                 />
-                {isBashTool ? (
-                    <BashToolContent
+            ) : (
+                <ToolCollapsible defaultOpen={shouldAutoExpand}>
+                    <ToolHeader
+                        type={toolName}
+                        state={part.state}
+                        durationLabel={formattedDuration}
+                        toolName={toolName}
                         input={'input' in part ? part.input : undefined}
-                        output={'output' in part ? part.output : undefined}
-                        errorText={'errorText' in part ? part.errorText : undefined}
-                        streamingOutput={
-                            'streamingOutput' in part ? (part as { streamingOutput?: { stdout: string; stderr: string } }).streamingOutput : undefined
-                        }
-                        isStreaming={part.state === 'input-available'}
                     />
-                ) : (
-                    <ToolContent>
-                        <ToolInput input={'input' in part ? part.input : undefined} output={'output' in part ? part.output : undefined} toolName={toolName} />
-                        {toolName === 'run_script' && part.state === 'input-available' && <PtcLiveCalls toolCallId={part.toolCallId} />}
-                        <ToolOutput
+                    {isBashTool ? (
+                        <BashToolContent
+                            input={'input' in part ? part.input : undefined}
                             output={'output' in part ? part.output : undefined}
                             errorText={'errorText' in part ? part.errorText : undefined}
-                            toolName={toolName}
-                            defaultCollapsed={toolName === 'Edit' || toolName === 'Write'}
                             streamingOutput={
                                 'streamingOutput' in part ? (part as { streamingOutput?: { stdout: string; stderr: string } }).streamingOutput : undefined
                             }
                             isStreaming={part.state === 'input-available'}
                         />
-                        {metadata.length > 0 && (
-                            <div className="flex flex-wrap gap-4 px-4 pb-4 text-xs text-muted-foreground">
-                                {metadata.map(item => (
-                                    <span key={`${part.toolCallId}-${item.label}`}>
-                                        {item.label}: <span className="font-mono text-foreground">{item.value}</span>
-                                    </span>
-                                ))}
-                            </div>
-                        )}
-                    </ToolContent>
-                )}
-            </ToolCollapsible>
+                    ) : (
+                        <ToolContent>
+                            <ToolInput
+                                input={'input' in part ? part.input : undefined}
+                                output={'output' in part ? part.output : undefined}
+                                toolName={toolName}
+                            />
+                            {toolName === 'run_script' && part.state === 'input-available' && <PtcLiveCalls toolCallId={part.toolCallId} />}
+                            <ToolOutput
+                                output={'output' in part ? part.output : undefined}
+                                errorText={'errorText' in part ? part.errorText : undefined}
+                                toolName={toolName}
+                                defaultCollapsed={toolName === 'Edit' || toolName === 'Write'}
+                                streamingOutput={
+                                    'streamingOutput' in part ? (part as { streamingOutput?: { stdout: string; stderr: string } }).streamingOutput : undefined
+                                }
+                                isStreaming={part.state === 'input-available'}
+                            />
+                            {metadata.length > 0 && (
+                                <div className="flex flex-wrap gap-4 px-4 pb-4 text-xs text-muted-foreground">
+                                    {metadata.map(item => (
+                                        <span key={`${part.toolCallId}-${item.label}`}>
+                                            {item.label}: <span className="font-mono text-foreground">{item.value}</span>
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
+                        </ToolContent>
+                    )}
+                </ToolCollapsible>
+            )}
             {approval && !effectiveApprovalDecision && (
                 <div
                     className={cn(

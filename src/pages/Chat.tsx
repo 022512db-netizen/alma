@@ -2458,8 +2458,8 @@ export function Chat({
                         <>
                             {/* Standalone approval cards for pending approvals without matching tool parts */}
                             <PendingApprovalCards threadId={threadId} messages={visibleMessages} />
-                            {/* Interactive AskUserQuestion cards (ACP elicitation / requestUserInput) */}
-                            <PendingUserQuestionCards threadId={threadId} messages={visibleMessages} />
+                            {/* Interactive AskUserQuestion cards render pinned above the composer (see below),
+                                not in the scroll footer, so the form always stays tucked against the input. */}
                             {/* Typing indicator */}
                             {((localIsLoading || retryingMessageId) &&
                                 visibleMessages.length > 0 &&
@@ -2800,6 +2800,11 @@ export function Chat({
 
                 {/* Quote display above input */}
                 <QuoteDisplay />
+
+                {/* Interactive AskUserQuestion form — pinned directly above the composer so it
+                    stays tucked against the input in every thread state (empty, short, scrolled).
+                    Once answered, the read-only summary renders in the thread at the tool-call. */}
+                <PendingUserQuestionCards threadId={threadId} messages={visibleMessages} />
 
                 <ChatComposer
                     input={input}

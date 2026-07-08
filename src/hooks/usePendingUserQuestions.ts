@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 export interface UserQuestionOption {
     label: string;
@@ -83,6 +83,63 @@ export function usePendingUserQuestionsByThread(): Map<string, PendingUserQuesti
         }
         return map;
     }, [questions]);
+}
+
+// ============================================================================
+// Resolved-question store
+//
+// Once the interactive card is answered it is removed from `pendingByRequestId`
+// and vanishes. To let the user see (and scroll back to) what they submitted, we
+// record the resolution here — keyed by the originating tool-call id — so the
+// thread's `ask_user_question` tool block can render a read-only answer summary
+// anchored where the question was asked.
+// ============================================================================
+
+export type ResolvedUserQuestionAction = 'accept' | 'decline' | 'cancel';
+
+export interface ResolvedUserQuestionAnswer {
+    selected: string[];
+    custom?: string;
+}
+
+export interface ResolvedUserQuestion {
+    requestId: string;
+    /** Tool-call id this question belongs to (ACP `metadata.toolCallId` / native tool option). */
+    toolCallId?: string;
+    threadId?: string;
+    source: 'claude' | 'codex';
+    action: ResolvedUserQuestionAction;
+    questions: UserQuestionItem[];
+    /** Index-aligned with `questions`. */
+    answers: ResolvedUserQuestionAnswer[];
+    resolvedAt: number;
+}
+
+const resolvedByToolCallId = new Map<string, ResolvedUserQuestion>();
+const resolvedByRequestId = new Map<string, ResolvedUserQuestion>();
+const resolvedListeners = new Set<() => void>();
+
+function notifyResolvedListeners(): void {
+    for (const listener of resolvedListeners) listener();
+}
+
+/** Record an answered/dismissed question so the thread can surface the user's choice. */
+export function recordResolvedUserQuestion(record: ResolvedUserQuestion): void {
+    resolvedByRequestId.set(record.requestId, record);
+    if (record.toolCallId) resolvedByToolCallId.set(record.toolCallId, record);
+    notifyResolvedListeners();
+}
+
+function subscribeResolved(listener: () => void): () => void {
+    resolvedListeners.add(listener);
+    return () => {
+        resolvedListeners.delete(listener);
+    };
+}
+
+/** Look up the recorded answer for a tool-call id (stable ref while unchanged). */
+export function useResolvedUserQuestion(toolCallId?: string): ResolvedUserQuestion | undefined {
+    return useSyncExternalStore(subscribeResolved, () => (toolCallId ? resolvedByToolCallId.get(toolCallId) : undefined));
 }
 
 /** Respond to a pending question. Safe no-op if the bridge is unavailable. */

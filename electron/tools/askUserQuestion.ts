@@ -63,6 +63,9 @@ export const askUserQuestionTool = tool<AskUserQuestionInput, AskUserQuestionOut
             metadata: {
                 source: context?.source,
                 isSubagent: context?.sessionId?.startsWith('subagent:') === true,
+                // Carry the tool-call id so the renderer can anchor the answered
+                // summary to this tool part in the thread after the card is dismissed.
+                ...(options?.toolCallId ? { toolCallId: options.toolCallId } : {}),
             },
             signal: options?.abortSignal,
         });

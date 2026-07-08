@@ -1644,6 +1644,7 @@
         "cancel": "キャンセル",
         "save": "保存",
         "delete": "削除",
+        "confirmDelete": "もう一度クリックで確定",
         "edit": "編集",
         "dragToReorder": "ドラッグして並べ替え",
         "add": "追加",
@@ -2119,7 +2120,11 @@
         "submit": "送信",
         "customPlaceholder": "カスタム回答を入力...",
         "fallbackTitle": "入力が必要です",
-        "sidebarWaiting": "回答を待っています"
+        "sidebarWaiting": "回答を待っています",
+        "waiting": "回答を待っています…",
+        "yourAnswer": "あなたの回答",
+        "dismissed": "スキップ済み",
+        "goToQuestion": "質問{{index}}へ移動"
     },
     "commandPalette": {
         "placeholder": "スレッド、設定、アクションを検索...",

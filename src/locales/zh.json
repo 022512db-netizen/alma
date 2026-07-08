@@ -1746,6 +1746,7 @@
         "cancel": "取消",
         "save": "保存",
         "delete": "删除",
+        "confirmDelete": "再次点击确认删除",
         "edit": "编辑",
         "dragToReorder": "拖动排序",
         "add": "添加",
@@ -2270,7 +2271,11 @@
         "submit": "提交",
         "customPlaceholder": "输入自定义答案...",
         "fallbackTitle": "需要你的输入",
-        "sidebarWaiting": "等待你的回答"
+        "sidebarWaiting": "等待你的回答",
+        "waiting": "等待你的回答…",
+        "yourAnswer": "你的选择",
+        "dismissed": "已取消",
+        "goToQuestion": "跳转到第 {{index}} 题"
     },
     "commandPalette": {
         "placeholder": "搜索对话、设置、操作...",
