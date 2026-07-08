@@ -433,50 +433,64 @@ const ROW_HEIGHT = 22;
 const OVERSCAN = 10;
 const LIST_HEIGHT = 360;
 
-const SSERow = memo(({ entry, baseTime, isExpanded, onToggle }: {
-    entry: import('@/lib/sseDebugStore').SSEDebugEntry;
-    baseTime: number;
-    isExpanded: boolean;
-    onToggle: () => void;
-}) => {
-    const elapsed = ((entry.t - baseTime) / 1000).toFixed(2);
-    const isInjected = entry.source === 'injected';
-    const isDelta = entry.source === 'delta';
-    const color = isInjected ? '#ef4444' : isDelta ? '#38bdf8' : (eventTypeColors[entry.type || ''] || '#888');
-    const bgColor = isInjected ? 'rgba(239,68,68,0.08)' : isDelta ? 'rgba(56,189,248,0.06)' : undefined;
+const SSERow = memo(
+    ({
+        entry,
+        baseTime,
+        isExpanded,
+        onToggle,
+    }: {
+        entry: import('@/lib/sseDebugStore').SSEDebugEntry;
+        baseTime: number;
+        isExpanded: boolean;
+        onToggle: () => void;
+    }) => {
+        const elapsed = ((entry.t - baseTime) / 1000).toFixed(2);
+        const isInjected = entry.source === 'injected';
+        const isDelta = entry.source === 'delta';
+        const color = isInjected ? '#ef4444' : isDelta ? '#38bdf8' : eventTypeColors[entry.type || ''] || '#888';
+        const bgColor = isInjected ? 'rgba(239,68,68,0.08)' : isDelta ? 'rgba(56,189,248,0.06)' : undefined;
 
-    return (
-        <div style={{ background: bgColor }}>
-            <div
-                style={{ display: 'flex', gap: 6, cursor: 'pointer', whiteSpace: 'nowrap', height: ROW_HEIGHT, alignItems: 'center' }}
-                onClick={onToggle}
-            >
-                <span style={{ color: '#6b7280', minWidth: 48, textAlign: 'right', flexShrink: 0 }}>{elapsed}s</span>
-                {isInjected && (
-                    <span style={{ color: '#ef4444', fontSize: 9, fontWeight: 700, flexShrink: 0 }}>INJ</span>
+        return (
+            <div style={{ background: bgColor }}>
+                <div style={{ display: 'flex', gap: 6, cursor: 'pointer', whiteSpace: 'nowrap', height: ROW_HEIGHT, alignItems: 'center' }} onClick={onToggle}>
+                    <span style={{ color: '#6b7280', minWidth: 48, textAlign: 'right', flexShrink: 0 }}>{elapsed}s</span>
+                    {isInjected && <span style={{ color: '#ef4444', fontSize: 9, fontWeight: 700, flexShrink: 0 }}>INJ</span>}
+                    {isDelta && <span style={{ color: '#38bdf8', fontSize: 9, fontWeight: 700, flexShrink: 0 }}>Δ</span>}
+                    <span style={{ color, fontWeight: 600, flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 260 }}>
+                        {entry.type || '?'}
+                    </span>
+                    <span style={{ color: '#6b7280', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>{entry.summary}</span>
+                </div>
+                {isExpanded && (
+                    <pre
+                        style={{
+                            margin: '0 0 4px 54px',
+                            padding: 6,
+                            background: 'rgba(255,255,255,0.05)',
+                            borderRadius: 4,
+                            whiteSpace: 'pre-wrap',
+                            wordBreak: 'break-all',
+                            fontSize: 10,
+                            maxHeight: 200,
+                            overflow: 'auto',
+                            color: '#a3a3a3',
+                        }}
+                    >
+                        {(() => {
+                            try {
+                                const d = entry.line.startsWith('data: ') ? entry.line.slice(6) : entry.line;
+                                return JSON.stringify(JSON.parse(d), null, 2);
+                            } catch {
+                                return entry.line;
+                            }
+                        })()}
+                    </pre>
                 )}
-                {isDelta && (
-                    <span style={{ color: '#38bdf8', fontSize: 9, fontWeight: 700, flexShrink: 0 }}>Δ</span>
-                )}
-                <span style={{ color, fontWeight: 600, flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 260 }}>
-                    {entry.type || '?'}
-                </span>
-                <span style={{ color: '#6b7280', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>
-                    {entry.summary}
-                </span>
             </div>
-            {isExpanded && (
-                <pre style={{
-                    margin: '0 0 4px 54px', padding: 6, background: 'rgba(255,255,255,0.05)',
-                    borderRadius: 4, whiteSpace: 'pre-wrap', wordBreak: 'break-all',
-                    fontSize: 10, maxHeight: 200, overflow: 'auto', color: '#a3a3a3',
-                }}>
-                    {(() => { try { const d = entry.line.startsWith('data: ') ? entry.line.slice(6) : entry.line; return JSON.stringify(JSON.parse(d), null, 2); } catch { return entry.line; } })()}
-                </pre>
-            )}
-        </div>
-    );
-});
+        );
+    }
+);
 SSERow.displayName = 'SSERow';
 
 const SSEDebugTab = memo(() => {
@@ -527,7 +541,15 @@ const SSEDebugTab = memo(() => {
                 </span>
                 <span style={{ color: '#888' }}>{entries.length} events</span>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', color: '#888' }}>
-                    <input type="checkbox" checked={autoScroll} onChange={e => { setAutoScroll(e.target.checked); userScrollingRef.current = !e.target.checked; }} style={{ accentColor: '#4ade80' }} />
+                    <input
+                        type="checkbox"
+                        checked={autoScroll}
+                        onChange={e => {
+                            setAutoScroll(e.target.checked);
+                            userScrollingRef.current = !e.target.checked;
+                        }}
+                        style={{ accentColor: '#4ade80' }}
+                    />
                     Auto-scroll
                 </label>
             </div>
@@ -537,9 +559,7 @@ const SSEDebugTab = memo(() => {
                 style={{ flex: 1, overflow: 'auto', minHeight: 0, maxHeight: LIST_HEIGHT, borderTop: '1px solid rgba(255,255,255,0.1)' }}
             >
                 {entries.length === 0 ? (
-                    <div style={{ color: '#6b7280', textAlign: 'center', padding: '16px 0' }}>
-                        Waiting for SSE events… Send a message to start streaming.
-                    </div>
+                    <div style={{ color: '#6b7280', textAlign: 'center', padding: '16px 0' }}>Waiting for SSE events… Send a message to start streaming.</div>
                 ) : (
                     <div style={{ height: totalHeight, position: 'relative' }}>
                         <div style={{ position: 'absolute', top: startIdx * ROW_HEIGHT, left: 0, right: 0 }}>
@@ -575,12 +595,24 @@ const resizeHandleStyle: React.CSSProperties = {
     zIndex: 1,
 };
 
+// Thin always-mounted wrapper: subscribe ONLY to the (low-frequency) panel
+// visibility. The heavy store subscriptions live in DebugPanelBody, which mounts
+// only when the panel is open. Previously the always-mounted panel called
+// useStreamDebugInfo (fires every smooth-stream frame) and, via ScrollDebugTab,
+// useScrollDebugState (fires every scroll event) BEFORE the `if (!visible)`
+// guard — so a hidden panel still re-rendered every frame during generation and
+// every event during scroll.
 export const DebugPanel = memo(() => {
-    const { visible, activeTab } = useDebugPanelState();
+    const { visible } = useDebugPanelState();
+    if (!visible) return null;
+    return <DebugPanelBody />;
+});
+DebugPanel.displayName = 'DebugPanel';
+
+const DebugPanelBody = memo(() => {
+    const { activeTab } = useDebugPanelState();
     const streamDebug = useStreamDebugInfo();
     const { geo, onDragStart, onResizeStart } = usePanelGeometry();
-
-    if (!visible) return null;
 
     // Chart width = panel width minus padding (12px * 2) minus a small margin
     const chartWidth = geo.width - 30;
@@ -677,4 +709,4 @@ export const DebugPanel = memo(() => {
         document.body
     );
 });
-DebugPanel.displayName = 'DebugPanel';
+DebugPanelBody.displayName = 'DebugPanelBody';
