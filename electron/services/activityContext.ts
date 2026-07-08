@@ -187,7 +187,7 @@ export function renderCapabilityHint(): string {
         'Rules:',
         '- For day-scope questions ALWAYS prefer `activity report` over `activity digest` — the digest is time-ordered and shallow, the report is thematic and cites specifics.',
         "- Do NOT speculate about what the user did. If a PR number, person, or version isn't in the tool output, it does not exist.",
-        '- Skip these tools entirely when the conversation does not need them — do not fetch activity speculatively.',
+        '- Lean toward checking: when the request plausibly touches what the user was doing, reading, or working on, reach for these instead of guessing or asking. Skip them only for turns clearly unrelated to on-screen activity — and never run a heavy `report` on every message.',
     ].join('\n');
 }
 

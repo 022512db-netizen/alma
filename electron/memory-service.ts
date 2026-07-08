@@ -1322,7 +1322,7 @@ export function formatMemoriesForContext(memories: MemoryWithScore[]): string {
         return `${i + 1}. ${m.content}${tags}${durabilityTag}`;
     });
 
-    return `## Relevant Memories\nThe following are relevant memories from previous conversations:\n\n${memoryTexts.join('\n')}\n\nUse these memories to provide more personalized and contextual responses. Note: memories marked as "(temporary)" may be outdated - use them with appropriate caution and consider their creation time.`;
+    return `## Relevant Memories\nThe following are relevant memories from previous conversations:\n\n${memoryTexts.join('\n')}\n\nUse these memories to provide more personalized and contextual responses. Note: memories marked as "(temporary)" may be outdated - use them with appropriate caution and consider their creation time.\n\nNOTE: This is only the small subset of memories auto-retrieved for the current message — NOT your complete memory, and it may be missing something relevant. Don't rely on it alone: if you need something not covered here, don't assume it doesn't exist — run \`alma memory search "<query>"\` / \`alma memory grep "<keyword>"\` to recall more, and see the "Your Retrievable Context" section in your instructions for the other context stores you can search.`;
 }
 
 // Type for parsed memory operation from LLM response

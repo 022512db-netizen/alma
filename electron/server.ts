@@ -15981,8 +15981,28 @@ Common Strudel patterns:
 Always use \`strudel\` as the language identifier for music code blocks.`;
                 systemPrompt = `${systemPrompt}\n${liveCodingGuidance}`;
 
-                // Memory recall guidance (now handled by memory-management skill)
-                // The skill is auto-selected when relevant via the skills system
+                // Proactive context recall — teach the model that its context
+                // window is NOT all it has. Alma persists several stores it can
+                // query on demand via the `alma` CLI through Bash. This block is
+                // static (cache-friendly). The Activity Recorder appends its own
+                // detailed command section later when enabled, so we only point
+                // at it here rather than duplicating those commands.
+                const contextRecallGuidance = `
+## Your Retrievable Context — reach for it, don't guess
+
+Your current context window is NOT everything you have. Alma persists several stores you can query on demand by running the \`alma\` CLI through Bash. Be proactive — even aggressive: before you guess, say you don't remember, or claim you lack access, SEARCH. When in doubt, run the lookup; a 2-second search beats an assumption.
+
+- **Long-term memory** (facts, preferences, decisions, project context carried across sessions):
+  - \`alma memory search "<query>"\` — semantic search
+  - \`alma memory grep "<keyword>"\` — keyword search across archived conversations
+- **Past chat threads** (what was actually said in earlier conversations):
+  - \`alma thread search "<query>"\`, \`alma threads\`, \`alma thread messages <id>\`
+- **The user's recorded on-screen activity** (what they've been doing, reading, or working on — PRs, issues, people, versions, decisions): if an "Activity Recorder" section appears in these instructions, use its \`alma activity …\` commands.
+- **Group chats & people** (in shared/group contexts): \`alma group search "<keyword>"\`, \`alma group history <chatId>\`, \`alma people show <name>\`.
+- **Calendar** (macOS): \`alma calendar\` for events.
+
+Any auto-retrieved "Relevant Memories" you were handed are only a small semantic slice — a starting point, not the whole picture. Re-search with fresh queries as the task evolves and its needs change. Skip a store only when it is clearly irrelevant to the request; otherwise, look.`;
+                systemPrompt = `${systemPrompt}\n${contextRecallGuidance}`;
 
                 // Add ToolSearch tool guidance if available
                 if (selectedTools && 'ToolSearch' in selectedTools) {
@@ -26538,12 +26558,7 @@ Return a JSON array of 4-5 suggestion strings.`;
         }
     }
 
-    private handlePlanApi(
-        req: express.Request,
-        res: express.Response,
-        action: (rootDir: string) => unknown,
-        options?: { broadcast?: boolean }
-    ) {
+    private handlePlanApi(req: express.Request, res: express.Response, action: (rootDir: string) => unknown, options?: { broadcast?: boolean }) {
         const params = { ...req.query, ...(req.body ?? {}) } as Record<string, unknown>;
         try {
             const rootDir = this.resolvePlanRoot(params.dir, params.threadId);
@@ -26591,12 +26606,7 @@ Return a JSON array of 4-5 suggestion strings.`;
 
     private async submitPlanReviewApi(req: express.Request, res: express.Response) {
         this.handlePlanApi(req, res, rootDir =>
-            planWeave.submitReview(
-                rootDir,
-                String(req.body?.ref ?? ''),
-                req.body?.verdict as planWeave.ReviewVerdict,
-                String(req.body?.notes ?? '')
-            )
+            planWeave.submitReview(rootDir, String(req.body?.ref ?? ''), req.body?.verdict as planWeave.ReviewVerdict, String(req.body?.notes ?? ''))
         );
     }
 
