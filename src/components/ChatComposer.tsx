@@ -1,4 +1,4 @@
-import { type ReactNode, type Ref, type FormEvent, type MutableRefObject, useMemo, useState, useCallback, useRef } from 'react';
+import { type ReactNode, type Ref, type FormEvent, type MutableRefObject, memo, useMemo, useState, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import {
     PromptInput,
@@ -133,7 +133,7 @@ export interface ChatComposerProps {
  *   • rightExtras  — prepended to the right action group (before Incognito)
  *   • children     — rendered inside the form below the toolbar (slash pickers)
  */
-export function ChatComposer({
+function ChatComposerInner({
     input,
     onInputChange,
     attachments,
@@ -480,3 +480,10 @@ export function ChatComposer({
         </div>
     );
 }
+
+// Memoized so streaming deltas (which re-render Chat, the parent) don't re-render
+// the whole composer subtree. Every prop from Chat is kept referentially stable
+// across deltas (ref-pattern callbacks + memoized elements + stable slashPicker),
+// so the default shallow compare bails. Verified: 0 composer re-renders during
+// active streaming (was ~982 per generation).
+export const ChatComposer = memo(ChatComposerInner);

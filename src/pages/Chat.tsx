@@ -490,6 +490,8 @@ export function Chat({
     const pendingAttachmentsRef = useRef<AttachmentDraft[] | null>(null);
     // Ref to store sendMessage function for stable callback reference
     const sendMessageRef = useRef<() => void>(() => {});
+    // Same for stopGeneration — lets the memoized composer keep a stable onStop.
+    const stopGenerationRef = useRef<() => void>(() => {});
 
     // Workspace files picker state
     const [filesPickerOpen, setFilesPickerOpen] = useState(false);
@@ -533,7 +535,11 @@ export function Chat({
     // Fetch plugin commands
 
     // Built-in commands
-    const builtInCommands = useMemo<BuiltInCommand[]>(() => [{ id: 'compact', description: t('chat.compact.commandDescription') }], [t]);
+    // Key on the resolved string, not `t`: react-i18next hands out a new `t`
+    // identity every render, which would recreate builtInCommands -> slashPicker ->
+    // break ChatComposer's memo. The string is stable across renders (same language).
+    const compactCommandDescription = t('chat.compact.commandDescription');
+    const builtInCommands = useMemo<BuiltInCommand[]>(() => [{ id: 'compact', description: compactCommandDescription }], [compactCommandDescription]);
 
     // Memoize model change handler
     const handleModelChange = useCallback(
@@ -2294,6 +2300,74 @@ export function Chat({
     // Keep sendMessageRef up to date with the latest sendMessage function
     sendMessageRef.current = sendMessage;
 
+    // --- Stable props for the memoized ChatComposer ---------------------------
+    // ChatComposer is memoized so it does NOT re-render on every streaming delta
+    // (currentThread changes each token → Chat re-renders). For memo to bail,
+    // every prop must keep a stable identity across deltas: callbacks go through
+    // the ref pattern (always call the latest fn, never a stale closure), and the
+    // inline JSX props are memoized.
+    stopGenerationRef.current = stopCurrentGeneration;
+    const handleComposerSubmit = useCallback(() => sendMessageRef.current(), []);
+    const handleComposerStop = useCallback(() => stopGenerationRef.current(), []);
+    const composerSkillIds = useMemo(() => currentThread?.skillIds ?? getDefaultSkillSelection(), [currentThread?.skillIds, getDefaultSkillSelection]);
+    const composerOverlay = useMemo(
+        () => (
+            <div className="absolute z-50 pointer-events-none" style={{ top: '-14px', left: '-4px', right: '-4px', height: '42px' }}>
+                <SnowAccumulation variant="piling-rounded" borderRadius={12} />
+            </div>
+        ),
+        []
+    );
+    const composerRightExtras = useMemo(() => <DebugPanelToggle />, []);
+    const composerFilesPicker = useMemo(
+        () => (
+            <WorkspaceFilesPicker
+                open={filesPickerOpen}
+                onOpenChange={setFilesPickerOpen}
+                onSelect={handleWorkspaceFileSelect}
+                searchValue={filesSearchValue}
+                files={fileTree}
+            />
+        ),
+        [filesPickerOpen, handleWorkspaceFileSelect, filesSearchValue, fileTree]
+    );
+    const composerToolsExtras = useMemo(
+        () => (
+            <>
+                {contextUsage && (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <div
+                                className={cn(
+                                    'flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium cursor-help transition-colors',
+                                    contextUsage.usagePercent < 50 && 'text-muted-foreground/60',
+                                    contextUsage.usagePercent >= 50 && contextUsage.usagePercent < 75 && 'text-yellow-600 dark:text-yellow-500',
+                                    contextUsage.usagePercent >= 75 && 'text-orange-600 dark:text-orange-500'
+                                )}
+                            >
+                                <Gauge className="size-3" />
+                                <span>{Math.round(contextUsage.usagePercent)}%</span>
+                            </div>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">
+                            <div className="text-xs">
+                                <p className="font-medium">{t('chat.contextUsage.title')}</p>
+                                <p className="text-muted-foreground">
+                                    {t('chat.contextUsage.tokens', {
+                                        used: contextUsage.totalTokens.toLocaleString(),
+                                        total: contextUsage.contextWindow.toLocaleString(),
+                                    })}
+                                </p>
+                            </div>
+                        </TooltipContent>
+                    </Tooltip>
+                )}
+                <PluginStatusBarInline />
+            </>
+        ),
+        [contextUsage, t]
+    );
+
     // Provide sendMessage to context for child components (e.g., GitPRSection)
     useEffect(() => {
         const contextSendMessage = (message: string) => {
@@ -2840,7 +2914,7 @@ export function Chat({
                     onMCPServersChange={handleSelectedMCPServersChange}
                     toolsCompactView={toolsCompactView}
                     onToolsCompactViewChange={handleToolsCompactViewChange}
-                    selectedSkillIds={currentThread?.skillIds ?? getDefaultSkillSelection()}
+                    selectedSkillIds={composerSkillIds}
                     onSkillsChange={handleSkillsChange}
                     reasoningEffort={reasoningEffort}
                     onReasoningEffortChange={handleReasoningEffortChange}
@@ -2854,59 +2928,17 @@ export function Chat({
                     onIncognitoChange={handleIncognitoChange}
                     models={models}
                     threadHasMessages={(currentThread?.messages?.length ?? 0) > 0}
-                    onSubmit={sendMessage}
+                    onSubmit={handleComposerSubmit}
                     isStreaming={localIsLoading}
-                    onStop={stopCurrentGeneration}
+                    onStop={handleComposerStop}
                     errorMode={!!generationError}
                     textareaRef={textAreaRef}
                     onTextareaHeightChange={handleTextareaHeightChange}
-                    overlay={
-                        <div className="absolute z-50 pointer-events-none" style={{ top: '-14px', left: '-4px', right: '-4px', height: '42px' }}>
-                            <SnowAccumulation variant="piling-rounded" borderRadius={12} />
-                        </div>
-                    }
-                    toolsExtras={
-                        <>
-                            {contextUsage && (
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <div
-                                            className={cn(
-                                                'flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium cursor-help transition-colors',
-                                                contextUsage.usagePercent < 50 && 'text-muted-foreground/60',
-                                                contextUsage.usagePercent >= 50 && contextUsage.usagePercent < 75 && 'text-yellow-600 dark:text-yellow-500',
-                                                contextUsage.usagePercent >= 75 && 'text-orange-600 dark:text-orange-500'
-                                            )}
-                                        >
-                                            <Gauge className="size-3" />
-                                            <span>{Math.round(contextUsage.usagePercent)}%</span>
-                                        </div>
-                                    </TooltipTrigger>
-                                    <TooltipContent side="top">
-                                        <div className="text-xs">
-                                            <p className="font-medium">{t('chat.contextUsage.title')}</p>
-                                            <p className="text-muted-foreground">
-                                                {t('chat.contextUsage.tokens', {
-                                                    used: contextUsage.totalTokens.toLocaleString(),
-                                                    total: contextUsage.contextWindow.toLocaleString(),
-                                                })}
-                                            </p>
-                                        </div>
-                                    </TooltipContent>
-                                </Tooltip>
-                            )}
-                            <PluginStatusBarInline />
-                        </>
-                    }
-                    rightExtras={<DebugPanelToggle />}
+                    overlay={composerOverlay}
+                    toolsExtras={composerToolsExtras}
+                    rightExtras={composerRightExtras}
                 >
-                    <WorkspaceFilesPicker
-                        open={filesPickerOpen}
-                        onOpenChange={setFilesPickerOpen}
-                        onSelect={handleWorkspaceFileSelect}
-                        searchValue={filesSearchValue}
-                        files={fileTree}
-                    />
+                    {composerFilesPicker}
                 </ChatComposer>
             </div>
 

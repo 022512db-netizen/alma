@@ -1,6 +1,7 @@
 import { swrConfig } from '@/lib/swr-config';
 import { apiClient } from '@/services';
 import type { ACPAvailableCommand } from '@/types/acp';
+import { useMemo } from 'react';
 import useSWR from 'swr';
 
 /**
@@ -36,8 +37,13 @@ export function useACPCommands(threadId: string | null, providerId: string | nul
         }
     );
 
+    // Stable reference: `data || []` would hand out a fresh [] every render (the
+    // common no-ACP-commands case), which cascades into unstable slashPicker /
+    // ChatComposer props and breaks their memoization. Memoize the fallback.
+    const commands = useMemo(() => data ?? [], [data]);
+
     return {
-        commands: data || [],
+        commands,
         isLoading,
         isValidating,
         error,
