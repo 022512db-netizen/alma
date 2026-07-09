@@ -10211,6 +10211,17 @@ export class APIServer {
     private deleteThread(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
+
+            // Abort any in-flight generation for this thread BEFORE deleting the row.
+            // Otherwise its deferred streaming DB writes (setTimeout-scheduled addMessage)
+            // fire against a now-missing thread and throw "FOREIGN KEY constraint failed",
+            // which is uncaught in the main process and crashes the whole app.
+            const activeGen = this.activeGenerations.get(id);
+            if (activeGen) {
+                activeGen.abort();
+                this.activeGenerations.delete(id);
+            }
+
             const success = databaseService.deleteThread(id);
             if (!success) {
                 return res.status(404).json({ error: 'Thread not found' });
@@ -18135,8 +18146,17 @@ Never:
                                     const remaining = STREAMING_DB_WRITE_INTERVAL_MS - (now - lastStreamingDbWriteTime);
                                     streamingDbWriteTimer = setTimeout(() => {
                                         streamingDbWriteTimer = null;
-                                        if (pendingStreamingDbWrite) {
-                                            pendingStreamingDbWrite();
+                                        // Skip if the generation was aborted (e.g. the thread was deleted
+                                        // mid-stream) and never let a DB error escape this detached timer —
+                                        // an uncaught SqliteError here (FOREIGN KEY constraint failed on a
+                                        // deleted thread) crashes the entire main process.
+                                        if (pendingStreamingDbWrite && !abortController.signal.aborted) {
+                                            try {
+                                                pendingStreamingDbWrite();
+                                            } catch (err) {
+                                                console.error('[Stream] deferred streaming DB write failed (thread deleted mid-stream?):', err);
+                                                pendingStreamingDbWrite = null;
+                                            }
                                         }
                                     }, remaining);
                                 }
