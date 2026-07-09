@@ -770,7 +770,20 @@ export function Chat({
         if (!composerPrefill) return;
         if (consumedPrefillTokenRef.current === composerPrefill.token) return;
         consumedPrefillTokenRef.current = composerPrefill.token;
-        setInput(composerPrefill.text);
+        if (composerPrefill.autoSubmit) {
+            // Fire the prefilled text straight through sendMessage instead of
+            // parking it in the composer. Route via pendingPromptContentRef (the
+            // same handshake the new-chat hero uses) so we don't race the input
+            // state, and defer so sendMessageRef points at the latest closure.
+            pendingPromptContentRef.current = composerPrefill.text;
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    sendMessageRef.current();
+                });
+            });
+        } else {
+            setInput(composerPrefill.text);
+        }
         setComposerPrefill(null);
     }, [composerPrefill, setComposerPrefill]);
 

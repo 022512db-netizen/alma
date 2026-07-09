@@ -215,7 +215,9 @@ export const PreviewContainer = memo(function PreviewContainer() {
         ]
             .filter(Boolean)
             .join('\n');
-        setComposerPrefill(makeComposerPrefill(body));
+        // autoSubmit: fire the fix request straight into the chat instead of
+        // just parking it in the composer for a manual send.
+        setComposerPrefill(makeComposerPrefill(body, true));
     }, [previewServer?.logOutput, previewServer?.lastError, setComposerPrefill]);
 
     // Stop must also unload the guest page. Killing the server alone leaves the
@@ -591,7 +593,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
                                         size="sm"
                                         className="h-7"
                                         onClick={handleSendErrorToChat}
-                                        title="Put the error into the chat input so the AI can fix it"
+                                        title="Send the error to the AI to diagnose and fix"
                                     >
                                         <Wand2 className="size-3 mr-1" />
                                         Fix with AI
