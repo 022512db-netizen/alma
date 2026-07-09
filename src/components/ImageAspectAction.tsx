@@ -63,7 +63,7 @@ export const ImageAspectAction = memo(function ImageAspectAction({ value, onChan
                                 onClick={() => handleSelect(opt)}
                                 disabled={disabled}
                                 className={cn(
-                                    'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-primary/15 dark:hover:bg-primary/25',
+                                    'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted/50',
                                     selected && 'text-primary'
                                 )}
                             >

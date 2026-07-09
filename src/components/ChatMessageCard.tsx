@@ -1963,21 +1963,21 @@ const ChatMessageContent = memo(function ChatMessageContent({
                       onContextMenu={event => event.preventDefault()}
                   >
                       <button
-                          className="w-full text-left px-3 h-9 leading-9 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2"
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2"
                           onClick={() => handleImageMenuAction('copy')}
                       >
                           <Copy className="w-3.5 h-3.5 flex-shrink-0" />
                           {t('chat.imageMenu.copyImage')}
                       </button>
                       <button
-                          className="w-full text-left px-3 h-9 leading-9 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2"
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2"
                           onClick={() => handleImageMenuAction('open')}
                       >
                           <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" />
                           {t('chat.imageMenu.openImage')}
                       </button>
                       <button
-                          className="w-full text-left px-3 h-9 leading-9 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2"
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2"
                           onClick={() => handleImageMenuAction('save')}
                       >
                           <Save className="w-3.5 h-3.5 flex-shrink-0" />
@@ -3501,7 +3501,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                                     ref={usageButtonRef}
                                                     role="menuitem"
                                                     type="button"
-                                                    className="w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 text-muted-foreground"
+                                                    className="w-full text-left px-3 h-8 leading-8 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2 text-muted-foreground"
                                                     onMouseEnter={handleUsageMouseEnter}
                                                     onMouseLeave={handleUsageMouseLeave}
                                                     onFocus={handleUsageMouseEnter}
@@ -3550,7 +3550,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                     )}
                                     <button
                                         role="menuitem"
-                                        className={`w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 ${
+                                        className={`w-full text-left px-3 h-8 leading-8 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2 ${
                                             copyMarkdownSuccess ? 'text-green-600 dark:text-green-400' : ''
                                         }`}
                                         onClick={async () => {
@@ -3571,7 +3571,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                     </button>
                                     <button
                                         role="menuitem"
-                                        className={`w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 ${
+                                        className={`w-full text-left px-3 h-8 leading-8 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2 ${
                                             copyPlainSuccess ? 'text-green-600 dark:text-green-400' : ''
                                         }`}
                                         onClick={async () => {
@@ -3594,7 +3594,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                     {onBranchRequest && (
                                         <button
                                             role="menuitem"
-                                            className={`w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 ${
+                                            className={`w-full text-left px-3 h-8 leading-8 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2 ${
                                                 branchSuccess ? 'text-green-600 dark:text-green-400' : ''
                                             } ${branching ? 'opacity-70 cursor-not-allowed' : ''}`}
                                             disabled={branching}
@@ -3630,7 +3630,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                     {hasSnapshotId && onRollbackRequest && (
                                         <button
                                             role="menuitem"
-                                            className={`w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 ${
+                                            className={`w-full text-left px-3 h-8 leading-8 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2 ${
                                                 rollbackSuccess ? 'text-green-600 dark:text-green-400' : ''
                                             }`}
                                             onClick={() => {
@@ -3649,7 +3649,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                     {!isUser && (
                                         <button
                                             role="menuitem"
-                                            className="w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2"
+                                            className="w-full text-left px-3 h-8 leading-8 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2"
                                             onClick={() => {
                                                 setMenuOpen(false);
                                                 setTraceDialogOpen(true);

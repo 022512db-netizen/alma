@@ -504,10 +504,10 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
                                                             isCompactView
                                                                 ? cn(
                                                                       'flex items-center justify-center size-8',
-                                                                      'hover:bg-primary/15 dark:hover:bg-primary/25',
+                                                                      'hover:bg-muted/50',
                                                                       checked ? 'bg-primary/20 text-primary ring-1 ring-primary/30' : 'text-muted-foreground'
                                                                   )
-                                                                : 'flex gap-3 -mx-2 px-2 py-1.5 hover:bg-primary/15 dark:hover:bg-primary/25'
+                                                                : 'flex gap-3 -mx-2 px-2 py-1.5 hover:bg-muted/50'
                                                         )}
                                                         transition={{
                                                             layout: { duration: 0.3, ease: [0.4, 0, 0.2, 1] },
@@ -652,12 +652,12 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
                                                                     isCompactView
                                                                         ? cn(
                                                                               'flex items-center justify-center size-8',
-                                                                              'hover:bg-primary/15 dark:hover:bg-primary/25',
+                                                                              'hover:bg-muted/50',
                                                                               checked
                                                                                   ? 'bg-primary/20 text-primary ring-1 ring-primary/30'
                                                                                   : 'text-muted-foreground'
                                                                           )
-                                                                        : 'flex gap-3 -mx-2 px-2 py-1.5 hover:bg-primary/15 dark:hover:bg-primary/25'
+                                                                        : 'flex gap-3 -mx-2 px-2 py-1.5 hover:bg-muted/50'
                                                                 )}
                                                                 transition={{
                                                                     layout: { duration: 0.3, ease: [0.4, 0, 0.2, 1] },

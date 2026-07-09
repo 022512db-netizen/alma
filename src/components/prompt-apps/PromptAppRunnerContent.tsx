@@ -716,21 +716,21 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                       onContextMenu={event => event.preventDefault()}
                   >
                       <button
-                          className="w-full text-left px-3 h-9 leading-9 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2"
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2"
                           onClick={() => handleImageMenuAction('copy')}
                       >
                           <Copy className="w-3.5 h-3.5 flex-shrink-0" />
                           {t('chat.imageMenu.copyImage') || 'Copy Image'}
                       </button>
                       <button
-                          className="w-full text-left px-3 h-9 leading-9 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2"
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2"
                           onClick={() => handleImageMenuAction('open')}
                       >
                           <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" />
                           {t('chat.imageMenu.openImage') || 'Open in Preview'}
                       </button>
                       <button
-                          className="w-full text-left px-3 h-9 leading-9 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2"
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2"
                           onClick={() => handleImageMenuAction('save')}
                       >
                           <Save className="w-3.5 h-3.5 flex-shrink-0" />

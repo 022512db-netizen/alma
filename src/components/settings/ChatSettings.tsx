@@ -193,21 +193,21 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                     onValueChange={value => handleChatUpdate('defaultToolSelection', value as 'auto' | 'all' | 'none')}
                     className="space-y-3"
                 >
-                    <label htmlFor="tool-auto" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
+                    <label htmlFor="tool-auto" className="flex items-center p-3 border rounded-lg hover:bg-muted/50 cursor-pointer">
                         <RadioGroupItem value="auto" id="tool-auto" />
                         <div className="ml-3 grid gap-1.5 leading-none">
                             <span className="text-sm font-medium">{t('settings.chat.defaultToolSelection.auto')}</span>
                             <p className="text-xs text-muted-foreground">{t('settings.chat.defaultToolSelection.autoDesc')}</p>
                         </div>
                     </label>
-                    <label htmlFor="tool-all" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
+                    <label htmlFor="tool-all" className="flex items-center p-3 border rounded-lg hover:bg-muted/50 cursor-pointer">
                         <RadioGroupItem value="all" id="tool-all" />
                         <div className="ml-3 grid gap-1.5 leading-none">
                             <span className="text-sm font-medium">{t('settings.chat.defaultToolSelection.all')}</span>
                             <p className="text-xs text-muted-foreground">{t('settings.chat.defaultToolSelection.allDesc')}</p>
                         </div>
                     </label>
-                    <label htmlFor="tool-none" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
+                    <label htmlFor="tool-none" className="flex items-center p-3 border rounded-lg hover:bg-muted/50 cursor-pointer">
                         <RadioGroupItem value="none" id="tool-none" />
                         <div className="ml-3 grid gap-1.5 leading-none">
                             <span className="text-sm font-medium">{t('settings.chat.defaultToolSelection.none')}</span>
@@ -226,21 +226,21 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                     onValueChange={value => handleChatUpdate('defaultSkillSelection', value as 'auto' | 'all' | 'none')}
                     className="space-y-3"
                 >
-                    <label htmlFor="skill-auto" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
+                    <label htmlFor="skill-auto" className="flex items-center p-3 border rounded-lg hover:bg-muted/50 cursor-pointer">
                         <RadioGroupItem value="auto" id="skill-auto" />
                         <div className="ml-3 grid gap-1.5 leading-none">
                             <span className="text-sm font-medium">{t('settings.chat.defaultSkillSelection.auto')}</span>
                             <p className="text-xs text-muted-foreground">{t('settings.chat.defaultSkillSelection.autoDesc')}</p>
                         </div>
                     </label>
-                    <label htmlFor="skill-all" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
+                    <label htmlFor="skill-all" className="flex items-center p-3 border rounded-lg hover:bg-muted/50 cursor-pointer">
                         <RadioGroupItem value="all" id="skill-all" />
                         <div className="ml-3 grid gap-1.5 leading-none">
                             <span className="text-sm font-medium">{t('settings.chat.defaultSkillSelection.all')}</span>
                             <p className="text-xs text-muted-foreground">{t('settings.chat.defaultSkillSelection.allDesc')}</p>
                         </div>
                     </label>
-                    <label htmlFor="skill-none" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
+                    <label htmlFor="skill-none" className="flex items-center p-3 border rounded-lg hover:bg-muted/50 cursor-pointer">
                         <RadioGroupItem value="none" id="skill-none" />
                         <div className="ml-3 grid gap-1.5 leading-none">
                             <span className="text-sm font-medium">{t('settings.chat.defaultSkillSelection.none')}</span>
@@ -303,10 +303,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                     {Object.entries(SYNTH_PRESETS)
                                         .filter(([key]) => key !== 'off')
                                         .map(([key, preset]) => (
-                                            <div
-                                                key={key}
-                                                className="flex items-center justify-between p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25"
-                                            >
+                                            <div key={key} className="flex items-center justify-between p-3 border rounded-lg hover:bg-muted/50">
                                                 <div className="flex items-center gap-3">
                                                     <RadioGroupItem value={key} id={`synth-${key}`} />
                                                     <div className="grid gap-1.5 leading-none">
