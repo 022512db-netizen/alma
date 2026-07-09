@@ -2,6 +2,7 @@ import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import Icons from 'unplugin-icons/vite';
 import { builtinModules } from 'node:module';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 
@@ -149,6 +150,6 @@ export default defineConfig({
             // streamdown optimized while leaving Shiki on stable ESM paths.
             exclude: ['shiki'],
         },
-        plugins: [tailwindcss(), react(), createSentryPlugin(['out/renderer/**/*.map'])].filter(Boolean),
+        plugins: [tailwindcss(), react(), Icons({ compiler: 'jsx', jsx: 'react' }), createSentryPlugin(['out/renderer/**/*.map'])].filter(Boolean),
     },
 });

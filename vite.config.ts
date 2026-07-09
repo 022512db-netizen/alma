@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import Icons from 'unplugin-icons/vite';
 
 const rendererHtmlEntries = [
     'index.html',
@@ -28,5 +29,5 @@ export default defineConfig({
         // streamdown optimized while leaving Shiki on stable ESM paths.
         exclude: ['shiki'],
     },
-    plugins: [tailwindcss(), react()],
+    plugins: [tailwindcss(), react(), Icons({ compiler: 'jsx', jsx: 'react' })],
 });
