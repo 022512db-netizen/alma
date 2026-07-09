@@ -125,6 +125,12 @@ export const VirtualizedMessageList = memo(
             const scrollbarTrackHeightRef = useRef(0);
             const scrollbarHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
             const scrollbarDragRef = useRef<{ grabOffsetY: number; scrollPerPx: number; trackTop: number } | null>(null);
+            // Low-pass state for the thumb — absorbs the virtualized scroller's
+            // scrollHeight/scrollTop jitter (heights re-measured as cards mount).
+            const scrollbarSmoothTopRef = useRef(0);
+            const scrollbarSmoothHeightRef = useRef(0);
+            const scrollbarSmoothInitRef = useRef(false);
+            const scrollbarSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
             const streamPhase = useStreamPhase();
             const isFollowingGeneratedContent = isLoading || streamPhase === 'flushing';
 
@@ -215,7 +221,11 @@ export const VirtualizedMessageList = memo(
             }, []);
 
             // --- overlay scrollbar (synced to the native scroller, DOM-only) --------
-            const updateScrollbarGeometry = useCallback(() => {
+            // `snap` jumps straight to the target (drag + scroll-idle settle);
+            // otherwise the thumb is low-passed toward the target so the scroller's
+            // scrollHeight/scrollTop jitter (from re-measuring off-screen cards on
+            // first scroll-through) doesn't make it lurch or tick backwards.
+            const updateScrollbarGeometry = useCallback((snap = false) => {
                 const scroller = scrollerElRef.current;
                 const track = scrollbarTrackRef.current;
                 const thumb = scrollbarThumbRef.current;
@@ -232,11 +242,22 @@ export const VirtualizedMessageList = memo(
                     scrollbarTrackHeightRef.current = trackHeight;
                 }
                 const MIN_THUMB_PX = 48;
-                const thumbHeight = Math.min(trackHeight, Math.max(MIN_THUMB_PX, (viewportSize / scrollSize) * trackHeight));
-                const maxTop = trackHeight - thumbHeight;
+                const targetHeight = Math.min(trackHeight, Math.max(MIN_THUMB_PX, (viewportSize / scrollSize) * trackHeight));
+                const maxTop = trackHeight - targetHeight;
                 const progress = Math.min(1, Math.max(0, scroller.scrollTop / (scrollSize - viewportSize)));
-                thumb.style.height = `${thumbHeight}px`;
-                thumb.style.transform = `translateY(${progress * maxTop}px)`;
+                const targetTop = progress * maxTop;
+                const immediate = snap || !!scrollbarDragRef.current || !scrollbarSmoothInitRef.current;
+                if (immediate) {
+                    scrollbarSmoothTopRef.current = targetTop;
+                    scrollbarSmoothHeightRef.current = targetHeight;
+                    scrollbarSmoothInitRef.current = true;
+                } else {
+                    const A = 0.28;
+                    scrollbarSmoothTopRef.current += (targetTop - scrollbarSmoothTopRef.current) * A;
+                    scrollbarSmoothHeightRef.current += (targetHeight - scrollbarSmoothHeightRef.current) * A;
+                }
+                thumb.style.height = `${scrollbarSmoothHeightRef.current}px`;
+                thumb.style.transform = `translateY(${scrollbarSmoothTopRef.current}px)`;
             }, []);
 
             const showScrollbar = useCallback(() => {
@@ -342,6 +363,10 @@ export const VirtualizedMessageList = memo(
                 const onNativeScroll = () => {
                     updateScrollbarGeometry();
                     showScrollbar();
+                    // Snap the smoothed thumb to the exact position once scrolling
+                    // settles, so the low-pass leaves no residual offset at rest.
+                    if (scrollbarSettleTimerRef.current) clearTimeout(scrollbarSettleTimerRef.current);
+                    scrollbarSettleTimerRef.current = setTimeout(() => updateScrollbarGeometry(true), 90);
                     if (!onScroll) return;
                     if (raf) return;
                     raf = requestAnimationFrame(() => {
@@ -372,6 +397,7 @@ export const VirtualizedMessageList = memo(
             useEffect(
                 () => () => {
                     if (scrollbarHideTimerRef.current) clearTimeout(scrollbarHideTimerRef.current);
+                    if (scrollbarSettleTimerRef.current) clearTimeout(scrollbarSettleTimerRef.current);
                 },
                 []
             );
