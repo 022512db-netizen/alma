@@ -134,13 +134,14 @@ class WorkspaceAPIClient {
         return this.request(`/api/workspaces/${workspaceId}/files${query ? `?${query}` : ''}`);
     }
 
-    async getWorkspaceFileContent(workspaceId: string, filePath: string): Promise<{ content: string; language: string; path: string }> {
+    async getWorkspaceFileContent(workspaceId: string, filePath: string, options?: { maxBytes?: number }): Promise<FileContentResponse> {
         // Encode each path segment separately to preserve slashes for wildcard route matching
         const encodedPath = filePath
             .split('/')
             .map(segment => encodeURIComponent(segment))
             .join('/');
-        return this.request(`/api/workspaces/${workspaceId}/files/${encodedPath}`);
+        const query = options?.maxBytes !== undefined ? `?maxBytes=${options.maxBytes}` : '';
+        return this.request(`/api/workspaces/${workspaceId}/files/${encodedPath}${query}`);
     }
 
     async getBinaryFileUrl(workspaceId: string, filePath: string): Promise<string> {
@@ -155,8 +156,9 @@ class WorkspaceAPIClient {
     }
 
     /** Read text content of an arbitrary absolute file (agent outputs outside the workspace). */
-    async getExternalFileContent(absolutePath: string): Promise<{ content: string; language: string; path: string }> {
-        return this.request(`/api/files-abs?path=${encodeURIComponent(absolutePath)}`);
+    async getExternalFileContent(absolutePath: string, options?: { maxBytes?: number }): Promise<FileContentResponse> {
+        const maxBytesParam = options?.maxBytes !== undefined ? `&maxBytes=${options.maxBytes}` : '';
+        return this.request(`/api/files-abs?path=${encodeURIComponent(absolutePath)}${maxBytesParam}`);
     }
 
     /** URL for streaming an arbitrary absolute file's bytes (binary preview outside the workspace). */
@@ -569,6 +571,18 @@ export interface FileTreeNode {
     children?: FileTreeNode[];
     size?: number;
     modifiedAt?: string;
+}
+
+export interface FileContentResponse {
+    content: string;
+    language: string;
+    path: string;
+    /** Byte size of the file on disk (added alongside the large-file guard). */
+    size?: number;
+    /** True when the file is over the preview limit and was not read (content is empty). */
+    tooLarge?: boolean;
+    /** True when only the leading slice of the file was read. */
+    truncated?: boolean;
 }
 
 export interface PreviewServerInfo {

@@ -22671,8 +22671,11 @@ Never:
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            const { content, language } = await getFileContent(workspace.path, filePath);
-            res.json({ content, language, path: filePath });
+            const maxBytes = typeof req.query.maxBytes === 'string' ? parseInt(req.query.maxBytes, 10) : undefined;
+            const result = await getFileContent(workspace.path, filePath, {
+                maxBytes: maxBytes !== undefined && Number.isFinite(maxBytes) ? maxBytes : undefined,
+            });
+            res.json({ ...result, path: filePath });
         } catch (error: any) {
             if (error.code === 'ENOENT') {
                 return res.status(404).json({ error: 'File not found' });
@@ -22813,8 +22816,11 @@ Never:
             if (!filePath || !path.isAbsolute(filePath)) {
                 return res.status(400).json({ error: 'Absolute file path is required' });
             }
-            const { content, language } = await getFileContent('', filePath);
-            res.json({ content, language, path: filePath });
+            const maxBytes = typeof req.query.maxBytes === 'string' ? parseInt(req.query.maxBytes, 10) : undefined;
+            const result = await getFileContent('', filePath, {
+                maxBytes: maxBytes !== undefined && Number.isFinite(maxBytes) ? maxBytes : undefined,
+            });
+            res.json({ ...result, path: filePath });
         } catch (error: any) {
             if (error.code === 'ENOENT') {
                 return res.status(404).json({ error: 'File not found' });

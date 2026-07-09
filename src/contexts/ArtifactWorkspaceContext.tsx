@@ -18,6 +18,10 @@ type WorkspaceSidebarState = {
 
 const SIDEBAR_STATE_STORAGE_KEY = 'alma:workspace-sidebar-states';
 
+// Byte cap requested when the user chooses "preview anyway" on a large file. The server
+// clamps this to its own hard cap, so this is just an upper-bound hint.
+const LARGE_FILE_PREVIEW_MAX_BYTES = 5 * 1024 * 1024;
+
 function getSidebarStates(): Record<string, WorkspaceSidebarState> {
     try {
         const stored = localStorage.getItem(SIDEBAR_STATE_STORAGE_KEY);
@@ -74,6 +78,11 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const [selectedFileContent, setSelectedFileContent] = useState<string | null>(null);
     const [selectedFileLanguage, setSelectedFileLanguage] = useState<string | null>(null);
     const [isLoadingFileContent, setIsLoadingFileContent] = useState(false);
+    // Large-file guard: byte size of the selected file, and whether it was withheld
+    // (over the preview limit) or only partially read.
+    const [selectedFileSize, setSelectedFileSize] = useState<number | null>(null);
+    const [selectedFileTooLarge, setSelectedFileTooLarge] = useState(false);
+    const [selectedFileTruncated, setSelectedFileTruncated] = useState(false);
     // Track current file request to handle race conditions
     const currentFileRequestRef = useRef<string | null>(null);
 
@@ -229,9 +238,10 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         [workspaceId]
     );
 
-    // Select file and load content
+    // Select file and load content. Pass `maxBytes` to opt in to reading a large file
+    // that would otherwise be withheld by the preview limit ("preview anyway").
     const selectFile = useCallback(
-        async (filePath: string) => {
+        async (filePath: string, options?: { maxBytes?: number }) => {
             if (!workspaceId) return;
 
             // Track this request to handle race conditions
@@ -248,15 +258,21 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             // Clear previous content immediately to avoid showing stale data
             setSelectedFileContent(null);
             setSelectedFileLanguage(null);
+            setSelectedFileSize(null);
+            setSelectedFileTooLarge(false);
+            setSelectedFileTruncated(false);
 
             try {
                 const data = external
-                    ? await workspaceApiClient.getExternalFileContent(filePath)
-                    : await workspaceApiClient.getWorkspaceFileContent(workspaceId, filePath);
+                    ? await workspaceApiClient.getExternalFileContent(filePath, options)
+                    : await workspaceApiClient.getWorkspaceFileContent(workspaceId, filePath, options);
                 // Only update if this is still the current request (not superseded by another selection)
                 if (currentFileRequestRef.current === requestId) {
                     setSelectedFileContent(data.content);
                     setSelectedFileLanguage(data.language);
+                    setSelectedFileSize(data.size ?? null);
+                    setSelectedFileTooLarge(data.tooLarge ?? false);
+                    setSelectedFileTruncated(data.truncated ?? false);
                     setIsLoadingFileContent(false);
                 }
             } catch (error) {
@@ -265,12 +281,21 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 if (currentFileRequestRef.current === requestId) {
                     setSelectedFileContent(null);
                     setSelectedFileLanguage(null);
+                    setSelectedFileSize(null);
+                    setSelectedFileTooLarge(false);
+                    setSelectedFileTruncated(false);
                     setIsLoadingFileContent(false);
                 }
             }
         },
         [workspaceId]
     );
+
+    // Re-load the currently selected file, bypassing the large-file preview limit.
+    const loadSelectedFileAnyway = useCallback(() => {
+        if (!selectedFilePath) return;
+        selectFile(selectedFilePath, { maxBytes: LARGE_FILE_PREVIEW_MAX_BYTES });
+    }, [selectedFilePath, selectFile]);
 
     // Update or add a streaming file
     const updateStreamingFile = useCallback((toolCallId: string, filePath: string, content: string, isStreaming: boolean) => {
@@ -545,6 +570,9 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             setSelectedFilePath(null);
             setSelectedFileContent(null);
             setSelectedFileLanguage(null);
+            setSelectedFileSize(null);
+            setSelectedFileTooLarge(false);
+            setSelectedFileTruncated(false);
             setStreamingFiles([]);
             setPreviewServer(null);
 
@@ -591,6 +619,9 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                                     if (currentFileRequestRef.current === data.path) {
                                         setSelectedFileContent(fileData.content);
                                         setSelectedFileLanguage(fileData.language);
+                                        setSelectedFileSize(fileData.size ?? null);
+                                        setSelectedFileTooLarge(fileData.tooLarge ?? false);
+                                        setSelectedFileTruncated(fileData.truncated ?? false);
                                     }
                                 })
                                 .catch(error => {
@@ -680,6 +711,9 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         setSelectedFilePath(null);
         setSelectedFileContent(null);
         setSelectedFileLanguage(null);
+        setSelectedFileSize(null);
+        setSelectedFileTooLarge(false);
+        setSelectedFileTruncated(false);
         setStreamingFiles([]);
         setPreviewServer(null);
         setTerminalSessions([]);
@@ -727,6 +761,10 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 selectedFileContent,
                 selectedFileLanguage,
                 isLoadingFileContent,
+                selectedFileSize,
+                selectedFileTooLarge,
+                selectedFileTruncated,
+                loadSelectedFileAnyway,
                 streamingFiles,
                 updateStreamingFile,
                 removeStreamingFile,

@@ -1,5 +1,5 @@
 import { memo, useMemo, useState, useEffect, useDeferredValue, useRef, useCallback, Suspense, lazy, type AnchorHTMLAttributes } from 'react';
-import { Loader2, FileCode, PenLine, Quote, Code, Eye, PanelLeftOpen } from 'lucide-react';
+import { Loader2, FileCode, PenLine, Quote, Code, Eye, PanelLeftOpen, FileWarning } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -101,12 +101,58 @@ function LoadingFallback() {
     );
 }
 
+// Human-readable byte size (e.g. "12.4 MB")
+function formatBytes(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    let value = bytes / 1024;
+    let unitIndex = 0;
+    while (value >= 1024 && unitIndex < units.length - 1) {
+        value /= 1024;
+        unitIndex++;
+    }
+    return `${value.toFixed(value >= 100 || Number.isInteger(value) ? 0 : 1)} ${units[unitIndex]}`;
+}
+
+// Shown instead of the preview when a file is too large to render safely. Rendering a
+// huge file inline would freeze the renderer, so we withhold it behind an explicit opt-in.
+function LargeFileWarning({ size, onPreviewAnyway }: { size: number | null; onPreviewAnyway: () => void }) {
+    return (
+        <div className="h-full flex flex-col items-center justify-center gap-3 px-6 text-center text-muted-foreground">
+            <FileWarning className="size-12 opacity-50" />
+            <div className="space-y-1">
+                <p className="text-sm font-medium text-foreground">This file is large{size ? ` (${formatBytes(size)})` : ''}</p>
+                <p className="text-xs">Previewing it inline may freeze the app. Open it in an editor instead, or preview the first part anyway.</p>
+            </div>
+            <button
+                type="button"
+                onClick={onPreviewAnyway}
+                className="rounded-md border border-border px-3 py-1.5 text-xs text-foreground transition-colors hover:bg-muted"
+            >
+                Preview anyway
+            </button>
+        </div>
+    );
+}
+
 export const FilePreview = memo(function FilePreview({
     explorerCollapsed,
     onExpandExplorer,
 }: { explorerCollapsed?: boolean; onExpandExplorer?: () => void } = {}) {
-    const { selectedFilePath, selectedFileContent, selectedFileLanguage, isLoadingFileContent, streamingFiles, workspacePath, workspaceId, isExternalFile } =
-        useArtifactWorkspaceContext();
+    const {
+        selectedFilePath,
+        selectedFileContent,
+        selectedFileLanguage,
+        isLoadingFileContent,
+        selectedFileSize,
+        selectedFileTooLarge,
+        selectedFileTruncated,
+        loadSelectedFileAnyway,
+        streamingFiles,
+        workspacePath,
+        workspaceId,
+        isExternalFile,
+    } = useArtifactWorkspaceContext();
     const { effectiveTheme } = useTheme();
 
     // State for markdown preview mode
@@ -183,7 +229,10 @@ export const FilePreview = memo(function FilePreview({
     // which must stay reachable when the explorer is collapsed (otherwise the
     // file tree can never be reopened from these states).
     const isLoadingTextFile = isLoadingFileContent && !streamingFile && !needsBinaryPreview;
-    const isEmptyTextFile = !isLoadingTextFile && !needsBinaryPreview && !displayContent && !streamingFile;
+    // The file was withheld because it exceeds the preview limit. Binary previews stream
+    // their bytes over a URL, so this guard only applies to the text-rendering path.
+    const isTooLargeTextFile = selectedFileTooLarge && !streamingFile && !needsBinaryPreview;
+    const isEmptyTextFile = !isLoadingTextFile && !isTooLargeTextFile && !needsBinaryPreview && !displayContent && !streamingFile;
 
     const isDark = effectiveTheme === 'dark';
 
@@ -289,10 +338,20 @@ export const FilePreview = memo(function FilePreview({
                 )}
             </div>
 
+            {/* Truncated notice: only the leading slice of a large file was loaded. */}
+            {selectedFileTruncated && !isTooLargeTextFile && (
+                <div className="shrink-0 border-b border-border bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+                    Large file — showing the first {formatBytes(5 * 1024 * 1024)}
+                    {selectedFileSize ? ` of ${formatBytes(selectedFileSize)}` : ''}.
+                </div>
+            )}
+
             {/* Content */}
             <div className="flex-1 overflow-auto">
                 {isLoadingTextFile ? (
                     <LoadingFallback />
+                ) : isTooLargeTextFile ? (
+                    <LargeFileWarning size={selectedFileSize} onPreviewAnyway={loadSelectedFileAnyway} />
                 ) : isEmptyTextFile ? (
                     <div className="h-full flex flex-col items-center justify-center text-muted-foreground">
                         <FileCode className="size-12 mb-2 opacity-50" />

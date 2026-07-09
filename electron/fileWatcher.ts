@@ -266,8 +266,27 @@ export async function buildFileTree(workspacePath: string, relativePath: string 
     return nodes;
 }
 
+// Default text-preview size limit. Above this we refuse to read the whole file into a
+// string (which would freeze the renderer when a huge — or binary — file is clicked by
+// accident). The caller can opt in to a truncated read via `maxBytes`.
+export const TEXT_PREVIEW_LIMIT = 2 * 1024 * 1024; // 2 MB
+// Hard cap for a forced ("preview anyway") read — never load more than this even when the
+// caller opts in, so a multi-GB file still can't lock up the UI.
+export const TEXT_PREVIEW_HARD_CAP = 5 * 1024 * 1024; // 5 MB
+
+export interface FileContentResult {
+    content: string;
+    language: string;
+    /** Byte size of the file on disk. */
+    size: number;
+    /** True when the file exceeds the preview limit and was NOT read (content is empty). */
+    tooLarge: boolean;
+    /** True when only the leading slice of the file was read. */
+    truncated: boolean;
+}
+
 // Get file content with language detection
-export async function getFileContent(workspacePath: string, relativePath: string): Promise<{ content: string; language: string }> {
+export async function getFileContent(workspacePath: string, relativePath: string, options?: { maxBytes?: number }): Promise<FileContentResult> {
     // An absolute path is an explicitly-chosen external file (e.g. an agent output
     // written to /tmp). Read it directly, bypassing the workspace sandbox — this is a
     // single-user local app where the agent already has full filesystem access.
@@ -283,10 +302,35 @@ export async function getFileContent(workspacePath: string, relativePath: string
         }
     }
 
-    const content = await fs.readFile(fullPath, 'utf8');
     const language = detectLanguage(relativePath);
+    const stats = await fs.stat(fullPath);
+    const size = stats.size;
 
-    return { content, language };
+    // No opt-in: refuse to read past the preview limit so an accidental click on a huge
+    // (or binary) file can't freeze the renderer. Content comes back empty + tooLarge.
+    if (options?.maxBytes === undefined) {
+        if (size > TEXT_PREVIEW_LIMIT) {
+            return { content: '', language, size, tooLarge: true, truncated: false };
+        }
+        const content = await fs.readFile(fullPath, 'utf8');
+        return { content, language, size, tooLarge: false, truncated: false };
+    }
+
+    // Opt-in ("preview anyway"): read at most the hard cap, truncating beyond it.
+    const bytesToRead = Math.min(size, options.maxBytes, TEXT_PREVIEW_HARD_CAP);
+    if (bytesToRead >= size) {
+        const content = await fs.readFile(fullPath, 'utf8');
+        return { content, language, size, tooLarge: false, truncated: false };
+    }
+    const handle = await fs.open(fullPath, 'r');
+    try {
+        const buffer = Buffer.alloc(bytesToRead);
+        const { bytesRead } = await handle.read(buffer, 0, bytesToRead, 0);
+        const content = buffer.subarray(0, bytesRead).toString('utf8');
+        return { content, language, size, tooLarge: false, truncated: true };
+    } finally {
+        await handle.close();
+    }
 }
 
 // Detect language from file extension

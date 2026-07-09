@@ -47,7 +47,7 @@ export interface ArtifactWorkspaceContextValue {
     /** Whether the in-tab file Explorer is collapsed (so the preview uses the full width). */
     explorerCollapsed: boolean;
     setExplorerCollapsed: (collapsed: boolean) => void;
-    selectFile: (path: string) => void;
+    selectFile: (path: string, options?: { maxBytes?: number }) => void;
     refreshFileTree: (targetWorkspaceId?: string) => Promise<void>;
     showHiddenFiles: boolean;
     setShowHiddenFiles: (show: boolean) => void;
@@ -56,6 +56,14 @@ export interface ArtifactWorkspaceContextValue {
     selectedFileContent: string | null;
     selectedFileLanguage: string | null;
     isLoadingFileContent: boolean;
+    /** Byte size of the selected file (from the large-file guard), or null if unknown. */
+    selectedFileSize: number | null;
+    /** True when the selected file is over the preview limit and its content was withheld. */
+    selectedFileTooLarge: boolean;
+    /** True when only the leading slice of the selected file was read. */
+    selectedFileTruncated: boolean;
+    /** Re-load the selected file, bypassing the large-file preview limit. */
+    loadSelectedFileAnyway: () => void;
 
     // Streaming files (files being written by Write tool)
     streamingFiles: StreamingFile[];
