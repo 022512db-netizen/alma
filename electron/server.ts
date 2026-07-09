@@ -4801,6 +4801,9 @@ export class APIServer {
         // Gallery routes
         this.app.get('/api/gallery/images', this.getGalleryImages.bind(this));
         this.app.get('/api/gallery/images/:id', this.getGalleryImageById.bind(this));
+        // Resolve a gallery-cache attachment URL to its on-disk absolute path so the
+        // renderer can preview input attachments in the Artifact Sidebar (path-based).
+        this.app.get('/api/attachments/resolve-path', this.resolveAttachmentPath.bind(this));
 
         // Attachment upload — accepts raw image bytes, dedupes by content hash,
         // writes into gallery_cache/, returns the HTTP URL the renderer can use
@@ -10172,11 +10175,11 @@ export class APIServer {
                     }
                 }
 
-                // If no valid default workspace, create a temporary one
-                if (!finalWorkspaceId) {
-                    const tempWorkspace = databaseService.createTemporaryWorkspace();
-                    finalWorkspaceId = tempWorkspace.id;
-                }
+                // If no valid default workspace, leave the thread workspace-less for now.
+                // A Codex-style per-chat session workspace (~/Documents/Alma/<date>/<slug>
+                // with outputs/work/tmp) is provisioned lazily on the first message, once
+                // there is a title/first message to slugify. See generateChatResponse's
+                // workspace-setup fallback.
             }
 
             const thread = databaseService.createThread(title, model, finalWorkspaceId, enableArtifacts);
@@ -14771,18 +14774,40 @@ ${memoryList}`;
         // happen regardless of message count: a tool-running turn without a real
         // workspace would otherwise fall back to the app's own directory (DEFAULT).
         if (!workspacePath) {
-            const tempWorkspace = databaseService.createTemporaryWorkspace();
-            console.log(`[Workspace] Created temp workspace: id=${tempWorkspace.id}, path=${tempWorkspace.path}`);
-            const updateResult = databaseService.updateThread(threadId, { workspaceId: tempWorkspace.id });
+            // Provision a Codex-style per-chat session workspace named after the first
+            // user message: <root>/<YYYY-MM-DD>/<slug>/{outputs,work,tmp}. Incognito
+            // threads stay in an ephemeral temp dir so they leave no browsable footprint.
+            let provisioned;
+            if (thread?.isIncognito) {
+                provisioned = databaseService.createTemporaryWorkspace();
+            } else {
+                let hint = thread?.title && thread.title !== 'New Chat' ? thread.title : '';
+                if (!hint && userMessage) {
+                    try {
+                        hint = this.extractTextFromUIMessage({
+                            id: 'temp',
+                            role: userMessage.role,
+                            parts: userMessage.parts,
+                        } as UIMessage);
+                    } catch {
+                        hint = '';
+                    }
+                }
+                provisioned = databaseService.createSessionWorkspace(hint);
+            }
+            console.log(`[Workspace] Provisioned session workspace: id=${provisioned.id}, path=${provisioned.path}`);
+            const updateResult = databaseService.updateThread(threadId, { workspaceId: provisioned.id });
             console.log(`[Workspace] Thread update result: workspaceId=${updateResult?.workspaceId}`);
-            workspacePath = tempWorkspace.path;
-            // Broadcast workspace update to clients
+            workspacePath = provisioned.path;
+            // Broadcast workspace update to clients (thread_workspace_set updates the
+            // thread's mapping; workspace_created lets the sidebar/list learn the row).
             this.broadcastThreadSync('thread_workspace_set', {
                 id: threadId,
-                workspaceId: tempWorkspace.id,
-                workspacePath: tempWorkspace.path,
+                workspaceId: provisioned.id,
+                workspacePath: provisioned.path,
             });
-            console.log(`[Workspace] Created temporary workspace for thread ${threadId}: ${workspacePath}`);
+            this.broadcastThreadSync('workspace_created', provisioned);
+            console.log(`[Workspace] Session workspace ready for thread ${threadId}: ${workspacePath}`);
         }
 
         console.log(`[Workspace] Final workspacePath for thread ${threadId}: ${workspacePath || 'null'}`);
@@ -15327,8 +15352,17 @@ Parse the JSON output for structured data, or omit --json for human-readable out
                         : platform === 'win32'
                           ? 'Windows'
                           : 'Linux';
+                const isSessionScaffold = Boolean(
+                    workspacePath &&
+                        fs.existsSync(path.join(workspacePath, 'outputs')) &&
+                        fs.existsSync(path.join(workspacePath, 'work')) &&
+                        fs.existsSync(path.join(workspacePath, 'tmp'))
+                );
+                const sessionScaffoldGuidance = isSessionScaffold
+                    ? `\n\nOUTPUTS CONVENTION - This is an auto-provisioned session workspace with three folders: **outputs/** for final deliverables the user should keep (reports, generated images/assets, exported files, finished code they asked for), **work/** for source and scratch you build along the way, and **tmp/** for throwaway intermediates. Put every finished artifact the user will want into \`outputs/\` (create a descriptive subfolder when one task yields many files); keep intermediates out of \`outputs/\`. When you finish, always tell the user the final path(s) under \`outputs/\`.`
+                    : '';
                 const workspaceInfo = workspacePath
-                    ? `\n\nWORKING DIRECTORY - Your working directory for this conversation is: ${workspacePath}. This directory IS your project root / workspace — files you create here show up in the app's file tree and version snapshots so the user can see and review them. Create ALL files, projects, and subdirectories directly inside THIS directory (use relative paths, or absolute paths under it). Do NOT scaffold the project in a separate location — do NOT \`mkdir ~/some-app && cd\` into it, work in your home directory, or use /tmp — unless the user explicitly gives you a specific path to use. Anything you build outside this directory is INVISIBLE to the user in the app, so always start here and stay here.\n\nARTIFACT SIDEBAR - The app has an Artifact Sidebar on the right that shows THIS working directory live, with tabs: Files (a file tree of everything you create here), Changes (a diff of your edits), Commit (git), Terminal, and **Preview** — a tab that can run and live-preview a web app/site you build here (it starts a local dev server and renders the result). There is also a Tools tab. So: files you Write/Edit appear in Files immediately; when you build anything web-based (HTML page, React/Vite app, etc.), the user can open the Preview tab to see it running live. After building a previewable web project, proactively tell the user they can hit the Preview tab in the sidebar to view it. Build web projects in THIS directory so the sidebar/preview picks them up.\n\nTHREAD ID - Your current thread ID is: ${threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${threadId}.md).`
+                    ? `\n\nWORKING DIRECTORY - Your working directory for this conversation is: ${workspacePath}. This directory IS your project root / workspace — files you create here show up in the app's file tree and version snapshots so the user can see and review them. Create ALL files, projects, and subdirectories directly inside THIS directory (use relative paths, or absolute paths under it). Do NOT scaffold the project in a separate location — do NOT \`mkdir ~/some-app && cd\` into it, work in your home directory, or use /tmp — unless the user explicitly gives you a specific path to use. Anything you build outside this directory is INVISIBLE to the user in the app, so always start here and stay here.\n\nARTIFACT SIDEBAR - The app has an Artifact Sidebar on the right that shows THIS working directory live, with tabs: Files (a file tree of everything you create here), Changes (a diff of your edits), Commit (git), Terminal, and **Preview** — a tab that can run and live-preview a web app/site you build here (it starts a local dev server and renders the result). There is also a Tools tab. So: files you Write/Edit appear in Files immediately; when you build anything web-based (HTML page, React/Vite app, etc.), the user can open the Preview tab to see it running live. After building a previewable web project, proactively tell the user they can hit the Preview tab in the sidebar to view it. Build web projects in THIS directory so the sidebar/preview picks them up.\n\nTHREAD ID - Your current thread ID is: ${threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${threadId}.md).${sessionScaffoldGuidance}`
                     : '';
                 // Check if it's Christmas time (Dec 24th 18:30+ or Dec 25th all day)
                 const month = now.getMonth(); // 0-indexed, December = 11
@@ -21156,6 +21190,27 @@ Never:
                     resolve();
                 });
             });
+        }
+    }
+
+    // Resolve a gallery-cache attachment URL to its on-disk absolute path (for
+    // sidebar preview of input attachments). Only same-server gallery-cache files
+    // resolve; the filename is basename-guarded to prevent path traversal.
+    private resolveAttachmentPath(req: express.Request, res: express.Response) {
+        try {
+            const url = typeof req.query.url === 'string' ? req.query.url : '';
+            if (!url) return res.status(400).json({ error: 'url is required' });
+            const marker = '/api/gallery/cache/';
+            const idx = url.indexOf(marker);
+            if (idx === -1) return res.status(404).json({ error: 'not a resolvable attachment url' });
+            const rawName = url.slice(idx + marker.length).split(/[?#]/)[0];
+            const name = path.basename(decodeURIComponent(rawName)); // guard against path traversal
+            if (!name) return res.status(404).json({ error: 'not found' });
+            const abs = path.join(this.galleryCacheDir, name);
+            if (!fs.existsSync(abs)) return res.status(404).json({ error: 'not found' });
+            return res.json({ path: abs });
+        } catch (error) {
+            return res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
         }
     }
 
