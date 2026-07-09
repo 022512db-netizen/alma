@@ -230,10 +230,14 @@ export function ConversationTimeline({ messages, currentMessageId, onMessageClic
         return null;
     }
 
-    // A leading assistant-only turn has no prompt — promote its first line to the title.
-    const previewBody = toPreview(activeTurn.body);
+    // The preview card only renders on hover (see `isHovered &&` below), but
+    // `activeTurn` follows the scroll position (activeIndex = hoveredIndex ??
+    // currentIndex) — so running these regex-heavy previews on every scroll tick
+    // was wasted work (it was the top scroll cost once Chat stopped re-rendering).
+    // Only compute them when the card is actually shown.
+    const previewBody = isHovered ? toPreview(activeTurn.body) : '';
     const rawTitle = activeTurn.title.trim() || previewBody;
-    const cardTitle = toPreview(rawTitle) || 'Message';
+    const cardTitle = isHovered ? toPreview(rawTitle) || 'Message' : '';
     const cardBody = activeTurn.title.trim() ? previewBody : '';
     const cardFiles = activeTurn.files;
 

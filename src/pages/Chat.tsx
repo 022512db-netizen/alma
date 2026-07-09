@@ -5,6 +5,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useAtom } from 'jotai';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { ConversationTimeline } from '@/components/ConversationTimeline';
+import { setVisibleMessageId, useVisibleMessageId } from '@/lib/visibleMessageStore';
 import { VirtualizedMessageList, VirtualizedMessageListHandle } from '@/components/VirtualizedMessageList';
 import { apiClient, chatApiClient } from '@/services';
 import { BroadcastMessage } from '@/services';
@@ -169,6 +170,17 @@ interface ChatProps {
 /** Wrapper for unified debug panel */
 function DebugPanelWrapper() {
     return <DebugPanel />;
+}
+
+/**
+ * Timeline wrapper that reads the current-visible-message highlight from an
+ * isolated store (visibleMessageStore). Scrolling updates that highlight ~10×/s;
+ * subscribing here means only the timeline re-renders on scroll, not all of Chat
+ * (which would otherwise cascade into the composer, prompt picker, etc.).
+ */
+function ChatTimeline(props: Omit<Parameters<typeof ConversationTimeline>[0], 'currentMessageId'>) {
+    const currentMessageId = useVisibleMessageId();
+    return <ConversationTimeline {...props} currentMessageId={currentMessageId ?? undefined} />;
 }
 
 export function Chat({
@@ -348,9 +360,10 @@ export function Chat({
         setFollowBottom(next);
     }, []);
 
-    // Conversation Timeline state
+    // Conversation Timeline state. The current-visible-message highlight lives in
+    // an isolated store (visibleMessageStore) — NOT here — so scroll-driven updates
+    // don't re-render Chat. Only the timeline (via ChatTimeline) subscribes to it.
     const [showTimeline, setShowTimeline] = useState(false);
-    const [currentVisibleMessageId, setCurrentVisibleMessageId] = useState<string | null>(null);
 
     // True when this Chat mount is the destination of Main.tsx's new-chat
     // handshake. Detected by looking at the SWR-cached thread for a user
@@ -1676,7 +1689,7 @@ export function Chat({
         (messageId: string) => {
             virtualizedListRef.current?.scrollToMessage(messageId);
             updateFollowBottom(false); // Disable follow-bottom when user navigates manually
-            setCurrentVisibleMessageId(messageId); // Immediately highlight the target message
+            setVisibleMessageId(messageId); // Immediately highlight the target message
         },
         [updateFollowBottom]
     );
@@ -1706,7 +1719,7 @@ export function Chat({
 
     // Handle visible message change from virtualized list
     const handleVisibleMessageChange = useCallback((messageId: string) => {
-        setCurrentVisibleMessageId(messageId);
+        setVisibleMessageId(messageId);
     }, []);
 
     // Auto-show timeline when there are enough messages
@@ -1716,16 +1729,10 @@ export function Chat({
         setShowTimeline(timelineMessages.length > 5);
     }, [visibleMessages]);
 
-    // Set initial visible message when thread loads
+    // Set (or reset) the initial visible message when the thread changes.
     useEffect(() => {
-        if (visibleMessages.length === 0) return;
-
-        // Filter to get only user/assistant messages for timeline
         const timelineMessages = visibleMessages.filter(m => m.message.role === 'user' || m.message.role === 'assistant');
-        if (timelineMessages.length === 0) return;
-
-        // Set last message as initially visible
-        setCurrentVisibleMessageId(timelineMessages[timelineMessages.length - 1].id);
+        setVisibleMessageId(timelineMessages.length > 0 ? timelineMessages[timelineMessages.length - 1].id : null);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [currentThread?.id]); // Only run when thread changes, not when messages update
 
@@ -2915,9 +2922,8 @@ export function Chat({
                 sidebar's width to keep it just left of the sidebar's
                 border instead of hiding it entirely. */}
             {showTimeline && (
-                <ConversationTimeline
+                <ChatTimeline
                     messages={visibleMessages}
-                    currentMessageId={currentVisibleMessageId ?? undefined}
                     onMessageClick={scrollToMessage}
                     className="fixed -translate-y-1/2 z-30 transition-[right] duration-300 ease-out"
                     style={{
