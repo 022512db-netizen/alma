@@ -184,6 +184,13 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     const navigate = useNavigate();
     const location = useLocation();
     const { settings, updateSettings } = useSettings();
+    // Layout density (Compact/Comfortable/Spacious). The global [data-slot=button] density
+    // rule in index.css changes each thread-row button's height, but the virtualizer keeps
+    // its per-key measurement cache, so switching density leaves stale gaps between rows
+    // until they remount. We fold density into the virtual row keys below so a density
+    // change remounts the rows and forces a fresh measure — same effect the user otherwise
+    // gets by collapsing/re-expanding a group.
+    const density = settings?.ui?.density ?? 'comfortable';
     const [showExternalThreads, setShowExternalThreads] = useState(() => localStorage.getItem('alma-show-external-threads') === 'true');
     const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, mutate } =
         useThreads(showExternalThreads);
@@ -1573,7 +1580,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                             const isStickySource = stickyHeader?.workspaceId === item.workspaceId;
                                             return (
                                                 <div
-                                                    key={`header-${item.workspaceId}`}
+                                                    key={`header-${item.workspaceId}-${density}`}
                                                     data-project-group-header-id={item.workspaceId}
                                                     data-index={virtualRow.index}
                                                     ref={rowVirtualizer.measureElement}
@@ -1590,7 +1597,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                         if (item.type === 'group-empty') {
                                             return (
                                                 <div
-                                                    key={`empty-${item.workspaceId}`}
+                                                    key={`empty-${item.workspaceId}-${density}`}
                                                     data-index={virtualRow.index}
                                                     ref={rowVirtualizer.measureElement}
                                                     className="absolute left-0 top-0 w-full pl-[18px] pb-0.5"
@@ -1634,7 +1641,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
 
                                         return (
                                             <div
-                                                key={thread.id}
+                                                key={`${thread.id}-${density}`}
                                                 data-index={virtualRow.index}
                                                 ref={rowVirtualizer.measureElement}
                                                 className="absolute left-0 top-0 w-full pl-[18px] pb-1"
