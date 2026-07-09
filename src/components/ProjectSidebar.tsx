@@ -1720,11 +1720,15 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                         <Button
                                                                             variant="ghost"
                                                                             className={cn(
-                                                                                'w-full justify-start h-auto py-[3px] px-2.5 overflow-hidden transition-all duration-200 rounded-lg border',
+                                                                                // hover:bg-muted/50! uses Tailwind's important modifier to beat the ghost
+                                                                                // Button variant's own hover (dark:hover:bg-primary/25 — a blue tint that
+                                                                                // wins on specificity otherwise). Placed in the base so it also overrides
+                                                                                // the blue when hovering the selected card.
+                                                                                'w-full justify-start h-auto py-[3px] px-2.5 overflow-hidden transition-all duration-200 rounded-lg border hover:bg-muted/50!',
                                                                                 collapsed && 'justify-center px-2 pr-2',
                                                                                 isActive
                                                                                     ? 'border-transparent bg-muted/60 text-foreground'
-                                                                                    : 'border-transparent text-sidebar-foreground/80 hover:bg-muted/50'
+                                                                                    : 'border-transparent text-sidebar-foreground/80'
                                                                             )}
                                                                             onClick={() => {
                                                                                 if (editingThreadId !== thread.id) {
