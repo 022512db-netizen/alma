@@ -12,9 +12,11 @@ const TabsList = React.forwardRef<React.ElementRef<typeof TabsPrimitive.List>, R
         <TabsPrimitive.List
             ref={ref}
             className={cn(
-                // rounded-lg so the outer track nests concentrically with the inner rounded-sm
-                // active pill: outer radius (10px) − p-1 padding (4px) = inner radius (6px).
-                'flex items-center justify-center rounded-lg bg-muted p-1 text-muted-foreground data-[orientation=vertical]:items-stretch data-[orientation=vertical]:justify-start',
+                // Track radius must equal the inner rounded-sm pill radius (--radius-sm) plus the
+                // p-1 gap (0.25rem) so the corners nest concentrically. An ARBITRARY value is
+                // required: `.settings-shell .rounded-md/lg/xl/2xl` is force-normalized to 12px,
+                // which otherwise blows the track up to 12px around a ~4px pill and breaks nesting.
+                'flex items-center justify-center rounded-[calc(var(--radius-sm)+0.25rem)] bg-muted p-1 text-muted-foreground data-[orientation=vertical]:items-stretch data-[orientation=vertical]:justify-start',
                 className
             )}
             {...props}
