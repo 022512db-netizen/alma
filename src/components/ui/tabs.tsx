@@ -12,7 +12,9 @@ const TabsList = React.forwardRef<React.ElementRef<typeof TabsPrimitive.List>, R
         <TabsPrimitive.List
             ref={ref}
             className={cn(
-                'flex items-center justify-center rounded-md bg-muted p-1 text-muted-foreground data-[orientation=vertical]:items-stretch data-[orientation=vertical]:justify-start',
+                // rounded-lg so the outer track nests concentrically with the inner rounded-sm
+                // active pill: outer radius (10px) − p-1 padding (4px) = inner radius (6px).
+                'flex items-center justify-center rounded-lg bg-muted p-1 text-muted-foreground data-[orientation=vertical]:items-stretch data-[orientation=vertical]:justify-start',
                 className
             )}
             {...props}
