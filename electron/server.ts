@@ -21004,16 +21004,22 @@ Never:
 
             // Schedule task resumption after server is fully ready (delay to let WS connect)
             if (threadsToResume.length > 0) {
-                setTimeout(() => this.resumeInterruptedTasks(threadsToResume), 10_000);
+                setTimeout(() => void this.resumeInterruptedTasks(threadsToResume), 10_000);
             }
         } catch (error) {
             console.error('[StartupRecovery] Failed to reset stuck generations:', error);
         }
     }
 
-    private resumeInterruptedTasks(threads: Array<{ id: string; title: string; model?: string }>): void {
+    private async resumeInterruptedTasks(threads: Array<{ id: string; title: string; model?: string }>): Promise<void> {
         for (const thread of threads) {
             try {
+                // First, transparently resume any subagents that were mid-run when the
+                // app died: replay their saved transcript and write the real result back
+                // into the parent Task tool-call slot, so the continuation below sees
+                // completed subagent output instead of a dead "interrupted" error.
+                const resumedSubagents = await this.autoResumeInterruptedSubagents(thread.id);
+
                 // Threads only land here when their newest message is an assistant
                 // message (resetStuckGenerations checks that), so a single-row
                 // fetch suffices — no need to load the whole thread for context.
@@ -21040,7 +21046,10 @@ Never:
                     if (toolParts.length > 0) taskContext += `Last tools: ${toolParts.join('; ').substring(0, 300)}\n`;
                 }
 
-                const recoveryMessage = `[System: The app was restarted while you were in the middle of a task. Your previous generation was interrupted.\n${taskContext}\nPlease review what you were doing and continue where you left off. Check the results of any interrupted tool calls — they may have partially completed. If the task is no longer relevant, just acknowledge the interruption.]`;
+                const recoveryMessage =
+                    resumedSubagents.length > 0
+                        ? `[System: The app was restarted mid-task. ${resumedSubagents.length} interrupted subagent(s) were automatically resumed from their saved transcripts and have finished — their results are now filled into the corresponding Task tool call(s) above. Continue the overall task using those results, and only redo the minimum still required.]`
+                        : `[System: The app was restarted while you were in the middle of a task. Your previous generation was interrupted.\n${taskContext}\nPlease review what you were doing and continue where you left off. Check the results of any interrupted tool calls — they may have partially completed. If the task is no longer relevant, just acknowledge the interruption.]`;
 
                 // Inject recovery message and trigger generation
                 const model = thread.model || undefined;
@@ -21447,7 +21456,14 @@ Never:
         }
     }
 
-    private async resumeAgentTask(req: express.Request, res: express.Response) {
+    /**
+     * Core subagent-resume routine shared by the manual HTTP endpoint and the
+     * automatic startup recovery. Rebuilds the resumed task from the persisted
+     * JSONL transcript, re-executes it, and streams the result back into the
+     * original parent tool-call slot. Returns a plain outcome instead of writing
+     * to an HTTP response so it can be invoked headlessly (e.g. on app restart).
+     */
+    private async resumeSubagentTaskById(taskId: string): Promise<{ ok: true; task: Record<string, unknown> } | { ok: false; status: number; error: string }> {
         let threadId: string | undefined;
         let parentMessageId: string | undefined;
         let parentToolCallId: string | undefined;
@@ -21458,14 +21474,13 @@ Never:
             const { registerTaskCrewContext } = await import('./tools/agentCrewService');
             const { executeAgentWithCurrentModel } = await import('./tools/agentExecutor');
 
-            const taskId = req.params.taskId;
             const originalTask = getTask(taskId);
             if (!originalTask) {
-                return res.status(404).json({ error: 'Task not found' });
+                return { ok: false, status: 404, error: 'Task not found' };
             }
 
             if (originalTask.status === 'running' || originalTask.status === 'created' || originalTask.status === 'resumed') {
-                return res.status(409).json({ error: 'Task is already running' });
+                return { ok: false, status: 409, error: 'Task is already running' };
             }
 
             const mission = originalTask.missionId ? databaseService.getAgentMissionById(originalTask.missionId) : undefined;
@@ -21473,21 +21488,21 @@ Never:
             parentMessageId = originalTask.parentMessageId || mission?.rootMessageId;
 
             if (!threadId || !parentMessageId) {
-                return res.status(409).json({ error: 'Resume context is missing for this task' });
+                return { ok: false, status: 409, error: 'Resume context is missing for this task' };
             }
 
             if (this.activeGenerations.has(threadId)) {
-                return res.status(409).json({ error: 'Thread is currently generating. Stop it before resuming a subagent.' });
+                return { ok: false, status: 409, error: 'Thread is currently generating. Stop it before resuming a subagent.' };
             }
 
             const thread = databaseService.getThreadById(threadId);
             if (!thread) {
-                return res.status(404).json({ error: 'Parent thread not found' });
+                return { ok: false, status: 404, error: 'Parent thread not found' };
             }
 
             const parentMessage = databaseService.getMessageById(parentMessageId);
             if (!parentMessage) {
-                return res.status(404).json({ error: 'Parent message not found' });
+                return { ok: false, status: 404, error: 'Parent message not found' };
             }
 
             parentToolCallId = originalTask.parentToolCallId || this.findTaskToolCallIdForTask(parentMessage.message, originalTask.id) || undefined;
@@ -21503,7 +21518,7 @@ Never:
             }
 
             if (!parentToolCallId) {
-                return res.status(409).json({ error: 'Parent tool call context is missing for this task' });
+                return { ok: false, status: 409, error: 'Parent tool call context is missing for this task' };
             }
 
             const resumeThreadId = threadId;
@@ -21654,7 +21669,8 @@ Never:
                 errorText: executionResult.success ? null : executionResult.error || finalOutput.message,
             });
 
-            res.json({
+            return {
+                ok: true,
                 task: {
                     id: latestTask.id,
                     description: latestTask.description,
@@ -21666,7 +21682,7 @@ Never:
                     updatedAt: latestTask.updatedAt,
                     resumeFrom: latestTask.resumeFrom,
                 },
-            });
+            };
         } catch (error) {
             console.error('Error resuming agent task:', error);
 
@@ -21686,8 +21702,54 @@ Never:
                 });
             }
 
-            res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to resume task' });
+            return { ok: false, status: 500, error: error instanceof Error ? error.message : 'Failed to resume task' };
         }
+    }
+
+    /** HTTP wrapper for POST /api/agents/tasks/:taskId/resume — see resumeSubagentTaskById. */
+    private async resumeAgentTask(req: express.Request, res: express.Response) {
+        const outcome = await this.resumeSubagentTaskById(req.params.taskId);
+        if (outcome.ok) {
+            return res.json({ task: outcome.task });
+        }
+        return res.status(outcome.status).json({ error: outcome.error });
+    }
+
+    /**
+     * Auto-resume subagents that were still running when the app was killed.
+     * taskManager's startup cleanup stamps such tasks with the restart marker;
+     * we resume each from its saved transcript (reusing the same machinery as the
+     * manual "Resume as new run" button) so the parent tool-call slot receives the
+     * real subagent result instead of a dead "interrupted" error. Returns the ids
+     * of the tasks that were successfully resumed.
+     */
+    private async autoResumeInterruptedSubagents(threadId: string): Promise<string[]> {
+        const RESTART_MARKER = 'Process terminated on app restart';
+        const resumed: string[] = [];
+        try {
+            const { listTasks } = await import('./tools/taskManager');
+            const all = listTasks();
+            // A task already continued by a resumed child must not be resumed again
+            // (its child carries the live transcript and is the real candidate).
+            const alreadyContinued = new Set(all.map(t => t.resumeFrom).filter(Boolean) as string[]);
+            const candidates = all.filter(
+                t => t.parentThreadId === threadId && !!t.parentToolCallId && t.result?.error === RESTART_MARKER && !alreadyContinued.has(t.id)
+            );
+            for (const task of candidates) {
+                // Never fight a live generation on this thread.
+                if (this.activeGenerations.has(threadId)) break;
+                console.log(`[StartupRecovery] Auto-resuming interrupted subagent ${task.id} ("${task.description}") in thread ${threadId}`);
+                const outcome = await this.resumeSubagentTaskById(task.id);
+                if (outcome.ok) {
+                    resumed.push(task.id);
+                } else {
+                    console.warn(`[StartupRecovery] Auto-resume of subagent ${task.id} skipped: ${outcome.error}`);
+                }
+            }
+        } catch (err) {
+            console.error(`[StartupRecovery] Failed to auto-resume subagents for thread ${threadId}:`, err);
+        }
+        return resumed;
     }
 
     // Agent task detail — get messages/logs for a specific running or completed task
