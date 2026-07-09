@@ -68,11 +68,13 @@ import type { AgentOpTraceResult } from '@/services/chatApiClient';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
 import { useI18n, usePendingToolApprovalsByThread, useResolvedToolApprovalsByThread, useSkills } from '@/hooks';
 import type { PendingToolApproval, ResolvedToolApproval } from '@/hooks/usePendingToolApprovals';
@@ -1497,6 +1499,16 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
     slashSelectedSkills,
 }: TextPartProps) {
     const { t } = useI18n();
+    const { settings } = useSettings();
+    // Render the user's prompt math the same way the assistant reply does, so
+    // `$x$` / `$$…$$` / `\underline{\qquad}` show as real formulas instead of raw
+    // LaTeX source. Honors the same singleDollarTextMath setting as <Response>.
+    const singleDollarTextMath = settings?.chat?.singleDollarTextMath ?? false;
+    const userRemarkPlugins = useMemo(
+        () => [remarkGfm, remarkBreaks, [remarkMath, { singleDollarTextMath }]] as ComponentProps<typeof ReactMarkdown>['remarkPlugins'],
+        [singleDollarTextMath]
+    );
+    const userRehypePlugins = useMemo(() => [rehypeKatex] as ComponentProps<typeof ReactMarkdown>['rehypePlugins'], []);
     if (isUser) {
         // Parse quote from user message
         const { quote, remainingText: afterQuote } = parseQuoteFromText(text);
@@ -1518,7 +1530,8 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
                         // wrapper's whitespace-pre-wrap, which turned a rich-markdown prompt's
                         // inter-block source newlines into huge visible blank gaps). Paragraphs render
                         // as real blocks so multi-section prompts space normally instead of merging.
-                        remarkPlugins={[remarkGfm, remarkBreaks]}
+                        remarkPlugins={userRemarkPlugins}
+                        rehypePlugins={userRehypePlugins}
                         components={{
                             p: ({ children }) => <p className="[&:not(:first-child)]:mt-2">{children}</p>,
                             strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
@@ -1577,7 +1590,8 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
                         key={i}
                         // Keep paragraphs inline here so skill badges stay in the text flow; remarkBreaks
                         // preserves line breaks now that the wrapper no longer sets whitespace-pre-wrap.
-                        remarkPlugins={[remarkGfm, remarkBreaks]}
+                        remarkPlugins={userRemarkPlugins}
+                        rehypePlugins={userRehypePlugins}
                         components={{
                             p: ({ children }) => <span className="inline">{children}</span>,
                             strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
