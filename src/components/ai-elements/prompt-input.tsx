@@ -1425,8 +1425,8 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
                     <div
                         className={cn(
                             'flex items-start gap-2 px-2 py-1.5 text-sm rounded-sm',
-                            isHighlighted && 'bg-primary/15 dark:bg-primary/25',
-                            item.isSelected && !isHighlighted && 'bg-primary/10 dark:bg-primary/20'
+                            isHighlighted && 'bg-muted/50',
+                            item.isSelected && !isHighlighted && 'bg-muted/60'
                         )}
                     >
                         <CheckIcon className={cn('h-4 w-4 shrink-0 mt-0.5', item.isSelected ? 'opacity-100' : 'opacity-0')} />
