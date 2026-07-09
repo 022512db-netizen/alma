@@ -5353,7 +5353,7 @@ export class DatabaseService {
         return path.join(documents, 'Alma');
     }
 
-    /** Slugify a chat title / first message into a filesystem-friendly folder name. Keeps unicode letters (Chinese titles stay readable). */
+    /** Normalize a tool-model slug into a filesystem-friendly folder name. Keeps unicode letters (Chinese stays readable). */
     private slugifySessionName(hint?: string): string {
         const raw = (hint || '').replace(/\s+/g, ' ').trim();
         let slug = raw
@@ -5377,7 +5377,7 @@ export class DatabaseService {
      * Final deliverables belong in outputs/, scratch code in work/, intermediates in tmp/.
      * The directory is browsable in Finder for "unified" artifact management.
      */
-    createSessionWorkspace(nameHint?: string): Workspace {
+    createSessionWorkspace(nameHint?: string, slugOverride?: string): Workspace {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -5390,7 +5390,12 @@ export class DatabaseService {
         fs.mkdirSync(dayDir, { recursive: true });
 
         const id = this.generateId();
-        const baseSlug = this.slugifySessionName(nameHint) || `chat-${id.slice(0, 8)}`;
+        // Folder name is EITHER the tool model's semantic, ASCII-safe slug, OR the
+        // previous generic id-based format (`chat-<id>`). The raw user message is
+        // never used as a directory name — if the tool model can't name it, we fall
+        // back to the old format rather than dumping the message into the path.
+        const overrideSlug = this.slugifySessionName(slugOverride);
+        const baseSlug = overrideSlug || `chat-${id.slice(0, 8)}`;
 
         // Dedup: append -2, -3, ... if the slug directory already exists that day.
         let slug = baseSlug;
@@ -5407,7 +5412,10 @@ export class DatabaseService {
         }
 
         const nowIso = now.toISOString();
-        const displayName = this.slugifySessionName(nameHint) ? (nameHint as string).replace(/\s+/g, ' ').trim().slice(0, 60) : 'Session';
+        // Prefer the readable raw hint for the UI label; fall back to the semantic
+        // slug, then to a generic name when there's nothing meaningful to show.
+        const trimmedHint = (nameHint || '').replace(/\s+/g, ' ').trim();
+        const displayName = trimmedHint ? trimmedHint.slice(0, 60) : overrideSlug || 'Session';
         const newWorkspace: NewWorkspace = {
             id,
             path: workspaceDir,

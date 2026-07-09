@@ -13141,6 +13141,80 @@ Output ONLY the branch name, nothing else.`,
         }
     }
 
+    // Generate a filesystem-friendly, semantic folder slug from the user's first
+    // message using the tool model. Unlike a raw slugify of the message, this
+    // captures the *intent* as a concise English kebab-case name so browsable
+    // session-workspace folders (~/Documents/Alma/<date>/<slug>) read cleanly
+    // instead of dumping the literal message (e.g. "你会思考吗？") as a directory.
+    private async generateSlugFromUserMessage(userMessage: string): Promise<string | null> {
+        try {
+            const toolModelResult = await getEffectiveToolModel();
+            if (!toolModelResult.model) {
+                console.log('[SlugGen] No tool model available');
+                return null;
+            }
+
+            const parsedToolModel = parseModelString(toolModelResult.model);
+            if (!parsedToolModel) {
+                console.log('[SlugGen] Invalid tool model format');
+                return null;
+            }
+
+            const { providerId, modelId } = parsedToolModel;
+            const aiModel = await getAIModelByProviderId(providerId, modelId);
+            if (!aiModel) {
+                console.log('[SlugGen] Tool model provider not available');
+                return null;
+            }
+
+            // This runs on the critical path of the first message, so guard against
+            // a slow/hung tool model blocking workspace provisioning: race the
+            // generation against a timeout and fall back to a local slugify.
+            const result = await Promise.race([
+                generateText({
+                    model: aiModel,
+                    messages: [
+                        {
+                            role: 'system',
+                            content: `You name folders. Given a user's chat message, produce a short, descriptive folder name that captures its topic or task.
+
+Rules:
+1. Use only lowercase letters (a-z), numbers (0-9), and hyphens (-)
+2. No spaces, underscores, or special characters
+3. 2-5 words, 3-40 characters, kebab-case
+4. If the message is not in English (Chinese, Japanese, etc.), translate the meaning to English first
+5. Capture the core topic/intent; ignore conversational filler and greetings
+6. It is a folder name, not a sentence — no trailing punctuation
+
+Examples:
+- "你会思考吗？" → "can-you-think"
+- "帮我写一个 Python 爬虫抓取豆瓣电影" → "douban-movie-scraper"
+- "Can you fix the login bug?" → "fix-login-bug"
+- "解释一下量子纠缠" → "quantum-entanglement-explainer"
+- "写一封辞职信" → "resignation-letter"
+
+Output ONLY the folder name, nothing else.`,
+                        },
+                        { role: 'user', content: userMessage },
+                    ],
+                }),
+                new Promise<never>((_, reject) => setTimeout(() => reject(new Error('slug generation timed out')), 8000)),
+            ]);
+
+            const slug = this.sanitizeBranchName((result.text || '').trim().replace(/^["']|["']$/g, ''));
+            if (slug && slug.length >= 2) {
+                console.log(`[SlugGen] Generated session-workspace slug: "${slug}" from user message`);
+                return slug;
+            }
+
+            console.log('[SlugGen] Generated slug was invalid or too short');
+            return null;
+        } catch (error) {
+            console.error('[SlugGen] Failed to generate slug:', error);
+            return null;
+        }
+    }
+
     // Get memory settings from app settings
     /**
      * Resolve all platform:userId aliases for the same person by scanning people profiles.
@@ -14793,7 +14867,16 @@ ${memoryList}`;
                         hint = '';
                     }
                 }
-                provisioned = databaseService.createSessionWorkspace(hint);
+                // Derive a semantic, filesystem-friendly folder slug via the tool
+                // model instead of dumping the raw message as the directory name
+                // (e.g. "你会思考吗？"). Falls back to a local slugify on failure.
+                let slugOverride: string | undefined;
+                const slugSource = hint.trim();
+                if (slugSource) {
+                    const generated = await this.generateSlugFromUserMessage(slugSource);
+                    if (generated) slugOverride = generated;
+                }
+                provisioned = databaseService.createSessionWorkspace(hint, slugOverride);
             }
             console.log(`[Workspace] Provisioned session workspace: id=${provisioned.id}, path=${provisioned.path}`);
             const updateResult = databaseService.updateThread(threadId, { workspaceId: provisioned.id });
