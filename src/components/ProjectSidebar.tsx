@@ -1799,14 +1799,6 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                     <div className="text-[10px] text-muted-foreground/55 mt-px flex items-center gap-1 tracking-[0.01em]">
                                                                                         <span className="truncate">
                                                                                             {relativeTime && <span>{relativeTime}</span>}
-                                                                                            {thread.isGenerating && (
-                                                                                                <>
-                                                                                                    <span className="text-muted-foreground/30"> · </span>
-                                                                                                    <span className="text-primary/65 font-medium">
-                                                                                                        {t('sidebar.project.working')}
-                                                                                                    </span>
-                                                                                                </>
-                                                                                            )}
                                                                                         </span>
                                                                                         <DiffStatsBadge threadId={thread.id} />
                                                                                     </div>
