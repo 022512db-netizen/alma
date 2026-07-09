@@ -1723,8 +1723,8 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                 'w-full justify-start h-auto py-[3px] px-2.5 overflow-hidden transition-all duration-200 rounded-lg border',
                                                                                 collapsed && 'justify-center px-2 pr-2',
                                                                                 isActive
-                                                                                    ? 'border-border/25 bg-foreground/[0.055] text-foreground'
-                                                                                    : 'border-transparent text-sidebar-foreground/80 hover:border-border/15 hover:bg-foreground/[0.025]'
+                                                                                    ? 'border-transparent bg-foreground/[0.04] text-foreground'
+                                                                                    : 'border-transparent text-sidebar-foreground/80 hover:bg-foreground/[0.025]'
                                                                             )}
                                                                             onClick={() => {
                                                                                 if (editingThreadId !== thread.id) {
