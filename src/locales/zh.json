@@ -2151,6 +2151,10 @@
         "noDefault": "无（使用临时目录）",
         "autoWorktree": "自动工作树",
         "autoWorktreeDescription": "为每个新对话自动创建 git 工作树",
+        "outputs": {
+            "label": "产物",
+            "tooltip": "打开此会话的产物目录"
+        },
         "worktree": {
             "title": "Git 工作树",
             "description": "在独立的 git 工作树中进行此对话",

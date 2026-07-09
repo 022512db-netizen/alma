@@ -711,7 +711,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                       ref={imageMenuRef}
                       role="menu"
                       style={{ top: imageMenuState.top, left: imageMenuState.left }}
-                      className="fixed z-[2050] min-w-[200px] overflow-hidden select-none rounded-xl border bg-popover/95 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-ui-sm text-popover-foreground"
+                      className="fixed z-[2050] min-w-[200px] overflow-hidden select-none rounded-xl border bg-popover/95 p-1 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-ui-sm text-popover-foreground [&>button]:rounded-md [&>button]:mb-0.5 [&>button:last-child]:mb-0"
                       onClick={event => event.stopPropagation()}
                       onContextMenu={event => event.preventDefault()}
                   >

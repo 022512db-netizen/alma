@@ -129,6 +129,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const [workspaceName, setWorkspaceName] = useState<string | null>(null);
     const [workspacePath, setWorkspacePath] = useState<string | null>(null);
     const [workspaceIsWorktree, setWorkspaceIsWorktree] = useState(false);
+    const [workspaceIsSession, setWorkspaceIsSession] = useState(false);
 
     // Track subagent messages by taskId
     const [subagentMessages, setSubagentMessages] = useState<Map<string, SubagentMessage>>(new Map());
@@ -448,16 +449,19 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     setWorkspaceName(workspace?.name === 'Default' ? null : workspace?.name || null);
                     setWorkspacePath(workspace?.path || null);
                     setWorkspaceIsWorktree(!!workspace?.isWorktree);
+                    setWorkspaceIsSession(!!workspace?.isSession);
                 } catch (error) {
                     console.error('Failed to fetch workspace:', error);
                     setWorkspaceName(null);
                     setWorkspacePath(null);
                     setWorkspaceIsWorktree(false);
+                    setWorkspaceIsSession(false);
                 }
             } else {
                 setWorkspaceName(null);
                 setWorkspacePath(null);
                 setWorkspaceIsWorktree(false);
+                setWorkspaceIsSession(false);
             }
         };
         fetchWorkspace();
@@ -1096,6 +1100,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                       workspaceName,
                       workspacePath,
                       workspaceIsWorktree,
+                      workspaceIsSession,
                       onModelChange: handleModelChange,
                       onRefreshModels: loadModels,
                   }
@@ -1112,6 +1117,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             workspaceName,
             workspacePath,
             workspaceIsWorktree,
+            workspaceIsSession,
             handleModelChange,
             loadModels,
         ]

@@ -403,10 +403,7 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                                                         height: `${virtualRow.size}px`,
                                                         transform: `translateY(${virtualRow.start}px)`,
                                                     }}
-                                                    className={cn(
-                                                        'flex items-center gap-2 px-2 py-1.5 text-sm rounded-sm cursor-pointer select-none border-b border-border/40 mb-1',
-                                                        isHighlighted && 'bg-primary/15 dark:bg-primary/25'
-                                                    )}
+                                                    className="py-px cursor-pointer select-none border-b border-border/40"
                                                     onClick={() => {
                                                         onChange(undefined);
                                                         setIsOpen(false);
@@ -416,8 +413,15 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                                                         if (idx !== -1) setHighlightedIndex(idx);
                                                     }}
                                                 >
-                                                    <X className="h-4 w-4 shrink-0 text-muted-foreground" />
-                                                    <span className="text-muted-foreground">{t('settings.toolModel.useDefault')}</span>
+                                                    <div
+                                                        className={cn(
+                                                            'flex h-full items-center gap-2 px-2 text-sm rounded-sm',
+                                                            isHighlighted && 'bg-primary/15 dark:bg-primary/25'
+                                                        )}
+                                                    >
+                                                        <X className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                                        <span className="text-muted-foreground">{t('settings.toolModel.useDefault')}</span>
+                                                    </div>
                                                 </div>
                                             );
                                         }
@@ -455,11 +459,7 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                                                     height: `${virtualRow.size}px`,
                                                     transform: `translateY(${virtualRow.start}px)`,
                                                 }}
-                                                className={cn(
-                                                    'flex items-center gap-2 px-2 py-1.5 text-sm rounded-sm cursor-pointer select-none',
-                                                    isHighlighted && 'bg-primary/15 dark:bg-primary/25',
-                                                    item.isSelected && !isHighlighted && 'bg-primary/10 dark:bg-primary/20'
-                                                )}
+                                                className="py-px cursor-pointer select-none"
                                                 onClick={() => {
                                                     onChange(item.model.value);
                                                     setIsOpen(false);
@@ -469,13 +469,21 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                                                     if (idx !== -1) setHighlightedIndex(idx);
                                                 }}
                                             >
-                                                <Check className={cn('h-4 w-4 shrink-0', item.isSelected ? 'opacity-100' : 'opacity-0')} />
-                                                <span className="truncate font-mono text-sm">{item.model.modelId}</span>
-                                                {item.isAutoDetected && (
-                                                    <span className="ml-auto text-xs text-muted-foreground shrink-0">
-                                                        ({t('settings.toolModel.recommended')})
-                                                    </span>
-                                                )}
+                                                <div
+                                                    className={cn(
+                                                        'flex h-full items-center gap-2 px-2 text-sm rounded-sm',
+                                                        isHighlighted && 'bg-primary/15 dark:bg-primary/25',
+                                                        item.isSelected && !isHighlighted && 'bg-primary/10 dark:bg-primary/20'
+                                                    )}
+                                                >
+                                                    <Check className={cn('h-4 w-4 shrink-0', item.isSelected ? 'opacity-100' : 'opacity-0')} />
+                                                    <span className="truncate font-mono text-sm">{item.model.modelId}</span>
+                                                    {item.isAutoDetected && (
+                                                        <span className="ml-auto text-xs text-muted-foreground shrink-0">
+                                                            ({t('settings.toolModel.recommended')})
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </div>
                                         );
                                     })}

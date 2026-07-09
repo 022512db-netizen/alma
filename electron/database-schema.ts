@@ -289,6 +289,7 @@ export const workspaces = sqliteTable('workspaces', {
     name: text('name').notNull(), // Display name
     isTemporary: integer('is_temporary', { mode: 'boolean' }).default(false).notNull(), // Whether this is an auto-created temp workspace
     showInList: integer('show_in_list', { mode: 'boolean' }).default(true).notNull(), // Whether to show in workspace selector (for hiding temp workspaces)
+    isSession: integer('is_session', { mode: 'boolean' }).default(false).notNull(), // Codex-style per-chat session workspace (~/Documents/Alma/<date>/<slug>) scaffolded with outputs/work/tmp
     // Worktree support
     isWorktree: integer('is_worktree', { mode: 'boolean' }).default(false).notNull(), // Whether this workspace is a git worktree
     parentWorkspaceId: text('parent_workspace_id'), // Reference to parent workspace if this is a worktree (self-referential, can't use .references() here)

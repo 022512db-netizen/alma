@@ -11,11 +11,15 @@ import { FILE_TYPE_ICONS, FileIcon, GlobeIcon, getFileResourceKind, fileBasename
 import { getHostname } from '@/lib/webSearchUtils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
+import { workspaceApiClient } from '@/services/workspaceApiClient';
 
 interface ThreadResourcesButtonProps {
     messages: ChatMessage[] | undefined;
     workspacePath: string | null;
 }
+
+/** Max rows shown per section before a "Show N more" expander (mirrors Codex's compact panel). */
+const SECTION_LIMIT = 6;
 
 function openWithDefaultApp(path: string) {
     window.systemFile?.openInPreview?.(path).catch(() => {});
@@ -62,7 +66,7 @@ function MenuAction({ icon, label, onClick }: { icon: React.ReactNode; label: st
         <button
             type="button"
             onClick={onClick}
-            className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus:bg-muted focus:outline-none"
+            className="mb-0.5 flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors last:mb-0 hover:bg-muted focus:bg-muted focus:outline-none"
         >
             <span className="shrink-0 text-muted-foreground">{icon}</span>
             <span className="min-w-0 flex-1 truncate text-foreground">{label}</span>
@@ -72,6 +76,18 @@ function MenuAction({ icon, label, onClick }: { icon: React.ReactNode; label: st
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
     return <div className="px-2 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground/70">{children}</div>;
+}
+
+function ShowMoreButton({ expanded, hiddenCount, onToggle }: { expanded: boolean; hiddenCount: number; onToggle: () => void }) {
+    return (
+        <button
+            type="button"
+            onClick={onToggle}
+            className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground/80 transition-colors hover:bg-muted hover:text-foreground focus:bg-muted focus:outline-none"
+        >
+            <span className="pl-[38px]">{expanded ? 'Show less' : `Show ${hiddenCount} more`}</span>
+        </button>
+    );
 }
 
 interface RowContext {
@@ -151,28 +167,87 @@ function OutputRow({ resource, ctx }: { resource: AssistantEndResource; ctx: Row
     );
 }
 
-function SourceRow({ source, onOpen }: { source: ThreadSourceItem; onOpen: () => void }) {
-    const label = source.title ?? getHostname(source.url);
+/** A Source row that pops up an action menu (how to open it) on click, mirroring OutputRow. */
+function SourceRow({ source, ctx }: { source: ThreadSourceItem; ctx: RowContext }) {
+    const [menuOpen, setMenuOpen] = useState(false);
+    const isAttachment = source.kind === 'attachment';
+    const label = isAttachment ? (source.filename ?? fileBasename(source.url)) : (source.title ?? getHostname(source.url));
+    const title = isAttachment ? (source.filename ?? source.url) : source.url;
+    const AttachmentIcon = FILE_TYPE_ICONS[getFileResourceKind(source.filename ?? source.url)] ?? FileIcon;
+    // Input attachments live in the gallery cache as HTTP URLs; the sidebar previews by
+    // filesystem path, so resolve the URL → on-disk path first, then hand it to the sidebar.
+    // Only gallery-cache URLs resolve to a stable disk path, so gate the action on that.
+    const sidebarEligible = isAttachment && !!ctx.workspaceId && source.url.includes('/api/gallery/cache/');
+    const finish = () => {
+        setMenuOpen(false);
+        ctx.onDone();
+    };
+    const run = (fn: () => void) => () => {
+        fn();
+        finish();
+    };
+    const previewInSidebar = async () => {
+        const abs = await workspaceApiClient.resolveAttachmentPath(source.url);
+        if (abs) ctx.openInSidebar(abs);
+        else openExternalUrl(source.url); // resolution miss (evicted/synced) → fall back to opening it
+        finish();
+    };
+
     return (
-        <button
-            type="button"
-            title={source.url}
-            onClick={() => {
-                openExternalUrl(source.url);
-                onOpen();
-            }}
-            className="flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted focus:bg-muted focus:outline-none"
-        >
-            <span className="shrink-0 text-muted-foreground">
-                <GlobeIcon className="size-4" />
-            </span>
-            <span className="min-w-0 flex-1 truncate text-sm text-foreground">{label}</span>
-        </button>
+        <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+            <PopoverTrigger asChild>
+                <button
+                    type="button"
+                    title={title}
+                    className="flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted focus:bg-muted focus:outline-none data-[state=open]:bg-muted"
+                >
+                    {isAttachment ? (
+                        source.thumbnailUrl ? (
+                            <span className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted">
+                                <img src={source.thumbnailUrl} alt="" className="size-full object-cover" loading="lazy" draggable={false} />
+                            </span>
+                        ) : (
+                            <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                                <AttachmentIcon className="size-4" />
+                            </span>
+                        )
+                    ) : (
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                            <GlobeIcon className="size-4" />
+                        </span>
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-sm text-foreground">{label}</span>
+                </button>
+            </PopoverTrigger>
+            <PopoverContent
+                side="left"
+                align="start"
+                sideOffset={6}
+                className="z-[130] w-56 rounded-lg border bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur"
+            >
+                {isAttachment ? (
+                    <>
+                        {sidebarEligible && (
+                            <MenuAction icon={<PanelRight className="size-4" />} label="Preview in Artifacts Sidebar" onClick={previewInSidebar} />
+                        )}
+                        <MenuAction icon={<AppWindow className="size-4" />} label="Open" onClick={run(() => openExternalUrl(source.url))} />
+                        <MenuAction icon={<Copy className="size-4" />} label="Copy link" onClick={run(() => copyText(source.url))} />
+                    </>
+                ) : (
+                    <>
+                        <MenuAction icon={<Globe className="size-4" />} label="Open in browser" onClick={run(() => openExternalUrl(source.url))} />
+                        <MenuAction icon={<Copy className="size-4" />} label="Copy link" onClick={run(() => copyText(source.url))} />
+                    </>
+                )}
+            </PopoverContent>
+        </Popover>
     );
 }
 
 export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messages, workspacePath }: ThreadResourcesButtonProps) {
     const [open, setOpen] = useState(false);
+    const [showAllOutputs, setShowAllOutputs] = useState(false);
+    const [showAllSources, setShowAllSources] = useState(false);
     const { outputs, sources } = useMemo(() => aggregateThreadResources(messages, workspacePath), [messages, workspacePath]);
     const ws = useArtifactWorkspaceContext();
     const { isMac } = usePlatformContext();
@@ -188,7 +263,13 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
     }, []);
 
     const total = outputs.length + sources.length;
-    const handleOpenChange = useCallback((next: boolean) => setOpen(next), []);
+    const handleOpenChange = useCallback((next: boolean) => {
+        setOpen(next);
+        if (!next) {
+            setShowAllOutputs(false);
+            setShowAllSources(false);
+        }
+    }, []);
     const close = useCallback(() => setOpen(false), []);
 
     const openInSidebar = useCallback(
@@ -271,17 +352,31 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
                         {outputs.length > 0 && (
                             <>
                                 <SectionLabel>Outputs</SectionLabel>
-                                {outputs.map((r, i) => (
+                                {(showAllOutputs ? outputs : outputs.slice(0, SECTION_LIMIT)).map((r, i) => (
                                     <OutputRow key={`${r.path ?? r.target}-${i}`} resource={r} ctx={rowCtx} />
                                 ))}
+                                {outputs.length > SECTION_LIMIT && (
+                                    <ShowMoreButton
+                                        expanded={showAllOutputs}
+                                        hiddenCount={outputs.length - SECTION_LIMIT}
+                                        onToggle={() => setShowAllOutputs(v => !v)}
+                                    />
+                                )}
                             </>
                         )}
                         {sources.length > 0 && (
                             <>
                                 <SectionLabel>Sources</SectionLabel>
-                                {sources.map((s, i) => (
-                                    <SourceRow key={`${s.url}-${i}`} source={s} onOpen={close} />
+                                {(showAllSources ? sources : sources.slice(0, SECTION_LIMIT)).map((s, i) => (
+                                    <SourceRow key={`${s.url}-${i}`} source={s} ctx={rowCtx} />
                                 ))}
+                                {sources.length > SECTION_LIMIT && (
+                                    <ShowMoreButton
+                                        expanded={showAllSources}
+                                        hiddenCount={sources.length - SECTION_LIMIT}
+                                        onToggle={() => setShowAllSources(v => !v)}
+                                    />
+                                )}
                             </>
                         )}
                     </PopoverContent>

@@ -19,6 +19,7 @@ export interface Workspace {
     name: string;
     isTemporary: boolean;
     showInList: boolean;
+    isSession?: boolean; // Codex-style per-chat session workspace with outputs/work/tmp scaffold
     // Worktree fields
     isWorktree?: boolean;
     parentWorkspaceId?: string | null;
@@ -159,6 +160,16 @@ class WorkspaceAPIClient {
     async getExternalFileContent(absolutePath: string, options?: { maxBytes?: number }): Promise<FileContentResponse> {
         const maxBytesParam = options?.maxBytes !== undefined ? `&maxBytes=${options.maxBytes}` : '';
         return this.request(`/api/files-abs?path=${encodeURIComponent(absolutePath)}${maxBytesParam}`);
+    }
+
+    /** Resolve a gallery-cache attachment URL to its on-disk absolute path (for sidebar preview). Null if unresolvable. */
+    async resolveAttachmentPath(url: string): Promise<string | null> {
+        try {
+            const res = await this.request<{ path?: string }>(`/api/attachments/resolve-path?url=${encodeURIComponent(url)}`);
+            return res?.path ?? null;
+        } catch {
+            return null;
+        }
     }
 
     /** URL for streaming an arbitrary absolute file's bytes (binary preview outside the workspace). */

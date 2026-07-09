@@ -2151,6 +2151,10 @@
         "noDefault": "None (use temporary)",
         "autoWorktree": "Auto Worktree",
         "autoWorktreeDescription": "Automatically create a git worktree for each new conversation",
+        "outputs": {
+            "label": "Outputs",
+            "tooltip": "Open this session's Outputs folder"
+        },
         "worktree": {
             "title": "Git Worktree",
             "description": "Work in an isolated git worktree for this chat",

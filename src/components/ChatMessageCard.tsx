@@ -1958,7 +1958,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                       role="menu"
                       style={{ top: imageMenuState.top, left: imageMenuState.left }}
                       data-direction={imageMenuState.direction}
-                      className="message-menu fixed z-[2050] min-w-[200px] overflow-hidden select-none rounded-xl border bg-popover/95 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-ui-sm text-popover-foreground"
+                      className="message-menu fixed z-[2050] min-w-[200px] overflow-hidden select-none rounded-xl border bg-popover/95 p-1 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-ui-sm text-popover-foreground [&>button]:rounded-md [&>button]:mb-0.5 [&>button:last-child]:mb-0"
                       onClick={event => event.stopPropagation()}
                       onContextMenu={event => event.preventDefault()}
                   >

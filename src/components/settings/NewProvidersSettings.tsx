@@ -552,6 +552,7 @@ const VirtualModelsList = memo(function VirtualModelsList({
                     const modelWithCaps = modelsWithCapabilities.find(m => extractModelId(m.id) === modelId);
                     const isManual = modelWithCaps?.isManual;
                     const badges = getModelCapabilityBadges(modelWithCaps?.capabilities);
+                    const isLast = virtualRow.index === models.length - 1;
 
                     return (
                         <div
@@ -565,7 +566,7 @@ const VirtualModelsList = memo(function VirtualModelsList({
                                 transform: `translateY(${virtualRow.start}px)`,
                             }}
                         >
-                            <div className="flex items-center gap-3 px-3 py-2 h-full border-b hover:bg-muted/50">
+                            <div className={cn('flex items-center gap-3 px-3 py-2 h-full hover:bg-muted/50', !isLast && 'border-b')}>
                                 <div className="flex flex-col gap-1 min-w-0 flex-1">
                                     <div className="flex items-center gap-2">
                                         <span className="text-sm font-mono truncate">{getModelDisplayName(model)}</span>

@@ -3,6 +3,7 @@
 import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
+import os from 'os';
 import { app } from 'electron';
 import { createRequire } from 'module';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -1290,6 +1291,10 @@ export class DatabaseService {
         } catch {}
         try {
             this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN pr_base_branch TEXT');
+        } catch {}
+        // Migration: Add is_session column to workspaces (Codex-style per-chat session workspaces)
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN is_session INTEGER NOT NULL DEFAULT 0');
         } catch {}
         // Migration: Add api_version column to providers for Azure OpenAI
         try {
@@ -5321,6 +5326,97 @@ export class DatabaseService {
             showInList: false, // Temporary workspaces are hidden by default
             createdAt: now,
             updatedAt: now,
+        };
+
+        return this.db.insert(workspaces).values(newWorkspace).returning().get();
+    }
+
+    /**
+     * Root directory for auto-provisioned per-chat session workspaces.
+     * Mirrors Codex's ~/Documents/Codex layout so artifacts stay browsable and
+     * "unified" in Finder. Overridable via settings.general.sessionWorkspaceRoot.
+     */
+    private getSessionWorkspaceRoot(): string {
+        try {
+            const settingsResult = this.getSettings();
+            if (settingsResult?.settingsData) {
+                const settings = JSON.parse(settingsResult.settingsData);
+                const custom = settings?.general?.sessionWorkspaceRoot;
+                if (typeof custom === 'string' && custom.trim()) {
+                    return custom.trim().replace(/^~(?=$|[/\\])/, os.homedir());
+                }
+            }
+        } catch {
+            // fall through to default
+        }
+        const documents = app?.getPath ? app.getPath('documents') : path.join(os.homedir(), 'Documents');
+        return path.join(documents, 'Alma');
+    }
+
+    /** Slugify a chat title / first message into a filesystem-friendly folder name. Keeps unicode letters (Chinese titles stay readable). */
+    private slugifySessionName(hint?: string): string {
+        const raw = (hint || '').replace(/\s+/g, ' ').trim();
+        let slug = raw
+            .replace(/[\\/:*?"<>|]+/g, ' ') // drop filesystem-illegal chars
+            .replace(/[\p{Cc}\p{Cf}]/gu, '') // drop control/format chars
+            .replace(/\s+/g, '-')
+            .replace(/-+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .toLowerCase();
+        // Limit to ~40 code points so paths stay sane (count by code points, not UTF-16 units).
+        const cps = Array.from(slug);
+        if (cps.length > 40) {
+            slug = cps.slice(0, 40).join('').replace(/-+$/g, '');
+        }
+        return slug;
+    }
+
+    /**
+     * Provision a Codex-style per-chat session workspace:
+     *   <root>/<YYYY-MM-DD>/<slug>[-N]/{outputs,work,tmp}
+     * Final deliverables belong in outputs/, scratch code in work/, intermediates in tmp/.
+     * The directory is browsable in Finder for "unified" artifact management.
+     */
+    createSessionWorkspace(nameHint?: string): Workspace {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const root = this.getSessionWorkspaceRoot();
+        // Local-date day bucket (not UTC) so folders match the user's calendar day.
+        const now = new Date();
+        const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const dayDir = path.join(root, day);
+        fs.mkdirSync(dayDir, { recursive: true });
+
+        const id = this.generateId();
+        const baseSlug = this.slugifySessionName(nameHint) || `chat-${id.slice(0, 8)}`;
+
+        // Dedup: append -2, -3, ... if the slug directory already exists that day.
+        let slug = baseSlug;
+        let n = 2;
+        while (fs.existsSync(path.join(dayDir, slug))) {
+            slug = `${baseSlug}-${n}`;
+            n += 1;
+        }
+
+        const workspaceDir = path.join(dayDir, slug);
+        // Scaffold the outputs/work/tmp layout up front.
+        for (const sub of ['outputs', 'work', 'tmp']) {
+            fs.mkdirSync(path.join(workspaceDir, sub), { recursive: true });
+        }
+
+        const nowIso = now.toISOString();
+        const displayName = this.slugifySessionName(nameHint) ? (nameHint as string).replace(/\s+/g, ' ').trim().slice(0, 60) : 'Session';
+        const newWorkspace: NewWorkspace = {
+            id,
+            path: workspaceDir,
+            name: displayName,
+            isTemporary: false,
+            isSession: true,
+            showInList: false, // browsable on disk + surfaced via TitleBar, but kept out of the project picker
+            createdAt: nowIso,
+            updatedAt: nowIso,
         };
 
         return this.db.insert(workspaces).values(newWorkspace).returning().get();

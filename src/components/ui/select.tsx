@@ -84,7 +84,7 @@ function SelectItem({ className, children, ...props }: React.ComponentProps<type
         <SelectPrimitive.Item
             data-slot="select-item"
             className={cn(
-                "data-[highlighted]:bg-primary/15 data-[highlighted]:text-foreground data-[state=checked]:bg-primary/20 data-[state=checked]:text-foreground dark:data-[highlighted]:bg-primary/25 dark:data-[highlighted]:text-foreground dark:data-[state=checked]:bg-primary/30 dark:data-[state=checked]:text-foreground [&_svg:not([class*='text-'])]:text-muted-foreground relative flex w-full cursor-default items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-sm outline-hidden select-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
+                "data-[highlighted]:bg-primary/15 data-[highlighted]:text-foreground data-[state=checked]:bg-primary/20 data-[state=checked]:text-foreground dark:data-[highlighted]:bg-primary/25 dark:data-[highlighted]:text-foreground dark:data-[state=checked]:bg-primary/30 dark:data-[state=checked]:text-foreground [&_svg:not([class*='text-'])]:text-muted-foreground relative flex w-full cursor-default items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-sm outline-hidden select-none transition-colors mb-0.5 last:mb-0 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
                 className
             )}
             {...props}

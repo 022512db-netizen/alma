@@ -143,7 +143,7 @@ export const GitBranchSection = memo(function GitBranchSection({ workspaceId, br
                                     <button
                                         key={b.name}
                                         className={cn(
-                                            'w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-sm',
+                                            'w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-sm mb-0.5 last:mb-0',
                                             'hover:bg-muted focus:bg-muted focus:outline-none',
                                             b.current && 'bg-muted'
                                         )}
@@ -169,7 +169,7 @@ export const GitBranchSection = memo(function GitBranchSection({ workspaceId, br
                                     <button
                                         key={b.name}
                                         className={cn(
-                                            'w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-sm',
+                                            'w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-sm mb-0.5 last:mb-0',
                                             'hover:bg-muted focus:bg-muted focus:outline-none text-muted-foreground'
                                         )}
                                         onClick={() => handleCheckout(b.name)}

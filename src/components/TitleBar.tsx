@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Minus, X, Maximize2, Square, EyeOff, FolderOpen, GitBranch } from 'lucide-react';
+import { Minus, X, Maximize2, Square, EyeOff, FolderOpen, GitBranch, Package } from 'lucide-react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
@@ -18,6 +18,7 @@ interface ChatThreadInfo {
     workspaceName?: string | null;
     workspacePath?: string | null;
     workspaceIsWorktree?: boolean;
+    workspaceIsSession?: boolean;
 }
 
 interface TitleBarProps {
@@ -115,8 +116,27 @@ export function TitleBar({
         }
     };
 
+    const handleOpenOutputsFolder = () => {
+        const workspacePath = displayThreadInfo?.workspacePath;
+        if (!workspacePath) return;
+        const outputsPath = `${workspacePath.replace(/[/\\]+$/, '')}/outputs`;
+        // Open the Outputs folder itself so its artifacts are visible immediately.
+        if (window.systemFile?.openExternal) {
+            window.systemFile.openExternal(`file://${outputsPath}`);
+            return;
+        }
+        if (window.systemFile?.showItemInFolder) {
+            window.systemFile.showItemInFolder(outputsPath);
+        }
+    };
+
     const threadMeta = displayThreadInfo ? (
-        <ThreadMetaSummary chatThreadInfo={displayThreadInfo} align={isMac ? 'center' : 'left'} onOpenWorkspaceFolder={handleOpenWorkspaceFolder} />
+        <ThreadMetaSummary
+            chatThreadInfo={displayThreadInfo}
+            align={isMac ? 'center' : 'left'}
+            onOpenWorkspaceFolder={handleOpenWorkspaceFolder}
+            onOpenOutputsFolder={handleOpenOutputsFolder}
+        />
     ) : null;
 
     if (isIOS) {
@@ -266,9 +286,10 @@ interface ThreadMetaSummaryProps {
     chatThreadInfo: ChatThreadInfo;
     align: 'center' | 'left';
     onOpenWorkspaceFolder: () => void;
+    onOpenOutputsFolder: () => void;
 }
 
-function ThreadMetaSummary({ chatThreadInfo, align, onOpenWorkspaceFolder }: ThreadMetaSummaryProps) {
+function ThreadMetaSummary({ chatThreadInfo, align, onOpenWorkspaceFolder, onOpenOutputsFolder }: ThreadMetaSummaryProps) {
     const { t } = useI18n();
     const prefersReducedMotion = useReducedMotion();
     const [displayInfo, setDisplayInfo] = useState(chatThreadInfo);
@@ -343,6 +364,28 @@ function ThreadMetaSummary({ chatThreadInfo, align, onOpenWorkspaceFolder }: Thr
                             )}
                             <span className="max-w-[80px] truncate">{displayInfo.workspaceName}</span>
                         </motion.button>
+                    </>
+                )}
+                {displayInfo.workspaceIsSession && displayInfo.workspacePath && (
+                    <>
+                        <motion.span className="shrink-0 text-muted-foreground/50">·</motion.span>
+                        <TooltipProvider>
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <motion.button
+                                        className="flex shrink-0 items-center gap-1 text-muted-foreground/80 transition-colors hover:text-foreground"
+                                        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                                        onClick={onOpenOutputsFolder}
+                                    >
+                                        <Package size={10} className="shrink-0" />
+                                        <span>{t('workspace.outputs.label')}</span>
+                                    </motion.button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                    <p>{t('workspace.outputs.tooltip')}</p>
+                                </TooltipContent>
+                            </Tooltip>
+                        </TooltipProvider>
                     </>
                 )}
             </motion.div>

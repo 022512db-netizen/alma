@@ -4,10 +4,22 @@ import type { AssistantEndResource } from '../../electron/database-schema';
 import { deriveEndResourcesFromMessage } from '@/components/ChatMessageEndResources/deriveEndResources';
 import { collectWebSearchResults } from '@/lib/webSearchUtils';
 
-/** A single external reference the assistant consulted (web page). */
+/**
+ * A single "source" the conversation drew on — either a web page the assistant
+ * consulted, or an input file/image the user fed into the thread (attachments,
+ * pasted clipboard images, referenced files).
+ */
 export interface ThreadSourceItem {
+    /** Primary handle + dedup key: the web page URL, or the attachment's file/gallery URL. */
     url: string;
+    kind?: 'web' | 'attachment';
     title?: string;
+    /** Attachment display name (basename). */
+    filename?: string;
+    /** Attachment media type, e.g. `image/png`. */
+    mediaType?: string;
+    /** Preview image URL for image attachments (usually === url). */
+    thumbnailUrl?: string;
 }
 
 export interface ThreadResources {
@@ -48,6 +60,32 @@ function getToolName(part: ToolUIPart | DynamicToolUIPart): string {
     return part.type.startsWith('tool-') ? part.type.slice('tool-'.length) : part.type;
 }
 
+/** Basename of a file/gallery URL, stripped of query/hash, for display when no filename is set. */
+function basenameFromUrl(url: string): string {
+    try {
+        const clean = url.split(/[?#]/)[0];
+        const seg = clean.split('/').filter(Boolean).pop() ?? clean;
+        return decodeURIComponent(seg) || 'attachment';
+    } catch {
+        return 'attachment';
+    }
+}
+
+/** Input file/image attachments a user message carried, as source items. */
+function collectInputAttachments(parts: unknown[]): ThreadSourceItem[] {
+    const items: ThreadSourceItem[] = [];
+    for (const part of parts) {
+        if (!part || typeof part !== 'object') continue;
+        const p = part as { type?: unknown; url?: unknown; mediaType?: unknown; filename?: unknown };
+        if (p.type !== 'file' || typeof p.url !== 'string' || !p.url) continue;
+        const mediaType = typeof p.mediaType === 'string' ? p.mediaType : undefined;
+        const filename = typeof p.filename === 'string' && p.filename ? p.filename : basenameFromUrl(p.url);
+        const isImage = !!mediaType && mediaType.includes('image');
+        items.push({ url: p.url, kind: 'attachment', filename, mediaType, thumbnailUrl: isImage ? p.url : undefined });
+    }
+    return items;
+}
+
 /**
  * Aggregate every output (files, previews, local servers) and source (web pages)
  * across an entire thread, deduped — powering the per-conversation
@@ -74,6 +112,11 @@ export function aggregateThreadResources(messages: ChatMessage[] | undefined, wo
     for (const cm of messages ?? []) {
         const msg = cm.message;
         if (!msg?.parts) continue;
+
+        // 0. Input attachments the USER fed into the thread (pasted/uploaded images, files).
+        if (msg.role === 'user') {
+            for (const s of collectInputAttachments(msg.parts)) pushSource(s);
+        }
 
         // 1. Explicit, model/skill-supplied end resources (files + websites).
         for (const r of cm.metadata?.endResources ?? []) pushOutput(r);

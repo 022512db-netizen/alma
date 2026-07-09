@@ -2045,6 +2045,10 @@
         "noDefault": "なし（一時を使用）",
         "autoWorktree": "自動ワークツリー",
         "autoWorktreeDescription": "新しい会話ごとにgitワークツリーを自動作成",
+        "outputs": {
+            "label": "成果物",
+            "tooltip": "このセッションの成果物フォルダを開く"
+        },
         "worktree": {
             "title": "Gitワークツリー",
             "description": "このチャットを独立したgitワークツリーで作業します",

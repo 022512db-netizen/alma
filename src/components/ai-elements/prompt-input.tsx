@@ -1412,11 +1412,7 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
             return (
                 <div
                     key={item.model.value}
-                    className={cn(
-                        'flex items-start gap-2 px-2 py-1.5 text-sm rounded-sm cursor-pointer select-none',
-                        isHighlighted && 'bg-primary/15 dark:bg-primary/25',
-                        item.isSelected && !isHighlighted && 'bg-primary/10 dark:bg-primary/20'
-                    )}
+                    className="py-px cursor-pointer select-none"
                     onClick={() => {
                         onValueChange?.(item.model.value);
                         setOpen(false);
@@ -1426,24 +1422,32 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
                         if (idx !== -1) setHighlightedIndex(idx);
                     }}
                 >
-                    <CheckIcon className={cn('h-4 w-4 shrink-0 mt-0.5', item.isSelected ? 'opacity-100' : 'opacity-0')} />
-                    <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-                        <span className="truncate">{item.model.label}</span>
-                        {item.model.description && <span className="truncate text-xs text-muted-foreground/80">{item.model.description}</span>}
-                        <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2 text-muted-foreground/80 scale-[0.75] origin-left">
-                                {item.capabilityIcons.map(({ key, icon, tooltip }) => (
-                                    <Tooltip key={key}>
-                                        <TooltipTrigger asChild>
-                                            <span className="inline-flex items-center justify-center">{icon}</span>
-                                        </TooltipTrigger>
-                                        <TooltipContent side="bottom" className="text-xs">
-                                            {tooltip}
-                                        </TooltipContent>
-                                    </Tooltip>
-                                ))}
+                    <div
+                        className={cn(
+                            'flex items-start gap-2 px-2 py-1.5 text-sm rounded-sm',
+                            isHighlighted && 'bg-primary/15 dark:bg-primary/25',
+                            item.isSelected && !isHighlighted && 'bg-primary/10 dark:bg-primary/20'
+                        )}
+                    >
+                        <CheckIcon className={cn('h-4 w-4 shrink-0 mt-0.5', item.isSelected ? 'opacity-100' : 'opacity-0')} />
+                        <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                            <span className="truncate">{item.model.label}</span>
+                            {item.model.description && <span className="truncate text-xs text-muted-foreground/80">{item.model.description}</span>}
+                            <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-2 text-muted-foreground/80 scale-[0.75] origin-left">
+                                    {item.capabilityIcons.map(({ key, icon, tooltip }) => (
+                                        <Tooltip key={key}>
+                                            <TooltipTrigger asChild>
+                                                <span className="inline-flex items-center justify-center">{icon}</span>
+                                            </TooltipTrigger>
+                                            <TooltipContent side="bottom" className="text-xs">
+                                                {tooltip}
+                                            </TooltipContent>
+                                        </Tooltip>
+                                    ))}
+                                </div>
+                                {item.model.modelId && <span className="text-muted-foreground/50 font-mono text-[10px]">{item.model.modelId}</span>}
                             </div>
-                            {item.model.modelId && <span className="text-muted-foreground/50 font-mono text-[10px]">{item.model.modelId}</span>}
                         </div>
                     </div>
                 </div>
