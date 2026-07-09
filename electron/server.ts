@@ -6279,6 +6279,9 @@ export class APIServer {
                                     reasoning: fullModelInfo?.capabilities?.reasoning ?? false,
                                     functionCalling: fullModelInfo?.capabilities?.functionCalling ?? false,
                                     vision: fullModelInfo?.capabilities?.vision ?? false,
+                                    // Per-model thinking levels (e.g. gpt-5.6-* expose max/ultra)
+                                    // so the composer can render a model-aware effort selector.
+                                    reasoningLevels: (fullModelInfo?.capabilities as Record<string, unknown> | undefined)?.reasoningLevels,
                                     contextWindow: fullModelInfo?.contextWindow,
                                     maxOutputTokens: fullModelInfo?.maxOutputTokens,
                                 },
@@ -14272,7 +14275,7 @@ ${memoryList}`;
             retryOfMessageId?: string | null;
             replaceMessageId?: string | null;
             toolKeys?: string[];
-            reasoningEffort?: 'off' | 'low' | 'medium' | 'high' | 'xhigh';
+            reasoningEffort?: 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
             enabledMCPServerIds?: string[];
             sourceClient?: WebSocket;
             source?: string;
@@ -16732,20 +16735,28 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                             return 32768;
                         case 'xhigh':
                             return 131072;
+                        case 'max':
+                            return 196608;
+                        case 'ultra':
+                            return 262144;
                         default:
                             return 0;
                     }
                 };
 
                 // Map Alma's reasoning effort to OpenAI SDK's reasoningEffort value
-                // Alma uses: 'off' | 'low' | 'medium' | 'high' | 'xhigh'
-                // OpenAI SDK expects: 'low' | 'medium' | 'high' | 'xhigh' (or undefined for off)
+                // Alma uses: 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
+                // OpenAI SDK expects the effort string (or undefined for off). max/ultra
+                // are only offered for models that declare support (e.g. gpt-5.6-*); the
+                // Codex plugin sends them straight through on the Responses API.
                 const getOpenAIReasoningEffort = (effort: string): string | undefined => {
                     switch (effort) {
                         case 'low':
                         case 'medium':
                         case 'high':
                         case 'xhigh':
+                        case 'max':
+                        case 'ultra':
                             return effort;
                         default:
                             return undefined;

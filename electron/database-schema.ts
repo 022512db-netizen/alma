@@ -230,7 +230,7 @@ export interface ChatMessageMetadata {
     endResources?: AssistantEndResource[];
 }
 
-export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh';
+export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
 
 // Prompt Apps - reusable prompt templates with placeholders
 export type PlaceholderType = 'text' | 'textarea' | 'select' | 'image' | 'file' | 'checkbox' | 'number' | 'date';

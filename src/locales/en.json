@@ -494,14 +494,18 @@
             "low": "Low",
             "medium": "Medium",
             "high": "High",
-            "xhigh": "Extra High"
+            "xhigh": "Extra High",
+            "max": "Max",
+            "ultra": "Ultra"
         },
         "effortDesc": {
             "off": "Disable extended thinking",
             "low": "Quick responses with minimal reasoning",
             "medium": "Balanced speed and reasoning depth",
             "high": "Deep reasoning for complex tasks",
-            "xhigh": "Extra high reasoning for the hardest tasks"
+            "xhigh": "Extra high reasoning for the hardest tasks",
+            "max": "Maximum reasoning depth",
+            "ultra": "Ultra-deep reasoning for the most demanding tasks"
         }
     },
     "settings": {
