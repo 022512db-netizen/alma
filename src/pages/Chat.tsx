@@ -2758,7 +2758,7 @@ export function Chat({
                                 type="button"
                                 size="icon"
                                 variant="ghost"
-                                className="h-7 w-7 rounded-full hover:bg-primary/10"
+                                className="h-7 w-7 rounded-full hover:bg-muted/50"
                                 onClick={() => {
                                     // Stop current generation and send queued messages
                                     stopCurrentGeneration().then(() => {

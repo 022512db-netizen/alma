@@ -273,8 +273,8 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                         <div
                             className={cn(
                                 'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
-                                'hover:bg-primary/10',
-                                !currentWorkspaceId && 'bg-primary/15'
+                                'hover:bg-muted/50',
+                                !currentWorkspaceId && 'bg-muted/60'
                             )}
                             onClick={handleClearWorkspace}
                         >
@@ -301,8 +301,8 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                                 data-selected={isSelected || undefined}
                                 className={cn(
                                     'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
-                                    'hover:bg-primary/10',
-                                    isSelected && 'bg-primary/15'
+                                    'hover:bg-muted/50',
+                                    isSelected && 'bg-muted/60'
                                 )}
                                 onClick={() => handleSelectWorkspace(workspace.id)}
                             >

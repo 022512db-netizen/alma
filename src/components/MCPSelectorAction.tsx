@@ -175,8 +175,8 @@ export function MCPSelectorAction({ selectedMCPServers, onChange, disabled }: MC
                                         key={server.id}
                                         className={cn(
                                             'flex items-center gap-3 px-3 py-2 rounded-md transition-colors',
-                                            'hover:bg-primary/10',
-                                            isSelected && 'bg-primary/5'
+                                            'hover:bg-muted/50',
+                                            isSelected && 'bg-muted/60'
                                         )}
                                     >
                                         <Switch

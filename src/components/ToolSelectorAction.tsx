@@ -465,7 +465,7 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
                                                     <button
                                                         type="button"
                                                         className={cn(
-                                                            'rounded-md text-muted-foreground transition-colors hover:text-foreground hover:bg-primary/10',
+                                                            'rounded-md text-muted-foreground transition-colors hover:text-foreground hover:bg-muted/50',
                                                             isCompactView
                                                                 ? 'size-5 flex items-center justify-center'
                                                                 : 'size-7 flex items-center justify-center'
@@ -614,7 +614,7 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
                                                             <button
                                                                 type="button"
                                                                 className={cn(
-                                                                    'rounded-md text-muted-foreground transition-colors hover:text-foreground hover:bg-primary/10',
+                                                                    'rounded-md text-muted-foreground transition-colors hover:text-foreground hover:bg-muted/50',
                                                                     isCompactView
                                                                         ? 'size-5 flex items-center justify-center'
                                                                         : 'size-7 flex items-center justify-center'
@@ -832,8 +832,8 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
                                                             key={server.id}
                                                             className={cn(
                                                                 'flex items-center gap-2.5 px-2 py-1.5 rounded-md transition-colors',
-                                                                'hover:bg-primary/10',
-                                                                isSelected && 'bg-primary/5'
+                                                                'hover:bg-muted/50',
+                                                                isSelected && 'bg-muted/60'
                                                             )}
                                                         >
                                                             <Switch

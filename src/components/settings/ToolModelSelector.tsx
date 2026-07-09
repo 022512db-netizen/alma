@@ -414,10 +414,7 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                                                     }}
                                                 >
                                                     <div
-                                                        className={cn(
-                                                            'flex h-full items-center gap-2 px-2 text-sm rounded-sm',
-                                                            isHighlighted && 'bg-primary/15 dark:bg-primary/25'
-                                                        )}
+                                                        className={cn('flex h-full items-center gap-2 px-2 text-sm rounded-sm', isHighlighted && 'bg-muted/50')}
                                                     >
                                                         <X className="h-4 w-4 shrink-0 text-muted-foreground" />
                                                         <span className="text-muted-foreground">{t('settings.toolModel.useDefault')}</span>
@@ -472,8 +469,8 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                                                 <div
                                                     className={cn(
                                                         'flex h-full items-center gap-2 px-2 text-sm rounded-sm',
-                                                        isHighlighted && 'bg-primary/15 dark:bg-primary/25',
-                                                        item.isSelected && !isHighlighted && 'bg-primary/10 dark:bg-primary/20'
+                                                        isHighlighted && 'bg-muted/50',
+                                                        item.isSelected && !isHighlighted && 'bg-muted/60'
                                                     )}
                                                 >
                                                     <Check className={cn('h-4 w-4 shrink-0', item.isSelected ? 'opacity-100' : 'opacity-0')} />
