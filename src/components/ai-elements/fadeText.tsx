@@ -94,9 +94,26 @@ export const fadeWalk = (node: ReactNode): ReactNode => {
     return node;
 };
 
-// Build component overrides for Streamdown that fade words inside the given
-// block-level text containers. Pass through other props/children unchanged.
-const FADE_TAGS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'strong', 'em', 'blockquote'] as const;
+// Build component overrides for Streamdown that fade words inside block-level
+// text containers. Pass through other props/children unchanged.
+//
+// ONLY override `p`. A `components` override REPLACES Streamdown's own component
+// for that tag (Streamdown merges `{...defaults, ...userComponents}`), and
+// Streamdown applies its layout/typography classes *inside* those default
+// components. Streamdown's `p` is bare (`<p className={t}>`), so replacing it
+// loses nothing — but its `h1`-`h6` carry `text-3xl`/`text-xl`…, its `li`
+// carries `[&>p]:inline` (needed because `ol`/`ul` use `list-inside`), and its
+// `blockquote` carries `border-l-4`/padding. Overriding any of those stripped
+// the class: headings rendered flat and — the bug users hit — loose-list `<p>`
+// children dropped BELOW the `list-inside` marker, detaching "1." / "2." from
+// their text. See postmortem: streamdown-list-marker-detached.
+//
+// We don't lose word-fade elsewhere: `fadeWalk` recurses through the WHOLE
+// subtree, so bold/italic/links/etc. inside a faded `<p>` still fade. Headings,
+// lists and blockquotes (which have no `.alma-fade-word` inside) fall back to
+// the block-level `streamingTextReveal` / `streamingListReveal` CSS fade — the
+// `:not(:has(.alma-fade-word))` branch in index.css exists for exactly this.
+const FADE_TAGS = ['p'] as const;
 type FadeTag = (typeof FADE_TAGS)[number];
 
 // Use `any` props because Streamdown/react-markdown types each tag override
