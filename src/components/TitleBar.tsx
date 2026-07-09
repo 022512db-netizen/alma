@@ -299,7 +299,6 @@ function ThreadMetaSummary({ chatThreadInfo, align, onOpenWorkspaceFolder }: Thr
     return (
         <div className={cn('h-[18px] overflow-hidden', align === 'center' ? 'mx-auto w-[240px] max-w-full' : 'w-full min-w-0')}>
             <motion.div
-                layout
                 animate={prefersReducedMotion ? { opacity: 1 } : { opacity: isSettling ? 0.68 : 1, filter: isSettling ? 'blur(0.8px)' : 'blur(0px)' }}
                 transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                 className={cn(
@@ -311,7 +310,7 @@ function ThreadMetaSummary({ chatThreadInfo, align, onOpenWorkspaceFolder }: Thr
                     <TooltipProvider>
                         <Tooltip>
                             <TooltipTrigger asChild>
-                                <motion.div layout className="flex items-center justify-center" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                                <motion.div className="flex items-center justify-center" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                                     <EyeOff size={12} className="text-primary" />
                                 </motion.div>
                             </TooltipTrigger>
@@ -321,16 +320,13 @@ function ThreadMetaSummary({ chatThreadInfo, align, onOpenWorkspaceFolder }: Thr
                         </Tooltip>
                     </TooltipProvider>
                 )}
-                <motion.span layout className="shrink-0 tabular-nums">
+                <motion.span className="shrink-0 tabular-nums">
                     {displayInfo.messageCount} {t('chat.messages')}
                 </motion.span>
                 {displayInfo.workspaceName && (
                     <>
-                        <motion.span layout className="shrink-0 text-muted-foreground/50">
-                            ·
-                        </motion.span>
+                        <motion.span className="shrink-0 text-muted-foreground/50">·</motion.span>
                         <motion.button
-                            layout
                             className="flex min-w-0 items-center gap-1 text-muted-foreground/80 transition-colors hover:text-foreground"
                             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                             onClick={onOpenWorkspaceFolder}
