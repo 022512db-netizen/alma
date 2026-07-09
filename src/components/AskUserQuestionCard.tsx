@@ -427,63 +427,22 @@ const SummaryOption = memo(function SummaryOption({ option, multiSelect, checked
     );
 });
 
-interface AskUserQuestionResultCardProps {
-    toolCallId: string;
-    input?: unknown;
-    output?: unknown;
-    state?: string;
-}
-
-export const AskUserQuestionResultCard = memo(function AskUserQuestionResultCard({ toolCallId, input, output, state }: AskUserQuestionResultCardProps) {
+/**
+ * Read-only replica of the interactive form, anchored at the tool call. Renders
+ * every candidate option (the user's picks highlighted) for both the answered and
+ * the dismissed case — so the alternatives stay visible even after the user closes
+ * the question. The only difference is the header badge: a check when answered, an
+ * "× Dismissed" tag when not.
+ */
+const AskUserQuestionSummaryCard = memo(function AskUserQuestionSummaryCard({ rows, dismissed }: { rows: AnswerSummaryRow[]; dismissed: boolean }) {
     const { t } = useTranslation();
-    const resolved = useResolvedUserQuestion(toolCallId);
     const [currentIndex, setCurrentIndex] = useState(0);
 
-    const summary = useMemo<ResultSummary | null>(() => {
-        if (resolved) return summaryFromResolved(resolved);
-        return deriveFallbackSummary(input, output);
-    }, [resolved, input, output]);
-
-    // No answer captured yet (question still open): the interactive form lives pinned
-    // above the composer — show a compact placeholder anchored at the tool call here.
-    if (!summary) {
-        const questions = parseToolInputQuestions(input);
-        const title = questions?.[0]?.question.trim() || questions?.[0]?.header.trim() || t('askUserQuestion.fallbackTitle', 'Your input is needed');
-        const errored = state === 'output-error';
-        return (
-            <div className="max-w-xl min-w-[300px] rounded-2xl border border-border/60 bg-card/60 p-3.5">
-                <div className="flex items-center gap-2 text-sm text-foreground/80">
-                    {!errored && <span className="size-2 shrink-0 animate-pulse rounded-full bg-primary/70" />}
-                    <span className="min-w-0 flex-1 truncate text-left">{title}</span>
-                </div>
-                <div className="mt-1.5 text-left text-xs text-muted-foreground/70">
-                    {errored ? t('askUserQuestion.dismissed', 'Dismissed') : t('askUserQuestion.waiting', 'Waiting for your answer…')}
-                </div>
-            </div>
-        );
-    }
-
-    const skipped = summary.action !== 'accept' || summary.rows.every(row => row.selected.length === 0 && !row.custom);
-
-    // Dismissed / skipped: nothing was submitted — a compact card in the same chrome.
-    if (skipped) {
-        return (
-            <div className="max-w-xl min-w-[300px] rounded-2xl border border-border/60 bg-card/60 p-3.5">
-                <div className="flex items-center gap-1.5">
-                    <X className="size-3.5 shrink-0 text-muted-foreground" />
-                    <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground/80">
-                        {t('askUserQuestion.dismissed', 'Dismissed')}
-                    </span>
-                </div>
-            </div>
-        );
-    }
-
-    // Answered: a read-only replica of the interactive form — same chrome, and for
-    // multiple questions the same Previous / dots / Next carousel to page through them.
-    const total = summary.rows.length;
+    const total = rows.length;
     const index = Math.min(currentIndex, total - 1);
-    const row = summary.rows[index];
+    const row = rows[index];
+    if (!row) return null;
+
     const isFirst = index === 0;
     const isLast = index === total - 1;
     const title = row.question.question.trim() || row.question.header.trim() || t('askUserQuestion.fallbackTitle', 'Your input is needed');
@@ -491,7 +450,7 @@ export const AskUserQuestionResultCard = memo(function AskUserQuestionResultCard
 
     return (
         <div className="max-w-xl min-w-[320px] rounded-2xl border border-border/60 bg-card/60 p-3.5">
-            {/* Header: question + counter + answered check (mirrors the form's header) */}
+            {/* Header: question + counter + answered check / dismissed tag */}
             <div className="flex items-start gap-3">
                 <h3 className="min-w-0 flex-1 text-left text-sm font-semibold leading-snug text-foreground">{title}</h3>
                 <div className="flex shrink-0 items-center gap-2">
@@ -500,9 +459,16 @@ export const AskUserQuestionResultCard = memo(function AskUserQuestionResultCard
                             {index + 1}/{total}
                         </span>
                     )}
-                    <span className="flex size-4 items-center justify-center rounded-full bg-primary/15 text-primary">
-                        <Check className="size-3" strokeWidth={3} />
-                    </span>
+                    {dismissed ? (
+                        <span className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground/80">
+                            <X className="size-3.5" />
+                            {t('askUserQuestion.dismissed', 'Dismissed')}
+                        </span>
+                    ) : (
+                        <span className="flex size-4 items-center justify-center rounded-full bg-primary/15 text-primary">
+                            <Check className="size-3" strokeWidth={3} />
+                        </span>
+                    )}
                 </div>
             </div>
 
@@ -541,7 +507,7 @@ export const AskUserQuestionResultCard = memo(function AskUserQuestionResultCard
                     </button>
 
                     <div className="flex items-center gap-1.5">
-                        {summary.rows.map((_, i) => (
+                        {rows.map((_, i) => (
                             <button
                                 key={i}
                                 type="button"
@@ -573,6 +539,56 @@ export const AskUserQuestionResultCard = memo(function AskUserQuestionResultCard
                     </button>
                 </div>
             )}
+        </div>
+    );
+});
+
+interface AskUserQuestionResultCardProps {
+    toolCallId: string;
+    input?: unknown;
+    output?: unknown;
+    state?: string;
+}
+
+export const AskUserQuestionResultCard = memo(function AskUserQuestionResultCard({ toolCallId, input, output, state }: AskUserQuestionResultCardProps) {
+    const { t } = useTranslation();
+    const resolved = useResolvedUserQuestion(toolCallId);
+
+    const summary = useMemo<ResultSummary | null>(() => {
+        if (resolved) return summaryFromResolved(resolved);
+        return deriveFallbackSummary(input, output);
+    }, [resolved, input, output]);
+
+    // Answered or dismissed: render the read-only replica either way. When dismissed
+    // nothing is highlighted, but the candidate options stay visible so the user can
+    // still see what was on offer.
+    if (summary) {
+        const skipped = summary.action !== 'accept' || summary.rows.every(row => row.selected.length === 0 && !row.custom);
+        return <AskUserQuestionSummaryCard rows={summary.rows} dismissed={skipped} />;
+    }
+
+    // No resolved answer and nothing parseable from the tool output. If the tool
+    // errored (dismissed after reload), we can still recover the candidates from the
+    // tool input and show them as dismissed. Otherwise the question is still open —
+    // the interactive form lives pinned above the composer, so show a compact
+    // placeholder anchored at the tool call here.
+    const questions = parseToolInputQuestions(input);
+    const errored = state === 'output-error';
+    if (errored && questions) {
+        const rows: AnswerSummaryRow[] = questions.map(question => ({ question, selected: [] }));
+        return <AskUserQuestionSummaryCard rows={rows} dismissed />;
+    }
+
+    const title = questions?.[0]?.question.trim() || questions?.[0]?.header.trim() || t('askUserQuestion.fallbackTitle', 'Your input is needed');
+    return (
+        <div className="max-w-xl min-w-[300px] rounded-2xl border border-border/60 bg-card/60 p-3.5">
+            <div className="flex items-center gap-2 text-sm text-foreground/80">
+                {!errored && <span className="size-2 shrink-0 animate-pulse rounded-full bg-primary/70" />}
+                <span className="min-w-0 flex-1 truncate text-left">{title}</span>
+            </div>
+            <div className="mt-1.5 text-left text-xs text-muted-foreground/70">
+                {errored ? t('askUserQuestion.dismissed', 'Dismissed') : t('askUserQuestion.waiting', 'Waiting for your answer…')}
+            </div>
         </div>
     );
 });
