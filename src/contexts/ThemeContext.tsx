@@ -55,6 +55,39 @@ const densityTokenMap: Record<'compact' | 'comfortable' | 'spacious', Record<str
     },
 };
 
+// base46 palette custom properties whose resolved values fully describe the
+// active color scheme (light/dark + specific theme).
+const PALETTE_CACHE_VARS = [
+    '--background',
+    '--foreground',
+    '--card',
+    '--card-foreground',
+    '--popover',
+    '--popover-foreground',
+    '--primary',
+    '--primary-foreground',
+    '--secondary',
+    '--secondary-foreground',
+    '--muted',
+    '--muted-foreground',
+    '--accent',
+    '--accent-foreground',
+    '--destructive',
+    '--destructive-foreground',
+    '--border',
+    '--ring',
+];
+
+// density + font custom properties that describe the layout spacing.
+const DENSITY_CACHE_VARS = [...Object.keys(densityTokenMap.comfortable), '--ui-root-font-size'];
+
+// localStorage key shared across every same-origin Alma window. The inline
+// bootstrap in each *.html file reads this synchronously to replay the last
+// resolved appearance before React's first paint, avoiding the light↔dark and
+// comfortable↔compact flash while the async settings fetch is in flight.
+// Keep in sync with the bootstrap script in settings.html / index.html.
+const APPEARANCE_CACHE_KEY = 'alma:appearance-cache';
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const { settings, updateSettings } = useSettings();
     const { themes: customThemes } = useCustomThemes();
@@ -209,28 +242,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         const handle = requestAnimationFrame(() => {
             const root = document.documentElement;
             const computed = getComputedStyle(root);
-            const vars = [
-                '--background',
-                '--foreground',
-                '--card',
-                '--card-foreground',
-                '--popover',
-                '--popover-foreground',
-                '--primary',
-                '--primary-foreground',
-                '--secondary',
-                '--secondary-foreground',
-                '--muted',
-                '--muted-foreground',
-                '--accent',
-                '--accent-foreground',
-                '--destructive',
-                '--destructive-foreground',
-                '--border',
-                '--ring',
-            ];
             const cssVars: Record<string, string> = {};
-            for (const v of vars) {
+            for (const v of PALETTE_CACHE_VARS) {
                 const value = computed.getPropertyValue(v).trim();
                 if (value) cssVars[v] = value;
             }
@@ -249,6 +262,49 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         settings?.ui?.fontSize,
         customThemes,
     ]);
+
+    // Persist the resolved appearance (mode + palette + density + font) to
+    // localStorage so the next window to open (e.g. Settings) can replay it
+    // synchronously before its first paint. Without this, that window renders
+    // one frame with the CSS defaults — light theme, comfortable density — then
+    // flips to the saved values once its own async settings fetch resolves,
+    // producing the visible theme + layout flash. The inline bootstrap in the
+    // *.html files consumes this key. Only cache once real settings are applied,
+    // otherwise we'd snapshot the pre-fetch defaults and defeat the purpose.
+    useEffect(() => {
+        if (typeof window === 'undefined' || typeof document === 'undefined') return;
+        if (!settings?.ui) return;
+        // Defer one frame so the mode / density / base46 effects above have
+        // committed their writes to documentElement before we snapshot.
+        const handle = requestAnimationFrame(() => {
+            try {
+                const root = document.documentElement;
+                const computed = getComputedStyle(root);
+                const vars: Record<string, string> = {};
+                for (const name of PALETTE_CACHE_VARS) {
+                    const value = computed.getPropertyValue(name).trim();
+                    if (value) vars[name] = value;
+                }
+                for (const name of DENSITY_CACHE_VARS) {
+                    const value = computed.getPropertyValue(name).trim();
+                    if (value) vars[name] = value;
+                }
+                const fontFamily = computed.getPropertyValue('--ui-font-family').trim();
+                if (fontFamily) vars['--ui-font-family'] = fontFamily;
+                const payload = {
+                    mode: effectiveTheme,
+                    density: settings.ui?.density ?? 'comfortable',
+                    fontFamily: root.style.fontFamily || fontFamily || '',
+                    vars,
+                };
+                window.localStorage.setItem(APPEARANCE_CACHE_KEY, JSON.stringify(payload));
+            } catch {
+                // Best-effort — localStorage may be unavailable; the guard degrades
+                // to the pre-existing behavior (a single flash on first open).
+            }
+        });
+        return () => cancelAnimationFrame(handle);
+    }, [effectiveTheme, settings?.ui, settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme, settings?.themeConfig?.pluginThemeId, customThemes]);
 
     // Listen for plugin theme events from the main process
     useEffect(() => {
