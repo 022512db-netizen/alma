@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Code2, Eye, Copy, Download, Check, Maximize2, Minimize2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -137,7 +138,7 @@ export function ArtifactPanel() {
         return null;
     }
 
-    return (
+    const panelContent = (
         <div
             ref={panelRef}
             className={cn(
@@ -250,4 +251,12 @@ export function ArtifactPanel() {
             <div className="relative flex-1 overflow-hidden">{activeArtifact && <ArtifactContent artifact={activeArtifact} viewMode={viewMode} />}</div>
         </div>
     );
+
+    // In fullscreen the panel is `fixed inset-0`, but it lives inside Layout's
+    // `relative z-10` right-dock wrapper — a stacking context that traps its z-110
+    // below the root-level z-100 app chrome (sidebar/search/compose buttons), which
+    // then paints over it. Portal to <body> so the panel's z-index sits at the root
+    // and covers that chrome. (macOS traffic lights are OS-drawn and stay on top —
+    // the header already reserves space for them.)
+    return isFullscreen ? createPortal(panelContent, document.body) : panelContent;
 }
