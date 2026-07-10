@@ -169,6 +169,17 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
     // Check if workspace is the default one
     const isDefaultWorkspace = currentWorkspace?.name === 'Default';
 
+    // Badge initial. For auto-generated session workspaces the display `name` is
+    // the raw user message (often non-ASCII, e.g. a Chinese sentence) and its
+    // first character is meaningless as a badge. Use the directory basename —
+    // the ASCII-safe semantic slug — so the badge reflects the actual folder.
+    const workspaceInitial = useMemo(() => {
+        if (!currentWorkspace) return '';
+        const dirname = currentWorkspace.path.split(/[\\/]/).filter(Boolean).pop();
+        const source = currentWorkspace.isSession && dirname ? dirname : currentWorkspace.name;
+        return source.charAt(0).toUpperCase();
+    }, [currentWorkspace]);
+
     // If thread has messages and has a workspace, show locked state with tooltip
     if (threadHasMessages && currentWorkspace) {
         return (
@@ -177,8 +188,8 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                     <div>
                         <Action disabled label={t('workspace.locked')} className="bg-primary/10 text-primary opacity-70">
                             <Workspace3DIcon className="size-4" />
-                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] font-semibold leading-none min-w-3 h-3 flex items-center justify-center font-serif">
-                                {isDefaultWorkspace ? <CheckIcon className="size-2" /> : currentWorkspace.name.charAt(0).toUpperCase()}
+                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] font-semibold leading-none min-w-3 h-3 flex items-center justify-center">
+                                {isDefaultWorkspace ? <CheckIcon className="size-2" /> : workspaceInitial}
                             </span>
                         </Action>
                     </div>
@@ -224,8 +235,8 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                     >
                         <Workspace3DIcon className="size-4" />
                         {hasWorkspace && currentWorkspace && (
-                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] font-semibold leading-none min-w-3 h-3 flex items-center justify-center font-serif">
-                                {isDefaultWorkspace ? <CheckIcon className="size-2" /> : currentWorkspace.name.charAt(0).toUpperCase()}
+                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] font-semibold leading-none min-w-3 h-3 flex items-center justify-center">
+                                {isDefaultWorkspace ? <CheckIcon className="size-2" /> : workspaceInitial}
                             </span>
                         )}
                     </Action>
