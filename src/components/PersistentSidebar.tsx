@@ -41,7 +41,7 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
     // rail: it slides over the content with a dimmed backdrop and never
     // squeezes the chat column. (Read from context at render time — a
     // module-level DOM check races the pre-paint platform assignment.)
-    const { isIOS: IS_PHONE } = usePlatformContext();
+    const { isIOS: IS_PHONE, isMac } = usePlatformContext();
 
     useEffect(() => {
         prewarmMoreMenuOnIdle();
@@ -113,6 +113,14 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
                 transform: 'translateZ(0)',
                 willChange: 'transform',
                 backfaceVisibility: 'hidden',
+                // This layer sits outside Layout's rounded overflow-hidden shell, and
+                // the macOS window surface is rectangular — so the card's drop shadow
+                // paints past the window's rounded silhouette and shows over the
+                // desktop as a dark spur at the bottom-left corner. Clip the left
+                // corners to the window radius (26px, must match Layout's
+                // rounded-[26px]); the negative right inset leaves room for the
+                // card's overhang, its shadow, and the snow overlay.
+                clipPath: isMac ? 'inset(0 -60px 0 0 round 26px 0 0 26px)' : undefined,
             }}
         >
             <SidebarComponent
