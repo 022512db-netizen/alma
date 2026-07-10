@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
 import { ArtifactContent } from './ArtifactContent';
 import { ArtifactTabs } from './ArtifactTabs';
@@ -12,6 +13,7 @@ import { writeTextToClipboard } from '@/lib/clipboard';
 
 export function ArtifactPanel() {
     const { t } = useI18n();
+    const { isMac } = usePlatformContext();
     const {
         isOpen,
         setIsOpen,
@@ -158,7 +160,13 @@ export function ArtifactPanel() {
                 className="relative z-20 flex items-center justify-between h-12 px-3 border-b border-border/50 shrink-0"
                 style={isFullscreen ? ({ WebkitAppRegion: 'drag' } as React.CSSProperties) : undefined}
             >
-                <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+                <div
+                    className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden"
+                    // In fullscreen the panel covers the whole window, so on macOS the title
+                    // would sit under the OS traffic lights. Reserve the same 74px the rest of
+                    // the app uses (Layout.tsx) — offset by the header's px-3 so the total clears them.
+                    style={isFullscreen && isMac ? { paddingLeft: 62 } : undefined}
+                >
                     <span className="text-sm font-medium truncate">{activeArtifact?.title || t('artifact.panel.title')}</span>
                 </div>
                 <div className="flex items-center gap-1 shrink-0" style={isFullscreen ? ({ WebkitAppRegion: 'no-drag' } as React.CSSProperties) : undefined}>
