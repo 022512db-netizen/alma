@@ -1,4 +1,4 @@
-import { type ReactNode, type Ref, type FormEvent, type MutableRefObject, memo, useMemo, useState, useCallback, useRef } from 'react';
+import { type ReactNode, type Ref, type FormEvent, type MutableRefObject, memo, useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import { toast } from 'sonner';
 import {
     PromptInput,
@@ -133,6 +133,14 @@ export interface ChatComposerProps {
  *   • rightExtras  — prepended to the right action group (before Incognito)
  *   • children     — rendered inside the form below the toolbar (slash pickers)
  */
+// Canonical low→high ordering of reasoning efforts, used to sort a model's
+// supported levels and to clamp an out-of-range selection down to the highest
+// level the model actually allows.
+const EFFORT_ORDER: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+
+// Standard efforts assumed for models that don't declare their supported levels.
+const DEFAULT_REASONING_EFFORTS: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh'];
+
 function ChatComposerInner({
     input,
     onInputChange,
@@ -353,6 +361,28 @@ function ChatComposerInner({
     // The aspect-ratio control only makes sense when an image-GENERATION model is selected.
     const supportsImageOutput = selectedModelMeta?.capabilities?.imageOutput === true;
 
+    // Per-model thinking levels (e.g. gpt-5.6-* expose max/ultra). Falls back to
+    // the standard set when the model doesn't declare its supported levels.
+    const availableEfforts = useMemo<ReasoningEffort[] | undefined>(() => {
+        const raw = (selectedModelMeta?.capabilities as { reasoningLevels?: unknown } | undefined)?.reasoningLevels;
+        if (!Array.isArray(raw) || raw.length === 0) return undefined;
+        const set = new Set(raw as string[]);
+        const filtered = EFFORT_ORDER.filter(e => set.has(e));
+        return filtered.length ? filtered : undefined;
+    }, [selectedModelMeta]);
+
+    // Clamp the selected effort down to what the model supports (e.g. ultra → xhigh
+    // when switching to a model that maxes out lower) so we never send an
+    // unsupported level to the backend.
+    useEffect(() => {
+        if (!supportsReasoning || reasoningEffort === 'off') return;
+        const allowed = availableEfforts ?? DEFAULT_REASONING_EFFORTS;
+        if (!allowed.includes(reasoningEffort)) {
+            const highest = [...EFFORT_ORDER].reverse().find(e => allowed.includes(e)) ?? 'medium';
+            onReasoningEffortChange(highest);
+        }
+    }, [supportsReasoning, reasoningEffort, availableEfforts, onReasoningEffortChange]);
+
     const modelOptions = useMemo(() => buildModelOptions(models), [models]);
 
     const placeholder = textareaPlaceholder ?? t('chat.typing');
@@ -427,7 +457,12 @@ function ChatComposerInner({
                             <SkillSelectorAction selectedSkillIds={selectedSkillIds} onChange={onSkillsChange} disabled={isStreaming || isSubmitting} />
                         )}
                         {supportsReasoning && (
-                            <ReasoningEffortAction value={reasoningEffort} onChange={onReasoningEffortChange} disabled={isStreaming || isSubmitting} />
+                            <ReasoningEffortAction
+                                value={reasoningEffort}
+                                onChange={onReasoningEffortChange}
+                                disabled={isStreaming || isSubmitting}
+                                availableEfforts={availableEfforts}
+                            />
                         )}
                         {supportsImageOutput && (
                             <ImageAspectAction

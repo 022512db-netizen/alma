@@ -8,23 +8,31 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/h
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 
-export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh';
+export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
 
 type ReasoningEffortActionProps = {
     value: ReasoningEffort;
     onChange: (value: ReasoningEffort) => void;
     disabled?: boolean;
+    // The non-off efforts the selected model supports. When provided, the selector
+    // renders exactly these (plus Off) — so max/ultra appear only for models like
+    // gpt-5.6-* that declare them. Falls back to the standard set otherwise.
+    availableEfforts?: ReasoningEffort[];
 };
 
-const EFFORT_OPTIONS: { value: ReasoningEffort; iconClass?: string }[] = [
-    { value: 'off' },
-    { value: 'low', iconClass: 'opacity-40' },
-    { value: 'medium', iconClass: 'opacity-70' },
-    { value: 'high', iconClass: 'opacity-100' },
-    { value: 'xhigh', iconClass: 'opacity-100' },
-];
+// Standard efforts shown for models that don't declare their supported levels.
+const DEFAULT_REASONING_EFFORTS: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh'];
 
-export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value, onChange, disabled }: ReasoningEffortActionProps) {
+const EFFORT_ICON_CLASS: Record<Exclude<ReasoningEffort, 'off'>, string> = {
+    low: 'opacity-40',
+    medium: 'opacity-70',
+    high: 'opacity-100',
+    xhigh: 'opacity-100',
+    max: 'opacity-100',
+    ultra: 'opacity-100',
+};
+
+export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value, onChange, disabled, availableEfforts }: ReasoningEffortActionProps) {
     const { t } = useI18n();
 
     const handleSelect = useCallback(
@@ -34,7 +42,13 @@ export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value
         [onChange]
     );
 
-    const currentOption = useMemo(() => EFFORT_OPTIONS.find(opt => opt.value === value) || EFFORT_OPTIONS[2], [value]);
+    // Build the option list from the model's supported efforts (Off always first).
+    const options = useMemo<{ value: ReasoningEffort; iconClass?: string }[]>(() => {
+        const efforts = availableEfforts && availableEfforts.length ? availableEfforts : DEFAULT_REASONING_EFFORTS;
+        return [{ value: 'off' as ReasoningEffort }, ...efforts.map(e => ({ value: e, iconClass: EFFORT_ICON_CLASS[e as Exclude<ReasoningEffort, 'off'>] }))];
+    }, [availableEfforts]);
+
+    const currentOption = useMemo(() => options.find(opt => opt.value === value) || options[0], [options, value]);
 
     const isActive = value !== 'off';
 
@@ -51,6 +65,10 @@ export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value
                 return 'H';
             case 'xhigh':
                 return 'XH';
+            case 'max':
+                return 'MX';
+            case 'ultra':
+                return 'UL';
         }
     }, [value]);
 
@@ -84,17 +102,14 @@ export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value
                     <p className="mt-1 text-xs text-muted-foreground leading-snug">{t('reasoning.description')}</p>
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2 space-y-2">
-                    {EFFORT_OPTIONS.map(option => {
+                    {options.map(option => {
                         const isSelected = value === option.value;
                         const label = t(`reasoning.effort.${option.value}`);
                         const description = t(`reasoning.effortDesc.${option.value}`);
                         const checkboxId = `reasoning-effort-${option.value}`;
 
                         return (
-                            <div
-                                key={option.value}
-                                className="flex gap-3 -mx-2 px-2 py-1.5 rounded-md hover:bg-muted/50 transition-colors"
-                            >
+                            <div key={option.value} className="flex gap-3 -mx-2 px-2 py-1.5 rounded-md hover:bg-muted/50 transition-colors">
                                 <Checkbox id={checkboxId} checked={isSelected} onCheckedChange={() => handleSelect(option.value)} disabled={disabled} />
                                 <label htmlFor={checkboxId} className="flex-1 cursor-pointer select-none">
                                     <div className="flex items-center gap-2">
