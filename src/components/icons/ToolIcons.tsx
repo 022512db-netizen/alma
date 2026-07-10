@@ -1,10 +1,7 @@
 import React from 'react';
 
 /**
- * A brilliant spark/nova icon for the Skill tool.
- * Represents a node of intelligence, capability, and mastery.
- * Combines a 3D faceted crystal star with orbital logic rings.
- * Follows the same 3D glass style as PromptBarIcons.
+ * Icon for the Skill tool.
  */
 export const SkillSparkIcon = (props: React.SVGProps<SVGSVGElement>) => (
     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>

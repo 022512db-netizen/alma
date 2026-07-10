@@ -1,8 +1,7 @@
 import { useCallback, useMemo, memo } from 'react';
-import { BanIcon } from 'lucide-react';
+import { BanIcon, Lightbulb } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
-import { Reasoning3DIcon } from '@/components/icons/PromptBarIcons';
 import { Checkbox } from '@/components/ui/checkbox';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { useI18n } from '@/hooks';
@@ -81,7 +80,7 @@ export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value
                         disabled={disabled}
                         className={cn(isActive ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
                     >
-                        <Reasoning3DIcon className={cn('size-4', currentOption.iconClass)} />
+                        <Lightbulb className={cn('size-4', currentOption.iconClass)} />
                         {isActive && (
                             <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary text-primary-foreground text-[8px] leading-none min-w-3 h-3 px-[3px] flex items-center justify-center font-medium">
                                 {shortLabel}
@@ -116,7 +115,7 @@ export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value
                                         {option.value === 'off' ? (
                                             <BanIcon className="size-4 text-muted-foreground shrink-0" />
                                         ) : (
-                                            <Reasoning3DIcon className={cn('size-4 shrink-0', option.iconClass)} />
+                                            <Lightbulb className={cn('size-4 shrink-0', option.iconClass)} />
                                         )}
                                         <span className="block text-sm font-medium leading-tight text-foreground">{label}</span>
                                     </div>

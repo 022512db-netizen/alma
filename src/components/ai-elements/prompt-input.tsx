@@ -28,7 +28,6 @@ import {
     SearchIcon,
     Wand2,
 } from 'lucide-react';
-import { FileUpload3DIcon } from '@/components/icons/PromptBarIcons';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ModelCapabilities } from '@/types/api';
 import type { ChangeEvent, ComponentProps, ErrorInfo, HTMLAttributes, KeyboardEventHandler, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
@@ -1941,7 +1940,7 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
                 tooltip={tooltipLabel}
                 label={tooltipLabel}
             >
-                {isImageOnly ? <ImageIcon className="size-4" /> : <FileUpload3DIcon className="size-4" />}
+                {isImageOnly ? <ImageIcon className="size-4" /> : <PaperclipIcon className="size-4" />}
             </Action>
         </>
     );
