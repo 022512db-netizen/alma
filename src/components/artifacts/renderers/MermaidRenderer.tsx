@@ -23,6 +23,8 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
         minScale: MIN_SCALE,
         maxScale: MAX_SCALE,
         step: ZOOM_STEP,
+        // The panel owns its space — zoom on a bare wheel (no Ctrl/Cmd needed).
+        requireModifierForWheel: false,
     });
 
     useEffect(() => {

@@ -4,22 +4,32 @@ interface UseZoomPanOptions {
     minScale?: number;
     maxScale?: number;
     step?: number;
+    /**
+     * Require Ctrl/Cmd for wheel zoom. True (default) for the inline-in-chat case so a
+     * plain scroll still scrolls the page. Set false where the viewport owns its space
+     * (the artifact panel) so a bare wheel zooms.
+     */
+    requireModifierForWheel?: boolean;
 }
 
 /**
  * Reusable pan + zoom interaction for a viewport element. Shared by the Mermaid
  * artifact panel and the inline chat diagram so both behave identically.
  *
- * - Wheel zoom is gated behind Ctrl/Cmd so a plain scroll still scrolls the page
- *   (important for the inline-in-chat case). The wheel/touch listeners are attached
- *   natively with `{ passive: false }` so `preventDefault()` actually suppresses the
- *   browser's own zoom/scroll.
+ * - Wheel zoom optionally gated behind Ctrl/Cmd (see requireModifierForWheel). The
+ *   wheel/touch listeners are attached natively with `{ passive: false }` so
+ *   `preventDefault()` actually suppresses the browser's own zoom/scroll.
  * - Mouse drag pans; move/up are bound on `window` so a drag keeps working even when
  *   the cursor leaves the small inline viewport.
  * - Elements marked `[data-zoompan-ignore]` (e.g. the zoom controls) don't start a drag.
  */
-export function useZoomPan({ minScale = 0.25, maxScale = 4, step = 0.25 }: UseZoomPanOptions = {}) {
-    const containerRef = useRef<HTMLDivElement>(null);
+export function useZoomPan({ minScale = 0.25, maxScale = 4, step = 0.25, requireModifierForWheel = true }: UseZoomPanOptions = {}) {
+    // Callback ref + state (not a plain useRef) so the listener-binding effect re-runs
+    // when the viewport element actually mounts. Consumers may render the container only
+    // after an async gate — e.g. MermaidRenderer shows a loading spinner first — so on the
+    // initial mount effect a useRef would still be null and the listeners would never bind.
+    const [container, setContainer] = useState<HTMLDivElement | null>(null);
+    const containerRef = useCallback((node: HTMLDivElement | null) => setContainer(node), []);
     const [scale, setScale] = useState(1);
     const [position, setPosition] = useState({ x: 0, y: 0 });
     const [isDragging, setIsDragging] = useState(false);
@@ -39,12 +49,12 @@ export function useZoomPan({ minScale = 0.25, maxScale = 4, step = 0.25 }: UseZo
     }, []);
 
     useEffect(() => {
-        const el = containerRef.current;
+        const el = container;
         if (!el) return;
 
-        // --- Wheel zoom (Ctrl/Cmd only) ---
+        // --- Wheel zoom (bare wheel, or Ctrl/Cmd only — see requireModifierForWheel) ---
         const onWheel = (e: WheelEvent) => {
-            if (!(e.ctrlKey || e.metaKey)) return; // plain scroll → let the page scroll
+            if (requireModifierForWheel && !(e.ctrlKey || e.metaKey)) return; // plain scroll → let the page scroll
             e.preventDefault();
             const delta = e.deltaY > 0 ? -step : step;
             setScale(s => clamp(s + delta));
@@ -117,7 +127,7 @@ export function useZoomPan({ minScale = 0.25, maxScale = 4, step = 0.25 }: UseZo
             window.removeEventListener('mousemove', onMouseMove);
             window.removeEventListener('mouseup', onMouseUp);
         };
-    }, [clamp, step]);
+    }, [container, clamp, step, requireModifierForWheel]);
 
     const transform = `translate(${position.x}px, ${position.y}px) scale(${scale})`;
     const isReset = scale === 1 && position.x === 0 && position.y === 0;
