@@ -379,12 +379,17 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                     },
                 }}
                 className={cn(
-                    'fixed right-3 top-14 z-40',
+                    'fixed top-14 z-40',
                     'flex flex-col items-center px-1 py-1.5 gap-0.5',
                     'bg-background/95 backdrop-blur-sm',
                     'border border-border/60 rounded-xl shadow-lg'
                 )}
                 style={{
+                    // Sit just left of the legacy artifact panel (mermaid/code/svg preview) when it
+                    // is docked on the right, so this floating rail never overlaps the panel's own
+                    // controls. `artifactPanelOccupiedWidth` is 0 when no panel is open, falling back
+                    // to the usual 12px (right-3) gap; it tracks the panel live on open/close/resize.
+                    right: artifactPanelOccupiedWidth + 12,
                     pointerEvents: effectiveIsOpen ? 'none' : 'auto',
                     willChange: 'transform, opacity, filter',
                 }}
