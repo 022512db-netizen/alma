@@ -369,7 +369,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-    font-size: var(--ui-root-font-size, 14px);
+    font-size: var(--ui-root-font-size, 13px);
     --background: #ffffff;
     --foreground: #1a1a1a;
     --card: #ffffff;
@@ -406,17 +406,23 @@
     --sidebar-ring: #94a3b8;
     --chat-user-bg: var(--primary);
     --chat-user-foreground: var(--primary-foreground);
-    --ui-root-font-size: 14px;
-    --ui-density-line-height: 1.5;
-    --ui-density-card-padding: 1.5rem;
-    --ui-density-card-gap: 1.25rem;
-    --ui-density-control-height-default: 2.5rem;
-    --ui-density-control-height-sm: 2.25rem;
-    --ui-density-control-height-lg: 2.75rem;
-    --ui-density-control-padding-x: 1rem;
-    --ui-density-control-padding-y: 0.55rem;
-    --ui-density-stack-gap: 1rem;
-    --ui-density-control-gap: 0.5rem;
+    /* First-paint fallback for the UI font size + layout density. This is the
+       cross-runtime MIRROR of src/lib/ui-appearance-defaults.ts — it must equal
+       UI_FONT_SIZE_DEFAULT and DENSITY_TOKENS[UI_DENSITY_DEFAULT] (currently
+       compact). ThemeContext overwrites these as inline styles on :root once
+       React mounts; they only govern the very first frame of a fresh install
+       (no cached appearance). Keep in sync when you change the defaults there. */
+    --ui-root-font-size: 13px;
+    --ui-density-line-height: 1.4;
+    --ui-density-card-padding: 1.25rem;
+    --ui-density-card-gap: 1rem;
+    --ui-density-control-height-default: 2.25rem;
+    --ui-density-control-height-sm: 2rem;
+    --ui-density-control-height-lg: 2.5rem;
+    --ui-density-control-padding-x: 0.9rem;
+    --ui-density-control-padding-y: 0.4rem;
+    --ui-density-stack-gap: 0.75rem;
+    --ui-density-control-gap: 0.4rem;
     --scrollbar-size: 8px;
     --scrollbar-thumb: color-mix(in oklch, var(--foreground) 18%, transparent);
     --scrollbar-thumb-hover: color-mix(in oklch, var(--foreground) 26%, transparent);
@@ -561,7 +567,7 @@
     body {
         @apply text-foreground;
         min-height: 100vh;
-        line-height: var(--ui-density-line-height, 1.5);
+        line-height: var(--ui-density-line-height, 1.4);
     }
 
     * {
@@ -700,23 +706,23 @@
 @layer utilities {
     /* Font utilities that scale proportionally with the user-selected UI font size */
     .text-ui-2xs {
-        font-size: calc(var(--ui-root-font-size, 15px) * 0.6666666667);
+        font-size: calc(var(--ui-root-font-size, 13px) * 0.6666666667);
         line-height: 1.3;
     }
 
     .text-ui-xs {
-        font-size: calc(var(--ui-root-font-size, 15px) * 0.7333333333);
+        font-size: calc(var(--ui-root-font-size, 13px) * 0.7333333333);
         line-height: 1.35;
     }
 
     .text-ui-sm {
-        font-size: calc(var(--ui-root-font-size, 15px) * 0.8666666667);
+        font-size: calc(var(--ui-root-font-size, 13px) * 0.8666666667);
         line-height: 1.4;
     }
 
     .text-ui-base {
-        font-size: var(--ui-root-font-size, 15px);
-        line-height: var(--ui-density-line-height, 1.5);
+        font-size: var(--ui-root-font-size, 13px);
+        line-height: var(--ui-density-line-height, 1.4);
     }
 }
 
@@ -773,14 +779,14 @@
     }
 
     [data-slot='card'] {
-        padding: var(--ui-density-card-padding, 1.5rem) !important;
-        gap: var(--ui-density-card-gap, 1.25rem);
+        padding: var(--ui-density-card-padding, 1.25rem) !important;
+        gap: var(--ui-density-card-gap, 1rem);
     }
 
     [data-slot='card-header'],
     [data-slot='card-content'],
     [data-slot='card-footer'] {
-        padding-inline: calc(var(--ui-density-card-padding, 1.5rem) - 0.25rem) !important;
+        padding-inline: calc(var(--ui-density-card-padding, 1.25rem) - 0.25rem) !important;
     }
 
     [data-slot='button'] {

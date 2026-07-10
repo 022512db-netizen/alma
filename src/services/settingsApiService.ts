@@ -1,5 +1,6 @@
 import { AppSettings } from '@/types';
 import { createDefaultManagedAgentsSettings, normalizeManagedAgentsSettings } from '@/lib/managedAgents';
+import { UI_FONT_SIZE_DEFAULT, UI_DENSITY_DEFAULT, clampUIFontSize } from '@/lib/ui-appearance-defaults';
 
 export interface FeishuConnectState {
     phase: 'idle' | 'installing' | 'pending_scan' | 'finalizing' | 'connected' | 'error';
@@ -74,8 +75,8 @@ const defaultSettings: AppSettings = {
     },
     ui: {
         fontFamily: undefined,
-        fontSize: 15,
-        density: 'comfortable',
+        fontSize: UI_FONT_SIZE_DEFAULT,
+        density: UI_DENSITY_DEFAULT,
         sidebarWidth: 256,
         showLineNumbers: false,
         wordWrap: true,
@@ -548,9 +549,7 @@ export class SettingsAPIService {
     }
 
     private clampFontSize(value: number): number {
-        const min = 10;
-        const max = 32;
-        return Math.min(max, Math.max(min, value));
+        return clampUIFontSize(value);
     }
 
     // Migrate sound settings from localStorage to AppSettings

@@ -13,6 +13,7 @@ import { UpdaterDialog } from '@/components/UpdaterDialog';
 import type { AutoUpdateStatusPayload } from '@/types';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
+import { UI_DENSITY_DEFAULT } from '@/lib/ui-appearance-defaults';
 import type { ChatThread } from '@/lib/newChatThreads';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { ThreadTitle } from './ThreadTitle';
@@ -190,7 +191,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     // until they remount. We fold density into the virtual row keys below so a density
     // change remounts the rows and forces a fresh measure — same effect the user otherwise
     // gets by collapsing/re-expanding a group.
-    const density = settings?.ui?.density ?? 'comfortable';
+    const density = settings?.ui?.density ?? UI_DENSITY_DEFAULT;
     const [showExternalThreads, setShowExternalThreads] = useState(() => localStorage.getItem('alma-show-external-threads') === 'true');
     const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, mutate } =
         useThreads(showExternalThreads);

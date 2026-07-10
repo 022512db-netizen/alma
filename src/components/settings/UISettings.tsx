@@ -15,6 +15,7 @@ import useSWR from 'swr';
 import { threadLabelsApiClient } from '@/services/threadLabelsApiClient';
 import type { ThreadLabel } from '@/types/threadLabel';
 import { LabelDialog } from '@/components/LabelDialog';
+import { UI_FONT_SIZE_DEFAULT, UI_FONT_SIZE_MIN, UI_FONT_SIZE_MAX, clampUIFontSize } from '@/lib/ui-appearance-defaults';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -30,10 +31,6 @@ interface UISettingsProps {
     settings: AppSettings;
     onUpdate: (updates: Partial<AppSettings>) => void;
 }
-
-const FONT_SIZE_MIN = 10;
-const FONT_SIZE_MAX = 32;
-const DEFAULT_FONT_SIZE = 15;
 
 const TERMINAL_FONT_SIZE_MIN = 8;
 const TERMINAL_FONT_SIZE_MAX = 24;
@@ -116,11 +113,11 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
         if (Number.isNaN(parsed)) {
             return;
         }
-        const clamped = Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, parsed));
+        const clamped = clampUIFontSize(parsed);
         handleUIUpdate('fontSize', clamped);
     };
 
-    const fontSizeValue = settings.ui.fontSize ?? DEFAULT_FONT_SIZE;
+    const fontSizeValue = settings.ui.fontSize ?? UI_FONT_SIZE_DEFAULT;
 
     const handleTerminalFontSizeChange = (value: string) => {
         const parsed = Number(value);
@@ -267,8 +264,8 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                         <div className="flex items-center gap-3">
                             <Input
                                 type="number"
-                                min={FONT_SIZE_MIN}
-                                max={FONT_SIZE_MAX}
+                                min={UI_FONT_SIZE_MIN}
+                                max={UI_FONT_SIZE_MAX}
                                 step={1}
                                 value={fontSizeValue}
                                 onChange={event => handleFontSizeChange(event.target.value)}
@@ -277,7 +274,7 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                             <span className="text-sm text-muted-foreground">px</span>
                         </div>
                         <p className="text-xs text-muted-foreground mt-2">
-                            {FONT_SIZE_MIN} – {FONT_SIZE_MAX} px
+                            {UI_FONT_SIZE_MIN} – {UI_FONT_SIZE_MAX} px
                         </p>
                     </div>
                 </div>

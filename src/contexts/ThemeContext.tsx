@@ -11,49 +11,7 @@ import {
     clearPluginThemeCSSVariables,
 } from '@/themes/theme-utils';
 import { settingsSyncClient } from '@/lib/settingsSync';
-
-const DEFAULT_FONT_SIZE = 15;
-const FONT_SIZE_MIN = 10;
-const FONT_SIZE_MAX = 32;
-
-const densityTokenMap: Record<'compact' | 'comfortable' | 'spacious', Record<string, string>> = {
-    compact: {
-        '--ui-density-line-height': '1.4',
-        '--ui-density-card-padding': '1.25rem',
-        '--ui-density-card-gap': '1rem',
-        '--ui-density-control-height-default': '2.25rem',
-        '--ui-density-control-height-sm': '2rem',
-        '--ui-density-control-height-lg': '2.5rem',
-        '--ui-density-control-padding-x': '0.9rem',
-        '--ui-density-control-padding-y': '0.4rem',
-        '--ui-density-stack-gap': '0.75rem',
-        '--ui-density-control-gap': '0.4rem',
-    },
-    comfortable: {
-        '--ui-density-line-height': '1.5',
-        '--ui-density-card-padding': '1.5rem',
-        '--ui-density-card-gap': '1.25rem',
-        '--ui-density-control-height-default': '2.5rem',
-        '--ui-density-control-height-sm': '2.25rem',
-        '--ui-density-control-height-lg': '2.75rem',
-        '--ui-density-control-padding-x': '1rem',
-        '--ui-density-control-padding-y': '0.55rem',
-        '--ui-density-stack-gap': '1rem',
-        '--ui-density-control-gap': '0.5rem',
-    },
-    spacious: {
-        '--ui-density-line-height': '1.65',
-        '--ui-density-card-padding': '1.75rem',
-        '--ui-density-card-gap': '1.5rem',
-        '--ui-density-control-height-default': '2.75rem',
-        '--ui-density-control-height-sm': '2.4rem',
-        '--ui-density-control-height-lg': '3rem',
-        '--ui-density-control-padding-x': '1.2rem',
-        '--ui-density-control-padding-y': '0.75rem',
-        '--ui-density-stack-gap': '1.35rem',
-        '--ui-density-control-gap': '0.65rem',
-    },
-};
+import { UI_FONT_SIZE_DEFAULT, UI_DENSITY_DEFAULT, DENSITY_TOKENS, DENSITY_TOKEN_VARS, clampUIFontSize } from '@/lib/ui-appearance-defaults';
 
 // base46 palette custom properties whose resolved values fully describe the
 // active color scheme (light/dark + specific theme).
@@ -79,7 +37,7 @@ const PALETTE_CACHE_VARS = [
 ];
 
 // density + font custom properties that describe the layout spacing.
-const DENSITY_CACHE_VARS = [...Object.keys(densityTokenMap.comfortable), '--ui-root-font-size'];
+const DENSITY_CACHE_VARS = [...DENSITY_TOKEN_VARS, '--ui-root-font-size'];
 
 // localStorage key shared across every same-origin Alma window. The inline
 // bootstrap in each *.html file reads this synchronously to replay the last
@@ -171,7 +129,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         }
 
         const root = document.documentElement;
-        const { fontFamily, fontSize = DEFAULT_FONT_SIZE, density = 'comfortable' } = settings.ui;
+        const { fontFamily, fontSize = UI_FONT_SIZE_DEFAULT, density = UI_DENSITY_DEFAULT } = settings.ui;
 
         // Apply global font family
         if (fontFamily) {
@@ -182,11 +140,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
             root.style.fontFamily = '';
         }
 
-        const resolvedFontSize = Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, fontSize));
+        const resolvedFontSize = clampUIFontSize(fontSize);
         root.style.setProperty('--ui-root-font-size', `${resolvedFontSize}px`);
         root.setAttribute('data-ui-font-size', resolvedFontSize.toString());
 
-        const densityTokens = densityTokenMap[density] ?? densityTokenMap.comfortable;
+        const densityTokens = DENSITY_TOKENS[density] ?? DENSITY_TOKENS[UI_DENSITY_DEFAULT];
         Object.entries(densityTokens).forEach(([token, value]) => {
             root.style.setProperty(token, value);
         });
@@ -266,7 +224,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     // Persist the resolved appearance (mode + palette + density + font) to
     // localStorage so the next window to open (e.g. Settings) can replay it
     // synchronously before its first paint. Without this, that window renders
-    // one frame with the CSS defaults — light theme, comfortable density — then
+    // one frame with the CSS defaults — light theme, compact density — then
     // flips to the saved values once its own async settings fetch resolves,
     // producing the visible theme + layout flash. The inline bootstrap in the
     // *.html files consumes this key. Only cache once real settings are applied,
@@ -293,7 +251,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
                 if (fontFamily) vars['--ui-font-family'] = fontFamily;
                 const payload = {
                     mode: effectiveTheme,
-                    density: settings.ui?.density ?? 'comfortable',
+                    density: settings.ui?.density ?? UI_DENSITY_DEFAULT,
                     fontFamily: root.style.fontFamily || fontFamily || '',
                     vars,
                 };
