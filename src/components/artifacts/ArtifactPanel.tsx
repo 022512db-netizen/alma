@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
+import { WindowControls } from '@/components/WindowControls';
 import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
 import { ArtifactContent } from './ArtifactContent';
 import { ArtifactTabs } from './ArtifactTabs';
@@ -161,13 +162,16 @@ export function ArtifactPanel() {
                 className="relative z-20 flex items-center justify-between h-12 px-3 border-b border-border/50 shrink-0"
                 style={isFullscreen ? ({ WebkitAppRegion: 'drag' } as React.CSSProperties) : undefined}
             >
-                <div
-                    className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden"
-                    // In fullscreen the panel covers the whole window, so on macOS the title
-                    // would sit under the OS traffic lights. Reserve the same 74px the rest of
-                    // the app uses (Layout.tsx) — offset by the header's px-3 so the total clears them.
-                    style={isFullscreen && isMac ? { paddingLeft: 62 } : undefined}
-                >
+                <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+                    {/* In fullscreen the panel covers the whole window — and via the portal it also
+                        covers the app's own DOM traffic-light controls (macOS native ones are parked
+                        off-screen). Re-host them here, inline with the title, so they stay visible AND
+                        vertically aligned with it. pl-2 + the header's px-3 = the app's usual 20px inset. */}
+                    {isFullscreen && isMac && (
+                        <div className="shrink-0 pl-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                            <WindowControls />
+                        </div>
+                    )}
                     <span className="text-sm font-medium truncate">{activeArtifact?.title || t('artifact.panel.title')}</span>
                 </div>
                 <div className="flex items-center gap-1 shrink-0" style={isFullscreen ? ({ WebkitAppRegion: 'no-drag' } as React.CSSProperties) : undefined}>
