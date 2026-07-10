@@ -317,6 +317,14 @@ function ThreadMetaSummary({ chatThreadInfo, align, onOpenWorkspaceFolder, onOpe
         return () => window.clearTimeout(swapTimer);
     }, [chatThreadInfo, prefersReducedMotion]);
 
+    // For session workspaces the DB `name` holds the raw first message (e.g. a
+    // Chinese sentence), while the actual on-disk directory is the tool-model
+    // ASCII slug. Show the real directory name — the basename of workspacePath.
+    const workspaceLabel =
+        displayInfo.workspaceIsSession && displayInfo.workspacePath
+            ? displayInfo.workspacePath.split(/[/\\]/).filter(Boolean).pop() || displayInfo.workspaceName
+            : displayInfo.workspaceName;
+
     return (
         <div className={cn('h-[18px] overflow-hidden', align === 'center' ? 'mx-auto w-[240px] max-w-full' : 'w-full min-w-0')}>
             <motion.div
@@ -362,7 +370,7 @@ function ThreadMetaSummary({ chatThreadInfo, align, onOpenWorkspaceFolder, onOpe
                             ) : (
                                 <FolderOpen size={10} className="shrink-0" />
                             )}
-                            <span className="max-w-[80px] truncate">{displayInfo.workspaceName}</span>
+                            <span className="max-w-[80px] truncate">{workspaceLabel}</span>
                         </motion.button>
                     </>
                 )}
