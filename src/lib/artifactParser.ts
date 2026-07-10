@@ -313,7 +313,10 @@ function autoDetectArtifacts(text: string, existingRanges: Array<{ start: number
 
         const type = detectArtifactType(language, content);
 
-        if (type) {
+        // Mermaid renders INLINE inside the assistant message (see MermaidBlock in
+        // async-code-block), not as an extracted artifact card — so leave its fenced
+        // block in the text for the markdown layer instead of pulling it into a card.
+        if (type && type !== 'mermaid') {
             artifacts.push({
                 id: generateTempArtifactId(),
                 type,
@@ -353,7 +356,8 @@ function autoDetectArtifacts(text: string, existingRanges: Array<{ start: number
             // For streaming, we try to detect type even with partial content
             const type = detectArtifactType(language, content);
 
-            if (type) {
+            // Mermaid renders inline (not as an artifact card) — keep it in the text.
+            if (type && type !== 'mermaid') {
                 artifacts.push({
                     id: generateTempArtifactId(),
                     type,
@@ -526,7 +530,9 @@ export function hasArtifacts(text: string): boolean {
     const codeBlockMatch = text.match(/```(\w*)\n/);
     if (codeBlockMatch) {
         const lang = codeBlockMatch[1]?.toLowerCase();
-        if (lang && ['mermaid', 'svg', 'html', 'htm', 'jsx', 'tsx', 'bun', 'script'].includes(lang)) {
+        // Note: 'mermaid' is intentionally excluded — it renders inline in the message,
+        // not as an extracted artifact, so it should not trigger artifact parsing.
+        if (lang && ['svg', 'html', 'htm', 'jsx', 'tsx', 'bun', 'script'].includes(lang)) {
             return true;
         }
     }

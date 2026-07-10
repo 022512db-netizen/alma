@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { renderMermaidSVG, type RenderOptions } from 'beautiful-mermaid';
 import type { Artifact } from '@/types/artifact';
 import { useTheme } from '@/hooks';
 import { AlertCircle, Loader2, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { renderBeautifulMermaid, MERMAID_DIAGRAM_FONT as DIAGRAM_FONT } from '@/lib/mermaidRender';
 
 interface MermaidRendererProps {
     artifact: Artifact;
@@ -13,32 +13,6 @@ interface MermaidRendererProps {
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 4;
 const ZOOM_STEP = 0.25;
-
-const DIAGRAM_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-
-// beautiful-mermaid theming via Alma's own CSS custom properties. Because the
-// generated SVG references `var(--background)` / `var(--foreground)` etc. directly,
-// the diagram re-colors instantly on light/dark switch with no re-render — the
-// tokens cascade into the injected SVG from Alma's :root / .dark scopes.
-const BEAUTIFUL_OPTIONS: RenderOptions = {
-    bg: 'var(--background)',
-    fg: 'var(--foreground)',
-    accent: 'var(--primary)',
-    border: 'var(--border)',
-    muted: 'var(--muted-foreground)',
-    transparent: true,
-    padding: 24,
-};
-
-// beautiful-mermaid hard-codes a Google Fonts `@import` into every SVG (default
-// family "Inter"). Alma is an offline-capable desktop app — we don't want a
-// network fetch per diagram, nor a webfont that clashes with the app's system
-// font. Strip the external imports and pin the diagram text to Alma's own stack.
-function sanitizeBeautifulSvg(svg: string): string {
-    return svg
-        .replace(/\s*@import url\('https:\/\/fonts\.googleapis\.com[^']*'\);/g, '')
-        .replace(/font-family:\s*'[^']*',\s*system-ui,\s*sans-serif;/g, `font-family: ${DIAGRAM_FONT};`);
-}
 
 export function MermaidRenderer({ artifact }: MermaidRendererProps) {
     const containerRef = useRef<HTMLDivElement>(null);
@@ -185,18 +159,15 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
         // 1. Primary path: beautiful-mermaid renders synchronously to a self-contained
         //    SVG (ELK layout, no DOM injection, instant theme switching via CSS vars).
         //    Zero flash — set the SVG in the same tick.
-        try {
-            const beautifulSvg = renderMermaidSVG(artifact.content, BEAUTIFUL_OPTIONS);
-            if (beautifulSvg && beautifulSvg.includes('<svg')) {
-                setSvg(sanitizeBeautifulSvg(beautifulSvg));
-                setIsLoading(false);
-                return;
-            }
-        } catch {
-            // beautiful-mermaid only covers a subset of diagram types (flowchart, state,
-            // sequence, class, ER, xychart). Fall through to classic mermaid for the rest
-            // (gantt, pie, mindmap, gitgraph, timeline, …) so nothing regresses.
+        const beautifulSvg = renderBeautifulMermaid(artifact.content);
+        if (beautifulSvg) {
+            setSvg(beautifulSvg);
+            setIsLoading(false);
+            return;
         }
+        // beautiful-mermaid only covers a subset of diagram types (flowchart, state,
+        // sequence, class, ER, xychart). Fall through to classic mermaid for the rest
+        // (gantt, pie, mindmap, gitgraph, timeline, …) so nothing regresses.
 
         // 2. Fallback path: classic mermaid (async), for diagram types beautiful-mermaid
         //    doesn't support yet.

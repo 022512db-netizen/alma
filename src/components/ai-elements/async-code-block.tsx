@@ -7,6 +7,7 @@ import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
 import { InfographicBlock } from './infographic-block';
 import { StrudelBlock } from './strudel-block';
+import { MermaidBlock } from './mermaid-block';
 import { LanguageIcon } from './language-icon';
 import { Check, Copy } from 'lucide-react';
 import { useStreamingContext } from './streaming-context';
@@ -176,7 +177,7 @@ function useStickyButton(containerRef: React.RefObject<HTMLDivElement | null>, b
  * Async code block component that uses our queue-based highlighter
  * instead of Streamdown's synchronous Shiki which blocks the main thread
  */
-const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className, isStreaming = false }: AsyncCodeBlockProps) {
+export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className, isStreaming = false }: AsyncCodeBlockProps) {
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
     const [highlightedLines, setHighlightedLines] = useState<string[]>([]);
@@ -387,6 +388,12 @@ export const AsyncCode = memo(function AsyncCode({ node, className, children, is
     // Use StrudelBlock for strudel/tidal live coding music
     if (language === 'strudel' || language === 'tidal') {
         return <StrudelBlock code={code} className={className} />;
+    }
+
+    // Render mermaid diagrams inline (beautiful-mermaid), with click-to-expand into
+    // the artifact panel. Incomplete/unsupported diagrams fall back to the code block.
+    if (language === 'mermaid') {
+        return <MermaidBlock code={code} className={className} isStreaming={isStreaming} />;
     }
 
     return <AsyncCodeBlock code={code} language={language} className={className} isStreaming={isStreaming} />;
