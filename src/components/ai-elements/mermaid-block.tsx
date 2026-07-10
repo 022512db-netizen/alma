@@ -1,8 +1,9 @@
 'use client';
 
 import { memo, useState, useEffect, useRef, useContext, useCallback } from 'react';
-import { Maximize2 } from 'lucide-react';
+import { Maximize2, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useZoomPan } from '@/hooks';
 import { renderBeautifulMermaid } from '@/lib/mermaidRender';
 import { ArtifactPanelContext } from '@/contexts/artifactPanelContextDef';
 import type { Artifact } from '@/types/artifact';
@@ -18,6 +19,10 @@ interface MermaidBlockProps {
 // long diagram being typed out doesn't run a full sync layout on every token delta.
 const STREAMING_RENDER_DEBOUNCE_MS = 220;
 
+const MIN_SCALE = 0.25;
+const MAX_SCALE = 4;
+const ZOOM_STEP = 0.25;
+
 // Stable, collision-resistant id derived from the diagram source, so re-renders (and
 // re-opens of the panel) reuse the same artifact tab instead of stacking duplicates.
 function hashCode(str: string): string {
@@ -32,12 +37,14 @@ function hashCode(str: string): string {
  * Inline mermaid diagram inside an assistant message.
  *
  * - Renders synchronously via beautiful-mermaid (themed with Alma's CSS vars).
- * - While streaming, the diagram source is usually incomplete → render throws →
- *   we show the raw code block until it parses, gating out mid-stream flicker.
- * - Unsupported diagram types (pie/gantt/mindmap/…) also render as null here; the
- *   code block stays, and "expand" opens the panel where classic mermaid can render.
- * - Click-to-expand opens the artifact panel (zoom/pan) when a panel context exists;
- *   it degrades gracefully to a plain inline diagram when it doesn't.
+ * - Pan + zoom right in the chat (drag to pan, Ctrl/Cmd + wheel to zoom); the shared
+ *   useZoomPan hook keeps this identical to the artifact panel.
+ * - While streaming, the diagram source is usually incomplete → render throws → we
+ *   show the raw code block until it parses, gating out mid-stream flicker.
+ * - Unsupported diagram types (pie/gantt/mindmap/…) also render as null here; the code
+ *   block stays, and "expand" opens the panel where classic mermaid can render.
+ * - Click-to-expand opens the artifact panel when a panel context exists; it degrades
+ *   gracefully to a plain inline diagram when it doesn't.
  */
 export const MermaidBlock = memo(function MermaidBlock({ code, className, isStreaming = false }: MermaidBlockProps) {
     // Render synchronously on first mount for already-complete messages (the common
@@ -48,6 +55,11 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
     // (e.g. previews). useContext returns null there instead of throwing.
     const panel = useContext(ArtifactPanelContext);
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const { containerRef, scale, isDragging, isReset, transform, zoomIn, zoomOut, reset } = useZoomPan({
+        minScale: MIN_SCALE,
+        maxScale: MAX_SCALE,
+        step: ZOOM_STEP,
+    });
 
     useEffect(() => {
         const render = () => setSvg(renderBeautifulMermaid(code));
@@ -88,31 +100,72 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
         return <AsyncCodeBlock code={code} language="mermaid" className={className} isStreaming={isStreaming} />;
     }
 
-    const canExpand = !!panel;
-
     return (
-        <div className={cn('group relative my-4 w-full overflow-hidden rounded-xl border border-border bg-background', className)} data-mermaid-inline>
+        <div
+            ref={containerRef}
+            className={cn(
+                'group relative my-4 flex min-h-[120px] w-full select-none items-center justify-center overflow-hidden rounded-xl border border-border bg-background',
+                className
+            )}
+            style={{ cursor: isDragging ? 'grabbing' : 'grab' }}
+            data-mermaid-inline
+        >
             <div
                 className={cn(
-                    'flex justify-center overflow-auto p-4',
-                    // Keep the chat compact; expand for the full, zoomable view.
-                    'max-h-[70vh]',
-                    '[&_svg]:h-auto [&_svg]:max-w-full',
-                    canExpand && 'cursor-zoom-in'
+                    // The SVG's own max-height fits the whole diagram into view at rest (no
+                    // measuring): tall diagrams scale down to ~68vh, small ones stay natural.
+                    // Zoom then scales past these bounds; overflow-hidden + pan explore the rest.
+                    'flex origin-center items-center justify-center p-4 [&_svg]:h-auto [&_svg]:max-h-[68vh] [&_svg]:max-w-full',
+                    !isDragging && 'transition-transform duration-75'
                 )}
-                onClick={canExpand ? handleExpand : undefined}
+                style={{ transform }}
                 dangerouslySetInnerHTML={{ __html: svg }}
             />
-            {canExpand && (
+
+            {/* Zoom / pan controls — surfaced on hover, ignored by the drag handler. */}
+            <div
+                data-zoompan-ignore
+                className="absolute top-2 right-2 z-[5] flex items-center gap-0.5 rounded-md border border-border bg-background/80 p-0.5 opacity-0 backdrop-blur-[2px] transition-opacity group-hover:opacity-100"
+            >
                 <button
                     type="button"
-                    onClick={handleExpand}
-                    className="absolute top-2 right-2 flex items-center gap-1 rounded-md border border-border bg-background/80 px-2 py-1 text-xs text-muted-foreground opacity-0 backdrop-blur-[2px] transition-opacity hover:text-foreground group-hover:opacity-100"
-                    title="Expand diagram"
+                    onClick={zoomOut}
+                    disabled={scale <= MIN_SCALE}
+                    className="flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-40"
+                    title="Zoom out"
                 >
-                    <Maximize2 className="size-3.5" />
+                    <ZoomOut className="size-3.5" />
                 </button>
-            )}
+                <span className="min-w-[2.5rem] text-center text-xs text-muted-foreground tabular-nums">{Math.round(scale * 100)}%</span>
+                <button
+                    type="button"
+                    onClick={zoomIn}
+                    disabled={scale >= MAX_SCALE}
+                    className="flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-40"
+                    title="Zoom in"
+                >
+                    <ZoomIn className="size-3.5" />
+                </button>
+                <button
+                    type="button"
+                    onClick={reset}
+                    disabled={isReset}
+                    className="flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-40"
+                    title="Reset view"
+                >
+                    <RotateCcw className="size-3.5" />
+                </button>
+                {panel && (
+                    <button
+                        type="button"
+                        onClick={handleExpand}
+                        className="flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                        title="Expand diagram"
+                    >
+                        <Maximize2 className="size-3.5" />
+                    </button>
+                )}
+            </div>
         </div>
     );
 });

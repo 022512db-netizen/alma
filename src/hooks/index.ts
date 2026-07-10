@@ -4,6 +4,7 @@ export { useHaptics } from './useHaptics';
 export { useSettings } from './useSettings';
 export { useI18n } from './useI18n';
 export { useTheme } from './useTheme';
+export { useZoomPan } from './useZoomPan';
 export { useModelUsage } from './useModelUsage';
 export { useThreads } from './useThreads';
 export { useHealth } from './useHealth';
