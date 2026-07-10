@@ -162,7 +162,7 @@ export function ArtifactPanel() {
                 className="relative z-20 flex items-center justify-between h-12 px-3 border-b border-border/50 shrink-0"
                 style={isFullscreen ? ({ WebkitAppRegion: 'drag' } as React.CSSProperties) : undefined}
             >
-                <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+                <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden">
                     {/* In fullscreen the panel covers the whole window — and via the portal it also
                         covers the app's own DOM traffic-light controls (macOS native ones are parked
                         off-screen). Re-host them here, inline with the title, so they stay visible AND
