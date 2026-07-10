@@ -1386,15 +1386,16 @@ interface ImageEditMeta {
     n?: string;
 }
 
-// Parse the `alma-image-edit:{json}` marker the annotate-to-edit flow puts on a system-reminder's
-// first line. Drives an elegant card instead of raw "edit this image…" markdown + a System note.
-function parseImageEditMeta(reminderContent: string): ImageEditMeta | null {
+// Parse the `alma-image-edit:{json}` / `alma-mermaid-edit:{json}` marker the annotate-to-edit
+// flows put on a system-reminder's first line. Drives an elegant card instead of raw
+// "edit this…" markdown + a System note. `mermaid` distinguishes diagram-source edits.
+function parseImageEditMeta(reminderContent: string): (ImageEditMeta & { mermaid: boolean }) | null {
     const trimmed = reminderContent.trimStart();
-    const PREFIX = 'alma-image-edit:';
-    if (!trimmed.startsWith(PREFIX)) return null;
+    const prefix = ['alma-image-edit:', 'alma-mermaid-edit:'].find(p => trimmed.startsWith(p));
+    if (!prefix) return null;
     try {
-        const data = JSON.parse(trimmed.slice(PREFIX.length).split('\n')[0]) as ImageEditMeta;
-        return Array.isArray(data.r) ? data : null;
+        const data = JSON.parse(trimmed.slice(prefix.length).split('\n')[0]) as ImageEditMeta;
+        return Array.isArray(data.r) ? { ...data, mermaid: prefix === 'alma-mermaid-edit:' } : null;
     } catch {
         return null;
     }
@@ -1614,7 +1615,7 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
 
         // Annotate-to-edit messages render as an elegant card (colored numbered regions) instead of
         // the raw "edit this image…" markdown + the System note chip. The AI still gets the full text.
-        const editMeta = reminderSegments.reduce<ImageEditMeta | null>(
+        const editMeta = reminderSegments.reduce<(ImageEditMeta & { mermaid: boolean }) | null>(
             (found, seg) => found || (seg.type === 'reminder' ? parseImageEditMeta(seg.content) : null),
             null
         );
@@ -1622,7 +1623,7 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
             return (
                 <div key={`${messageId}-${partIndex}`} className="break-words">
                     {quote && <UserMessageQuote quote={quote} />}
-                    <ImageEditMessageCard meta={editMeta} title={t('chat.imageAnnotate.button')} />
+                    <ImageEditMessageCard meta={editMeta} title={editMeta.mermaid ? t('chat.mermaidAnnotate.cardTitle') : t('chat.imageAnnotate.button')} />
                 </div>
             );
         }

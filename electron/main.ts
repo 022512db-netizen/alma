@@ -2524,6 +2524,8 @@ interface GalleryImageMeta {
     partIndex?: number;
     createdAt?: string;
     url?: string; // Direct URL - if provided, skip API fetch
+    /** Mermaid source of a rasterized diagram — switches annotate-to-edit into "rewrite the mermaid code" mode. */
+    mermaidSource?: string;
 }
 
 type LightboxParams = { images: GalleryImageMeta[]; currentIndex: number; totalCount?: number; hasMore?: boolean; annotate?: boolean };

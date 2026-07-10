@@ -1,12 +1,13 @@
 'use client';
 
 import { memo, useState, useEffect, useRef, useContext, useCallback } from 'react';
-import { Maximize2, ZoomIn, ZoomOut, RotateCcw, Copy, Check } from 'lucide-react';
+import { Maximize2, ZoomIn, ZoomOut, RotateCcw, Copy, Check, Wand2, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useZoomPan } from '@/hooks';
+import { useZoomPan, useI18n } from '@/hooks';
 import { writeTextToClipboard } from '@/lib/clipboard';
-import { renderBeautifulMermaid } from '@/lib/mermaidRender';
+import { renderBeautifulMermaid, rasterizeMermaidSvg } from '@/lib/mermaidRender';
 import { ArtifactPanelContext } from '@/contexts/artifactPanelContextDef';
+import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import type { Artifact } from '@/types/artifact';
 import { AsyncCodeBlock } from './async-code-block';
 
@@ -55,12 +56,27 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
     // Optional: the block may render in contexts without an ArtifactPanelProvider
     // (e.g. previews). useContext returns null there instead of throwing.
     const panel = useContext(ArtifactPanelContext);
+    // threadId routes the annotated edit request back to this conversation — without
+    // it (previews, detached renders) the annotate button stays hidden.
+    const workspaceCtx = useContext(ArtifactWorkspaceContext);
+    const threadId = workspaceCtx?.threadId ?? null;
+    const { t } = useI18n();
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const { containerRef, scale, isDragging, isReset, transform, zoomIn, zoomOut, reset } = useZoomPan({
         minScale: MIN_SCALE,
         maxScale: MAX_SCALE,
         step: ZOOM_STEP,
     });
+    // useZoomPan's containerRef is a callback ref; keep our own handle on the node so
+    // rasterizeMermaidSvg can resolve theme CSS vars from the diagram's actual scope.
+    const containerElRef = useRef<HTMLDivElement | null>(null);
+    const setContainerRefs = useCallback(
+        (node: HTMLDivElement | null) => {
+            containerElRef.current = node;
+            containerRef(node);
+        },
+        [containerRef]
+    );
 
     useEffect(() => {
         const render = () => setSvg(renderBeautifulMermaid(code));
@@ -89,6 +105,37 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
         setTimeout(() => setCopied(false), 2000);
     }, [code]);
 
+    // Annotate & Edit: rasterize the themed SVG to a PNG and hand it to the same
+    // lightbox annotator images use, tagged with the diagram source so the edit
+    // request asks the AI to rewrite the mermaid code (not repaint an image).
+    const [isAnnotating, setIsAnnotating] = useState(false);
+    const handleAnnotate = useCallback(async () => {
+        if (!svg || !threadId || !window.lightboxWindow?.open || isAnnotating) return;
+        setIsAnnotating(true);
+        try {
+            const dataUrl = await rasterizeMermaidSvg(svg, containerElRef.current);
+            if (!dataUrl) return;
+            await window.lightboxWindow.open({
+                images: [
+                    {
+                        id: `mermaid-${hashCode(code)}`,
+                        mediaType: 'image/png',
+                        filename: 'mermaid-diagram.png',
+                        threadId,
+                        url: dataUrl,
+                        mermaidSource: code,
+                    },
+                ],
+                currentIndex: 0,
+                annotate: true,
+            });
+        } catch (err) {
+            console.error('Failed to open mermaid annotator:', err);
+        } finally {
+            setIsAnnotating(false);
+        }
+    }, [svg, threadId, code, isAnnotating]);
+
     const handleExpand = useCallback(() => {
         if (!panel) return;
         const artifact: Artifact = {
@@ -111,7 +158,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
 
     return (
         <div
-            ref={containerRef}
+            ref={setContainerRefs}
             className={cn(
                 'group relative my-4 flex min-h-[120px] w-full select-none items-center justify-center overflow-hidden rounded-xl border border-border bg-background',
                 className
@@ -181,6 +228,17 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
                         title="Expand diagram"
                     >
                         <Maximize2 className="size-3.5" />
+                    </button>
+                )}
+                {threadId && (
+                    <button
+                        type="button"
+                        onClick={handleAnnotate}
+                        disabled={isAnnotating}
+                        className="flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-40"
+                        title={t('chat.mermaidAnnotate.buttonTitle')}
+                    >
+                        {isAnnotating ? <Loader2 className="size-3.5 animate-spin" /> : <Wand2 className="size-3.5" />}
                     </button>
                 )}
             </div>

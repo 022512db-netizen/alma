@@ -283,6 +283,15 @@
                 "overallLabel": "Overall: "
             }
         },
+        "mermaidAnnotate": {
+            "buttonTitle": "Annotate & Edit — mark the diagram and let AI rewrite it",
+            "cardTitle": "Diagram edit",
+            "prompt": {
+                "directive": "The attached image is a rendered preview of a Mermaid diagram with numbered annotation marks. Update the diagram's Mermaid source per the numbered requests and reply with the complete updated diagram in a ```mermaid code block — do NOT generate or edit any image.",
+                "sourceLabel": "Current Mermaid source of the diagram:",
+                "visibleHeader": "🖌️ Please update this diagram per the marks below (numbers match the annotated preview):"
+            }
+        },
         "imageMenu": {
             "copyImage": "Copy Image",
             "openImage": "Open Image",

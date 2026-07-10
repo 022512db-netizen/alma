@@ -283,6 +283,15 @@
                 "overallLabel": "整体说明："
             }
         },
+        "mermaidAnnotate": {
+            "buttonTitle": "标注编辑 — 在图上圈出要改的地方，让 AI 重写图表",
+            "cardTitle": "图表标注编辑",
+            "prompt": {
+                "directive": "附件图片是一张 Mermaid 图表的渲染预览，上面带有编号标注。请按编号要求修改这张图表的 Mermaid 源码，并以完整的 ```mermaid 代码块回复更新后的图表——不要生成或编辑任何图片。",
+                "sourceLabel": "该图表当前的 Mermaid 源码：",
+                "visibleHeader": "🖌️ 请按下面的标注修改这张图表（编号对应标注预览图上的位置）："
+            }
+        },
         "imageMenu": {
             "copyImage": "复制图片",
             "openImage": "打开图片",

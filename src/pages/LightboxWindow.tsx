@@ -1,5 +1,23 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { X, ChevronLeft, ChevronRight, ExternalLink, Download, Copy, Check, Pencil, Square, Circle, ArrowUpRight, MousePointer2, Undo2, Redo2, Trash2, Wand2, Loader2 } from 'lucide-react';
+import {
+    X,
+    ChevronLeft,
+    ChevronRight,
+    ExternalLink,
+    Download,
+    Copy,
+    Check,
+    Pencil,
+    Square,
+    Circle,
+    ArrowUpRight,
+    MousePointer2,
+    Undo2,
+    Redo2,
+    Trash2,
+    Wand2,
+    Loader2,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
 import { copyImageFromUrlToClipboard } from '@/lib/clipboard';
@@ -53,6 +71,32 @@ function buildEditInstruction(regions: RegionInfo[], overallNote: string, source
     return `${visible.join('\n\n')}\n\n<system-reminder>\n${reminder.join('\n')}\n</system-reminder>`;
 }
 
+interface MermaidPromptLabels {
+    directive: string;
+    sourceLabel: string;
+    visibleHeader: string;
+    overallLabel: string;
+}
+
+// Mermaid variant of the edit instruction: the annotated PNG is only a visual pointer — the real
+// edit target is the diagram's mermaid SOURCE, carried verbatim in the reminder so the AI rewrites
+// the code (and the chat re-renders the diagram) instead of repainting a bitmap.
+function buildMermaidEditInstruction(regions: RegionInfo[], overallNote: string, mermaidSource: string, L: MermaidPromptLabels): string {
+    const lines = regions.filter(r => r.label.trim()).map(r => `${circledNumber(r.index)} ${r.label.trim()}`);
+    const visible: string[] = [];
+    if (lines.length) visible.push(`**${L.visibleHeader}**\n\n${lines.join('  \n')}`);
+    const note = overallNote.trim();
+    if (note) visible.push(`${L.overallLabel}${note}`);
+
+    const cardData = JSON.stringify({
+        r: regions.filter(r => r.label.trim()).map(r => ({ i: r.index, c: r.color, l: r.label.trim() })),
+        n: note || undefined,
+    });
+    const reminder: string[] = [`alma-mermaid-edit:${cardData}`, L.directive, `${L.sourceLabel}\n\`\`\`mermaid\n${mermaidSource}\n\`\`\``];
+
+    return `${visible.join('\n\n')}\n\n<system-reminder>\n${reminder.join('\n')}\n</system-reminder>`;
+}
+
 interface GalleryImage {
     id: string;
     mediaType: string;
@@ -63,6 +107,8 @@ interface GalleryImage {
     partIndex?: number;
     createdAt?: string;
     url?: string; // Direct URL - if provided, skip API fetch
+    /** Mermaid source of a rasterized diagram — switches annotate-to-edit into "rewrite the mermaid code" mode. */
+    mermaidSource?: string;
 }
 
 interface LightboxParams {
@@ -157,12 +203,19 @@ export function LightboxWindow() {
             });
             if (!resp.ok) throw new Error(`upload failed: HTTP ${resp.status}`);
             const { url, mediaType, filePath } = (await resp.json()) as { url: string; mediaType?: string; filePath?: string };
-            const instruction = buildEditInstruction(annoState.regions, overallNote, filePath, {
-                directive: t('chat.imageAnnotate.prompt.directive'),
-                sourcePathLabel: t('chat.imageAnnotate.prompt.sourcePathLabel'),
-                visibleHeader: t('chat.imageAnnotate.prompt.visibleHeader'),
-                overallLabel: t('chat.imageAnnotate.prompt.overallLabel'),
-            });
+            const instruction = imageMetadata.mermaidSource
+                ? buildMermaidEditInstruction(annoState.regions, overallNote, imageMetadata.mermaidSource, {
+                      directive: t('chat.mermaidAnnotate.prompt.directive'),
+                      sourceLabel: t('chat.mermaidAnnotate.prompt.sourceLabel'),
+                      visibleHeader: t('chat.mermaidAnnotate.prompt.visibleHeader'),
+                      overallLabel: t('chat.imageAnnotate.prompt.overallLabel'),
+                  })
+                : buildEditInstruction(annoState.regions, overallNote, filePath, {
+                      directive: t('chat.imageAnnotate.prompt.directive'),
+                      sourcePathLabel: t('chat.imageAnnotate.prompt.sourcePathLabel'),
+                      visibleHeader: t('chat.imageAnnotate.prompt.visibleHeader'),
+                      overallLabel: t('chat.imageAnnotate.prompt.overallLabel'),
+                  });
             await window.lightboxWindow?.editImageInThread?.({
                 threadId: imageMetadata.threadId,
                 imageUrl: url,
@@ -804,10 +857,15 @@ export function LightboxWindow() {
                                 onClick={handleApplyEdit}
                                 disabled={isApplying || (labeledCount === 0 && !overallNote.trim())}
                                 className="h-10 gap-1.5 bg-white text-black hover:bg-white/90 disabled:opacity-40"
-                                title={labeledCount === 0 && !overallNote.trim() ? t('chat.imageAnnotate.applyDisabledHint') : t('chat.imageAnnotate.applyShortcut')}
+                                title={
+                                    labeledCount === 0 && !overallNote.trim()
+                                        ? t('chat.imageAnnotate.applyDisabledHint')
+                                        : t('chat.imageAnnotate.applyShortcut')
+                                }
                             >
                                 {isApplying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
-                                {t('chat.imageAnnotate.apply')}{labeledCount > 0 ? ` (${labeledCount})` : ''}
+                                {t('chat.imageAnnotate.apply')}
+                                {labeledCount > 0 ? ` (${labeledCount})` : ''}
                             </Button>
                         </div>
                     </div>

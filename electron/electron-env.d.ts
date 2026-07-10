@@ -155,6 +155,7 @@ interface Window {
                 partIndex?: number;
                 createdAt?: string;
                 url?: string;
+                mermaidSource?: string;
             }>;
             currentIndex: number;
             totalCount?: number;
@@ -172,6 +173,7 @@ interface Window {
                 partIndex?: number;
                 createdAt?: string;
                 url?: string;
+                mermaidSource?: string;
             }>;
             currentIndex: number;
             totalCount?: number;
@@ -192,6 +194,7 @@ interface Window {
                     partIndex?: number;
                     createdAt?: string;
                     url?: string;
+                    mermaidSource?: string;
                 }>;
                 currentIndex: number;
                 totalCount?: number;

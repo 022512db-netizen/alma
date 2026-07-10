@@ -253,6 +253,15 @@
                 "overallLabel": "全体："
             }
         },
+        "mermaidAnnotate": {
+            "buttonTitle": "注釈して編集 — 図に印を付けて AI に書き直させる",
+            "cardTitle": "図の注釈編集",
+            "prompt": {
+                "directive": "添付画像は番号付きの注釈が入った Mermaid 図のレンダリングプレビューです。番号ごとの要望に従って図の Mermaid ソースを修正し、更新後の図を完全な ```mermaid コードブロックで返信してください。画像の生成や編集はしないでください。",
+                "sourceLabel": "この図の現在の Mermaid ソース:",
+                "visibleHeader": "🖌️ 以下の注釈に従ってこの図を修正してください（番号は注釈プレビューに対応）:"
+            }
+        },
         "imageMenu": {
             "copyImage": "画像をコピー",
             "openImage": "画像を開く",
