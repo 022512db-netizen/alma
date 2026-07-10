@@ -120,7 +120,23 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     });
     const currentThreadRef = useRef<ChatThreadWithMessages | null>(currentThread);
     const { models } = useModelsWithSync();
-    const [selectedModel, setSelectedModel] = useState<string>();
+    // Hydrate the selected model synchronously from the pre-warmed thread cache
+    // for the SAME reason currentThread is (above). Without this, selectedModel
+    // starts undefined and is only filled by effects AFTER first paint — so the
+    // brand-new composer on Chat renders one frame with an empty model, which
+    // strips supportsTools/supportsReasoning and hides the Workspace/Tools/Skills/
+    // Reasoning buttons (and disables the textarea). Then the effects fire and the
+    // buttons pop back in. Against the composer that just slid down from Main
+    // (which had the model set the whole time, full toolbar), that pop-in reads as
+    // the composer "flashing / re-mounting" the instant it lands. Seeding the model
+    // from the cached thread here makes the first Chat paint identical to Main's
+    // landed composer, so the cross-route hand-off is seamless.
+    const [selectedModel, setSelectedModel] = useState<string | undefined>(() => {
+        if (!threadId) return undefined;
+        const entry = cache.get(`thread-${threadId}`);
+        const cached = (entry as { data?: ChatThreadWithMessages } | undefined)?.data;
+        return cached && cached.id === threadId ? cached.model || undefined : undefined;
+    });
     const [isLoading, setIsLoading] = useState(false);
     const [showBottomShadow, setShowBottomShadow] = useState(false);
     const [deletingMessageIds, setDeletingMessageIds] = useState<Set<string>>(new Set());

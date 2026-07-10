@@ -286,9 +286,19 @@ export function Main() {
                 requestAnimationFrame(() => {
                     const composerRect = composerNode.getBoundingClientRect();
                     const pageRect = pageNode.getBoundingClientRect();
-                    const leftPad = 12;
-                    const rightPad = 10;
-                    const bottomPad = 12;
+                    // Land EXACTLY on Chat.tsx's resting slot so the composer doesn't
+                    // snap after the animation ends. Chat wraps the composer in
+                    // `.flex.flex-col.h-full pl-3 pb-3` (outer) + the input container's
+                    // `pr-2.5` — all rem-based, so at the app's variable root font size
+                    // the real insets are NOT the old hardcoded 12/10/12 px (e.g. at the
+                    // 13px default they're 9.75/8.125/9.75, which left the landing ~2px
+                    // high and ~4px narrow → the visible downward/outward snap). Derive
+                    // them from the live root font size so the hand-off stays pixel-exact
+                    // at any UI scale. pl-3/pb-3 = 0.75rem, pr-2.5 = 0.625rem.
+                    const rootFontPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+                    const leftPad = 0.75 * rootFontPx; // Chat outer pl-3
+                    const rightPad = 0.625 * rootFontPx; // Chat input container pr-2.5
+                    const bottomPad = 0.75 * rootFontPx; // Chat outer pb-3
                     const targetTop = pageRect.bottom - bottomPad - composerRect.height;
                     const targetWidth = pageRect.width - leftPad - rightPad;
                     const currentY = composerY.get();

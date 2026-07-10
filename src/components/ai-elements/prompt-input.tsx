@@ -295,6 +295,13 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
         const wrapperRef = useRef<HTMLDivElement>(null);
         const caretMirrorRef = useRef<HTMLDivElement | null>(null);
         const [isFocused, setIsFocused] = useState(false);
+        // Gates caret visibility until it has been positioned at least once. On a
+        // fresh mount the caret element defaults to translate3d(0,0) (the wrapper's
+        // top-left corner); focus lands (isFocused → true) a few frames BEFORE the
+        // first updateCaretPosition runs, so without this gate the caret paints at
+        // the corner and then teleports to the real spot — the "caret jump" after
+        // the new-chat → thread hand-off. Resets to false on every (re)mount.
+        const [caretPlaced, setCaretPlaced] = useState(false);
         const lastCaretPositionRef = useRef<{ left: number; top: number } | null>(null);
         const caretUpdateRafRef = useRef<number | null>(null);
         const lastTrailAtRef = useRef<number>(0);
@@ -637,10 +644,33 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                 }
             }
 
+            // First placement of a freshly-mounted caret (e.g. the composer just
+            // re-mounted after the new-chat → thread hand-off) starts at
+            // translate3d(0,0) with a 0.12s transform transition, so a normal update
+            // would visibly SLIDE it from the wrapper's top-left corner to the real
+            // caret spot — the "caret jump" seen right after the landing animation.
+            // Place the first one instantly (transition suppressed), then restore the
+            // transition next frame so ongoing typing keeps its smooth glide.
+            const isFirstPlacement = lastPos === null;
+
             // Update last position
             lastCaretPositionRef.current = { left, top };
 
-            caret.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+            if (isFirstPlacement) {
+                caret.style.transition = 'none';
+                caret.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+                // Reveal only now that it's correctly positioned (see caretPlaced) —
+                // the transform above is applied synchronously before this state
+                // change repaints, so the caret first appears already at the target,
+                // never at the (0,0) corner. Restore the transition next frame so
+                // typing keeps its smooth glide.
+                setCaretPlaced(true);
+                requestAnimationFrame(() => {
+                    if (caretRef.current) caretRef.current.style.transition = '';
+                });
+            } else {
+                caret.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+            }
         }, [createTrailElement, getCaretMirror, useSystemCaret]);
 
         // Throttled caret update - cancels pending update to ensure we get latest position
@@ -1004,7 +1034,9 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                 >
                     {hasSkillTokens ? renderOverlayContent((props.value as string) || '') : null}
                 </div>
-                {!useSystemCaret && <div ref={caretRef} className={cn('prompt-custom-caret', !isFocused && 'invisible')} style={{ zIndex: 20 }} />}
+                {!useSystemCaret && (
+                    <div ref={caretRef} className={cn('prompt-custom-caret', (!isFocused || !caretPlaced) && 'invisible')} style={{ zIndex: 20 }} />
+                )}
             </div>
         );
     }
