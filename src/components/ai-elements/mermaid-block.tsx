@@ -1,9 +1,10 @@
 'use client';
 
 import { memo, useState, useEffect, useRef, useContext, useCallback } from 'react';
-import { Maximize2, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { Maximize2, ZoomIn, ZoomOut, RotateCcw, Copy, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useZoomPan } from '@/hooks';
+import { writeTextToClipboard } from '@/lib/clipboard';
 import { renderBeautifulMermaid } from '@/lib/mermaidRender';
 import { ArtifactPanelContext } from '@/contexts/artifactPanelContextDef';
 import type { Artifact } from '@/types/artifact';
@@ -80,6 +81,14 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
         render();
     }, [code, isStreaming]);
 
+    const [copied, setCopied] = useState(false);
+    const handleCopy = useCallback(async () => {
+        const ok = await writeTextToClipboard(code);
+        if (!ok) return; // clipboard blocked (permissions / unsupported context)
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+    }, [code]);
+
     const handleExpand = useCallback(() => {
         if (!panel) return;
         const artifact: Artifact = {
@@ -154,6 +163,15 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
                     title="Reset view"
                 >
                     <RotateCcw className="size-3.5" />
+                </button>
+                <span className="mx-0.5 h-4 w-px bg-border" aria-hidden />
+                <button
+                    type="button"
+                    onClick={handleCopy}
+                    className="flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                    title={copied ? 'Copied!' : 'Copy code'}
+                >
+                    {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
                 </button>
                 {panel && (
                     <button
