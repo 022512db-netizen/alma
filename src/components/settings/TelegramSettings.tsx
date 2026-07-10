@@ -120,6 +120,7 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                     modelId: m.id,
                     providerName: p.name,
                     providerType: p.type as ProviderType,
+                    providerIcon: p.icon,
                     capabilities: m.capabilities,
                 });
             }

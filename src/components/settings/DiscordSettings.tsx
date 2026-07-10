@@ -84,6 +84,7 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
                     modelId: m.id,
                     providerName: p.name,
                     providerType: p.type as ProviderType,
+                    providerIcon: p.icon,
                     capabilities: m.capabilities,
                 });
             }

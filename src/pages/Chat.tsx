@@ -272,6 +272,17 @@ export function Chat({
                 return AUTO_SKILL_SELECTION;
         }
     }, [settings?.chat?.defaultSkillSelection]);
+    // Snapshot of getDefaultSkillSelection so the WS listener effect can release
+    // a skill pin without re-subscribing whenever the setting changes.
+    const getDefaultSkillSelectionRef = useRef(getDefaultSkillSelection);
+    getDefaultSkillSelectionRef.current = getDefaultSkillSelection;
+    // Threads whose manual Skills-toolbar pin should be released back to the
+    // default (Auto) selection once their in-flight generation finishes. The
+    // pin lives on thread.skillIds and is read server-side at generation start,
+    // so we can't clear it at send time (that would race the read and drop the
+    // skill for the very turn it was pinned for) — we release it on completion,
+    // i.e. only after Alma has actually used the skill.
+    const pendingSkillReleaseRef = useRef<Set<string>>(new Set());
     const [selectedMCPServers, setSelectedMCPServers] = useState<string[]>([]);
     const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
     const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
@@ -1427,6 +1438,23 @@ export function Chat({
                     setImageGeneratingThreadId(prev => (prev === threadData.id ? null : prev));
                 }
 
+                // Release a one-shot Skills-toolbar pin now that generation has
+                // finished — the skill was used this turn, so drop the pin back
+                // to the default (Auto) selection instead of keeping it active
+                // for every subsequent message. Runs for any finished thread (not
+                // just the visible one) so a pin set on a backgrounded thread also
+                // releases.
+                if (!threadData.isGenerating && pendingSkillReleaseRef.current.has(threadData.id)) {
+                    pendingSkillReleaseRef.current.delete(threadData.id);
+                    const releasedSkillSelection = getDefaultSkillSelectionRef.current();
+                    void chatThreadManager.updateThread(threadData.id, { skillIds: releasedSkillSelection });
+                    globalMutate(
+                        `thread-${threadData.id}`,
+                        (currentData: ChatThreadWithMessages | undefined) => (currentData ? { ...currentData, skillIds: releasedSkillSelection } : currentData),
+                        { revalidate: false }
+                    );
+                }
+
                 if (threadData.id !== threadId) return;
                 handleIsLoadingChange(threadData.isGenerating);
                 // Clear only stage/message indicators when generation ends
@@ -1450,6 +1478,9 @@ export function Chat({
                 const errorData = message.data as { threadId?: string; error: string };
                 // Always update threadStates for any thread's generation error
                 if (errorData.threadId) {
+                    // Generation failed → the skill wasn't used, so cancel the
+                    // pending release and leave the pin in place for a retry.
+                    pendingSkillReleaseRef.current.delete(errorData.threadId);
                     saveThreadState(errorData.threadId, { isLoading: false });
                     // Clear the image placeholder for the failed thread even when
                     // it's not the currently viewed one
@@ -2294,6 +2325,15 @@ export function Chat({
             });
 
             shouldRollbackOptimistic = false;
+
+            // One-shot Skills pin: if the user pinned specific skills via the
+            // Skills toolbar for this turn, mark the thread so the pin is
+            // released back to the default selection once generation finishes
+            // (see the thread_generating listener). We can't clear it here — the
+            // server reads thread.skillIds at generation start.
+            if (Array.isArray(currentThread.skillIds) && currentThread.skillIds.length > 0) {
+                pendingSkillReleaseRef.current.add(activeThreadId);
+            }
         } catch (error) {
             console.error('Chat error:', error);
             if (shouldRollbackOptimistic) {

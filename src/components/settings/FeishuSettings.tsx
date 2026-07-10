@@ -145,6 +145,7 @@ export function FeishuSettings({ settings, onUpdate, brand = 'feishu' }: FeishuS
                     modelId: m.id,
                     providerName: p.name,
                     providerType: p.type as ProviderType,
+                    providerIcon: p.icon,
                     capabilities: m.capabilities,
                 });
             }

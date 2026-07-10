@@ -153,6 +153,7 @@ export function WeixinSettings({ settings, onUpdate }: WeixinSettingsProps) {
                     modelId: m.id,
                     providerName: p.name,
                     providerType: p.type as ProviderType,
+                    providerIcon: p.icon,
                     capabilities: m.capabilities,
                 });
             }
