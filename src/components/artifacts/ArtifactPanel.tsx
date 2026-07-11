@@ -38,6 +38,22 @@ export function ArtifactPanel() {
     const panelRef = useRef<HTMLDivElement>(null);
     const resizeRef = useRef({ startX: 0, startWidth: width });
 
+    // Never let the docked panel crush the chat pane below ~280px: the title bar, floating
+    // icon rail and Outputs button all live there. Users who want the full window have
+    // fullscreen. The stored width is clamped to the same bound (not just CSS maxWidth) so
+    // drag-resizing never fights an invisible off-screen width — a stored 900 rendered at
+    // 620 would otherwise need ~280px of dead drag before the panel visibly moves.
+    const [windowWidth, setWindowWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 0));
+    useEffect(() => {
+        const onResize = () => setWindowWidth(window.innerWidth);
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
+    }, []);
+    const maxDockWidth = Math.max(320, windowWidth - (mainSidebarCollapsed ? 0 : mainSidebarWidth) - 280);
+    useEffect(() => {
+        if (!isFullscreen && width > maxDockWidth) setWidth(maxDockWidth);
+    }, [width, maxDockWidth, isFullscreen, setWidth]);
+
     const activeArtifact = useMemo(() => {
         return artifacts.find(a => a.id === activeArtifactId) || artifacts[0] || null;
     }, [artifacts, activeArtifactId]);
@@ -66,7 +82,7 @@ export function ArtifactPanel() {
             const { startX, startWidth } = resizeRef.current;
             const deltaX = startX - e.clientX;
             const newWidth = startWidth + deltaX;
-            const constrainedWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, newWidth);
+            const constrainedWidth = Math.min(maxDockWidth, Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, newWidth));
             setWidth(constrainedWidth);
         };
 
@@ -81,7 +97,7 @@ export function ArtifactPanel() {
             document.removeEventListener('mousemove', handleMouseMove);
             document.removeEventListener('mouseup', handleMouseUp);
         };
-    }, [isResizing, setWidth, setIsResizing]);
+    }, [isResizing, setWidth, setIsResizing, maxDockWidth]);
 
     const handleClose = useCallback(() => {
         setIsOpen(false);
@@ -152,10 +168,8 @@ export function ArtifactPanel() {
             )}
             style={{
                 width: isFullscreen ? '100%' : width,
-                // Never let the docked panel crush the chat pane to nothing: keep ~280px of
-                // chat so the title bar, floating icon rail and Outputs button all have a
-                // home. Users who want the full window have fullscreen for that.
-                maxWidth: isFullscreen ? undefined : `max(320px, calc(100vw - ${(mainSidebarCollapsed ? 0 : mainSidebarWidth) + 280}px))`,
+                // Safety net for the one render before the width-clamp effect lands.
+                maxWidth: isFullscreen ? undefined : maxDockWidth,
             }}
         >
             {/* Resize handle */}
