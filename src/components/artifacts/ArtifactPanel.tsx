@@ -38,18 +38,19 @@ export function ArtifactPanel() {
     const panelRef = useRef<HTMLDivElement>(null);
     const resizeRef = useRef({ startX: 0, startWidth: width });
 
-    // Never let the docked panel crush the chat pane below ~280px: the title bar, floating
-    // icon rail and Outputs button all live there. Users who want the full window have
-    // fullscreen. The stored width is clamped to the same bound (not just CSS maxWidth) so
-    // drag-resizing never fights an invisible off-screen width — a stored 900 rendered at
-    // 620 would otherwise need ~280px of dead drag before the panel visibly moves.
+    // The panel may be dragged all the way to the main sidebar's edge — squeezing the chat
+    // column to nothing is allowed (the Outputs button dodges into the panel header and the
+    // floating icon rail hides itself when it runs out of room). The stored width is clamped
+    // to the same bound (not just CSS maxWidth) so drag-resizing never fights an invisible
+    // off-screen width — a stored width past the cap would otherwise add dead drag travel
+    // before the panel visibly moves.
     const [windowWidth, setWindowWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 0));
     useEffect(() => {
         const onResize = () => setWindowWidth(window.innerWidth);
         window.addEventListener('resize', onResize);
         return () => window.removeEventListener('resize', onResize);
     }, []);
-    const maxDockWidth = Math.max(320, windowWidth - (mainSidebarCollapsed ? 0 : mainSidebarWidth) - 280);
+    const maxDockWidth = Math.max(320, windowWidth - (mainSidebarCollapsed ? 0 : mainSidebarWidth));
     useEffect(() => {
         if (!isFullscreen && width > maxDockWidth) setWidth(maxDockWidth);
     }, [width, maxDockWidth, isFullscreen, setWidth]);

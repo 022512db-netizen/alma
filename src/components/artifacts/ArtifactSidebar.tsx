@@ -161,6 +161,13 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         return () => clearTimeout(settle);
     }, [artifactPanelOccupiedWidth, windowWidth]);
 
+    // The panel may be dragged wide enough to squeeze the chat column to nothing — then the
+    // rail's spot ("just left of the panel") lands on the main sidebar / floating chrome.
+    // No room → hide the rail instead of letting it pile onto other UI.
+    const railLeftEdge = windowWidth - panelRenderedWidth - 12 - 40; // 12px gap + ~40px rail
+    const railBlockedLeft = sidebarCollapsed ? 190 : mainSidebarWidth + 10;
+    const railSquished = panelRenderedWidth > 0 && railLeftEdge < railBlockedLeft;
+
     // Handle content visibility with delay for smooth animation
     useEffect(() => {
         if (isOpen) {
@@ -376,7 +383,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
             <motion.div
                 ref={floatingBarRef}
                 initial="hidden"
-                animate={effectiveIsOpen ? 'hidden' : 'visible'}
+                animate={effectiveIsOpen || railSquished ? 'hidden' : 'visible'}
                 variants={{
                     hidden: {
                         opacity: 0,
@@ -413,7 +420,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                     // controls. `artifactPanelOccupiedWidth` is 0 when no panel is open, falling back
                     // to the usual 12px (right-3) gap; it tracks the panel live on open/close/resize.
                     right: panelRenderedWidth + 12,
-                    pointerEvents: effectiveIsOpen ? 'none' : 'auto',
+                    pointerEvents: effectiveIsOpen || railSquished ? 'none' : 'auto',
                     willChange: 'transform, opacity, filter',
                 }}
             >
