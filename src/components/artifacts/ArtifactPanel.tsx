@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
+import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { WindowControls } from '@/components/WindowControls';
 import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
 import { ArtifactContent } from './ArtifactContent';
@@ -16,6 +17,7 @@ import { writeTextToClipboard } from '@/lib/clipboard';
 export function ArtifactPanel() {
     const { t } = useI18n();
     const { isMac } = usePlatformContext();
+    const { collapsed: mainSidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
     const {
         isOpen,
         setIsOpen,
@@ -148,7 +150,13 @@ export function ArtifactPanel() {
                 isResizing ? 'select-none' : 'transition-all duration-200',
                 isFullscreen && 'fixed inset-0 z-[110] border-l-0'
             )}
-            style={{ width: isFullscreen ? '100%' : width }}
+            style={{
+                width: isFullscreen ? '100%' : width,
+                // Never let the docked panel crush the chat pane to nothing: keep ~280px of
+                // chat so the title bar, floating icon rail and Outputs button all have a
+                // home. Users who want the full window have fullscreen for that.
+                maxWidth: isFullscreen ? undefined : `max(320px, calc(100vw - ${(mainSidebarCollapsed ? 0 : mainSidebarWidth) + 280}px))`,
+            }}
         >
             {/* Resize handle */}
             {!isFullscreen && (

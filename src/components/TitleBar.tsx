@@ -326,7 +326,7 @@ function ThreadMetaSummary({ chatThreadInfo, align, onOpenWorkspaceFolder, onOpe
             : displayInfo.workspaceName;
 
     return (
-        <div className={cn('h-[18px] overflow-hidden', align === 'center' ? 'mx-auto w-[240px] max-w-full' : 'w-full min-w-0')}>
+        <div data-thread-breadcrumb="" className={cn('h-[18px] overflow-hidden', align === 'center' ? 'mx-auto w-[240px] max-w-full' : 'w-full min-w-0')}>
             <motion.div
                 animate={prefersReducedMotion ? { opacity: 1 } : { opacity: isSettling ? 0.68 : 1, filter: isSettling ? 'blur(0.8px)' : 'blur(0px)' }}
                 transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }}

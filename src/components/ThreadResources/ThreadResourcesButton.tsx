@@ -306,21 +306,43 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
     const dockOpen = sidebarOpen || panelOpen;
     // Context width is what the dock ASKS for; flex can shrink the rendered dock well below
     // it on narrow windows, which would strand this button far left of the dock's real edge.
-    // Measure the actual left edge of whichever [data-right-dock] elements are on screen.
+    // Measure the real top-strip geometry instead: the dock's left edge, the leftmost of the
+    // dock's own header buttons (the safe landing spot when dodging INTO the header — the
+    // artifact panel's header has ~5 buttons, far wider than the sidebar's lone ×), and the
+    // title-bar breadcrumb (centred in the chat pane; a narrow pane pushes it under this
+    // button's usual spot).
     const contextDockWidth = Math.max(sidebarOpen ? ws.width : 0, panelOpen ? (panel?.width ?? 0) : 0);
-    const [measuredDockLeft, setMeasuredDockLeft] = useState<number | null>(null);
+    const [strip, setStrip] = useState<{ dockLeft: number | null; dockHeaderLeft: number | null; crumbLeft: number | null; crumbRight: number | null }>({
+        dockLeft: null,
+        dockHeaderLeft: null,
+        crumbLeft: null,
+        crumbRight: null,
+    });
     useLayoutEffect(() => {
         if (!dockOpen) {
-            setMeasuredDockLeft(null);
+            setStrip({ dockLeft: null, dockHeaderLeft: null, crumbLeft: null, crumbRight: null });
             return;
         }
         const measure = () => {
-            let left: number | null = null;
+            let dockLeft: number | null = null;
+            let dockHeaderLeft: number | null = null;
             document.querySelectorAll('[data-right-dock]').forEach(el => {
                 const r = el.getBoundingClientRect();
-                if (r.width > 40) left = left === null ? r.left : Math.min(left, r.left);
+                if (r.width <= 40) return;
+                dockLeft = dockLeft === null ? r.left : Math.min(dockLeft, r.left);
+                // Buttons in the dock's top 48px strip = its header row.
+                el.querySelectorAll('button').forEach(b => {
+                    const br = b.getBoundingClientRect();
+                    if (br.width > 0 && br.top < 48) dockHeaderLeft = dockHeaderLeft === null ? br.left : Math.min(dockHeaderLeft, br.left);
+                });
             });
-            setMeasuredDockLeft(left);
+            const crumb = document.querySelector('[data-thread-breadcrumb]')?.getBoundingClientRect() ?? null;
+            setStrip({
+                dockLeft,
+                dockHeaderLeft,
+                crumbLeft: crumb && crumb.width > 0 ? crumb.left : null,
+                crumbRight: crumb && crumb.width > 0 ? crumb.right : null,
+            });
         };
         measure();
         // The dock animates its width over ~300ms on open; the immediate measurement above
@@ -329,24 +351,29 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
         const settle = setTimeout(measure, 350);
         return () => clearTimeout(settle);
     }, [dockOpen, contextDockWidth, windowWidth, ws.isResizing, panel?.isResizing]);
-    const dockWidth = measuredDockLeft !== null ? windowWidth - measuredDockLeft : contextDockWidth;
+    const dockLeftEdge = strip.dockLeft ?? windowWidth - contextDockWidth;
 
     if (total === 0) return null;
 
-    // "Just left of the sidebar" only works when there's a real chat-pane gap there. When the
-    // artifact sidebar is dragged wide, that gap shrinks until the button would land on top of
-    // the floating chrome buttons (collapse / search / new-chat) — which sit at the right edge
-    // of the main sidebar, or at the top-left corner when the main sidebar is collapsed. In that
-    // case dodge into the sidebar header's empty right area, just left of the X close button.
-    // Right edge (px from window's left) of the chrome-button cluster (see Layout.tsx): collapsed
-    // it floats at left:74(mac)/0 and is ~108px wide; expanded it trails the main sidebar's edge.
+    // "Just left of the dock" only works when there's a real chat-pane gap there. Two things
+    // can already occupy that gap: the floating chrome buttons (collapse / search / new-chat)
+    // trailing the main sidebar's right edge (or floating top-left when it's collapsed), and
+    // the title-bar breadcrumb centred in the chat pane. If the usual spot would land on
+    // either, dodge INTO the dock header's empty middle instead — just left of the dock's own
+    // header buttons (measured, because the artifact panel's header row is ~5 buttons wide
+    // while the workspace sidebar's is a lone ×).
     const chromeRightEdge = mainSidebarCollapsed ? (isMac ? 74 : 0) + 108 : mainSidebarWidth + 8;
-    const dockLeftEdge = windowWidth - dockWidth;
-    const BUTTON_SLOT = 44; // button (28px) + breathing room
-    const dodgeIntoHeader = dockOpen && dockLeftEdge - chromeRightEdge < BUTTON_SLOT;
+    const normalRight = windowWidth - dockLeftEdge + 8;
+    // The wrapper carries 8px paddingRight, so the button's box sits at [right+8, right+36].
+    const btnRightX = windowWidth - normalRight - 8;
+    const btnLeftX = btnRightX - 28;
+    const chromeCollide = btnLeftX < chromeRightEdge + 8;
+    const crumbCollide = strip.crumbLeft !== null && strip.crumbRight !== null && btnLeftX < strip.crumbRight + 8 && btnRightX > strip.crumbLeft - 8;
+    const dodgeIntoHeader = dockOpen && (chromeCollide || crumbCollide);
+    // Fallback 62px ≈ the workspace sidebar's lone × (right:12–40) plus this button's badge.
+    const dodgeRight = strip.dockHeaderLeft !== null ? windowWidth - strip.dockHeaderLeft : 62;
 
-    // 62px clears the header's X close button (sits at right:12–40) plus this button's count badge.
-    const rightPx = !dockOpen ? (isMac ? 4 : 116) : dodgeIntoHeader ? 62 : dockWidth + 8;
+    const rightPx = !dockOpen ? (isMac ? 4 : 116) : dodgeIntoHeader ? dodgeRight : normalRight;
 
     return createPortal(
         <div

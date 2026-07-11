@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef, useEffect, useState } from 'react';
+import { memo, useCallback, useRef, useEffect, useLayoutEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { motion } from 'framer-motion';
@@ -137,6 +137,29 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         window.addEventListener('resize', handleResize);
         return () => window.removeEventListener('resize', handleResize);
     }, []);
+
+    // The floating icon rail sits just left of the artifact panel. The panel's CONTEXT width
+    // is only what it asks for — a maxWidth clamp can render it much narrower on small
+    // windows, and trusting the context value would strand the rail over the main sidebar.
+    // Measure the panel's rendered width instead ([data-right-dock]; this sidebar is closed
+    // whenever the rail shows, so the only dock present is the panel).
+    const [panelRenderedWidth, setPanelRenderedWidth] = useState(0);
+    useLayoutEffect(() => {
+        const measure = () => {
+            let w = 0;
+            document.querySelectorAll('[data-right-dock]').forEach(el => {
+                if (el === containerRef.current) return;
+                const r = el.getBoundingClientRect();
+                if (r.width > 40) w = Math.max(w, r.width);
+            });
+            setPanelRenderedWidth(w);
+        };
+        measure();
+        // Re-measure after the panel's ~300ms open animation settles; drag-resizes re-fire
+        // this effect every frame via artifactPanelOccupiedWidth.
+        const settle = setTimeout(measure, 350);
+        return () => clearTimeout(settle);
+    }, [artifactPanelOccupiedWidth, windowWidth]);
 
     // Handle content visibility with delay for smooth animation
     useEffect(() => {
@@ -389,7 +412,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                     // is docked on the right, so this floating rail never overlaps the panel's own
                     // controls. `artifactPanelOccupiedWidth` is 0 when no panel is open, falling back
                     // to the usual 12px (right-3) gap; it tracks the panel live on open/close/resize.
-                    right: artifactPanelOccupiedWidth + 12,
+                    right: panelRenderedWidth + 12,
                     pointerEvents: effectiveIsOpen ? 'none' : 'auto',
                     willChange: 'transform, opacity, filter',
                 }}
