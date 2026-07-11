@@ -410,7 +410,8 @@ export const SpeechInputAction = memo(function SpeechInputAction({ onTranscript,
                 disabled={disabled || isLoading}
                 onClick={handleClick}
                 className={cn(
-                    isRecording && 'bg-primary/20 text-primary hover:text-primary focus-visible:text-primary',
+                    'composer-action',
+                    isRecording && 'text-destructive hover:text-destructive focus-visible:text-destructive',
                     error && 'text-destructive',
                     !isRecording && !error && 'text-muted-foreground'
                 )}

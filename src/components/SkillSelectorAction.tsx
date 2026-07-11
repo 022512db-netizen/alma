@@ -95,22 +95,10 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
                 <div>
                     <Action
                         disabled={disabled || isLoading}
-                        className={cn(
-                            isAutoMode || hasSelection ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground'
-                        )}
+                        className={cn('composer-action', !isAutoMode && hasSelection ? 'text-foreground/85' : 'text-muted-foreground')}
                     >
                         <Wand2 className="size-4" />
-                        {isAutoMode ? (
-                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] leading-none min-w-3 h-3 flex items-center justify-center font-medium">
-                                A
-                            </span>
-                        ) : (
-                            selectedCount > 0 && (
-                                <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[8px] leading-none min-w-3 h-3 flex items-center justify-center">
-                                    {selectedCount}
-                                </span>
-                            )
-                        )}
+                        {!isAutoMode && selectedCount > 0 && <span className="text-[11px] font-medium leading-none tabular-nums">{selectedCount}</span>}
                     </Action>
                 </div>
             </HoverCardTrigger>

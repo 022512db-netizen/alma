@@ -443,6 +443,9 @@ function ChatComposerInner({
                                 onUseWorktreeChange={onUseWorktreeChange}
                             />
                         )}
+                        {/* Hairline between what you give the model (attachments,
+                            workspace) and how it runs (tools, skills, thinking, model). */}
+                        <div aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border/70" />
                         {supportsTools && (
                             <ToolSelectorAction
                                 selectedTools={selectedTools}

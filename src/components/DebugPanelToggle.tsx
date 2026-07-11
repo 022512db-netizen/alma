@@ -19,7 +19,7 @@ export const DebugPanelToggle = memo(function DebugPanelToggle() {
             tooltip={visible ? 'Hide debug panel' : 'Show debug panel'}
             label="Debug"
             onClick={handleClick}
-            className={cn(visible ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
+            className={cn('composer-action', visible ? 'text-foreground/85' : 'text-muted-foreground')}
         >
             <Bug className="size-4" />
         </Action>

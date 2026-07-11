@@ -47,29 +47,7 @@ export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value
         return [{ value: 'off' as ReasoningEffort }, ...efforts.map(e => ({ value: e, iconClass: EFFORT_ICON_CLASS[e as Exclude<ReasoningEffort, 'off'>] }))];
     }, [availableEfforts]);
 
-    const currentOption = useMemo(() => options.find(opt => opt.value === value) || options[0], [options, value]);
-
     const isActive = value !== 'off';
-
-    // Get short label for trigger button
-    const shortLabel = useMemo(() => {
-        switch (value) {
-            case 'off':
-                return '';
-            case 'low':
-                return 'L';
-            case 'medium':
-                return 'M';
-            case 'high':
-                return 'H';
-            case 'xhigh':
-                return 'XH';
-            case 'max':
-                return 'MX';
-            case 'ultra':
-                return 'UL';
-        }
-    }, [value]);
 
     return (
         <HoverCard openDelay={80} closeDelay={120}>
@@ -78,14 +56,10 @@ export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value
                     <Action
                         label={t('reasoning.button')}
                         disabled={disabled}
-                        className={cn(isActive ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
+                        className={cn('composer-action', isActive ? 'text-foreground/85' : 'text-muted-foreground')}
                     >
-                        <Lightbulb className={cn('size-4', currentOption.iconClass)} />
-                        {isActive && (
-                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary text-primary-foreground text-[8px] leading-none min-w-3 h-3 px-[3px] flex items-center justify-center font-medium">
-                                {shortLabel}
-                            </span>
-                        )}
+                        <Lightbulb className="size-4" />
+                        {isActive && <span className="text-[11px] font-medium leading-none">{t(`reasoning.effortShort.${value}`)}</span>}
                     </Action>
                 </div>
             </HoverCardTrigger>

@@ -832,6 +832,20 @@
         border-radius: 9999px !important;
     }
 
+    /* Composer toolbar triggers: fixed 2rem-tall chips whose width follows
+       content (icon-only = square, icon + state label = wider), immune to the
+       density paddings above. Scoped to the toolbar so shared components
+       (e.g. the model combobox reused in settings) keep their native sizing. */
+    .prompt-toolbar .composer-action[data-slot='button'] {
+        height: 2rem !important;
+        min-height: 2rem !important;
+        min-width: 2rem !important;
+        width: auto !important;
+        padding-inline: 0.375rem !important;
+        padding-block: 0 !important;
+        gap: 0.3125rem;
+    }
+
     [data-slot='button']:has(> svg:only-child) {
         padding-inline: calc(var(--ui-density-control-padding-x, 1rem) - 0.25rem) !important;
     }

@@ -477,6 +477,15 @@
             "max": "最大",
             "ultra": "極限"
         },
+        "effortShort": {
+            "off": "オフ",
+            "low": "低",
+            "medium": "中",
+            "high": "高",
+            "xhigh": "超高",
+            "max": "最大",
+            "ultra": "極限"
+        },
         "effortDesc": {
             "off": "拡張思考を無効にする",
             "low": "最小限の推論で高速応答",

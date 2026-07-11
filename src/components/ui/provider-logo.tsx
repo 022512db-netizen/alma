@@ -56,7 +56,7 @@ export function ProviderLogo({ providerType, className, icon }: ProviderLogoProp
         return (
             <span className="relative inline-flex shrink-0">
                 {base}
-                <span aria-hidden className="pointer-events-none absolute -right-1 -top-1.5 select-none text-[11px] font-bold leading-none text-primary">
+                <span aria-hidden className="pointer-events-none absolute -right-1 -top-1.5 select-none text-[11px] font-bold leading-none text-foreground/45">
                     *
                 </span>
             </span>

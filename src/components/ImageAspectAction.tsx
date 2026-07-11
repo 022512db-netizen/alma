@@ -41,10 +41,10 @@ export const ImageAspectAction = memo(function ImageAspectAction({ value, onChan
                     <Action
                         label={t('chat.imageAspect.title')}
                         disabled={disabled}
-                        className={cn('gap-1', isActive ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
+                        className={cn('composer-action', isActive ? 'text-foreground/85' : 'text-muted-foreground')}
                     >
                         <Proportions className="size-4" />
-                        {isActive && <span className="text-[10px] font-medium leading-none">{current}</span>}
+                        {isActive && <span className="text-[11px] font-medium leading-none tabular-nums">{current}</span>}
                     </Action>
                 </div>
             </HoverCardTrigger>

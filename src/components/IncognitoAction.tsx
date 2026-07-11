@@ -26,7 +26,7 @@ export const IncognitoAction = memo(function IncognitoAction({ value, onChange, 
             label={t('chat.incognito.button')}
             disabled={disabled}
             onClick={handleClick}
-            className={cn(value ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
+            className={cn('composer-action', value ? 'text-foreground/85' : 'text-muted-foreground')}
         >
             {value ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
         </Action>

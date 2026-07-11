@@ -507,6 +507,15 @@
             "max": "Max",
             "ultra": "Ultra"
         },
+        "effortShort": {
+            "off": "Off",
+            "low": "Low",
+            "medium": "Med",
+            "high": "High",
+            "xhigh": "XHigh",
+            "max": "Max",
+            "ultra": "Ultra"
+        },
         "effortDesc": {
             "off": "Disable extended thinking",
             "low": "Quick responses with minimal reasoning",

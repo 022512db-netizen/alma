@@ -1048,7 +1048,7 @@ export const PromptInputTextarea = memo(PromptInputTextareaInner);
 export type PromptInputToolbarProps = HTMLAttributes<HTMLDivElement>;
 
 export const PromptInputToolbar = ({ className, ...props }: PromptInputToolbarProps) => (
-    <div className={cn('flex items-center justify-between p-1 @container/toolbar', className)} {...props} />
+    <div className={cn('prompt-toolbar flex items-center justify-between p-1 @container/toolbar', className)} {...props} />
 );
 
 export type PromptInputToolsProps = HTMLAttributes<HTMLDivElement>;
@@ -1092,26 +1092,15 @@ export const PromptInputSubmit = forwardRef<HTMLButtonElement, PromptInputSubmit
         <Button
             ref={ref}
             className={cn(
-                'prompt-submit-btn group relative gap-1.5 overflow-hidden',
-                // Circular shape with refined styling
-                '!rounded-full',
-                // Subtle background that blends with the input
-                'bg-primary/10 hover:bg-primary/20',
-                'dark:bg-primary/15 dark:hover:bg-primary/25',
-                // Border for definition
-                'border border-primary/20 hover:border-primary/40',
-                'dark:border-primary/25 dark:hover:border-primary/45',
-                // Smooth transitions
-                'transition-all duration-200 ease-out',
-                'hover:scale-105 active:scale-95',
-                // Disabled state
-                'disabled:bg-muted/50 disabled:border-muted/30',
-                'disabled:hover:scale-100 disabled:opacity-50',
-                // Streaming/stop state - softer red in light mode
-                isStreaming &&
-                    'bg-destructive/5 hover:bg-destructive/10 border-destructive/15 hover:border-destructive/25 dark:bg-destructive/10 dark:hover:bg-destructive/20 dark:border-destructive/30 dark:hover:border-destructive/50',
-                // Error state
-                isError && 'bg-destructive/5 border-destructive/15 dark:bg-destructive/10 dark:border-destructive/30',
+                'prompt-submit-btn relative gap-1.5 overflow-hidden !rounded-full',
+                'transition-colors duration-150',
+                // The one color on the row: a flat solid disc when a message is ready
+                'bg-primary hover:!bg-primary/85',
+                // Disabled: a mute disc, no ghosting
+                'disabled:bg-muted disabled:opacity-100',
+                // Streaming/stop and error: flat destructive tint
+                isStreaming && '!bg-destructive/10 hover:!bg-destructive/20',
+                isError && '!bg-destructive/10 hover:!bg-destructive/20',
                 className
             )}
             size={size}
@@ -1123,10 +1112,9 @@ export const PromptInputSubmit = forwardRef<HTMLButtonElement, PromptInputSubmit
                 <span
                     className={cn(
                         'relative z-10 flex items-center justify-center',
-                        'text-primary dark:text-primary',
-                        isStreaming && 'text-destructive/70 dark:text-destructive',
-                        isError && 'text-destructive/70 dark:text-destructive',
-                        props.disabled && 'text-muted-foreground'
+                        'text-primary-foreground',
+                        (isStreaming || isError) && 'text-destructive',
+                        props.disabled && 'text-muted-foreground/60'
                     )}
                 >
                     {isSubmitted ? (
@@ -1136,13 +1124,7 @@ export const PromptInputSubmit = forwardRef<HTMLButtonElement, PromptInputSubmit
                     ) : isError ? (
                         <XIcon className="size-4" />
                     ) : (
-                        <SendIcon
-                            className={cn(
-                                'size-4 transition-transform duration-200',
-                                'group-hover:translate-x-0.5 group-hover:-translate-y-0.5',
-                                'group-active:translate-x-0 group-active:translate-y-0'
-                            )}
-                        />
+                        <SendIcon className="size-4" />
                     )}
                 </span>
             )}
@@ -1496,9 +1478,9 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
                     aria-expanded={open}
                     disabled={disabled}
                     className={cn(
-                        'border-none !bg-transparent font-medium !text-muted-foreground shadow-none transition-colors dark:text-foreground',
-                        'hover:!bg-primary/15 dark:hover:!bg-primary/25 hover:!text-foreground dark:hover:text-foreground',
-                        '!px-2.5 !text-xs !h-9 justify-between gap-2',
+                        'composer-action !h-9 rounded-md border-none shadow-none transition-colors',
+                        '!text-xs font-medium !text-foreground/80 hover:!bg-muted/50 hover:!text-foreground',
+                        'justify-between !gap-1.5',
                         className
                     )}
                 >
@@ -1506,7 +1488,7 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
                     <span className={cn('truncate max-w-[200px]', showLabel ? 'inline' : 'hidden @xl/toolbar:inline')}>
                         {selectedModel?.label || placeholder}
                     </span>
-                    <ChevronDownIcon className={cn('h-3 w-3 shrink-0 opacity-50', showLabel ? 'inline' : 'hidden @xl/toolbar:inline')} />
+                    <ChevronDownIcon className={cn('h-3 w-3 shrink-0 opacity-40', showLabel ? 'inline' : 'hidden @xl/toolbar:inline')} />
                 </Button>
             </PopoverTrigger>
             <PopoverContent className="w-[300px] p-0" align="start" collisionPadding={16} avoidCollisions onKeyDown={handleKeyDown}>
@@ -1936,7 +1918,7 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
             <Action
                 onClick={handleClick}
                 disabled={disabled}
-                className={cn('text-muted-foreground hover:text-foreground', className)}
+                className={cn('composer-action text-muted-foreground hover:text-foreground', className)}
                 tooltip={tooltipLabel}
                 label={tooltipLabel}
             >

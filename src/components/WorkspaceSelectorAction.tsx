@@ -165,19 +165,9 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
         setIsOpen(false);
     }, [onWorkspaceChange]);
 
-    // Check if workspace is the default one
+    // The Default workspace is the resting state — it gets no inline label so
+    // the trigger only grows a name when the user deliberately picked one.
     const isDefaultWorkspace = currentWorkspace?.name === 'Default';
-
-    // Badge initial. For auto-generated session workspaces the display `name` is
-    // the raw user message (often non-ASCII, e.g. a Chinese sentence) and its
-    // first character is meaningless as a badge. Use the directory basename —
-    // the ASCII-safe semantic slug — so the badge reflects the actual folder.
-    const workspaceInitial = useMemo(() => {
-        if (!currentWorkspace) return '';
-        const dirname = currentWorkspace.path.split(/[\\/]/).filter(Boolean).pop();
-        const source = currentWorkspace.isSession && dirname ? dirname : currentWorkspace.name;
-        return source.charAt(0).toUpperCase();
-    }, [currentWorkspace]);
 
     // If thread has messages and has a workspace, show locked state with tooltip
     if (threadHasMessages && currentWorkspace) {
@@ -185,11 +175,9 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
             <Tooltip>
                 <TooltipTrigger asChild>
                     <div>
-                        <Action disabled label={t('workspace.locked')} className="bg-primary/10 text-primary opacity-70">
+                        <Action disabled label={t('workspace.locked')} className="composer-action text-foreground/85 opacity-60">
                             <Folder className="size-4" />
-                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] font-semibold leading-none min-w-3 h-3 flex items-center justify-center">
-                                {isDefaultWorkspace ? <CheckIcon className="size-2" /> : workspaceInitial}
-                            </span>
+                            {!isDefaultWorkspace && <span className="max-w-24 truncate text-[11px] font-medium leading-none">{currentWorkspace.name}</span>}
                         </Action>
                     </div>
                 </TooltipTrigger>
@@ -230,13 +218,11 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                     <Action
                         label={t('workspace.selectWorkspace')}
                         disabled={disabled || isLoading}
-                        className={cn(isActive ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
+                        className={cn('composer-action', isActive ? 'text-foreground/85' : 'text-muted-foreground')}
                     >
                         <Folder className="size-4" />
-                        {hasWorkspace && currentWorkspace && (
-                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] font-semibold leading-none min-w-3 h-3 flex items-center justify-center">
-                                {isDefaultWorkspace ? <CheckIcon className="size-2" /> : workspaceInitial}
-                            </span>
+                        {hasWorkspace && currentWorkspace && !isDefaultWorkspace && (
+                            <span className="max-w-24 truncate text-[11px] font-medium leading-none">{currentWorkspace.name}</span>
                         )}
                     </Action>
                 </div>

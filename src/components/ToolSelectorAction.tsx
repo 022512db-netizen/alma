@@ -354,22 +354,13 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
                         label={t('chat.tools.button')}
                         disabled={disabled}
                         className={cn(
-                            isAutoMode || selectedToolCount > 0 || selectedMCPCount > 0
-                                ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary'
-                                : 'text-muted-foreground'
+                            'composer-action',
+                            !isAutoMode && (selectedToolCount > 0 || selectedMCPCount > 0) ? 'text-foreground/85' : 'text-muted-foreground'
                         )}
                     >
                         <WrenchIcon className="size-4" />
-                        {isAutoMode ? (
-                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] leading-none min-w-3 h-3 flex items-center justify-center font-medium">
-                                A
-                            </span>
-                        ) : (
-                            (selectedToolCount > 0 || selectedMCPCount > 0) && (
-                                <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[8px] leading-none min-w-3 h-3 flex items-center justify-center">
-                                    {selectedToolCount + selectedMCPCount}
-                                </span>
-                            )
+                        {!isAutoMode && (selectedToolCount > 0 || selectedMCPCount > 0) && (
+                            <span className="text-[11px] font-medium leading-none tabular-nums">{selectedToolCount + selectedMCPCount}</span>
                         )}
                     </Action>
                 </div>
