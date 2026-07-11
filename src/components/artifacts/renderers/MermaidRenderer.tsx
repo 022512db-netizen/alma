@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Artifact } from '@/types/artifact';
-import { useTheme, useZoomPan } from '@/hooks';
-import { AlertCircle, Loader2, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { useI18n, useTheme, useZoomPan } from '@/hooks';
+import { AlertCircle, Loader2, ZoomIn, ZoomOut, RotateCcw, Wand2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { renderBeautifulMermaid, MERMAID_DIAGRAM_FONT as DIAGRAM_FONT } from '@/lib/mermaidRender';
+import { renderBeautifulMermaid, rasterizeMermaidSvg, MERMAID_DIAGRAM_FONT as DIAGRAM_FONT } from '@/lib/mermaidRender';
+import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 
 interface MermaidRendererProps {
     artifact: Artifact;
@@ -26,6 +27,49 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
         // The panel owns its space — zoom on a bare wheel (no Ctrl/Cmd needed).
         requireModifierForWheel: false,
     });
+    const { t } = useI18n();
+    // Annotate & Edit (same flow as the inline MermaidBlock): rasterize the rendered
+    // SVG and open it in the lightbox annotator, tagged with the diagram source so the
+    // AI rewrites the mermaid code. threadId routes the edit back to this conversation.
+    const workspaceCtx = useContext(ArtifactWorkspaceContext);
+    const threadId = workspaceCtx?.threadId ?? null;
+    // useZoomPan's containerRef is a callback ref; keep our own handle on the node so
+    // rasterizeMermaidSvg can resolve theme CSS vars from the diagram's actual scope.
+    const containerElRef = useRef<HTMLDivElement | null>(null);
+    const setContainerRefs = useCallback(
+        (node: HTMLDivElement | null) => {
+            containerElRef.current = node;
+            containerRef(node);
+        },
+        [containerRef]
+    );
+    const [isAnnotating, setIsAnnotating] = useState(false);
+    const handleAnnotate = useCallback(async () => {
+        if (!svg || !threadId || !window.lightboxWindow?.open || isAnnotating) return;
+        setIsAnnotating(true);
+        try {
+            const dataUrl = await rasterizeMermaidSvg(svg, containerElRef.current);
+            if (!dataUrl) return;
+            await window.lightboxWindow.open({
+                images: [
+                    {
+                        id: `mermaid-panel-${artifact.id}`,
+                        mediaType: 'image/png',
+                        filename: 'mermaid-diagram.png',
+                        threadId,
+                        url: dataUrl,
+                        mermaidSource: artifact.content,
+                    },
+                ],
+                currentIndex: 0,
+                annotate: true,
+            });
+        } catch (err) {
+            console.error('Failed to open mermaid annotator:', err);
+        } finally {
+            setIsAnnotating(false);
+        }
+    }, [svg, threadId, artifact.id, artifact.content, isAnnotating]);
 
     useEffect(() => {
         let cancelled = false;
@@ -141,10 +185,25 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
                 <Button variant="ghost" size="icon" className="size-7" onClick={reset} disabled={isReset}>
                     <RotateCcw className="size-4" />
                 </Button>
+                {threadId && (
+                    <>
+                        <span className="mx-0.5 h-4 w-px bg-border" aria-hidden />
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-7"
+                            onClick={handleAnnotate}
+                            disabled={isAnnotating}
+                            title={t('chat.mermaidAnnotate.buttonTitle')}
+                        >
+                            {isAnnotating ? <Loader2 className="size-4 animate-spin" /> : <Wand2 className="size-4" />}
+                        </Button>
+                    </>
+                )}
             </div>
 
             {/* Zoomable content */}
-            <div ref={containerRef} className="flex-1 overflow-hidden touch-none" style={{ cursor: isDragging ? 'grabbing' : 'grab' }}>
+            <div ref={setContainerRefs} className="flex-1 overflow-hidden touch-none" style={{ cursor: isDragging ? 'grabbing' : 'grab' }}>
                 <div
                     className={cn('flex items-center justify-center p-4 min-h-full origin-center', !isDragging && 'transition-transform duration-75')}
                     style={{ transform }}
