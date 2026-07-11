@@ -619,6 +619,19 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                     </div>
                                 )}
 
+                                {/* Completed but produced no textual output — show an explicit note so the
+                                    card isn't rendered as an empty "Completed" shell (e.g. a background task
+                                    read via TaskOutput whose result was empty). */}
+                                {part.state === 'output-available' &&
+                                    !result &&
+                                    !taskError &&
+                                    !shouldHideResult &&
+                                    !hasSubagentContent &&
+                                    !isStreaming &&
+                                    !asyncRunning && (
+                                        <div className="pt-2 border-t mt-3 text-sm text-muted-foreground/70 italic">{t('chat.taskResume.noOutput')}</div>
+                                    )}
+
                                 {/* Error output */}
                                 {part.state === 'output-error' && part.errorText && (
                                     <div className="space-y-2 pt-2 border-t mt-3">

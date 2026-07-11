@@ -1,5 +1,10 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { setBackgroundResumeHandler, type BackgroundCompletion } from '../services/backgroundTaskResume';
+import {
+    setBackgroundResumeHandler,
+    setBackgroundConsumedHandler,
+    notifyBackgroundTaskConsumed,
+    type BackgroundCompletion,
+} from '../services/backgroundTaskResume';
 import { startBackgroundCommand, getShellSnapshot } from './shellManager';
 
 async function waitForShellDone(id: string, ms = 8000) {
@@ -52,5 +57,28 @@ describe('background shell completion → thread resume signal', () => {
         const mine = seen.find(c => c.id === snap.id);
         expect(mine).toBeTruthy();
         expect(mine!.ok).toBe(false);
+    });
+});
+
+describe('background task consumed → resume suppression signal', () => {
+    afterEach(() => setBackgroundConsumedHandler(null));
+
+    it('forwards the task id to the registered consumed handler', () => {
+        const consumed: string[] = [];
+        setBackgroundConsumedHandler(id => consumed.push(id));
+
+        notifyBackgroundTaskConsumed('task-abc');
+
+        expect(consumed).toEqual(['task-abc']);
+    });
+
+    it('is a no-op when no handler is registered or the id is empty', () => {
+        // no handler registered
+        expect(() => notifyBackgroundTaskConsumed('task-xyz')).not.toThrow();
+
+        const consumed: string[] = [];
+        setBackgroundConsumedHandler(id => consumed.push(id));
+        notifyBackgroundTaskConsumed('');
+        expect(consumed).toEqual([]);
     });
 });

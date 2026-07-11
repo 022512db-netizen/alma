@@ -141,7 +141,8 @@
             "resuming": "正在重试…",
             "runLabel": "运行 {{index}}",
             "resumeHint": "会从当前中断点重新启动一轮新的运行。",
-            "resumeFailed": "恢复中断任务失败"
+            "resumeFailed": "恢复中断任务失败",
+            "noOutput": "无输出"
         },
         "todo": {
             "progress": "已完成 {{completed}} / {{total}} 个任务",

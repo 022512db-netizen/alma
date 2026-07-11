@@ -180,7 +180,7 @@ import { claudeSubscriptionService } from './claude-subscription-service';
 import { setOnClaudeCliActivity } from './claude-cli-model';
 import { captureWarning } from './observability';
 import { buildInitialActiveTools } from './tools/activeToolSet';
-import { setBackgroundResumeHandler, type BackgroundCompletion } from './services/backgroundTaskResume';
+import { setBackgroundResumeHandler, setBackgroundConsumedHandler, type BackgroundCompletion } from './services/backgroundTaskResume';
 import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
@@ -256,6 +256,7 @@ const GENERATION_RETRY_BASE_DELAY_MS = 1000;
 const BG_RESUME_DEBOUNCE_MS = 1500; // batch near-simultaneous completions
 const BG_RESUME_MAX_DEFERRALS = 900; // ~30min (×2s) waiting for a busy thread to go idle, then drop
 const BG_RESUME_MAX_PER_MIN = 6; // runaway backstop — defer (never drop) past this rate
+const BG_RESUME_CONSUMED_TTL_MS = 5 * 60_000; // how long an in-turn-read id suppresses a late completion
 
 /**
  * Mutable ref for external callers to reset the inactivity timer.
@@ -1991,6 +1992,10 @@ export class APIServer {
     private bgResumeTimers = new Map<string, ReturnType<typeof setTimeout>>();
     private bgResumeDeferrals = new Map<string, number>();
     private bgResumeRecent = new Map<string, number[]>();
+    // Registry ids whose FINAL output the model already read in-turn (via TaskOutput /
+    // BashOutput). Kept briefly so a completion that arrives just after the read is also
+    // suppressed — a task already surfaced in-turn must not trigger a redundant resume.
+    private bgResumeConsumed = new Map<string, number>();
     private acpPermissionDeniedThreads = new Set<string>();
     private deniedAcpToolCallIds = new Map<string, Set<string>>();
     // Mutex lock for settings operations to prevent race conditions
@@ -14316,6 +14321,7 @@ ${memoryList}`;
      */
     private setupBackgroundTaskResume(): void {
         setBackgroundResumeHandler(c => this.handleBackgroundCompletion(c));
+        setBackgroundConsumedHandler(id => this.handleBackgroundConsumed(id));
         onTaskCompletion((taskId, result) => {
             try {
                 const task = getTaskRecord(taskId);
@@ -14334,9 +14340,35 @@ ${memoryList}`;
         });
     }
 
+    /**
+     * A TaskOutput / BashOutput call surfaced a background task's final output during a
+     * turn. Drop any pending resume for it, and remember the id briefly so a completion
+     * event that lands just after the read is suppressed too. Together these ensure a task
+     * the model already read in the previous turn never wakes the thread a second time.
+     */
+    private handleBackgroundConsumed(id: string): void {
+        if (!id) return;
+        const now = Date.now();
+        // Prune stale entries so the map can't grow unbounded across a long session.
+        if (this.bgResumeConsumed.size > 0) {
+            for (const [key, ts] of this.bgResumeConsumed) {
+                if (now - ts > BG_RESUME_CONSUMED_TTL_MS) this.bgResumeConsumed.delete(key);
+            }
+        }
+        this.bgResumeConsumed.set(id, now);
+        // Remove it from every thread's pending set (the tool doesn't carry a threadId).
+        for (const [threadId, pending] of this.bgResumePending) {
+            if (pending.delete(id) && pending.size === 0) this.bgResumePending.delete(threadId);
+        }
+    }
+
     /** A background task finished; queue a debounced resume of its originating thread. */
     private handleBackgroundCompletion(c: BackgroundCompletion): void {
         if (!c.threadId) return;
+        // Already surfaced in-turn (model read its output via TaskOutput/BashOutput) — a
+        // resume would just re-report something the previous turn already handled.
+        const consumedAt = this.bgResumeConsumed.get(c.id);
+        if (consumedAt !== undefined && Date.now() - consumedAt <= BG_RESUME_CONSUMED_TTL_MS) return;
         try {
             if (!databaseService.getThreadById(c.threadId)) return; // thread deleted — nothing to resume
         } catch {

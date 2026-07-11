@@ -2,6 +2,7 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { getTask } from './taskManager';
 import { waitForAgent, isAgentRunning } from './agentExecutor';
+import { notifyBackgroundTaskConsumed } from '../services/backgroundTaskResume';
 import { coercedBoolean } from './utils';
 
 const taskOutputInputSchema = z.object({
@@ -49,6 +50,13 @@ export const taskOutputTool = tool<z.infer<typeof taskOutputInputSchema>, z.infe
             await waitForAgent(task_id, timeout);
             // Refresh task after waiting
             task = getTask(task_id) || task;
+        }
+
+        // The model has now seen this task's final state in-turn; if it was a
+        // background task, tell the resume bridge so it doesn't wake the thread
+        // again for something already surfaced (avoids a redundant, empty resume).
+        if (task.status === 'completed' || task.status === 'failed') {
+            notifyBackgroundTaskConsumed(task_id);
         }
 
         // Return the task result

@@ -34,8 +34,10 @@ export interface BackgroundCompletion {
 }
 
 type Handler = (completion: BackgroundCompletion) => void;
+type ConsumedHandler = (id: string) => void;
 
 let handler: Handler | null = null;
+let consumedHandler: ConsumedHandler | null = null;
 
 /** Registered by the APIServer; cleared on shutdown. */
 export function setBackgroundResumeHandler(h: Handler | null): void {
@@ -49,5 +51,25 @@ export function notifyBackgroundTaskComplete(completion: BackgroundCompletion): 
         handler(completion);
     } catch (err) {
         console.error('[BackgroundResume] handler threw:', err);
+    }
+}
+
+/** Registered by the APIServer; cleared on shutdown. */
+export function setBackgroundConsumedHandler(h: ConsumedHandler | null): void {
+    consumedHandler = h;
+}
+
+/**
+ * Called by TaskOutput / BashOutput when the model reads a background task's FINAL
+ * (terminal) output during a turn. Lets the resume bridge drop a pending — or
+ * suppress a slightly-later-arriving — completion, so a task the model already saw
+ * in-turn does not trigger a redundant, empty resume turn. No-op if unregistered.
+ */
+export function notifyBackgroundTaskConsumed(id: string): void {
+    if (!consumedHandler || !id) return;
+    try {
+        consumedHandler(id);
+    } catch (err) {
+        console.error('[BackgroundResume] consumed handler threw:', err);
     }
 }

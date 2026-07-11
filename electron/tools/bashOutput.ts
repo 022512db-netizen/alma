@@ -1,6 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { getShellSnapshot, listBackgroundShells } from './shellManager';
+import { notifyBackgroundTaskConsumed } from '../services/backgroundTaskResume';
 
 const bashOutputInputSchema = z.object({
     bash_id: z.string(),
@@ -49,6 +50,11 @@ export const bashOutputTool = tool<z.infer<typeof bashOutputInputSchema>, z.infe
                 .map(s => `${s.id} ${s.command}`)
                 .join('\n');
             throw new Error(`Background shell ${bash_id} not found. Recent shells:\n${hint}`);
+        }
+        // Shell has finished: the model has seen its final output in-turn, so tell the
+        // resume bridge not to wake the thread again for a completion already surfaced.
+        if (!snapshot.running) {
+            notifyBackgroundTaskConsumed(bash_id);
         }
         return {
             bash_id,

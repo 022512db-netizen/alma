@@ -141,7 +141,8 @@
             "resuming": "Resuming…",
             "runLabel": "Run {{index}}",
             "resumeHint": "Starts a fresh retry from this interruption point.",
-            "resumeFailed": "Failed to resume the interrupted task"
+            "resumeFailed": "Failed to resume the interrupted task",
+            "noOutput": "No output"
         },
         "todo": {
             "progress": "{{completed}} out of {{total}} tasks completed",
