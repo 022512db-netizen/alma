@@ -438,6 +438,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
             {/* Main sidebar */}
             <div
                 ref={containerRef}
+                data-right-dock={effectiveIsOpen ? '' : undefined}
                 className={cn(
                     'flex-shrink-0 border-l border-border bg-muted/30 relative overflow-hidden',
                     !isResizing && 'transition-[width,opacity] ease-out',

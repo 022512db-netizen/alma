@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ListTree, PanelRight, AppWindow, FolderOpen, Copy, Globe } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -10,6 +10,7 @@ import { aggregateThreadResources, type ThreadSourceItem } from '@/lib/aggregate
 import { FILE_TYPE_ICONS, FileIcon, GlobeIcon, getFileResourceKind, fileBasename } from '@/components/ChatMessageEndResources';
 import { getHostname } from '@/lib/webSearchUtils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+import { ArtifactPanelContext } from '@/contexts/artifactPanelContextDef';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 
@@ -250,6 +251,8 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
     const [showAllSources, setShowAllSources] = useState(false);
     const { outputs, sources } = useMemo(() => aggregateThreadResources(messages, workspacePath), [messages, workspacePath]);
     const ws = useArtifactWorkspaceContext();
+    // Nullable on purpose: this button can render outside an ArtifactPanelProvider.
+    const panel = useContext(ArtifactPanelContext);
     const { isMac } = usePlatformContext();
     const { collapsed: mainSidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
 
@@ -293,12 +296,42 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
         [ws.workspacePath, ws.workspaceId, openInSidebar, close]
     );
 
-    if (total === 0) return null;
-
-    // When the artifact sidebar is open it occupies the window's right edge, so move this
-    // button to the top-right of the chat pane (just left of the sidebar) instead of letting
-    // it overlap the sidebar's header. When closed, it sits at the window's top-right.
+    // When a right dock is open it occupies the window's right edge, so move this button
+    // to the top-right of the chat pane (just left of the dock) instead of letting it
+    // overlap the dock's header. When closed, it sits at the window's top-right. Two
+    // docks can claim that edge: the workspace artifact sidebar and the artifact panel
+    // (inline mermaid/code expand) — dodge whichever is wider.
     const sidebarOpen = ws.isOpen && !!ws.workspaceId;
+    const panelOpen = !!panel?.isOpen && (panel?.artifacts.length ?? 0) > 0;
+    const dockOpen = sidebarOpen || panelOpen;
+    // Context width is what the dock ASKS for; flex can shrink the rendered dock well below
+    // it on narrow windows, which would strand this button far left of the dock's real edge.
+    // Measure the actual left edge of whichever [data-right-dock] elements are on screen.
+    const contextDockWidth = Math.max(sidebarOpen ? ws.width : 0, panelOpen ? (panel?.width ?? 0) : 0);
+    const [measuredDockLeft, setMeasuredDockLeft] = useState<number | null>(null);
+    useLayoutEffect(() => {
+        if (!dockOpen) {
+            setMeasuredDockLeft(null);
+            return;
+        }
+        const measure = () => {
+            let left: number | null = null;
+            document.querySelectorAll('[data-right-dock]').forEach(el => {
+                const r = el.getBoundingClientRect();
+                if (r.width > 40) left = left === null ? r.left : Math.min(left, r.left);
+            });
+            setMeasuredDockLeft(left);
+        };
+        measure();
+        // The dock animates its width over ~300ms on open; the immediate measurement above
+        // catches mid-animation, so re-measure once the width has settled. Drag-resizes need
+        // no delay: contextDockWidth updates every frame and re-fires this effect.
+        const settle = setTimeout(measure, 350);
+        return () => clearTimeout(settle);
+    }, [dockOpen, contextDockWidth, windowWidth, ws.isResizing, panel?.isResizing]);
+    const dockWidth = measuredDockLeft !== null ? windowWidth - measuredDockLeft : contextDockWidth;
+
+    if (total === 0) return null;
 
     // "Just left of the sidebar" only works when there's a real chat-pane gap there. When the
     // artifact sidebar is dragged wide, that gap shrinks until the button would land on top of
@@ -308,12 +341,12 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
     // Right edge (px from window's left) of the chrome-button cluster (see Layout.tsx): collapsed
     // it floats at left:74(mac)/0 and is ~108px wide; expanded it trails the main sidebar's edge.
     const chromeRightEdge = mainSidebarCollapsed ? (isMac ? 74 : 0) + 108 : mainSidebarWidth + 8;
-    const sidebarLeftEdge = windowWidth - ws.width; // approx; ignores the rarely-used legacy panel
+    const dockLeftEdge = windowWidth - dockWidth;
     const BUTTON_SLOT = 44; // button (28px) + breathing room
-    const dodgeIntoHeader = sidebarOpen && sidebarLeftEdge - chromeRightEdge < BUTTON_SLOT;
+    const dodgeIntoHeader = dockOpen && dockLeftEdge - chromeRightEdge < BUTTON_SLOT;
 
     // 62px clears the header's X close button (sits at right:12–40) plus this button's count badge.
-    const rightPx = !sidebarOpen ? (isMac ? 4 : 116) : dodgeIntoHeader ? 62 : ws.width + 8;
+    const rightPx = !dockOpen ? (isMac ? 4 : 116) : dodgeIntoHeader ? 62 : dockWidth + 8;
 
     return createPortal(
         <div
@@ -323,7 +356,7 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
                 paddingRight: '8px',
                 // Slide in lock-step with the sidebar's width animation (300ms ease-out),
                 // but track it instantly while the user drags the resize handle.
-                transition: ws.isResizing ? 'none' : 'right 300ms ease-out',
+                transition: ws.isResizing || panel?.isResizing ? 'none' : 'right 300ms ease-out',
             }}
         >
             <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>

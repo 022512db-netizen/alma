@@ -142,6 +142,7 @@ export function ArtifactPanel() {
     const panelContent = (
         <div
             ref={panelRef}
+            data-right-dock={isFullscreen ? undefined : ''}
             className={cn(
                 'relative flex flex-col border-l border-border/50 bg-background',
                 isResizing ? 'select-none' : 'transition-all duration-200',
