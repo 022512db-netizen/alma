@@ -5,9 +5,8 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import { cn } from '@/lib/utils';
 import { AppSettings, APIServerInfo } from '@/types';
-import { Copy, RefreshCw, Check, Loader2, Smartphone, QrCode, Power, ShieldCheck, KeyRound, ExternalLink, AlertTriangle } from 'lucide-react';
+import { Copy, RefreshCw, Check, Loader2, Smartphone, QrCode, Power, ShieldCheck, KeyRound, ExternalLink } from 'lucide-react';
 import { useI18n } from '@/hooks';
 
 // The official relay + the community web app that mints access tokens for it.
@@ -65,7 +64,6 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
     });
 
     // The relay requires a community account token.
-    const needsToken = !status?.hasToken;
     const looksUnauthorized = status?.state === 'error' && /token|sign in|account/i.test(status.lastError || '');
 
     // Render the pairing QR from the server-provided deep link. Scanning it
@@ -167,38 +165,27 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
     };
     const stateDot: Record<RelayStatus['state'], string> = {
         stopped: 'bg-muted-foreground/40',
-        connecting: 'bg-yellow-500 animate-pulse',
+        connecting: 'bg-muted-foreground',
         connected: 'bg-green-500',
-        error: 'bg-red-500',
+        error: 'bg-destructive',
     };
 
     return (
         <div className="space-y-6">
-            {/* Beta notice */}
-            <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
-                <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                <p className="text-xs text-amber-700 dark:text-amber-300">
-                    {t(
-                        'settings.mobileRelay.betaNotice',
-                        'Remote Access is a Beta and still under active development — the mobile app and pairing flow are not finished, so expect rough edges and breaking changes.'
-                    )}
-                </p>
-            </div>
-
             {/* Relay connection */}
             <Card className="p-5">
                 <div className="flex items-center gap-2 mb-1">
                     <Smartphone size={20} className="text-muted-foreground" />
                     <h3 className="text-lg font-medium">{t('settings.mobileRelay.title', 'Remote Access')}</h3>
-                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400">
-                        Beta
-                    </span>
                 </div>
-                <p className="text-sm text-muted-foreground mb-4">
+                <p className="text-sm text-muted-foreground mb-1">
                     {t(
                         'settings.mobileRelay.description',
-                        'Control this Alma from your phone, anywhere. The desktop keeps an outbound connection to a relay server — no port forwarding needed.'
+                        'Control this Alma from your phone. The desktop keeps an outbound connection to a relay server, so no port forwarding is needed.'
                     )}
+                </p>
+                <p className="text-xs text-muted-foreground mb-4">
+                    {t('settings.mobileRelay.betaNotice', 'The mobile app and pairing flow are still being built; expect breaking changes.')}
                 </p>
 
                 <div className="space-y-4">
@@ -230,12 +217,12 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                     </div>
 
                     {/* Alma account — required by the relay */}
-                    <div className="space-y-3 rounded-md border border-border bg-muted/30 p-3">
+                    <div className="space-y-3 rounded-md border border-border p-3">
                         <div className="flex items-center gap-2">
-                            <KeyRound size={15} className={cn(status?.hasToken ? 'text-green-500' : 'text-muted-foreground')} />
+                            <KeyRound size={15} className="text-muted-foreground" />
                             <span className="flex-1 text-left text-sm font-medium">{t('settings.mobileRelay.account', 'Alma account')}</span>
                             {status?.hasToken && (
-                                <span className="inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
+                                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                                     <Check size={12} />
                                     {status.accountEmail
                                         ? t('settings.mobileRelay.signedInAs', 'Signed in as {{email}}', { email: status.accountEmail })
@@ -247,7 +234,7 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                             <p className="text-left text-xs text-muted-foreground">
                                 {t(
                                     'settings.mobileRelay.accountHint',
-                                    'The shared relay is free for all Alma users — sign in once and this desktop is authorized automatically.'
+                                    'Sign in once to authorize this desktop. The relay is free for Alma users and requires an account token before your phone can connect.'
                                 )}
                             </p>
                         )}
@@ -292,12 +279,10 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                                 </Button>
                             </div>
                         )}
-                        {(needsToken || looksUnauthorized) && (
-                            <div className="rounded-md bg-yellow-500/10 border border-yellow-500/30 px-3 py-2">
-                                <p className="text-xs text-yellow-600 dark:text-yellow-400">
-                                    {t('settings.mobileRelay.tokenRequired', 'This relay needs a valid account token before your phone can connect.')}
-                                </p>
-                            </div>
+                        {looksUnauthorized && (
+                            <p className="text-left text-xs text-destructive">
+                                {t('settings.mobileRelay.tokenRequired', 'The relay needs a valid account token. Sign in to reconnect.')}
+                            </p>
                         )}
                     </div>
 
@@ -308,20 +293,14 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                             <span className="text-sm font-medium">{stateLabel[status?.state ?? 'stopped']}</span>
                         </div>
                     </div>
-                    {status?.state === 'error' && status.lastError && (
-                        <div className="rounded-md bg-red-500/10 border border-red-500/30 px-3 py-2">
-                            <p className="text-xs text-red-600 dark:text-red-400 break-all">{status.lastError}</p>
-                        </div>
+                    {status?.state === 'error' && status.lastError && !looksUnauthorized && (
+                        <p className="text-left text-xs text-destructive break-all">{status.lastError}</p>
                     )}
-                    {error && (
-                        <div className="rounded-md bg-red-500/10 border border-red-500/30 px-3 py-2">
-                            <p className="text-xs text-red-600 dark:text-red-400 break-all">{error}</p>
-                        </div>
-                    )}
+                    {error && <p className="text-left text-xs text-destructive break-all">{error}</p>}
 
                     <div className="flex items-start justify-between gap-4 border-t border-border pt-4">
                         <div className="flex items-start gap-3">
-                            <ShieldCheck size={18} className={cn('mt-0.5 shrink-0', status?.e2eEncryption ? 'text-green-500' : 'text-muted-foreground')} />
+                            <ShieldCheck size={18} className="mt-0.5 shrink-0 text-muted-foreground" />
                             <div>
                                 <div className="text-sm font-medium">{t('settings.mobileRelay.e2eTitle', 'End-to-end encryption')}</div>
                                 <p className="mt-1 text-xs text-muted-foreground">
@@ -348,7 +327,7 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                         {status.e2eEncryption
                             ? t(
                                   'settings.mobileRelay.pairDescriptionE2E',
-                                  'Scan with your phone camera to open Alma and connect over an encrypted channel. The QR carries the secret key — show it only to your own phone.'
+                                  'Scan with your phone camera to open Alma and connect over an encrypted channel. The QR code carries the secret key, so show it only to your own phone.'
                               )
                             : t(
                                   'settings.mobileRelay.pairDescription',
@@ -358,7 +337,7 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                     <div className="space-y-4">
                         {qrDataUrl && (
                             <div className="flex justify-center">
-                                <div className="rounded-xl bg-white p-3 border border-border">
+                                <div className="rounded-md bg-white p-3 border border-border">
                                     <img src={qrDataUrl} alt="Pairing QR code" className="h-52 w-52" />
                                 </div>
                             </div>
@@ -385,7 +364,7 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                         <p className="text-xs text-muted-foreground">
                             {t(
                                 'settings.mobileRelay.secretHint',
-                                'This grants full access to this Alma — share it only with your own devices. Regenerate it to revoke access.'
+                                'This link grants full access to this Alma. Share it only with your own devices; regenerate it to revoke access.'
                             )}
                         </p>
                     </div>
