@@ -302,6 +302,9 @@
             "enabled": "Artifacts mode enabled",
             "disabled": "Artifacts mode disabled"
         },
+        "capabilities": {
+            "button": "Tools & Skills"
+        },
         "tools": {
             "button": "Tools",
             "noneSelected": "Tools disabled",

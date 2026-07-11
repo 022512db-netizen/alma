@@ -14,8 +14,8 @@ import {
 } from '@/components/ai-elements/prompt-input';
 import { SpeechInputAction } from '@/components/SpeechInputAction';
 import { WorkspaceSelectorAction } from '@/components/WorkspaceSelectorAction';
-import { ToolSelectorAction } from '@/components/ToolSelectorAction';
-import { AUTO_SKILL_SELECTION, SkillSelectorAction, type SkillSelectionMode } from '@/components/SkillSelectorAction';
+import { CapabilitiesAction } from '@/components/CapabilitiesAction';
+import { AUTO_SKILL_SELECTION, type SkillSelectionMode } from '@/components/SkillSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { ImageAspectAction } from '@/components/ImageAspectAction';
 import { IncognitoAction } from '@/components/IncognitoAction';
@@ -447,17 +447,17 @@ function ChatComposerInner({
                             workspace) and how it runs (tools, skills, thinking, model). */}
                         <div aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border/70" />
                         {supportsTools && (
-                            <ToolSelectorAction
+                            <CapabilitiesAction
                                 selectedTools={selectedTools}
-                                onChange={onToolsChange}
+                                onToolsChange={onToolsChange}
                                 selectedMCPServers={selectedMCPServers}
                                 onMCPServersChange={onMCPServersChange}
-                                isCompactView={toolsCompactView}
-                                onCompactViewChange={onToolsCompactViewChange}
+                                toolsCompactView={toolsCompactView}
+                                onToolsCompactViewChange={onToolsCompactViewChange}
+                                selectedSkillIds={selectedSkillIds}
+                                onSkillsChange={onSkillsChange}
+                                disabled={isStreaming || isSubmitting}
                             />
-                        )}
-                        {supportsTools && (
-                            <SkillSelectorAction selectedSkillIds={selectedSkillIds} onChange={onSkillsChange} disabled={isStreaming || isSubmitting} />
                         )}
                         {supportsReasoning && (
                             <ReasoningEffortAction
