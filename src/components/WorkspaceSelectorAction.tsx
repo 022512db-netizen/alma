@@ -184,7 +184,7 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                 <TooltipContent side="top" className="max-w-[300px]">
                     {enableArtifacts ? (
                         <>
-                            <p className="text-sm text-primary flex items-center gap-1">
+                            <p className="text-sm flex items-center gap-1">
                                 <Blocks className="size-3.5" />
                                 {t('workspace.artifacts.enabled')}
                             </p>

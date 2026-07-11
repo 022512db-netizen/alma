@@ -348,7 +348,7 @@ export const ToolSelectorPanel = memo(function ToolSelectorPanel({
                         {t('chat.tools.clearAll')}
                     </Button>
                 </div>
-                {isAutoMode && <p className="mt-2 text-xs text-primary leading-snug">{t('chat.tools.autoDescription')}</p>}
+                {isAutoMode && <p className="mt-2 text-xs text-muted-foreground leading-snug">{t('chat.tools.autoDescription')}</p>}
             </div>
             <LayoutGroup>
                 <div className="relative flex min-h-0 flex-1 flex-col">
@@ -541,7 +541,7 @@ export const ToolSelectorPanel = memo(function ToolSelectorPanel({
                                                     >
                                                         {serverName}
                                                     </p>
-                                                    <span className="text-[9px] px-1 py-0.5 rounded bg-primary/10 text-primary font-medium">MCP</span>
+                                                    <span className="text-[9px] px-1 py-0.5 rounded bg-muted text-muted-foreground font-medium">MCP</span>
                                                 </motion.div>
                                                 <Tooltip>
                                                     <TooltipTrigger asChild>
@@ -665,9 +665,7 @@ export const ToolSelectorPanel = memo(function ToolSelectorPanel({
                         <PlugIcon className="size-3.5 text-muted-foreground" />
                         <span className="text-sm font-medium text-foreground">{t('chat.mcp.title')}</span>
                         {selectedMCPCount > 0 && (
-                            <span className="ml-1 rounded-full bg-primary/20 text-primary text-[10px] min-w-4 h-4 flex items-center justify-center font-medium">
-                                {selectedMCPCount}
-                            </span>
+                            <span className="ml-1 text-[11px] font-medium leading-none text-muted-foreground tabular-nums">{selectedMCPCount}</span>
                         )}
                     </div>
                     <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
