@@ -4147,7 +4147,16 @@ Environment:
             const targetId = targetMode === 'chat' ? chatId : threadId;
             const targetEndpoint =
                 targetMode === 'chat' ? `/api/chat/${chatId}/${endpoint}` : `/api/threads/${threadId}/${endpoint}`;
-            const result = await api('POST', targetEndpoint, { filePath: actualFilePath, caption: actualCaption });
+            const body = { filePath: actualFilePath, caption: actualCaption };
+            // For GUI threads: if this command runs inside a live assistant turn,
+            // hand the server the in-flight message + tool call so the photo is
+            // spliced inline into THAT message (right after this bash call) rather
+            // than appended as a separate assistant bubble afterwards.
+            if (targetMode === 'thread') {
+                if (process.env.ALMA_MESSAGE_ID) body.messageId = process.env.ALMA_MESSAGE_ID;
+                if (process.env.ALMA_TOOL_CALL_ID) body.toolCallId = process.env.ALMA_TOOL_CALL_ID;
+            }
+            const result = await api('POST', targetEndpoint, body);
             if (result?.ok || result?.messageId) {
                 console.log(`✅ Sent ${subcmd} to ${targetMode} ${targetId}`);
             } else {

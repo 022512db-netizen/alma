@@ -1975,6 +1975,15 @@ export class APIServer {
     private mcpResourcesSyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
     private generationTimerResetRefs = new Map<string, InactivityTimerResetRef>();
+    // The assistant message currently being streamed per thread, so `alma send
+    // photo` (running inside a live bash tool call) can target it. Keyed by
+    // threadId → { messageStorageId, uiMessageId }.
+    private inflightAssistantMessages = new Map<string, { messageStorageId: string; uiMessageId: string }>();
+    // Out-of-band parts to splice INTO an in-flight assistant message, keyed by
+    // messageStorageId. Each entry pins a part right after the tool call that
+    // produced it (afterToolCallId). The streaming loop re-merges these every
+    // iteration because the SDK hands us a fresh parts array each yield.
+    private pendingMessagePartInjections = new Map<string, { afterToolCallId: string | null; part: UIPart }[]>();
     // Background-task → turn-resume state. Pending completions per thread (deduped by
     // registry id), debounce timers, deferral counters (while a thread is busy), and a
     // sliding window of recent resume timestamps for the runaway backstop.
@@ -2095,6 +2104,86 @@ export class APIServer {
         const forBroadcast = this.extractAndPersistImages(savedMsg, { persistToDb: true });
         this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(forBroadcast));
         return savedMsg.id;
+    }
+
+    /**
+     * Splice out-of-band injected parts into the SDK's fresh parts array.
+     * Each injection is anchored right after the tool call that produced it
+     * (afterToolCallId), so an image sent by `alma send photo` lands inline
+     * immediately after its bash call and stays there as later text streams in.
+     * Injections whose tool call isn't present (or has no anchor) are appended
+     * at the end as a best-effort fallback. Existing part object refs are reused
+     * (only the injected parts are new) so in-place tool annotations survive.
+     */
+    private mergeInjectedParts(sdkParts: UIPart[], buf: { afterToolCallId: string | null; part: UIPart }[]): UIPart[] {
+        if (!buf.length) return sdkParts;
+        const byTool = new Map<string, UIPart[]>();
+        const trailing: UIPart[] = [];
+        for (const inj of buf) {
+            if (inj.afterToolCallId) {
+                const arr = byTool.get(inj.afterToolCallId);
+                if (arr) arr.push(inj.part);
+                else byTool.set(inj.afterToolCallId, [inj.part]);
+            } else {
+                trailing.push(inj.part);
+            }
+        }
+        const out: UIPart[] = [];
+        const placed = new Set<string>();
+        for (const p of sdkParts) {
+            out.push(p);
+            const tcid = (p as { toolCallId?: string }).toolCallId;
+            if (tcid && byTool.has(tcid)) {
+                for (const ip of byTool.get(tcid)!) out.push(ip);
+                placed.add(tcid);
+            }
+        }
+        // Tool call not found in this snapshot yet — keep the part visible at the tail.
+        for (const [tcid, arr] of byTool) {
+            if (!placed.has(tcid)) for (const ip of arr) out.push(ip);
+        }
+        for (const ip of trailing) out.push(ip);
+        return out;
+    }
+
+    /**
+     * Try to splice a photo INTO the assistant message currently streaming for
+     * `threadId` (as an inline part after the bash tool call that ran the
+     * command). Returns false when there's no matching live generation — the
+     * caller then falls back to appending a standalone message.
+     */
+    private tryInjectImageIntoInflightMessage(threadId: string, messageStorageId: string, filePath: string, caption?: string, toolCallId?: string): boolean {
+        const inflight = this.inflightAssistantMessages.get(threadId);
+        if (!inflight || inflight.messageStorageId !== messageStorageId) return false;
+        if (!this.activeGenerations.has(threadId)) return false;
+
+        const resolvedPath = path.resolve(filePath);
+        if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
+            throw new Error(`File not found: ${resolvedPath}`);
+        }
+        const mediaType = this.inferImageMediaTypeFromFilePath(resolvedPath);
+        if (!mediaType) {
+            throw new Error(`Unsupported image type: ${path.extname(resolvedPath) || 'unknown'}`);
+        }
+
+        // Pre-persist to gallery cache so the delta broadcast + DB row carry a
+        // light localhost URL instead of a multi-MB base64 string.
+        const base64 = fs.readFileSync(resolvedPath).toString('base64');
+        const dataUrl = `data:${mediaType};base64,${base64}`;
+        const url = this.persistInlineDataUrlToCache(dataUrl, mediaType) ?? dataUrl;
+
+        const anchor = toolCallId || null;
+        const buf = this.pendingMessagePartInjections.get(messageStorageId) ?? [];
+        buf.push({
+            afterToolCallId: anchor,
+            part: { type: 'file', filename: path.basename(resolvedPath), mediaType, url } as UIPart,
+        });
+        const trimmedCaption = (caption || '').trim();
+        if (trimmedCaption) {
+            buf.push({ afterToolCallId: anchor, part: { type: 'text', text: trimmedCaption } as UIPart });
+        }
+        this.pendingMessagePartInjections.set(messageStorageId, buf);
+        return true;
     }
     private heartbeatService: HeartbeatService | null = null;
     private cronService: CronService | null = null;
@@ -4059,9 +4148,16 @@ export class APIServer {
         this.app.post('/api/threads/:threadId/send-photo', async (req, res) => {
             try {
                 const { threadId } = req.params;
-                const { filePath, caption } = req.body;
+                const { filePath, caption, messageId: targetMessageId, toolCallId } = req.body;
                 if (!threadId) return res.status(400).json({ error: 'Invalid threadId' });
                 if (!filePath) return res.status(400).json({ error: 'filePath required' });
+
+                // Preferred path: the command ran inside a live assistant turn —
+                // splice the photo inline into that message. Falls back to a
+                // standalone message when there's no matching live generation.
+                if (targetMessageId && this.tryInjectImageIntoInflightMessage(threadId, targetMessageId, filePath, caption, toolCallId)) {
+                    return res.json({ ok: true, messageId: targetMessageId, injected: true });
+                }
 
                 const messageId = this.appendPhotoMessageToThread(threadId, filePath, caption);
                 res.json({ ok: true, messageId });
@@ -17456,6 +17552,8 @@ Never:
                 // unless ACP auto-continuation creates a new message after permission denial
                 let uiMessageId = databaseService.generateId();
                 messageStorageId = `${threadId}--${uiMessageId}`;
+                // Register as the in-flight message so `alma send photo` can splice into it.
+                this.inflightAssistantMessages.set(threadId, { messageStorageId, uiMessageId });
 
                 // Debug: Log the actual tools being passed to the LLM
                 console.log(`[Tools Debug] modelId: ${modelId}`);
@@ -18104,6 +18202,15 @@ Never:
                         const storeMessage: UIMessage =
                             almaStrip.parts === (uiMessage.parts as unknown) ? uiMessage : ({ ...uiMessage, parts: almaStrip.parts } as UIMessage);
 
+                        // Splice any out-of-band parts (e.g. `alma send photo` writing an image
+                        // INTO this in-flight message) so they ride the same delta + persistence
+                        // path as SDK parts. Re-merged every yield since the SDK array is fresh.
+                        const injectionBuf = this.pendingMessagePartInjections.get(messageStorageId);
+                        const effectiveParts: UIPart[] =
+                            injectionBuf && injectionBuf.length ? this.mergeInjectedParts(cleanedParts, injectionBuf) : cleanedParts;
+                        const effectiveStoreMessage: UIMessage =
+                            effectiveParts === cleanedParts ? storeMessage : ({ ...uiMessage, parts: effectiveParts } as UIMessage);
+
                         const isStreamingUpdate = streamingDeltaTracker.hasMessage(uiMessageId);
 
                         if (isStreamingUpdate) {
@@ -18116,7 +18223,7 @@ Never:
                                     emitSSEDebug(`LOOP_SKIP iter=${streamLoopIterationCount} reason=not_in_active_path msgId=${messageStorageId}`, 'delta');
                                 }
                             } else {
-                                const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, cleanedParts, messageStorageId);
+                                const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, effectiveParts, messageStorageId);
                                 if (deltas.length > 0) {
                                     emitDebugDelta(deltas as Array<{ type: string; [k: string]: unknown }>);
                                     this.broadcastThreadSync('message_delta', {
@@ -18245,7 +18352,11 @@ Never:
                             // The latest uiMessage is always captured so the final state is never lost.
                             const now = Date.now();
                             const doDbWrite = () => {
-                                databaseService.addMessage(threadId, this.persistUIMessageImages(truncateMessageForStorage(storeMessage)), insertOptions);
+                                databaseService.addMessage(
+                                    threadId,
+                                    this.persistUIMessageImages(truncateMessageForStorage(effectiveStoreMessage)),
+                                    insertOptions
+                                );
                                 lastStreamingDbWriteTime = Date.now();
                                 pendingStreamingDbWrite = null;
 
@@ -18294,7 +18405,7 @@ Never:
                             // Truncate tool outputs to prevent OOM when loading thread later
                             const [message, exists] = databaseService.addMessage(
                                 threadId,
-                                this.persistUIMessageImages(truncateMessageForStorage(storeMessage)),
+                                this.persistUIMessageImages(truncateMessageForStorage(effectiveStoreMessage)),
                                 insertOptions
                             );
                             let m = message;
@@ -18394,6 +18505,8 @@ Never:
                         }
                         // Clean up delta tracking (use uiMessageId for consistency)
                         streamingDeltaTracker.cleanup(uiMessageId);
+                        this.pendingMessagePartInjections.delete(messageStorageId);
+                        this.inflightAssistantMessages.delete(threadId);
                         // Clean up is already done in stopGeneration(), just return
                         return;
                     }
@@ -18490,6 +18603,9 @@ Never:
 
                         // Clean up delta tracking for the current assistant message
                         streamingDeltaTracker.cleanup(uiMessageId);
+                        // Drop injections queued for the message that just ended; the
+                        // in-flight registry is retargeted below to the new message.
+                        this.pendingMessagePartInjections.delete(messageStorageId);
 
                         // Save a continuation user message to the DB so the thread tree stays consistent
                         const continuationUserUIMessage: UIMessage = {
@@ -18511,6 +18627,8 @@ Never:
                         // Generate new IDs for the next assistant message
                         uiMessageId = databaseService.generateId();
                         messageStorageId = `${threadId}--${uiMessageId}`;
+                        // Retarget the in-flight message; drop injections queued for the old one.
+                        this.inflightAssistantMessages.set(threadId, { messageStorageId, uiMessageId });
 
                         // Recompute insertOptions for the new assistant message position
                         const updatedThread = databaseService.getThreadById(threadId);
@@ -18864,6 +18982,8 @@ Never:
 
                     // Clean up delta tracking for this message (use uiMessageId for consistency)
                     streamingDeltaTracker.cleanup(uiMessageId);
+                    this.pendingMessagePartInjections.delete(messageStorageId);
+                    this.inflightAssistantMessages.delete(threadId);
 
                     // === MEMORY STORAGE: After generation, summarize and store memories ===
                     // Do this in the background to not block the response
