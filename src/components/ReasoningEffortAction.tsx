@@ -4,6 +4,7 @@ import { BanIcon, Lightbulb } from 'lucide-react';
 import { Action } from '@/components/ai-elements/actions';
 import { Checkbox } from '@/components/ui/checkbox';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 
 export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
@@ -30,10 +31,7 @@ const EFFORT_ICON_CLASS: Record<Exclude<ReasoningEffort, 'off'>, string> = {
     ultra: 'opacity-100',
 };
 
-// Reasoning effort copy is intentionally NOT localized — always shown in English.
-const REASONING_TITLE = 'Reasoning';
-const REASONING_DESCRIPTION = 'Adjust the reasoning effort for models that support extended thinking.';
-
+// Effort level names are intentionally NOT localized — always shown in English.
 const EFFORT_LABEL: Record<ReasoningEffort, string> = {
     off: 'Off',
     low: 'Low',
@@ -54,17 +52,9 @@ const EFFORT_SHORT_LABEL: Record<ReasoningEffort, string> = {
     ultra: 'Ultra',
 };
 
-const EFFORT_DESCRIPTION: Record<ReasoningEffort, string> = {
-    off: 'Disable extended thinking',
-    low: 'Quick responses with minimal reasoning',
-    medium: 'Balanced speed and reasoning depth',
-    high: 'Deep reasoning for complex tasks',
-    xhigh: 'Extra high reasoning for the hardest tasks',
-    max: 'Maximum reasoning depth',
-    ultra: 'Ultra-deep reasoning for the most demanding tasks',
-};
-
 export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value, onChange, disabled, availableEfforts }: ReasoningEffortActionProps) {
+    const { t } = useI18n();
+
     const handleSelect = useCallback(
         (effort: ReasoningEffort) => {
             onChange(effort);
@@ -85,7 +75,7 @@ export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value
             <HoverCardTrigger asChild>
                 <div>
                     <Action
-                        label={REASONING_TITLE}
+                        label={t('reasoning.button')}
                         disabled={disabled}
                         className={cn('composer-action', isActive ? 'text-foreground/85' : 'text-muted-foreground')}
                     >
@@ -102,14 +92,14 @@ export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value
                 className="flex w-64 max-h-[var(--radix-hover-card-content-available-height)] flex-col overflow-hidden p-0"
             >
                 <div className="shrink-0 border-b px-4 py-3">
-                    <p className="text-sm font-medium leading-tight text-foreground">{REASONING_TITLE}</p>
-                    <p className="mt-1 text-xs text-muted-foreground leading-snug">{REASONING_DESCRIPTION}</p>
+                    <p className="text-sm font-medium leading-tight text-foreground">{t('reasoning.button')}</p>
+                    <p className="mt-1 text-xs text-muted-foreground leading-snug">{t('reasoning.description')}</p>
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2 space-y-2">
                     {options.map(option => {
                         const isSelected = value === option.value;
                         const label = EFFORT_LABEL[option.value];
-                        const description = EFFORT_DESCRIPTION[option.value];
+                        const description = t(`reasoning.effortDesc.${option.value}`);
                         const checkboxId = `reasoning-effort-${option.value}`;
 
                         return (

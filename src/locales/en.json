@@ -499,7 +499,18 @@
     "reasoning": {
         "thinking": "Thinking...",
         "thought": "Thought",
-        "duration": "Thought for {{duration}} seconds"
+        "duration": "Thought for {{duration}} seconds",
+        "button": "Reasoning",
+        "description": "Adjust the reasoning effort for models that support extended thinking.",
+        "effortDesc": {
+            "off": "Disable extended thinking",
+            "low": "Quick responses with minimal reasoning",
+            "medium": "Balanced speed and reasoning depth",
+            "high": "Deep reasoning for complex tasks",
+            "xhigh": "Extra high reasoning for the hardest tasks",
+            "max": "Maximum reasoning depth",
+            "ultra": "Ultra-deep reasoning for the most demanding tasks"
+        }
     },
     "settings": {
         "plugins": {
