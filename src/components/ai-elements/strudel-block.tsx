@@ -170,6 +170,20 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
+        // Match the backing store to the displayed size so bars stay crisp at any width/DPR
+        const prepareCanvas = () => {
+            const dpr = window.devicePixelRatio || 1;
+            const rect = canvas.getBoundingClientRect();
+            const pixelWidth = Math.max(1, Math.round(rect.width * dpr));
+            const pixelHeight = Math.max(1, Math.round(rect.height * dpr));
+            if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+                canvas.width = pixelWidth;
+                canvas.height = pixelHeight;
+            }
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            return { width: rect.width, height: rect.height };
+        };
+
         // Initialize smoothed data
         if (smoothedDataRef.current.length !== 32) {
             smoothedDataRef.current = new Float32Array(32);
@@ -181,26 +195,31 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
                 animationFrameRef.current = null;
             }
             // Draw idle state - subtle baseline
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            const baseColor = isDark ? 'rgba(152, 195, 121, 0.15)' : 'rgba(80, 161, 79, 0.15)';
-            ctx.fillStyle = baseColor;
-            for (let i = 0; i < 32; i++) {
-                const barWidth = canvas.width / 32 - 2;
-                const x = i * (barWidth + 2) + 1;
-                ctx.beginPath();
-                ctx.roundRect(x, canvas.height - 2, barWidth, 2, 1);
-                ctx.fill();
-            }
+            const drawIdle = () => {
+                const { width, height } = prepareCanvas();
+                ctx.clearRect(0, 0, width, height);
+                const baseColor = isDark ? 'rgba(152, 195, 121, 0.15)' : 'rgba(80, 161, 79, 0.15)';
+                ctx.fillStyle = baseColor;
+                for (let i = 0; i < 32; i++) {
+                    const barWidth = width / 32 - 2;
+                    const x = i * (barWidth + 2) + 1;
+                    ctx.beginPath();
+                    ctx.roundRect(x, height - 2, barWidth, 2, 1);
+                    ctx.fill();
+                }
+            };
+            drawIdle();
             // Reset smoothed data
             smoothedDataRef.current.fill(0);
-            return;
+            const resizeObserver = new ResizeObserver(drawIdle);
+            resizeObserver.observe(canvas);
+            return () => resizeObserver.disconnect();
         }
 
         const draw = () => {
             if (!isPlaying) return;
 
-            const width = canvas.width;
-            const height = canvas.height;
+            const { width, height } = prepareCanvas();
             const barCount = 32;
             const barWidth = width / barCount - 2;
             const barGap = 2;
@@ -374,7 +393,7 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
 
                 {/* Spectrum Visualization */}
                 <div className="flex-1 h-8 rounded-md overflow-hidden bg-background/30">
-                    <canvas ref={canvasRef} className="w-full h-full" width={256} height={48} />
+                    <canvas ref={canvasRef} className="w-full h-full" />
                 </div>
 
                 {/* Error Indicator */}
