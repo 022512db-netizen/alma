@@ -32,6 +32,7 @@ import * as os from 'os';
 import { randomUUID } from 'crypto';
 
 import { ActivityStore, type ActivitySessionRow, type ActivitySnapshotRow, type SnapshotTrigger } from './activityStore';
+import { screenCaptureWouldPrompt } from './activityRecorderPolicy';
 import { ActivityRotator, DEFAULT_ROTATOR_CONFIG } from './activityRotator';
 import { generateDailySummary } from './activitySummary';
 import { redactPII } from './piiRedactor';
@@ -465,6 +466,13 @@ export class ActivityRecorderService {
         if (this.isRunning) return;
         if (process.platform !== 'darwin' && process.platform !== 'win32' && process.platform !== 'linux') {
             console.warn(`[ActivityRecorder] Unsupported platform: ${process.platform}`);
+            return;
+        }
+        // Linux/Wayland: desktopCapturer.getSources() cannot grab silently —
+        // every capture opens the xdg-desktop-portal "Share screen" picker.
+        // A timer-driven recorder would spam that dialog, so refuse to run.
+        if (screenCaptureWouldPrompt()) {
+            console.warn('[ActivityRecorder] Not starting: Wayland session detected — screen capture requires an interactive portal dialog per grab.');
             return;
         }
 

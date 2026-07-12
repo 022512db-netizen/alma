@@ -11,6 +11,7 @@ import { MoreMenuWindow } from '@/pages/MoreMenuWindow';
 import { Layout } from '@/components/Layout';
 import { ChatLayout } from '@/components/ChatLayout';
 import { PersistentSidebar } from '@/components/PersistentSidebar';
+import { InAppMoreMenuHost } from '@/components/InAppMoreMenu';
 import { PostHogPageView } from '@/components/PostHogPageView';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -50,6 +51,7 @@ function MainLayoutWithSidebar() {
     return (
         <UnreadThreadsProvider>
             {showSidebar && <PersistentSidebar />}
+            {showSidebar && <InAppMoreMenuHost />}
             <Routes>
                 <Route path="/settings" element={<SettingsWindow />} />
                 <Route path="/quick-chat" element={<QuickChat />} />

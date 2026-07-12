@@ -249,6 +249,19 @@ contextBridge.exposeInMainWorld('moreMenu', {
         ipcRenderer.on('more-menu:hide', handler);
         return () => ipcRenderer.removeListener('more-menu:hide', handler);
     },
+    // In-app popover path (Linux): the main process cannot position the
+    // separate popover window under Wayland, so it asks the requesting
+    // window to render the menu in-DOM instead.
+    onShowInApp: (callback: (data: { clientRect: { x: number; y: number; width: number; height: number }; showExternalThreads: boolean }) => void) => {
+        const handler = (_event: IpcRendererEvent, data: Parameters<typeof callback>[0]) => callback(data);
+        ipcRenderer.on('more-menu:show-inapp', handler);
+        return () => ipcRenderer.removeListener('more-menu:show-inapp', handler);
+    },
+    onHideInApp: (callback: () => void) => {
+        const handler = () => callback();
+        ipcRenderer.on('more-menu:hide-inapp', handler);
+        return () => ipcRenderer.removeListener('more-menu:hide-inapp', handler);
+    },
     onAction: (callback: (data: { action: string; payload?: unknown }) => void) => {
         const handler = (_event: IpcRendererEvent, data: { action: string; payload?: unknown }) => callback(data);
         ipcRenderer.on('more-menu:action', handler);

@@ -100,6 +100,10 @@ interface Window {
         prewarm: () => Promise<void>;
         onSetAnchor: (callback: (data: { arrowOffsetX: number; showExternalThreads: boolean }) => void) => () => void;
         onHide: (callback: () => void) => () => void;
+        onShowInApp: (
+            callback: (data: { clientRect: { x: number; y: number; width: number; height: number }; showExternalThreads: boolean }) => void
+        ) => () => void;
+        onHideInApp: (callback: () => void) => () => void;
         onAction: (callback: (data: { action: string; payload?: unknown }) => void) => () => void;
         onState: (callback: (state: 'open' | 'closed') => void) => () => void;
     };

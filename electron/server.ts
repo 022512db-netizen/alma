@@ -163,6 +163,7 @@ import { CronService } from './services/cronService';
 import { ThreadArchiver } from './services/threadArchiver';
 import { agentTracingService } from './services/agentTracingService';
 import { ActivityRecorderService } from './services/activityRecorderService';
+import { shouldAutoStartActivityRecorder } from './services/activityRecorderPolicy';
 import { ActivityStore } from './services/activityStore';
 import { ActivityAnalyzer } from './services/activityAnalyzer';
 import { ActivityEmbedder } from './services/activityEmbedder';
@@ -26453,10 +26454,10 @@ Return a JSON array of 4-5 suggestion strings.`;
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
             const arConfig = settings?.activityRecorder;
-            // Default on: only skip when the user has explicitly disabled it.
-            // (Missing activityRecorder block or enabled=true → start.)
-            const explicitlyDisabled = arConfig && arConfig.enabled === false;
-            if (!explicitlyDisabled) {
+            // macOS/Windows default on (only explicit enabled=false opts out);
+            // Linux is opt-in — screen grabs there either spam the Wayland
+            // portal "Share screen" dialog or silently record the desktop.
+            if (shouldAutoStartActivityRecorder(process.platform, arConfig)) {
                 this.ensureActivityServices();
                 this.activityRecorderService?.start();
                 this.activityAnalyzer?.start();

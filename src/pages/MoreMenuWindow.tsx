@@ -1,10 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { Cog, ImageIcon, MessageSquare, Music } from 'lucide-react';
-import { useI18n } from '@/hooks';
-import { SidebarModeSwitcher } from '@/components/SidebarModeSwitcher';
-import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
+import { MoreMenuContent } from '@/components/MoreMenuContent';
 
 const SHADOW_PAD_TOP = 16;
 const SHADOW_PAD_X = 16;
@@ -19,11 +15,9 @@ interface AnchorPayload {
 }
 
 export function MoreMenuWindow() {
-    const { t } = useI18n();
     const bubbleRef = useRef<HTMLDivElement>(null);
     const [arrowOffsetX, setArrowOffsetX] = useState(120);
     const [showExternalThreads, setShowExternalThreads] = useState(false);
-    const [isSettingsClicked, setIsSettingsClicked] = useState(false);
     const [visible, setVisible] = useState(false);
 
     useEffect(() => {
@@ -85,75 +79,7 @@ export function MoreMenuWindow() {
                     className="relative bg-popover text-popover-foreground border border-border/60 rounded-lg p-1 flex flex-col gap-1"
                     style={{ minWidth: 200, maxWidth: 260, boxShadow: BUBBLE_BOX_SHADOW }}
                 >
-                    <SidebarModeSwitcher />
-                    <div className="h-px bg-border my-1" />
-                    <PromptAppsMenuItems
-                        appsListMaxHeight={240}
-                        onOpenManager={() => {
-                            window.moreMenu.emit('open-prompt-apps-manager');
-                            close();
-                        }}
-                        onRunApp={app => {
-                            if (window.promptAppRunner?.open) {
-                                window.promptAppRunner.open(app);
-                            }
-                            close();
-                        }}
-                    />
-                    <div className="h-px bg-border my-1" />
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        className="justify-start gap-2 px-2"
-                        onClick={() => {
-                            close();
-                            window.galleryWindow?.open().catch(console.error);
-                        }}
-                    >
-                        <ImageIcon size={14} />
-                        <span className="text-sm">{t('gallery.title')}</span>
-                    </Button>
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        className="justify-start gap-2 px-2"
-                        onClick={() => {
-                            close();
-                            window.liveCodingWindow?.open().catch(console.error);
-                        }}
-                    >
-                        <Music size={14} />
-                        <span className="text-sm">{t('liveCoding.title')}</span>
-                    </Button>
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        className="justify-start gap-2 px-2"
-                        onClick={() => {
-                            setIsSettingsClicked(true);
-                            setTimeout(() => setIsSettingsClicked(false), 300);
-                            close();
-                            window.settingsWindow?.open().catch(console.error);
-                        }}
-                    >
-                        <Cog size={14} className={cn('transition-transform duration-300 ease-out', isSettingsClicked && 'rotate-90')} />
-                        <span className="text-sm">{t('settings.title')}</span>
-                    </Button>
-                    <div className="h-px bg-border my-1" />
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        className="justify-start gap-2 px-2"
-                        onClick={() => {
-                            const next = !showExternalThreads;
-                            setShowExternalThreads(next);
-                            window.moreMenu.emit('toggle-external-threads', next);
-                            close();
-                        }}
-                    >
-                        <MessageSquare size={14} />
-                        <span className="text-sm">{showExternalThreads ? 'Hide' : 'Show'} External Chats</span>
-                    </Button>
+                    <MoreMenuContent showExternalThreads={showExternalThreads} onToggleExternalThreads={setShowExternalThreads} onClose={close} />
 
                     <svg
                         aria-hidden

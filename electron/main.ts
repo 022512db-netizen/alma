@@ -1924,6 +1924,13 @@ let pendingMoreMenuExternalThreads = false;
 let moreMenuFirstShown = false;
 let moreMenuLoadPromise: Promise<void> | null = null;
 let moreMenuCloseTimer: NodeJS.Timeout | null = null;
+// Linux (Wayland) compositors ignore absolute positioning of top-level
+// windows, so the separate popover BrowserWindow lands at screen center
+// there. Render the menu inside the requesting window instead — same IPC
+// surface, but `show-inapp`/`hide-inapp` drive an in-DOM popover.
+// ALMA_FORCE_INAPP_MORE_MENU=1 exercises that path on any platform (dev/E2E).
+const USE_INAPP_MORE_MENU = process.platform === 'linux' || process.env.ALMA_FORCE_INAPP_MORE_MENU === '1';
+let inAppMoreMenuSender: Electron.WebContents | null = null;
 // Cache the last size reported by the popover renderer so that prewarm-time
 // reports (which arrive before any trigger rect is known) aren't lost.
 let moreMenuLastReportedSize: { width: number; height: number } | null = null;
@@ -1943,6 +1950,16 @@ function broadcastMoreMenuState(state: 'open' | 'closed') {
 
 function hideMoreMenu() {
     cancelMoreMenuCloseTimer();
+    if (USE_INAPP_MORE_MENU) {
+        if (inAppMoreMenuSender) {
+            if (!inAppMoreMenuSender.isDestroyed()) {
+                inAppMoreMenuSender.send('more-menu:hide-inapp');
+            }
+            inAppMoreMenuSender = null;
+            broadcastMoreMenuState('closed');
+        }
+        return;
+    }
     if (moreMenuWin && !moreMenuWin.isDestroyed() && moreMenuWin.isVisible()) {
         moreMenuWin.hide();
         broadcastMoreMenuState('closed');
@@ -2050,6 +2067,15 @@ function placeMoreMenu(triggerRect: Electron.Rectangle, contentSize: { width: nu
 
 ipcMain.handle('more-menu:open', async (event, payload: { clientRect: Electron.Rectangle; showExternalThreads?: boolean }) => {
     cancelMoreMenuCloseTimer();
+    if (USE_INAPP_MORE_MENU) {
+        inAppMoreMenuSender = event.sender;
+        event.sender.send('more-menu:show-inapp', {
+            clientRect: payload.clientRect,
+            showExternalThreads: !!payload.showExternalThreads,
+        });
+        broadcastMoreMenuState('open');
+        return 'opened-inapp';
+    }
     const senderWin = BrowserWindow.fromWebContents(event.sender);
     if (!senderWin) return 'no-sender';
     const senderBounds = senderWin.getContentBounds();
@@ -2080,6 +2106,7 @@ ipcMain.handle('more-menu:close', () => {
 });
 
 ipcMain.handle('more-menu:prewarm', async () => {
+    if (USE_INAPP_MORE_MENU) return;
     try {
         await ensureMoreMenuWindow();
     } catch (err) {
@@ -2271,6 +2298,12 @@ ipcMain.handle('permissions:request', async (_event, key: PermissionKey) => {
     }
 
     if (key === 'screen_recording') {
+        // The TCC registration dance below is macOS-only. On Linux the
+        // desktopCapturer priming call would open the Wayland portal
+        // "Share screen" picker instead of registering anything.
+        if (process.platform !== 'darwin') {
+            return getPlatformPermissions();
+        }
         // Already granted — nothing to do.
         if (systemPreferences.getMediaAccessStatus('screen') === 'granted') {
             return getPlatformPermissions();
