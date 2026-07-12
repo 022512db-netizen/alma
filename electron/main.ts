@@ -1579,7 +1579,11 @@ ipcMain.handle('quick-chat-window-hide', () => {
 // window, and let the user DRAG the app icon directly into the
 // Accessibility list. We replicate that.
 
-const PERMISSION_OVERLAY_SIZE = { width: 530, height: 109 };
+const PERMISSION_OVERLAY_SIZE = { width: 520, height: 76 };
+// Vertical gap between the Settings window's bottom edge and the overlay.
+// The overlay card has a 6px transparent inset on every side (shadow room),
+// so the visible gap is this + 6.
+const PERMISSION_OVERLAY_GAP = 6;
 
 /**
  * The overlay is a single-instance window; the `key` arg tells the renderer
@@ -1645,9 +1649,12 @@ async function createPermissionOverlayWindow(sourceFrame?: Electron.Rectangle, k
 
     if (process.platform === 'darwin') {
         // Float across all spaces / fullscreen apps so we follow the user
-        // even if Settings is on a different Space.
+        // even if Settings is on a different Space. 'floating' is enough to
+        // stay above System Settings (a normal-level window) — the previous
+        // 'screen-saver' level parked the overlay above literally everything
+        // on screen, which looked broken whenever positioning failed.
         permissionOverlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-        permissionOverlayWin.setAlwaysOnTop(true, 'screen-saver');
+        permissionOverlayWin.setAlwaysOnTop(true, 'floating');
     }
 
     const overlayHash = `#/permission-overlay?key=${encodeURIComponent(key)}`;
@@ -1658,7 +1665,13 @@ async function createPermissionOverlayWindow(sourceFrame?: Electron.Rectangle, k
     }
 
     permissionOverlayWin.once('ready-to-show', () => {
-        if (permissionOverlayWin && !permissionOverlayWin.isDestroyed()) {
+        if (!permissionOverlayWin || permissionOverlayWin.isDestroyed()) return;
+        // Only show immediately when we were spawned at a real source rect
+        // (the launch animation needs a visible window to fly). Otherwise
+        // stay hidden until the tracker has anchored us to System Settings —
+        // flashing the overlay at a bogus position was the old behavior's
+        // most visible bug.
+        if (sourceFrame) {
             permissionOverlayWin.showInactive(); // don't steal focus from System Settings
         }
     });
@@ -1680,25 +1693,41 @@ async function createPermissionOverlayWindow(sourceFrame?: Electron.Rectangle, k
 }
 
 /**
- * Compute the overlay's eventual anchor frame (Permiso's `anchoredOrigin`):
- * inside the System Settings window, sitting at the bottom edge with a
- * small inset. X centered over the content area (sidebar ~170px nudged
- * by -8px). Y in Electron screen coords = top-left of the overlay above
- * the window's bottom edge by 14px + overlay height.
+ * Compute the overlay's eventual anchor frame: hanging just below the
+ * System Settings window's bottom edge, horizontally centered on it —
+ * "attached" to the settings dialog, covering none of its content (the
+ * permission list's +/− buttons live at the bottom of the pane).
+ *
+ * The locator emits CG top-left-origin global coordinates, which is the
+ * same space Electron's setBounds uses — no conversion.
  *
  * Returns null when System Settings isn't locatable (yet).
  */
 async function computeOverlayTargetFrame(): Promise<Electron.Rectangle | null> {
-    const frame = await findSystemSettingsWindow(180);
+    const frame = await findSystemSettingsWindow(250);
     if (!frame) return null;
-    const sidebar = 170;
-    const usableX = frame.x + sidebar + (frame.width - sidebar - PERMISSION_OVERLAY_SIZE.width) / 2 - 8;
-    return {
-        x: Math.round(usableX),
-        y: Math.round(frame.y + 14),
-        width: PERMISSION_OVERLAY_SIZE.width,
-        height: PERMISSION_OVERLAY_SIZE.height,
-    };
+    const { width: W, height: H } = PERMISSION_OVERLAY_SIZE;
+    let x = Math.round(frame.x + (frame.width - W) / 2);
+    let y = Math.round(frame.y + frame.height + PERMISSION_OVERLAY_GAP);
+
+    // Keep the overlay on the display Settings lives on. If there's no room
+    // below the window (Settings dragged to the screen bottom), tuck the
+    // overlay up so it overlaps the window's bottom edge instead of falling
+    // off-screen / onto the Dock.
+    try {
+        const wa = screen.getDisplayMatching({
+            x: Math.round(frame.x),
+            y: Math.round(frame.y),
+            width: Math.max(1, Math.round(frame.width)),
+            height: Math.max(1, Math.round(frame.height)),
+        }).workArea;
+        x = Math.min(Math.max(x, wa.x + 4), wa.x + wa.width - W - 4);
+        y = Math.min(y, wa.y + wa.height - H - 4);
+    } catch {
+        /* screen API unavailable mid-shutdown — use unclamped position */
+    }
+
+    return { x, y, width: W, height: H };
 }
 
 /**
@@ -1798,13 +1827,40 @@ function animateOverlayLaunch(win: BrowserWindow, source: Electron.Rectangle, in
 function startPermissionOverlayTracking(): void {
     stopPermissionOverlayTracking();
     let lastFrame: { x: number; y: number; width: number; height: number } | null = null;
+    let everFound = false;
+    let consecutiveMisses = 0;
+    let inFlight = false;
+    const startedAt = Date.now();
     permissionOverlayTracker = setInterval(async () => {
         if (!permissionOverlayWin || permissionOverlayWin.isDestroyed()) {
             stopPermissionOverlayTracking();
             return;
         }
-        const target = await computeOverlayTargetFrame();
-        if (!target) return;
+        // The locator is an external process — don't let slow calls stack.
+        if (inFlight) return;
+        inFlight = true;
+        let target: Electron.Rectangle | null = null;
+        try {
+            target = await computeOverlayTargetFrame();
+        } finally {
+            inFlight = false;
+        }
+        if (!permissionOverlayWin || permissionOverlayWin.isDestroyed()) return;
+        if (!target) {
+            // System Settings gone (user closed it) → the overlay has no
+            // anchor and no purpose; dismiss rather than float over random
+            // windows. Grace period covers transient locator hiccups and
+            // the app-launch delay right after the deeplink.
+            consecutiveMisses += 1;
+            const missGraceExceeded = everFound && consecutiveMisses >= 8; // ~2s
+            const neverFoundTimeout = !everFound && Date.now() - startedAt > 20_000;
+            if (missGraceExceeded || neverFoundTimeout) {
+                closePermissionOverlay();
+            }
+            return;
+        }
+        consecutiveMisses = 0;
+        everFound = true;
 
         // While the launch animation is still running, hand the new target
         // off to it instead of jumping the window — preserves the curve.
@@ -1813,16 +1869,17 @@ function startPermissionOverlayTracking(): void {
             return;
         }
 
-        if (lastFrame && lastFrame.x === target.x && lastFrame.y === target.y && lastFrame.width === target.width && lastFrame.height === target.height) {
-            return;
-        }
+        const moved =
+            !lastFrame || lastFrame.x !== target.x || lastFrame.y !== target.y || lastFrame.width !== target.width || lastFrame.height !== target.height;
         lastFrame = target;
         try {
-            permissionOverlayWin.setBounds(target, false);
+            if (moved) permissionOverlayWin.setBounds(target, false);
+            // First successful anchor: reveal the (until-now hidden) window.
+            if (!permissionOverlayWin.isVisible()) permissionOverlayWin.showInactive();
         } catch {
             /* window may have been disposed mid-call */
         }
-    }, 200);
+    }, 250);
 }
 
 function stopPermissionOverlayTracking(): void {
@@ -2108,11 +2165,12 @@ ipcMain.handle('accessibility:start-flow', async (event, opts?: { sourceFrame?: 
     await openAccessibilitySettings();
     await createPermissionOverlayWindow(sourceScreenFrame, 'accessibility');
 
-    // Show now (off-screen or at source) so the animation has a window
-    // to mutate. showInactive() preserves Settings' frontmost focus.
-    if (permissionOverlayWin && !permissionOverlayWin.isDestroyed()) {
+    // With a source rect the launch animation needs a visible window to
+    // mutate — show at the source now. Without one, stay hidden; the
+    // tracker reveals the overlay once it's anchored to System Settings.
+    if (sourceScreenFrame && permissionOverlayWin && !permissionOverlayWin.isDestroyed()) {
         try {
-            permissionOverlayWin.showInactive();
+            permissionOverlayWin.showInactive(); // preserves Settings' frontmost focus
         } catch {
             /* ignore */
         }
@@ -2192,18 +2250,10 @@ ipcMain.handle('permissions:request', async (_event, key: PermissionKey) => {
         triggerSystemPrompt();
         await openAccessibilitySettings();
 
-        // Show the Permiso drag overlay so the user knows to find and
-        // toggle Alma in the Accessibility list.
-        const sourceScreenFrame = await findSystemSettingsWindow();
-        await createPermissionOverlayWindow(sourceScreenFrame ?? undefined, 'accessibility');
-
-        if (permissionOverlayWin && !permissionOverlayWin.isDestroyed()) {
-            try {
-                permissionOverlayWin.showInactive();
-            } catch {
-                /* ignore */
-            }
-        }
+        // Show the drag overlay so the user knows to find and toggle Alma
+        // in the Accessibility list. No source rect → the tracker reveals
+        // it once anchored to the Settings window.
+        await createPermissionOverlayWindow(undefined, 'accessibility');
 
         startPermissionOverlayTracking();
 
@@ -2243,17 +2293,10 @@ ipcMain.handle('permissions:request', async (_event, key: PermissionKey) => {
         await openPermissionSettings('screen_recording');
         await createPermissionOverlayWindow(undefined, 'screen_recording');
 
-        if (permissionOverlayWin && !permissionOverlayWin.isDestroyed()) {
-            try {
-                permissionOverlayWin.showInactive();
-            } catch {
-                /* ignore */
-            }
-        }
-
         // Position the overlay anchored to the bottom of System Settings,
         // same tracker the AX flow uses — pane is irrelevant, the parent
-        // window frame is what matters.
+        // window frame is what matters. The tracker also reveals the
+        // window once it's anchored.
         startPermissionOverlayTracking();
 
         // Auto-close on grant. Use the unified watcher so we observe the
@@ -2276,73 +2319,94 @@ ipcMain.handle('permissions:request', async (_event, key: PermissionKey) => {
 });
 
 /**
- * Native drag-to-add: the renderer can call this from a mousedown handler
- * to start a real macOS DnD session with the .app bundle as the dragged
- * file. Dropping it on System Settings → Privacy → Accessibility adds Alma
- * to the list automatically.
+ * Resolve the .app bundle that macOS attributes our TCC permissions to.
+ * Production: Alma.app. Dev (electron-vite): node_modules' Electron.app —
+ * which is exactly the bundle that needs the grant in dev, so dragging /
+ * revealing it is still correct.
  */
-ipcMain.on('permission-overlay:start-drag', (event, payload?: { iconDataUrl?: string }) => {
-    if (process.platform !== 'darwin') return;
-    // app.getAppPath() in production points inside the asar; the actual .app
-    // bundle is two levels up from the Resources/MacOS pair.
-    let bundlePath: string | null = null;
+function resolveOwnBundlePath(): string | null {
     try {
         const exe = app.getPath('exe'); // .../Alma.app/Contents/MacOS/Alma
         const macOSDir = path.dirname(exe);
         const contentsDir = path.dirname(macOSDir);
         const candidate = path.dirname(contentsDir);
         if (candidate.endsWith('.app') && fs.existsSync(candidate)) {
-            bundlePath = candidate;
+            return candidate;
         }
     } catch {
         /* fall through */
     }
+    return null;
+}
+
+/**
+ * The real Alma icon as a NativeImage, for drag images. Ships as a PNG in
+ * extraResources (prod) / public (dev). Falls back to the OS-rendered icon
+ * of our own bundle, then to empty (OS substitutes a generic icon).
+ */
+async function resolveAlmaIconImage(bundlePath: string | null): Promise<Electron.NativeImage> {
+    const pngCandidates = [path.join(process.resourcesPath ?? '', 'AppIcons', 'alma.png'), path.join(app.getAppPath(), 'public', 'AppIcons', 'alma.png')];
+    for (const p of pngCandidates) {
+        try {
+            if (p && fs.existsSync(p)) {
+                const img = nativeImage.createFromPath(p);
+                if (!img.isEmpty()) return img.resize({ width: 64, height: 64, quality: 'best' });
+            }
+        } catch {
+            /* try next */
+        }
+    }
+    if (bundlePath) {
+        try {
+            const img = await app.getFileIcon(bundlePath, { size: 'large' });
+            if (!img.isEmpty()) return img;
+        } catch {
+            /* fall through */
+        }
+    }
+    return nativeImage.createEmpty();
+}
+
+/**
+ * Native drag-to-add: the renderer calls this from a dragstart handler to
+ * start a real macOS DnD session with the .app bundle as the dragged file.
+ * Dropping it on System Settings → Privacy & Security → Accessibility adds
+ * Alma to the list automatically — same gesture as dragging the app from
+ * Finder, which is the escape hatch Codex documents for its own flow.
+ */
+ipcMain.on('permission-overlay:start-drag', async event => {
+    if (process.platform !== 'darwin') return;
+    const bundlePath = resolveOwnBundlePath();
     if (!bundlePath) {
-        // Dev mode (electron-vite): no .app bundle to drag. Best we can do
-        // is fail silently — the user should use the System Settings list +
-        // sign manually in dev. Production users get the magic flow.
-        console.warn('[permission-overlay] no .app bundle found to drag (dev mode?)');
+        console.warn('[permission-overlay] no .app bundle found to drag');
         return;
     }
     try {
-        // Drag image priority:
-        //   1. Renderer-supplied dataURL (a snapshot of the actual row visual,
-        //      so the user sees the row "lifting up" — Permiso's signature
-        //      effect)
-        //   2. App's .icns from Contents/Resources (generic file icon fallback)
-        //   3. Empty (OS substitutes a generic document icon)
-        let dragIcon = nativeImage.createEmpty();
-        if (payload?.iconDataUrl) {
-            try {
-                const fromDataUrl = nativeImage.createFromDataURL(payload.iconDataUrl);
-                if (!fromDataUrl.isEmpty()) dragIcon = fromDataUrl;
-            } catch {
-                /* ignore — fall through to icns */
-            }
-        }
-        if (dragIcon.isEmpty()) {
-            try {
-                const icnsCandidates = ['icon.icns', 'electron.icns', 'Alma.icns'];
-                for (const c of icnsCandidates) {
-                    const p = path.join(bundlePath, 'Contents', 'Resources', c);
-                    if (fs.existsSync(p)) {
-                        const img = nativeImage.createFromPath(p);
-                        if (!img.isEmpty()) {
-                            dragIcon = img.resize({ width: 64, height: 64 });
-                            break;
-                        }
-                    }
-                }
-            } catch {
-                /* fallback to empty */
-            }
-        }
+        const dragIcon = await resolveAlmaIconImage(bundlePath);
         event.sender.startDrag({
             file: bundlePath,
             icon: dragIcon,
         });
     } catch (err) {
         console.error('[permission-overlay] startDrag failed:', err);
+    }
+});
+
+/**
+ * Codex-parity escape hatch: reveal the .app bundle in Finder so the user
+ * can drag it into the System Settings list from there (native drag always
+ * works from Finder, even if the overlay's synthetic drag doesn't).
+ */
+ipcMain.handle('permission-overlay:reveal-in-finder', () => {
+    if (process.platform !== 'darwin') return false;
+    const bundlePath = resolveOwnBundlePath();
+    if (!bundlePath) return false;
+    try {
+        shell.showItemInFolder(bundlePath);
+        return true;
+    } catch (err) {
+        console.error('[permission-overlay] reveal in Finder failed:', err);
+        return false;
     }
 });
 

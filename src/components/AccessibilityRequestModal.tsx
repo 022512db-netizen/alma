@@ -21,6 +21,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Accessibility, CheckCircle2, ExternalLink } from 'lucide-react';
+import almaIcon from '@/../public/AppIcons/alma.png';
 
 interface Props {
     open: boolean;
@@ -97,13 +98,8 @@ export function AccessibilityRequestModal({ open, onDismiss, appName = 'Alma' }:
                     WebkitBackdropFilter: 'blur(28px) saturate(150%)',
                 }}
             >
-                {/* App icon — gradient placeholder; swap for the real Alma .icns later */}
-                <div
-                    className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 via-purple-500 to-fuchsia-500 shadow-lg"
-                    style={{ boxShadow: '0 6px 24px rgba(139, 92, 246, 0.45), inset 0 1px 0 rgba(255,255,255,0.25)' }}
-                >
-                    <span className="text-2xl font-bold text-white">A</span>
-                </div>
+                {/* Real app icon — the same asset the Dock / Finder shows */}
+                <img src={almaIcon} alt="Alma" draggable={false} className="size-16 select-none" />
 
                 {/* Title + subtitle */}
                 <div className="flex flex-col items-center gap-1.5 text-center">

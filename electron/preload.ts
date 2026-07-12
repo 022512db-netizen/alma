@@ -288,13 +288,13 @@ contextBridge.exposeInMainWorld('accessibility', {
         ipcRenderer.on('accessibility:status-changed', handler);
         return () => ipcRenderer.removeListener('accessibility:status-changed', handler);
     },
-    startDrag: (opts?: { iconDataUrl?: string }) => {
+    startDrag: () => {
         // Fire-and-forget — main initiates the native drag from this very
-        // event so the OS associates the gesture with the renderer's mouseDown.
-        // iconDataUrl: optional canvas-rendered preview of the row, lets us
-        // show a custom drag image instead of a generic .icns file icon.
-        ipcRenderer.send('permission-overlay:start-drag', opts ?? {});
+        // event so the OS associates the gesture with the renderer's drag.
+        // Main renders the drag image from the real app icon.
+        ipcRenderer.send('permission-overlay:start-drag');
     },
+    revealInFinder: () => ipcRenderer.invoke('permission-overlay:reveal-in-finder') as Promise<boolean>,
 });
 
 // Expose system file operations API

@@ -1,111 +1,81 @@
 /**
- * PermissionOverlay — Permiso-style overlay shown anchored to the bottom
- * of the System Settings window.
+ * PermissionOverlay — small helper bar anchored below the System Settings
+ * window while the user grants a permission.
  *
  * The user already saw the in-app pre-permission modal explaining WHY.
- * This overlay's only job is the **drag affordance**: an obvious row that
- * looks like a System Settings list entry, with a label "Drag Alma to the
- * list above to allow Accessibility". The user grabs the row and drops it
- * into the Accessibility list right above the overlay.
+ * This overlay's only job is the last-mile guidance:
  *
- * Main process owns positioning/anchoring; we just render and forward the
- * native drag gesture via IPC.
+ *   - Accessibility: a draggable tile with the real Alma icon. Dropping it
+ *     onto the Accessibility list adds Alma automatically (same native
+ *     gesture as dragging the app out of Finder — which is also offered as
+ *     an escape hatch, mirroring Codex's "Show app in Finder" flow).
+ *   - Screen Recording: that pane has no drop target, so we point at the
+ *     toggle next to Alma instead.
+ *
+ * Main process owns positioning/anchoring (tracked to the Settings window
+ * frame); we render flat, quiet chrome that follows the SYSTEM appearance
+ * (not the app theme — this floats next to System Settings, which always
+ * follows the OS).
  */
 
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { ArrowUp, CheckCircle2 } from 'lucide-react';
+import { ArrowUp, Check } from 'lucide-react';
 import type { PermissionKey, PlatformPermissions } from '@/hooks/usePermissions';
+import almaIcon from '@/../public/AppIcons/alma.png';
 
 type Status = 'granted' | 'denied' | 'unsupported';
 
-/**
- * Render the draggable row to a PNG dataURL the OS can use as the drag
- * image. Hand-drawn (rather than html2canvas-style DOM snapshot) for
- * pixel-perfect crispness and zero runtime deps.
- *
- * Visually mirrors the live React row: light pill bg, gradient icon
- * square with "A", "Alma" label. Drawn at 2x for retina, then we let
- * NativeImage downscale.
- */
-function renderRowAsDataUrl(): string | undefined {
-    try {
-        const dpr = Math.max(2, window.devicePixelRatio || 2);
-        const w = 200;
-        const h = 44;
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(h * dpr);
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return undefined;
-        ctx.scale(dpr, dpr);
-
-        // Subtle drop shadow so the row reads as "lifted off the surface"
-        // when it's flying with the cursor.
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.18)';
-        ctx.shadowBlur = 8;
-        ctx.shadowOffsetY = 2;
-
-        // Pill background
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.97)';
-        roundRect(ctx, 1, 1, w - 2, h - 2, 10);
-        ctx.fill();
-
-        // Reset shadow before drawing inner contents
-        ctx.shadowColor = 'transparent';
-        ctx.shadowBlur = 0;
-        ctx.shadowOffsetY = 0;
-
-        // Pill border
-        ctx.strokeStyle = 'rgba(0, 0, 0, 0.06)';
-        ctx.lineWidth = 1;
-        roundRect(ctx, 1, 1, w - 2, h - 2, 10);
-        ctx.stroke();
-
-        // Gradient icon square
-        const ix = 8;
-        const iy = 8;
-        const isz = 28;
-        const grad = ctx.createLinearGradient(ix, iy, ix + isz, iy + isz);
-        grad.addColorStop(0, '#8B5CF6');
-        grad.addColorStop(1, '#A855F7');
-        ctx.fillStyle = grad;
-        roundRect(ctx, ix, iy, isz, isz, 6);
-        ctx.fill();
-
-        // Icon glyph
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 18px -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui';
-        ctx.textBaseline = 'middle';
-        ctx.textAlign = 'center';
-        ctx.fillText('A', ix + isz / 2, iy + isz / 2 + 1);
-
-        // Label
-        ctx.fillStyle = '#1c1c1e';
-        ctx.font = '600 14px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui';
-        ctx.textBaseline = 'middle';
-        ctx.textAlign = 'left';
-        ctx.fillText('Alma', ix + isz + 10, h / 2);
-
-        return canvas.toDataURL('image/png');
-    } catch {
-        return undefined;
-    }
+/** Follow the OS appearance, independent of the in-app theme setting. */
+function useSystemDark(): boolean {
+    const [dark, setDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
+    useEffect(() => {
+        const mq = window.matchMedia('(prefers-color-scheme: dark)');
+        const onChange = (e: MediaQueryListEvent) => setDark(e.matches);
+        mq.addEventListener('change', onChange);
+        return () => mq.removeEventListener('change', onChange);
+    }, []);
+    return dark;
 }
 
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-    const radius = Math.min(r, w / 2, h / 2);
-    ctx.beginPath();
-    ctx.moveTo(x + radius, y);
-    ctx.lineTo(x + w - radius, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
-    ctx.lineTo(x + w, y + h - radius);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
-    ctx.lineTo(x + radius, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
-    ctx.lineTo(x, y + radius);
-    ctx.quadraticCurveTo(x, y, x + radius, y);
-    ctx.closePath();
+interface Palette {
+    cardBg: string;
+    cardBorder: string;
+    tileBg: string;
+    tileBorder: string;
+    text: string;
+    subText: string;
+    link: string;
+    green: string;
+}
+
+function usePalette(): Palette {
+    const dark = useSystemDark();
+    return useMemo(
+        () =>
+            dark
+                ? {
+                      cardBg: 'rgba(40, 40, 42, 0.88)',
+                      cardBorder: 'rgba(255, 255, 255, 0.12)',
+                      tileBg: 'rgba(255, 255, 255, 0.07)',
+                      tileBorder: 'rgba(255, 255, 255, 0.12)',
+                      text: 'rgba(255, 255, 255, 0.92)',
+                      subText: 'rgba(255, 255, 255, 0.55)',
+                      link: '#409cff',
+                      green: '#30d158',
+                  }
+                : {
+                      cardBg: 'rgba(246, 246, 248, 0.88)',
+                      cardBorder: 'rgba(0, 0, 0, 0.10)',
+                      tileBg: 'rgba(255, 255, 255, 0.85)',
+                      tileBorder: 'rgba(0, 0, 0, 0.08)',
+                      text: 'rgba(0, 0, 0, 0.88)',
+                      subText: 'rgba(0, 0, 0, 0.5)',
+                      link: '#0071e3',
+                      green: '#34c759',
+                  },
+        [dark]
+    );
 }
 
 export function PermissionOverlay() {
@@ -125,9 +95,25 @@ export function PermissionOverlay() {
     return <AccessibilityOverlay />;
 }
 
+/**
+ * The tile the user grabs — styled like a System Settings list row with the
+ * real app icon, so what they pick up matches what lands in the list.
+ */
+function AppTile({ palette, granted, trailing }: { palette: Palette; granted: boolean; trailing?: React.ReactNode }) {
+    return (
+        <>
+            <img src={almaIcon} alt="" draggable={false} className="size-7 shrink-0 select-none" />
+            <span className="select-none text-[13px] font-semibold" style={{ color: palette.text }}>
+                Alma
+            </span>
+            {granted ? <Check className="size-4" style={{ color: palette.green }} strokeWidth={2.5} /> : trailing}
+        </>
+    );
+}
+
 function AccessibilityOverlay() {
+    const palette = usePalette();
     const [status, setStatus] = useState<Status>('denied');
-    const [didDrag, setDidDrag] = useState(false);
 
     useEffect(() => {
         window.accessibility?.getStatus().then(s => setStatus(s ?? 'denied'));
@@ -139,61 +125,53 @@ function AccessibilityOverlay() {
 
     const granted = status === 'granted';
 
-    const handleMouseDown = (e: React.MouseEvent) => {
-        if (granted) return;
+    const handleDragStart = (e: React.DragEvent) => {
+        // Swap the HTML5 drag for a native macOS file-drag of the .app
+        // bundle. Dropping it on the Accessibility list adds Alma to it.
         e.preventDefault();
-        setDidDrag(true);
-        // Render a custom drag preview that visually matches the row the
-        // user grabbed. Without this the OS shows a generic file-icon next
-        // to the cursor — Permiso's secret sauce is making it feel like
-        // the row itself lifts up and follows.
-        const iconDataUrl = renderRowAsDataUrl();
-        window.accessibility?.startDrag({ iconDataUrl });
+        if (granted) return;
+        window.accessibility?.startDrag();
     };
 
-    const handleClose = () => {
-        window.accessibility?.closeOverlay();
+    const handleRevealInFinder = () => {
+        void window.accessibility?.revealInFinder();
     };
 
     return (
-        <OverlayShell onClose={handleClose}>
-            {/* Draggable list-row — styled to look like a System Settings entry */}
+        <OverlayShell palette={palette}>
             <div
-                onMouseDown={handleMouseDown}
-                className={`group relative flex h-11 cursor-grab select-none items-center gap-2.5 rounded-lg border px-2 transition-all active:cursor-grabbing ${
-                    granted ? 'border-emerald-500/30 bg-emerald-500/8' : 'border-black/5 bg-white/80 hover:border-blue-400/40 hover:bg-white'
+                draggable={!granted}
+                onDragStart={handleDragStart}
+                className={`flex h-11 shrink-0 select-none items-center gap-2 rounded-[10px] border px-2.5 pr-3 ${
+                    granted ? '' : 'cursor-grab active:cursor-grabbing'
                 }`}
-                style={{ minWidth: 200, boxShadow: granted ? undefined : '0 1px 2px rgba(0,0,0,0.04)' }}
-                title={granted ? 'Access granted' : 'Drag onto the Accessibility list →'}
+                style={{ background: palette.tileBg, borderColor: palette.tileBorder }}
+                title={granted ? 'Access granted' : 'Drag onto the Accessibility list above'}
             >
-                <div
-                    className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-violet-500 to-purple-600 text-white shadow-sm"
-                    style={{ boxShadow: '0 1px 2px rgba(0,0,0,0.15)' }}
-                >
-                    <span className="text-base font-bold">A</span>
-                </div>
-                <span className="truncate text-[13px] font-medium text-zinc-900">Alma</span>
-                {!granted && !didDrag && (
-                    <span
-                        className="ml-1 flex h-4 items-center rounded-full bg-blue-500 px-1.5 text-[10px] font-semibold text-white"
-                        style={{ animation: 'permiso-pulse 1.6s ease-in-out infinite' }}
-                    >
-                        drag
-                    </span>
-                )}
+                <AppTile palette={palette} granted={granted} />
             </div>
 
-            <div className="flex flex-1 flex-col gap-0.5">
+            <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
                 {granted ? (
-                    <div className="flex items-center gap-1.5 text-[13px] font-medium text-emerald-700">
-                        <CheckCircle2 className="h-4 w-4" />
-                        Accessibility enabled — closing in a sec…
-                    </div>
+                    <>
+                        <div className="text-[13px] font-medium leading-tight" style={{ color: palette.text }}>
+                            Accessibility enabled
+                        </div>
+                        <div className="text-[11px] leading-snug" style={{ color: palette.subText }}>
+                            All set — this will close itself.
+                        </div>
+                    </>
                 ) : (
                     <>
-                        <div className="text-[13px] font-medium leading-tight text-zinc-900">Drag Alma to the list above to allow Accessibility</div>
-                        <div className="text-[11px] leading-tight text-zinc-500">
-                            Or click the <span className="font-semibold">+</span> in System Settings and pick Alma.app from /Applications.
+                        <div className="text-[13px] font-medium leading-tight" style={{ color: palette.text }}>
+                            Drag Alma into the Accessibility list above
+                        </div>
+                        <div className="text-[11px] leading-snug" style={{ color: palette.subText }}>
+                            Doesn't work?{' '}
+                            <button type="button" onClick={handleRevealInFinder} className="cursor-pointer hover:underline" style={{ color: palette.link }}>
+                                Show Alma in Finder
+                            </button>{' '}
+                            and drag the app from there.
                         </div>
                     </>
                 )}
@@ -204,12 +182,12 @@ function AccessibilityOverlay() {
 
 /**
  * Screen Recording overlay — no drag-to-add (the SR pane uses a toggle,
- * not a drop target). Instead we render an upward arrow that draws the
- * eye to the Alma row right above us, and a relaunch hint that fades in
- * after a few seconds in case macOS is waiting on a restart for the new
- * grant to take effect.
+ * not a drop target). The tile points up at the Alma row right above us,
+ * and a relaunch hint fades in after a few seconds in case macOS is
+ * waiting on a restart for the new grant to take effect.
  */
 function ScreenRecordingOverlay() {
+    const palette = usePalette();
     const [granted, setGranted] = useState(false);
     const [showRelaunchHint, setShowRelaunchHint] = useState(false);
 
@@ -229,41 +207,44 @@ function ScreenRecordingOverlay() {
         };
     }, []);
 
-    const handleClose = () => {
-        window.accessibility?.closeOverlay();
-    };
-
     return (
-        <OverlayShell onClose={handleClose}>
-            {/* Upward-pointing arrow puck — same footprint as the AX drag-row
-             * so the overlay frame lays out identically. The pulse draws the
-             * eye toward the list above. */}
+        <OverlayShell palette={palette}>
             <div
-                className="relative flex h-11 select-none items-center justify-center rounded-lg border border-black/5 bg-white/80 px-3"
-                style={{ minWidth: 200, boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}
+                className="flex h-11 shrink-0 select-none items-center gap-2 rounded-[10px] border px-2.5 pr-3"
+                style={{ background: palette.tileBg, borderColor: palette.tileBorder }}
             >
-                <div
-                    className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-violet-500 to-purple-600 text-white shadow-sm"
-                    style={{ boxShadow: '0 1px 2px rgba(0,0,0,0.15)' }}
-                >
-                    <span className="text-base font-bold">A</span>
-                </div>
-                <ArrowUp className="ml-2 h-5 w-5 text-blue-500" style={{ animation: granted ? undefined : 'permiso-bob 1.4s ease-in-out infinite' }} />
+                <AppTile
+                    palette={palette}
+                    granted={granted}
+                    trailing={
+                        <ArrowUp
+                            className="size-4"
+                            style={{ color: palette.link, animation: 'permission-overlay-bob 1.4s ease-in-out infinite' }}
+                            strokeWidth={2.25}
+                        />
+                    }
+                />
             </div>
 
-            <div className="flex flex-1 flex-col gap-0.5">
+            <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
                 {granted ? (
-                    <div className="flex items-center gap-1.5 text-[13px] font-medium text-emerald-700">
-                        <CheckCircle2 className="h-4 w-4" />
-                        Screen Recording enabled — closing in a sec…
-                    </div>
+                    <>
+                        <div className="text-[13px] font-medium leading-tight" style={{ color: palette.text }}>
+                            Screen Recording enabled
+                        </div>
+                        <div className="text-[11px] leading-snug" style={{ color: palette.subText }}>
+                            All set — this will close itself.
+                        </div>
+                    </>
                 ) : (
                     <>
-                        <div className="text-[13px] font-medium leading-tight text-zinc-900">Toggle the switch next to Alma above</div>
-                        <div className="text-[11px] leading-tight text-zinc-500">
+                        <div className="text-[13px] font-medium leading-tight" style={{ color: palette.text }}>
+                            Turn on the switch next to Alma above
+                        </div>
+                        <div className="text-[11px] leading-snug" style={{ color: palette.subText }}>
                             {showRelaunchHint
                                 ? 'Already on but nothing happens? Quit and relaunch Alma — macOS sometimes caches the old denial.'
-                                : "If you don't see Alma in the list, scroll the list — macOS adds it after the first capture attempt."}
+                                : "Don't see Alma in the list? It appears after the first capture attempt — try scrolling."}
                         </div>
                     </>
                 )}
@@ -272,21 +253,28 @@ function ScreenRecordingOverlay() {
     );
 }
 
-function OverlayShell({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+function OverlayShell({ palette, children }: { palette: Palette; children: React.ReactNode }) {
+    const handleClose = () => {
+        window.accessibility?.closeOverlay();
+    };
+
     return (
         <div className="h-screen w-screen overflow-hidden" style={{ background: 'transparent' }}>
             <div
-                className="m-1.5 flex h-[calc(100%-0.75rem)] items-center gap-3 rounded-2xl border border-black/10 px-3 py-2 shadow-2xl dark:border-white/10"
+                className="m-1.5 flex h-[calc(100%-0.75rem)] items-center gap-3 rounded-[14px] border py-2.5 pl-2.5 pr-2"
                 style={{
-                    background: 'rgba(245, 245, 247, 0.92)',
-                    backdropFilter: 'blur(28px) saturate(150%)',
-                    WebkitBackdropFilter: 'blur(28px) saturate(150%)',
+                    background: palette.cardBg,
+                    borderColor: palette.cardBorder,
+                    backdropFilter: 'blur(40px) saturate(180%)',
+                    WebkitBackdropFilter: 'blur(40px) saturate(180%)',
                 }}
             >
                 {children}
                 <button
-                    onClick={onClose}
-                    className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-black/5 hover:text-zinc-700"
+                    type="button"
+                    onClick={handleClose}
+                    className="flex size-[22px] shrink-0 cursor-pointer items-center justify-center self-start rounded-full text-[13px] leading-none transition-colors hover:bg-black/10 dark:hover:bg-white/10"
+                    style={{ color: palette.subText }}
                     title="Dismiss"
                 >
                     ×
@@ -294,13 +282,9 @@ function OverlayShell({ onClose, children }: { onClose: () => void; children: Re
             </div>
 
             <style>{`
-                @keyframes permiso-pulse {
-                    0%, 100% { opacity: 1; transform: translateX(0); }
-                    50% { opacity: 0.7; transform: translateX(2px); }
-                }
-                @keyframes permiso-bob {
-                    0%, 100% { transform: translateY(0); opacity: 1; }
-                    50% { transform: translateY(-3px); opacity: 0.7; }
+                @keyframes permission-overlay-bob {
+                    0%, 100% { transform: translateY(1px); opacity: 1; }
+                    50% { transform: translateY(-2px); opacity: 0.65; }
                 }
             `}</style>
         </div>

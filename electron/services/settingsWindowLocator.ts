@@ -1,16 +1,26 @@
 /**
  * System Settings window locator.
  *
- * Tiny Swift helper that uses CGWindowListCopyWindowInfo (does NOT require
- * any privacy permission!) to find the frame of the frontmost System
- * Settings window. We use this to anchor the Permiso-style permission
- * overlay to the actual settings dialog instead of a fixed screen position.
+ * Uses CGWindowListCopyWindowInfo (does NOT require any privacy
+ * permission!) to find the frame of the frontmost System Settings window.
+ * We use this to anchor the permission overlay to the actual settings
+ * dialog instead of a fixed screen position.
+ *
+ * Two backends, same output:
+ *   1. A tiny compiled Swift helper (fast, ~20ms per call) when swiftc
+ *      is available (Xcode CLT). Compiled once into ~/.alma/cache.
+ *   2. A JXA (osascript) fallback (~300ms per call) that ships with
+ *      every macOS install — so the overlay still anchors correctly on
+ *      machines without developer tools.
  *
  * Returns null on non-darwin and when no settings window is found.
  *
- * Output frame is in **AppKit screen coordinates** (origin bottom-left,
- * matching Electron's `BrowserWindow.setBounds`) so callers can plug it
- * straight into Electron without conversion.
+ * Output frame is in **CoreGraphics global screen coordinates** — origin
+ * at the top-left of the primary display, y growing downward. This is
+ * exactly the coordinate space Electron's `BrowserWindow.setBounds` /
+ * `screen` module use, so callers can plug the frame in directly.
+ * (Do NOT convert to AppKit bottom-left coordinates: that was a past bug
+ * that mirrored the overlay's y position to the wrong screen edge.)
  */
 
 import { execFile, spawn } from 'child_process';
@@ -22,49 +32,6 @@ const LOCATOR_SWIFT_SOURCE = `
 import AppKit
 import CoreGraphics
 import Foundation
-
-// Convert a CG-coordinate frame (origin top-left of the primary display)
-// to AppKit-coordinate (origin bottom-left of the screen containing the
-// frame's center). This is what Electron's setBounds expects.
-func appKitFrame(_ cgFrame: CGRect) -> CGRect {
-    let center = CGPoint(x: cgFrame.midX, y: cgFrame.midY)
-
-    // Find the screen the frame mostly lives on.
-    var bestScreen: NSScreen? = nil
-    var bestArea: CGFloat = -1
-    for screen in NSScreen.screens {
-        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { continue }
-        let displayID = CGDirectDisplayID(number.uint32Value)
-        let bounds = CGDisplayBounds(displayID)
-        let inter = bounds.intersection(cgFrame)
-        let area = inter.width * inter.height
-        if area > bestArea {
-            bestArea = area
-            bestScreen = screen
-        }
-        // Also handle "center inside" as a tiebreaker for tiny intersections.
-        if bounds.contains(center) && bestArea <= 0 {
-            bestScreen = screen
-        }
-    }
-
-    let screen = bestScreen ?? NSScreen.main
-    guard let s = screen,
-          let number = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-    else {
-        return cgFrame
-    }
-    let displayID = CGDirectDisplayID(number.uint32Value)
-    let cgScreen = CGDisplayBounds(displayID)
-    let localY = cgFrame.minY - cgScreen.minY
-    let localX = cgFrame.minX - cgScreen.minX
-    return CGRect(
-        x: s.frame.minX + localX,
-        y: s.frame.maxY - localY - cgFrame.height,
-        width: cgFrame.width,
-        height: cgFrame.height
-    )
-}
 
 func main() {
     let bundleID = "com.apple.systempreferences"
@@ -80,7 +47,7 @@ func main() {
     }
 
     let pid = app.processIdentifier
-    let candidates: [(CGRect, Int)] = rawList.compactMap { info in
+    let candidates: [CGRect] = rawList.compactMap { info in
         guard let owner = info[kCGWindowOwnerPID as String] as? pid_t, owner == pid else { return nil }
         guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0 else { return nil }
         guard let bounds = info[kCGWindowBounds as String] as? [String: CGFloat] else { return nil }
@@ -91,17 +58,17 @@ func main() {
             height: bounds["Height"] ?? 0
         )
         guard cg.width > 320, cg.height > 240 else { return nil }
-        let order = (info[kCGWindowNumber as String] as? Int) ?? 0
-        return (cg, order)
+        return cg
     }
 
     // Pick the largest candidate (almost always the actual settings window).
-    guard let chosen = candidates.max(by: { $0.0.width * $0.0.height < $1.0.width * $1.0.height }) else {
+    guard let f = candidates.max(by: { $0.width * $0.height < $1.width * $1.height }) else {
         print("{\\"ok\\":false,\\"reason\\":\\"no_settings_window\\"}")
         return
     }
 
-    let f = appKitFrame(chosen.0)
+    // CG window bounds are already in top-left-origin global coordinates —
+    // the same space Electron uses. Emit them untouched.
     let frontmost = (NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleID)
     print("{\\"ok\\":true,\\"frontmost\\":" + (frontmost ? "true" : "false") +
           ",\\"x\\":" + String(format: "%.1f", f.minX) +
@@ -113,8 +80,37 @@ func main() {
 main()
 `;
 
+/**
+ * JXA equivalent of the Swift helper. osascript ships with macOS, so this
+ * path always works — it's just ~15x slower per call (process + JSContext
+ * spin-up), which is still fine for a 250ms-throttled tracker.
+ */
+const LOCATOR_JXA_SOURCE = `
+ObjC.import('Cocoa');
+function run() {
+    const bundleID = 'com.apple.systempreferences';
+    const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(bundleID);
+    if (apps.count == 0) return JSON.stringify({ ok: false, reason: 'not_running' });
+    const pid = apps.objectAtIndex(0).processIdentifier;
+    const cfList = $.CGWindowListCopyWindowInfo(
+        $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, 0);
+    const arr = ObjC.deepUnwrap(ObjC.castRefToObject(cfList)) || [];
+    let best = null;
+    for (const w of arr) {
+        if (w.kCGWindowOwnerPID !== pid) continue;
+        if (w.kCGWindowLayer !== 0) continue;
+        const b = w.kCGWindowBounds;
+        if (!b || b.Width < 320 || b.Height < 240) continue;
+        if (!best || b.Width * b.Height > best.Width * best.Height) best = b;
+    }
+    if (!best) return JSON.stringify({ ok: false, reason: 'no_settings_window' });
+    const front = $.NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier.js === bundleID;
+    return JSON.stringify({ ok: true, frontmost: front, x: best.X, y: best.Y, width: best.Width, height: best.Height });
+}
+`;
+
 export interface SettingsWindowFrame {
-    /** AppKit-coordinate frame (origin bottom-left). Pluggable into Electron setBounds. */
+    /** CG top-left-origin global frame. Pluggable into Electron setBounds directly. */
     x: number;
     y: number;
     width: number;
@@ -125,13 +121,19 @@ export interface SettingsWindowFrame {
 
 let cachedBinary: string | null = null;
 let compilingPromise: Promise<string | null> | null = null;
+let swiftUnavailable = false;
+let cachedJxaPath: string | null = null;
+
+function cacheDir(): string {
+    return path.join(os.homedir(), '.alma', 'cache', 'settings-window-locator');
+}
 
 function binaryPath(): string {
-    return path.join(os.homedir(), '.alma', 'cache', 'settings-window-locator', 'locator');
+    return path.join(cacheDir(), 'locator');
 }
 
 async function ensureBinary(): Promise<string | null> {
-    if (process.platform !== 'darwin') return null;
+    if (process.platform !== 'darwin' || swiftUnavailable) return null;
     if (cachedBinary && fs.existsSync(cachedBinary)) return cachedBinary;
     if (compilingPromise) return compilingPromise;
     compilingPromise = (async () => {
@@ -159,13 +161,30 @@ async function ensureBinary(): Promise<string | null> {
             cachedBinary = target;
             return target;
         } catch (err) {
-            console.error('[settingsWindowLocator] compile failed:', err);
+            console.error('[settingsWindowLocator] compile failed, falling back to JXA:', err);
+            swiftUnavailable = true;
             return null;
         } finally {
             compilingPromise = null;
         }
     })();
     return compilingPromise;
+}
+
+function ensureJxaScript(): string | null {
+    if (cachedJxaPath && fs.existsSync(cachedJxaPath)) return cachedJxaPath;
+    try {
+        const target = path.join(cacheDir(), 'locator.jxa');
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        if (!fs.existsSync(target) || fs.readFileSync(target, 'utf8') !== LOCATOR_JXA_SOURCE) {
+            fs.writeFileSync(target, LOCATOR_JXA_SOURCE);
+        }
+        cachedJxaPath = target;
+        return target;
+    } catch (err) {
+        console.error('[settingsWindowLocator] failed to write JXA fallback:', err);
+        return null;
+    }
 }
 
 function spawnWithTimeout(cmd: string, args: string[], timeoutMs: number): Promise<{ code: number; stdout: string; timedOut: boolean }> {
@@ -195,18 +214,9 @@ function spawnWithTimeout(cmd: string, args: string[], timeoutMs: number): Promi
     });
 }
 
-/**
- * One-shot lookup. Returns null when System Settings isn't running, no
- * window found, or the helper fails. Hard-capped at 200ms.
- */
-export async function findSystemSettingsWindow(timeoutMs = 200): Promise<SettingsWindowFrame | null> {
-    if (process.platform !== 'darwin') return null;
-    const bin = await ensureBinary();
-    if (!bin) return null;
-    const r = await spawnWithTimeout(bin, [], timeoutMs);
-    if (r.code !== 0 || r.timedOut) return null;
+function parseFrame(stdout: string): SettingsWindowFrame | null {
     try {
-        const obj = JSON.parse(r.stdout.trim()) as Record<string, unknown>;
+        const obj = JSON.parse(stdout.trim()) as Record<string, unknown>;
         if (!obj.ok) return null;
         return {
             x: Number(obj.x) || 0,
@@ -218,4 +228,25 @@ export async function findSystemSettingsWindow(timeoutMs = 200): Promise<Setting
     } catch {
         return null;
     }
+}
+
+/**
+ * One-shot lookup. Returns null when System Settings isn't running, no
+ * window found, or both helpers fail.
+ */
+export async function findSystemSettingsWindow(timeoutMs = 250): Promise<SettingsWindowFrame | null> {
+    if (process.platform !== 'darwin') return null;
+    const bin = await ensureBinary();
+    if (bin) {
+        const r = await spawnWithTimeout(bin, [], timeoutMs);
+        if (r.code === 0 && !r.timedOut) return parseFrame(r.stdout);
+        // Binary broke (deleted mid-run, quarantine, …) — recompile next
+        // call; fall through to JXA for this one.
+        if (r.code !== 0 && !r.timedOut) cachedBinary = null;
+    }
+    const jxa = ensureJxaScript();
+    if (!jxa) return null;
+    const r = await spawnWithTimeout('/usr/bin/osascript', ['-l', 'JavaScript', jxa], Math.max(1000, timeoutMs));
+    if (r.code !== 0 || r.timedOut) return null;
+    return parseFrame(r.stdout);
 }

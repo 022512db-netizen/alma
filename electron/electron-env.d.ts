@@ -129,7 +129,8 @@ interface Window {
         startFlow: (opts?: { sourceFrame?: { x: number; y: number; width: number; height: number } }) => Promise<'started' | 'already-granted' | 'unsupported'>;
         closeOverlay: () => Promise<void>;
         onStatusChanged: (callback: (status: 'granted' | 'denied' | 'unsupported') => void) => () => void;
-        startDrag: (opts?: { iconDataUrl?: string }) => void;
+        startDrag: () => void;
+        revealInFinder: () => Promise<boolean>;
     };
     systemFile: {
         openInPreview: (filePath: string) => Promise<boolean>;
