@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Minus, X, Maximize2, Square, EyeOff, FolderOpen, GitBranch, Package } from 'lucide-react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
+import { workspaceDisplayName } from '@/lib/workspaceDisplay';
 import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
@@ -317,13 +318,11 @@ function ThreadMetaSummary({ chatThreadInfo, align, onOpenWorkspaceFolder, onOpe
         return () => window.clearTimeout(swapTimer);
     }, [chatThreadInfo, prefersReducedMotion]);
 
-    // For session workspaces the DB `name` holds the raw first message (e.g. a
-    // Chinese sentence), while the actual on-disk directory is the tool-model
-    // ASCII slug. Show the real directory name — the basename of workspacePath.
-    const workspaceLabel =
-        displayInfo.workspaceIsSession && displayInfo.workspacePath
-            ? displayInfo.workspacePath.split(/[/\\]/).filter(Boolean).pop() || displayInfo.workspaceName
-            : displayInfo.workspaceName;
+    const workspaceLabel = workspaceDisplayName({
+        name: displayInfo.workspaceName,
+        path: displayInfo.workspacePath,
+        isSession: displayInfo.workspaceIsSession,
+    });
 
     return (
         <div data-thread-breadcrumb="" className={cn('h-[18px] overflow-hidden', align === 'center' ? 'mx-auto w-[240px] max-w-full' : 'w-full min-w-0')}>

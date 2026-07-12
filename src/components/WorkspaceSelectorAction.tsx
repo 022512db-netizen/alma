@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
+import { workspaceDisplayName } from '@/lib/workspaceDisplay';
 import { workspaceApiClient, type Workspace } from '@/services';
 
 type WorkspaceSelectorActionProps = {
@@ -177,7 +178,9 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                     <div>
                         <Action disabled label={t('workspace.locked')} className="composer-action text-foreground/85 opacity-60">
                             <Folder className="size-4" />
-                            {!isDefaultWorkspace && <span className="max-w-24 truncate text-[11px] font-medium leading-none">{currentWorkspace.name}</span>}
+                            {!isDefaultWorkspace && (
+                                <span className="max-w-24 truncate text-[11px] font-medium leading-[1.3]">{workspaceDisplayName(currentWorkspace)}</span>
+                            )}
                         </Action>
                     </div>
                 </TooltipTrigger>
@@ -192,7 +195,7 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                         </>
                     ) : (
                         <>
-                            <p className="font-medium">{currentWorkspace.name}</p>
+                            <p className="font-medium">{workspaceDisplayName(currentWorkspace)}</p>
                             <p className="text-xs text-muted-foreground truncate">{currentWorkspace.path}</p>
                             {currentWorkspace.isTemporary && <p className="text-xs text-muted-foreground mt-1">({t('workspace.temporary')})</p>}
                             <p className="text-xs text-muted-foreground mt-1 pt-1 border-t">{t('workspace.cannotChange')}</p>
@@ -222,7 +225,7 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                     >
                         <Folder className="size-4" />
                         {hasWorkspace && currentWorkspace && !isDefaultWorkspace && (
-                            <span className="max-w-24 truncate text-[11px] font-medium leading-none">{currentWorkspace.name}</span>
+                            <span className="max-w-24 truncate text-[11px] font-medium leading-[1.3]">{workspaceDisplayName(currentWorkspace)}</span>
                         )}
                     </Action>
                 </div>
@@ -305,7 +308,7 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                                 <FolderOpenIcon className={cn('size-4 flex-shrink-0', isSelected ? 'text-primary' : 'text-muted-foreground')} />
                                 <div className="flex flex-col items-start overflow-hidden flex-1">
                                     <span className={cn('truncate w-full text-sm', isSelected && 'font-medium text-primary')}>
-                                        {workspace.name}
+                                        {workspaceDisplayName(workspace)}
                                         {workspace.isTemporary && <span className="ml-1 text-xs text-muted-foreground">({t('workspace.temporary')})</span>}
                                     </span>
                                     <span className="text-xs text-muted-foreground truncate w-full">{workspace.path}</span>

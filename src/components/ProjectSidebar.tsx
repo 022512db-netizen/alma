@@ -14,6 +14,7 @@ import type { AutoUpdateStatusPayload } from '@/types';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import { UI_DENSITY_DEFAULT } from '@/lib/ui-appearance-defaults';
+import { workspaceDisplayName } from '@/lib/workspaceDisplay';
 import type { ChatThread } from '@/lib/newChatThreads';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { ThreadTitle } from './ThreadTitle';
@@ -1294,13 +1295,13 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     // Get workspace display name
     const getWorkspaceDisplayName = (workspace: Workspace | null): string => {
         if (!workspace) return t('sidebar.project.uncategorized');
-        return workspace.name;
+        return workspaceDisplayName(workspace);
     };
 
     // Get workspace letter icon
     const getWorkspaceLetter = (workspace: Workspace | null): string => {
         if (!workspace) return 'U';
-        const name = workspace.name;
+        const name = workspaceDisplayName(workspace);
         return name.charAt(0).toUpperCase();
     };
 
