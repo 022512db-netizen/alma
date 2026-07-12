@@ -17,86 +17,74 @@ export interface StrudelBlockProps {
     className?: string;
 }
 
-// Build overlay highlights for active locations
-function buildActiveOverlays(
-    code: string,
-    miniLocations: MiniLocation[],
-    activeIds: Set<string>,
-    codeRef: React.RefObject<HTMLElement | null>
-): React.ReactNode[] {
-    if (!codeRef.current || miniLocations.length === 0 || activeIds.size === 0) {
+// Map a global character offset in the rendered code to a text node + local offset
+function resolveTextOffset(root: HTMLElement, target: number): { node: Text; offset: number } | null {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let consumed = 0;
+    let lastNode: Text | null = null;
+    let node = walker.nextNode() as Text | null;
+    while (node) {
+        if (target <= consumed + node.data.length) {
+            return { node, offset: target - consumed };
+        }
+        consumed += node.data.length;
+        lastNode = node;
+        node = walker.nextNode() as Text | null;
+    }
+    return lastNode ? { node: lastNode, offset: lastNode.data.length } : null;
+}
+
+// Build overlay highlights for active locations by measuring the real glyph rects
+function buildActiveOverlays(miniLocations: MiniLocation[], activeIds: Set<string>, codeRef: React.RefObject<HTMLElement | null>): React.ReactNode[] {
+    const codeElement = codeRef.current;
+    if (!codeElement || miniLocations.length === 0 || activeIds.size === 0) {
         return [];
     }
 
     const overlays: React.ReactNode[] = [];
-    const codeElement = codeRef.current;
+    const containerRect = codeElement.getBoundingClientRect();
 
-    // Create a temporary measurement element
-    const measureSpan = document.createElement('span');
-    measureSpan.style.visibility = 'hidden';
-    measureSpan.style.position = 'absolute';
-    measureSpan.style.whiteSpace = 'pre';
-    measureSpan.style.font = getComputedStyle(codeElement).font;
-    document.body.appendChild(measureSpan);
+    for (const [start, end] of miniLocations) {
+        const locId = `${start}:${end}`;
+        if (!activeIds.has(locId)) continue;
 
-    try {
-        const lines = code.split('\n');
+        const startPos = resolveTextOffset(codeElement, start);
+        const endPos = resolveTextOffset(codeElement, end);
+        if (!startPos || !endPos) continue;
 
-        for (const [start, end] of miniLocations) {
-            const locId = `${start}:${end}`;
-            if (!activeIds.has(locId)) continue;
+        const range = document.createRange();
+        range.setStart(startPos.node, startPos.offset);
+        range.setEnd(endPos.node, endPos.offset);
 
-            // Find line and column for start position
-            let currentPos = 0;
-            let startLine = 0;
-            let startCol = 0;
-            let endLine = 0;
-            let endCol = 0;
-
-            for (let i = 0; i < lines.length; i++) {
-                const lineLength = lines[i].length + 1; // +1 for newline
-                if (currentPos + lineLength > start && startLine === 0 && startCol === 0) {
-                    startLine = i;
-                    startCol = start - currentPos;
-                }
-                if (currentPos + lineLength > end) {
-                    endLine = i;
-                    endCol = end - currentPos;
-                    break;
-                }
-                currentPos += lineLength;
-            }
-
-            // For single-line highlights
-            if (startLine === endLine) {
-                // Measure text width up to start
-                measureSpan.textContent = lines[startLine].substring(0, startCol);
-                const leftOffset = measureSpan.offsetWidth;
-
-                // Measure highlighted text width
-                measureSpan.textContent = lines[startLine].substring(startCol, endCol);
-                const width = measureSpan.offsetWidth;
-
-                // Calculate top offset (line height * line number)
-                const lineHeight = parseFloat(getComputedStyle(codeElement).lineHeight) || 20;
-                const topOffset = startLine * lineHeight;
-
-                overlays.push(
-                    <div
-                        key={locId}
-                        className="absolute pointer-events-none rounded-sm bg-accent/20 outline outline-1.5 outline-accent transition-opacity duration-75"
-                        style={{
-                            left: leftOffset,
-                            top: topOffset,
-                            width: Math.max(width, 4),
-                            height: lineHeight,
-                        }}
-                    />
-                );
+        // Ranges spanning several syntax tokens yield one rect per token;
+        // merge rects on the same visual line so each line gets a single box
+        const lineRects: { left: number; top: number; right: number; bottom: number }[] = [];
+        for (const rect of range.getClientRects()) {
+            if (rect.width === 0 || rect.height === 0) continue;
+            const last = lineRects[lineRects.length - 1];
+            if (last && Math.abs(last.top - rect.top) < 1) {
+                last.left = Math.min(last.left, rect.left);
+                last.right = Math.max(last.right, rect.right);
+                last.bottom = Math.max(last.bottom, rect.bottom);
+            } else {
+                lineRects.push({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
             }
         }
-    } finally {
-        document.body.removeChild(measureSpan);
+
+        lineRects.forEach((rect, index) => {
+            overlays.push(
+                <div
+                    key={`${locId}:${index}`}
+                    className="absolute pointer-events-none rounded-sm bg-accent/20 outline outline-1 outline-accent transition-opacity duration-75"
+                    style={{
+                        left: rect.left - containerRect.left,
+                        top: rect.top - containerRect.top,
+                        width: Math.max(rect.right - rect.left, 4),
+                        height: rect.bottom - rect.top,
+                    }}
+                />
+            );
+        });
     }
 
     return overlays;
@@ -155,7 +143,7 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
             setActiveOverlays([]);
             return;
         }
-        const overlays = buildActiveOverlays(code, miniLocations, activeLocationIds, codeRef);
+        const overlays = buildActiveOverlays(miniLocations, activeLocationIds, codeRef);
         setActiveOverlays(overlays);
     }, [code, miniLocations, activeLocationIds, isPlaying]);
 
