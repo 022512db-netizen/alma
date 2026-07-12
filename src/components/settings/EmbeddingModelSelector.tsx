@@ -360,7 +360,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                         className="w-full justify-between font-normal"
                         disabled={isLoading}
                     >
-                        <span className="flex items-center gap-2 truncate">
+                        <span className="flex min-w-0 items-center gap-2">
                             {isLoading ? (
                                 <>
                                     <Loader2 className="h-4 w-4 animate-spin" />
