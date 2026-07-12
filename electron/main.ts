@@ -2662,9 +2662,21 @@ ipcMain.handle('lightbox-edit-image-in-thread', (_, params: { threadId: string; 
 });
 
 // Live Coding window management IPC handlers
+// Code handed to the window before its renderer has mounted; the renderer
+// pulls it via 'livecoding-get-pending-code' once its listener is ready
+let liveCodingPendingCode: string | null = null;
+
+ipcMain.handle('livecoding-get-pending-code', () => {
+    const code = liveCodingPendingCode;
+    liveCodingPendingCode = null;
+    return code;
+});
+
 ipcMain.handle('livecoding-window-open', async (_, code?: string) => {
     // Ensure app is ready before creating BrowserWindow
     await app.whenReady();
+
+    liveCodingPendingCode = code ?? null;
 
     if (liveCodingWin && !liveCodingWin.isDestroyed()) {
         liveCodingWin.focus();

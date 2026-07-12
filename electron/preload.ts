@@ -365,6 +365,7 @@ contextBridge.exposeInMainWorld('lightboxWindow', {
 contextBridge.exposeInMainWorld('liveCodingWindow', {
     open: (code?: string) => ipcRenderer.invoke('livecoding-window-open', code) as Promise<string>,
     close: () => ipcRenderer.invoke('livecoding-window-close') as Promise<void>,
+    getPendingCode: () => ipcRenderer.invoke('livecoding-get-pending-code') as Promise<string | null>,
     sendToChat: (code: string) => ipcRenderer.invoke('livecoding-send-to-chat', code) as Promise<string>,
     onCodeReceived: (callback: (code: string) => void) => {
         ipcRenderer.on('livecoding-code', (_, code) => callback(code));

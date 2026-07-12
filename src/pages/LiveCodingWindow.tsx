@@ -14,6 +14,12 @@ import { LiveCodingConsole } from '@/components/livecoding/LiveCodingConsole';
 import { defaultCode, getActiveLocationIds } from '@/lib/strudel';
 import { cn } from '@/lib/utils';
 
+// The push sent around window creation races against React mounting, and the
+// tree can remount while providers settle (StrictMode double-runs effects too),
+// so pull the handed-off code exactly once per page load and let every mount
+// consume the same cached result.
+const pendingCodePromise: Promise<string | null> = window.liveCodingWindow?.getPendingCode?.().catch(() => null) ?? Promise.resolve(null);
+
 export function LiveCodingWindow() {
     const { t } = useI18n();
     const { effectiveTheme } = useTheme();
@@ -40,6 +46,15 @@ export function LiveCodingWindow() {
 
         window.addEventListener('livecoding-code-received', handleCodeReceived as EventListener);
 
+        let cancelled = false;
+        pendingCodePromise.then(pendingCode => {
+            if (cancelled || !pendingCode) return;
+            setCode(pendingCode);
+            if (editorRef.current) {
+                editorRef.current.setValue(pendingCode);
+            }
+        });
+
         // Also listen via IPC
         if (window.liveCodingWindow?.onCodeReceived) {
             const unsubscribe = window.liveCodingWindow.onCodeReceived((receivedCode: string) => {
@@ -49,12 +64,14 @@ export function LiveCodingWindow() {
                 }
             });
             return () => {
+                cancelled = true;
                 window.removeEventListener('livecoding-code-received', handleCodeReceived as EventListener);
                 unsubscribe();
             };
         }
 
         return () => {
+            cancelled = true;
             window.removeEventListener('livecoding-code-received', handleCodeReceived as EventListener);
         };
     }, [setCode]);
