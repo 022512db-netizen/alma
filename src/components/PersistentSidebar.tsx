@@ -9,6 +9,7 @@ import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useSettings } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { SnowAccumulation } from '@/components/ChristmasEffects';
+import { UI_FONT_SIZE_DEFAULT } from '@/lib/ui-appearance-defaults';
 
 // Prewarm the More-menu popover BrowserWindow during true renderer idle, so the
 // first hover doesn't pay the BrowserWindow + React boot cost. Fires once per
@@ -143,7 +144,14 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
                         height: '42px', // enough for snow + corner drapes
                     }}
                 >
-                    <SnowAccumulation variant="piling-rounded" borderRadius={18} heightScale={0.55} showSparkles={false} />
+                    <SnowAccumulation
+                        variant="piling-rounded"
+                        // Track the sidebar card's rounded-[calc(26px_-_0.625rem)]
+                        // corner (26px window radius − m-2.5 gutter in px).
+                        borderRadius={26 - 0.625 * (settings?.ui?.fontSize ?? UI_FONT_SIZE_DEFAULT)}
+                        heightScale={0.55}
+                        showSparkles={false}
+                    />
                 </div>
             )}
         </div>

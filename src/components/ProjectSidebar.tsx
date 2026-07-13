@@ -1445,11 +1445,11 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                 ref={sidebarRef}
                 className={cn(
                     'm-2.5 bg-background dark:bg-sidebar shadow-[0_8px_32px_-12px_rgba(15,23,42,0.35)] dark:shadow-[0_8px_32px_-12px_rgba(0,0,0,0.6)] flex flex-col relative overflow-hidden',
-                    isMac ? 'rounded-[18px]' : 'rounded-md',
+                    isMac ? 'rounded-[calc(26px_-_0.625rem)]' : 'rounded-md',
                     'h-[calc(100vh-1.25rem)]',
                     'border border-border/40 dark:border-white/[0.08]',
                     isMac &&
-                        'before:absolute before:inset-0 before:rounded-[18px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden',
+                        'before:absolute before:inset-0 before:rounded-[calc(26px_-_0.625rem)] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden',
                     isMac &&
                         'after:absolute after:left-0 after:w-[1px] after:top-[1px] after:h-[calc(100%-2px)] after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none',
                     isMac &&
