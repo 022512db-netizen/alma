@@ -33,6 +33,8 @@ const getCollapsedSummary = (toolName: string, input?: Record<string, unknown>):
     return truncateSummary(str('path') || str('pattern') || str('query') || str('url') || str('command') || str('description'));
 };
 import { useReducedMotion } from 'framer-motion';
+import useSWR from 'swr';
+import { chatApiClient } from '@/services';
 import { formatManagedAgentName } from '@/lib/managedAgents';
 import { isTaskInterruptedByAppRestart } from './task-tool-utils';
 import { useI18n } from '@/hooks';
@@ -215,18 +217,33 @@ const getTaskError = (output: unknown): string | null => {
     return null;
 };
 
-// Status metadata from a TaskOutput tool result ({ status, updatedAt, ... }). Lets the
-// empty-output fallback say WHAT happened ("completed, no text output" / "task not
-// found") instead of a bare "No output". Task tool results without a status field
-// return null and keep the generic fallback.
-const getTaskStatusInfo = (output: unknown): { status: string; updatedAt: string | null } | null => {
+// Status metadata from a TaskOutput tool result ({ status, task_id, updatedAt, ... }).
+// Lets the empty-output fallback say WHAT happened ("completed, no text output" /
+// "task not found") instead of a bare "No output". Task tool results without a status
+// field return null and keep the generic fallback.
+const getTaskStatusInfo = (output: unknown): { status: string; taskId: string | null; updatedAt: string | null } | null => {
     if (typeof output !== 'object' || output === null) return null;
     const outputObj = output as Record<string, unknown>;
     if (typeof outputObj.status !== 'string' || !outputObj.status) return null;
     return {
         status: outputObj.status,
+        taskId: typeof outputObj.task_id === 'string' && outputObj.task_id ? outputObj.task_id : null,
         updatedAt: typeof outputObj.updatedAt === 'string' ? outputObj.updatedAt : null,
     };
+};
+
+// Snapshot statuses that mean "the task hadn't finished when this tool call ran" —
+// the one case where the persisted output goes stale and is worth live-refreshing.
+const NON_TERMINAL_TASK_STATUSES = new Set(['created', 'resumed', 'running']);
+
+// taskOutput.ts returns this placeholder when read while the task is still running;
+// once we track the live status it's redundant (and eventually wrong).
+const STALE_RUNNING_PLACEHOLDER = 'Task is still running...';
+
+type LiveTaskStatus = {
+    status: string;
+    updatedAt?: string | null;
+    result?: { success?: boolean; result?: string; error?: string } | null;
 };
 
 const formatTaskTimestamp = (iso: string): string | null => {
@@ -408,9 +425,55 @@ export const TaskToolBlock = memo(function TaskToolBlock({
     const taskId = useMemo(() => getTaskTaskId(part.output), [part.output]);
     const resumeTaskId = latestSubagentMessage?.taskId || taskId;
     const shouldHideResult = result === 'Agent started in background. Use TaskOutput to check results.';
-    // Empty-output fallback label: prefer the task's status metadata over a bare "No output".
+
+    // Live task status. The persisted tool output is a snapshot from when the call ran;
+    // if that snapshot says the task was still in flight, poll the task registry until
+    // it reaches a terminal state so the card resolves in real time instead of showing
+    // "still running" forever. Terminal snapshots (the overwhelming majority) never poll.
+    const snapshotStatusInfo = useMemo(() => getTaskStatusInfo(part.output), [part.output]);
+    const snapshotNonTerminal = !!snapshotStatusInfo && NON_TERMINAL_TASK_STATUSES.has(snapshotStatusInfo.status);
+    const [livePollStopped, setLivePollStopped] = useState(false);
+    const livePollTaskId = snapshotNonTerminal && !livePollStopped ? snapshotStatusInfo.taskId : null;
+    const { data: liveTask } = useSWR<LiveTaskStatus | null>(
+        livePollTaskId ? ['agent-task-live-status', livePollTaskId] : null,
+        async (): Promise<LiveTaskStatus | null> => {
+            try {
+                const detail = await chatApiClient.getAgentTaskDetail(livePollTaskId!);
+                return detail.task;
+            } catch (err) {
+                // The registry drops tasks on restart/cleanup — resolve as gone, stop polling.
+                if (err instanceof Error && /not found/i.test(err.message)) return { status: 'not_found' };
+                throw err;
+            }
+        },
+        {
+            revalidateOnFocus: false,
+            refreshInterval: latest => (latest && !NON_TERMINAL_TASK_STATUSES.has(latest.status) ? 0 : 2500),
+            onError: () => setLivePollStopped(true),
+        }
+    );
+    const liveTerminal = !!liveTask && !NON_TERMINAL_TASK_STATUSES.has(liveTask.status);
+    // "Running" is only claimed while we can actually verify it (an active poll that
+    // hasn't reached a terminal state); otherwise fall back to the static tool state.
+    const liveRunning = !!livePollTaskId && !liveTerminal;
+
+    // Once we know the snapshot predates task completion, the snapshot's output/error are
+    // stale: prefer the live final result/error, and drop the "still running" placeholder.
+    const displayResult = useMemo(() => {
+        if (!snapshotNonTerminal) return result;
+        if (liveTerminal) return (typeof liveTask?.result?.result === 'string' && liveTask.result.result) || null;
+        return result === STALE_RUNNING_PLACEHOLDER ? null : result;
+    }, [snapshotNonTerminal, liveTerminal, liveTask, result]);
+    const displayError = useMemo(() => {
+        if (!snapshotNonTerminal) return taskError;
+        if (liveTerminal) return (typeof liveTask?.result?.error === 'string' && liveTask.result.error) || null;
+        return null;
+    }, [snapshotNonTerminal, liveTerminal, liveTask, taskError]);
+
+    // Empty-output fallback label: prefer the task's (live, else snapshot) status
+    // metadata over a bare "No output".
     const emptyOutputLabel = useMemo(() => {
-        const info = getTaskStatusInfo(part.output);
+        const info = snapshotNonTerminal && liveTask ? { status: liveTask.status, updatedAt: liveTask.updatedAt ?? null } : snapshotStatusInfo;
         const key =
             info?.status === 'completed'
                 ? 'statusCompletedNoOutput'
@@ -424,7 +487,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
         const label = t(`chat.taskResume.${key}`);
         const time = info?.updatedAt ? formatTaskTimestamp(info.updatedAt) : null;
         return time ? `${label} · ${time}` : label;
-    }, [part.output, t]);
+    }, [snapshotNonTerminal, liveTask, snapshotStatusInfo, t]);
     const canResumeAsNewRun = useMemo(
         () => Boolean(onResumeTask && resumeTaskId) && isTaskInterruptedByAppRestart(part.state, part.errorText, taskError),
         [onResumeTask, part.state, part.errorText, resumeTaskId, taskError]
@@ -591,7 +654,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                             )}
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                            {getStatusBadge(part.state, isStreaming, asyncRunning)}
+                            {getStatusBadge(part.state, isStreaming, asyncRunning || liveRunning)}
                             {subagentToolCount > 0 && (
                                 <Badge variant="outline" className="text-xs">
                                     <WrenchIcon className="size-3 mr-1" />
@@ -638,31 +701,32 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                 ))}
 
                                 {/* Final result */}
-                                {result && part.state === 'output-available' && !taskError && !shouldHideResult && (
+                                {displayResult && part.state === 'output-available' && !displayError && !shouldHideResult && (
                                     <div className="space-y-2 pt-2 border-t mt-3">
                                         <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
                                         <div className="rounded-md border border-muted bg-muted/40 p-3 text-sm">
-                                            <Response>{result}</Response>
+                                            <Response>{displayResult}</Response>
                                         </div>
                                     </div>
                                 )}
 
-                                {taskError && part.state === 'output-available' && (
+                                {displayError && part.state === 'output-available' && (
                                     <div className="space-y-2 pt-2 border-t mt-3">
                                         <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Error</h4>
                                         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-                                            {taskError}
+                                            {displayError}
                                         </div>
                                     </div>
                                 )}
 
-                                {/* Completed but produced no textual output — surface the task's status
-                                    metadata (completed / failed / not found, plus finish time) so the card
-                                    isn't rendered as an unexplained empty "Completed" shell (e.g. a
-                                    background task read via TaskOutput whose result was empty). */}
+                                {/* No textual output to show — surface the task's status metadata
+                                    (completed / failed / not found / still running, plus finish time) so
+                                    the card isn't rendered as an unexplained empty "Completed" shell.
+                                    While the task is genuinely still running this line live-updates via
+                                    the poll above and resolves to its final state. */}
                                 {part.state === 'output-available' &&
-                                    !result &&
-                                    !taskError &&
+                                    !displayResult &&
+                                    !displayError &&
                                     !shouldHideResult &&
                                     !hasSubagentContent &&
                                     !isStreaming &&

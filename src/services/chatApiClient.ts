@@ -319,6 +319,23 @@ class ChatAPIClient {
         });
     }
 
+    async getAgentTaskDetail(taskId: string): Promise<{
+        task: {
+            id: string;
+            description: string;
+            prompt?: string;
+            type?: string;
+            model?: string;
+            status: string;
+            result?: { success?: boolean; result?: string; error?: string } | null;
+            createdAt: string;
+            updatedAt: string;
+        };
+        messages: Array<{ role: string; content: string; createdAt?: string }>;
+    }> {
+        return this.request(`/api/agents/tasks/${taskId}`);
+    }
+
     async getThreadFileWrites(threadId: string): Promise<{ fileWrites: ThreadFileChange[] }> {
         return this.request<{ fileWrites: ThreadFileChange[] }>(`/api/threads/${threadId}/file-writes`);
     }
