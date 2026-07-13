@@ -572,12 +572,16 @@ export function SettingsWindow() {
             {/* Background layer for transparent windows */}
             <div className={`absolute inset-0 bg-background ${isMac ? 'rounded-[26px]' : ''}`} />
 
-            {/* Sidebar (match main window visual style) */}
+            {/* Sidebar (match main window visual style). Radius must stay
+                calc(26px − m-2 gutter) so its corner arc is concentric with the
+                window's rounded-[26px] — the gutter is rem-based (scales with
+                the UI font-size setting) while the window radius is fixed px,
+                so a hardcoded inner radius reads tighter at the corners. */}
             <div
                 className={`m-2 w-64 min-w-[200px] max-w-[200px] flex flex-col shrink-0 relative z-10 overflow-hidden h-[calc(100vh-1rem)]
                 bg-white/80 dark:bg-sidebar/80 backdrop-blur-sm shadow-lg
                 border border-white/30 dark:border-white/20
-                ${isMac ? 'rounded-[18px] before:absolute before:inset-0 before:rounded-[18px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden after:absolute after:left-0 after:w-[1px] after:top-[1px] after:h-[calc(100%-2px)] after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none dark:after:bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.24)_20%,rgba(255,255,255,0.06)_68%,rgba(255,255,255,0)_100%)]' : 'rounded-md'}`}
+                ${isMac ? 'rounded-[calc(26px_-_0.5rem)] before:absolute before:inset-0 before:rounded-[calc(26px_-_0.5rem)] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden after:absolute after:left-0 after:w-[1px] after:top-[1px] after:h-[calc(100%-2px)] after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none dark:after:bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.24)_20%,rgba(255,255,255,0.06)_68%,rgba(255,255,255,0)_100%)]' : 'rounded-md'}`}
             >
                 {/* Drag region */}
                 <div className="h-12" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties} />
