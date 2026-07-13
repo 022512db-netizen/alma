@@ -17256,6 +17256,23 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     }
                 }
 
+                // OpenAI-compatible plugin providers (e.g. cursor-auth): the SDK instance is
+                // created with name `plugin-${providerId}` (see getAIModelForPluginProvider),
+                // and @ai-sdk/openai-compatible only reads providerOptions under that exact
+                // key. Forward the composer's reasoning effort so the plugin's proxy can map
+                // a collapsed base model + effort to the right backend variant (the SDK sends
+                // it as `reasoning_effort` in the request body).
+                if (isPluginProvider && pluginSdkType === 'openai-compatible' && modelSupportsReasoning) {
+                    const compatibleReasoningEffort = getOpenAIReasoningEffort(effectiveReasoningEffort);
+                    if (compatibleReasoningEffort) {
+                        const pluginOptionsKey = `plugin-${providerId}`;
+                        providerOptions[pluginOptionsKey] = {
+                            ...(providerOptions[pluginOptionsKey] || {}),
+                            reasoningEffort: compatibleReasoningEffort,
+                        };
+                    }
+                }
+
                 // Additional options for custom providers using Responses API (api_format=openai-responses)
                 if (provider?.type === 'custom' && (provider?.apiFormat === 'openai-responses' || provider?.isResponseAPI)) {
                     providerOptions.openai = {

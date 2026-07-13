@@ -536,7 +536,7 @@ const VirtualModelsList = memo(function VirtualModelsList({
     });
 
     return (
-        <div ref={parentRef} className="max-h-64 overflow-y-auto border rounded-md">
+        <div ref={parentRef} className="max-h-[max(16rem,calc(100vh-40rem))] overflow-y-auto border rounded-md">
             <div
                 style={{
                     height: `${virtualizer.getTotalSize()}px`,
