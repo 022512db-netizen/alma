@@ -74,8 +74,12 @@ export class FeishuBot {
     private consumerRestartDelayMs = 5_000;
     private healthCheckTimer: ReturnType<typeof setInterval> | null = null;
     private consecutiveHealthFailures = 0;
+    private lastConnectivityProbeTime = 0;
     private static readonly HEALTH_CHECK_INTERVAL_MS = 60_000;
     private static readonly MAX_SILENCE_MS = 5 * 60 * 1000;
+    // The connectivity probe is a real OpenAPI call that counts against the
+    // Feishu tenant's monthly quota — while idle-but-healthy, probe sparingly.
+    private static readonly IDLE_PROBE_INTERVAL_MS = 30 * 60 * 1000;
     private static readonly MAX_CONSUMER_RESTART_DELAY_MS = 60_000;
     private groupHistory: Map<string, GroupMessage[]> = new Map();
     private lastBotReplyTime: Map<string, number> = new Map();
@@ -931,7 +935,15 @@ export class FeishuBot {
                 return;
             }
 
-            // Long silence — verify connectivity with a lightweight API call
+            // Long silence — verify connectivity with a lightweight API call.
+            // An idle bot sits in "long silence" forever (a passed probe doesn't
+            // reset the silence clock), so gate the probe on its own interval or
+            // it burns ~1440 quota'd API calls/day. Once a probe fails, retry
+            // every tick so the 3-strikes consumer restart still lands in ~3 min.
+            if (this.consecutiveHealthFailures === 0 && now - this.lastConnectivityProbeTime < FeishuBot.IDLE_PROBE_INTERVAL_MS) {
+                return;
+            }
+            this.lastConnectivityProbeTime = now;
             this.log(`${this.logTag} No events for ${Math.round(silenceMs / 1000)}s, checking connectivity...`);
             try {
                 const data = await this.api('GET', '/open-apis/bot/v3/info', { timeoutMs: 20_000 });
