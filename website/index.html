@@ -1434,6 +1434,10 @@
                             <span class="btn-arch">x64</span>
                             <span class="btn-ext">.deb</span>
                         </a>
+                        <a href="javascript:void(0)" class="download-btn" id="linux-rpm" data-loading="true">
+                            <span class="btn-arch">x64</span>
+                            <span class="btn-ext">.rpm</span>
+                        </a>
                     </div>
                 </div>
             </div>
@@ -1582,6 +1586,16 @@
                         'linux-deb',
                         linuxFiles.find(f => f.endsWith('.deb'))
                     );
+                    setLink(
+                        'linux-rpm',
+                        linuxFiles.find(f => f.endsWith('.rpm'))
+                    );
+                    // The rpm target ships starting with the release after
+                    // 0.0.871 — hide the button while the feed predates it,
+                    // so it appears automatically once the first rpm is up.
+                    if (!linuxFiles.some(f => f.endsWith('.rpm'))) {
+                        document.getElementById('linux-rpm').style.display = 'none';
+                    }
                 } catch (error) {
                     console.error('Failed to fetch download info:', error);
                     document.getElementById('version-badge').textContent = 'Latest';

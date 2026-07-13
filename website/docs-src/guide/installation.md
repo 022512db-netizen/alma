@@ -28,7 +28,28 @@ On first launch, macOS may show a security warning. Right-click (or Control-clic
 
 ### Linux
 
-Coming soon. Linux support is in development.
+Download the package for your distribution from the [Download page](/#download):
+
+- **AppImage** (any distribution): make it executable and run it
+
+  ```bash
+  chmod +x alma-x.x.x-linux-x86_64.AppImage
+  ./alma-x.x.x-linux-x86_64.AppImage
+  ```
+
+- **Debian / Ubuntu** (`.deb`):
+
+  ```bash
+  sudo apt install ./alma-x.x.x-linux-amd64.deb
+  ```
+
+- **Fedora / RHEL / openSUSE** (`.rpm`):
+
+  ```bash
+  sudo dnf install ./alma-x.x.x-linux-x86_64.rpm
+  # or on openSUSE:
+  sudo zypper install ./alma-x.x.x-linux-x86_64.rpm
+  ```
 
 ## Verify Installation
 
