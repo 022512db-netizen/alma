@@ -827,6 +827,7 @@
             "test": "Test Model",
             "testSuccess": "Test Passed",
             "testFailed": "Test Failed",
+            "testTimedOut": "Test timed out — the model did not respond in time",
             "testSlow": "Model Too Slow - Consider choosing a faster model",
             "testUnusable": "Model Unusable - Response time is too long, please choose another model",
             "testExpensive": "Model Too Expensive - High pricing will add up quickly, consider a cheaper model",

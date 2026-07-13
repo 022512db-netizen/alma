@@ -227,10 +227,11 @@ class APIClient {
         return this.request<{ model: string | null; isAutoDetected: boolean }>('/api/tool-model/memory');
     }
 
-    async testToolModel(model?: string): Promise<ToolModelTestResult> {
+    async testToolModel(model?: string, signal?: AbortSignal): Promise<ToolModelTestResult> {
         return this.request<ToolModelTestResult>('/api/tool-model/test', {
             method: 'POST',
             body: JSON.stringify({ model }),
+            signal,
         });
     }
 
@@ -340,7 +341,12 @@ class APIClient {
         return response.json();
     }
 
-    async getImageModels(): Promise<{ models: Array<{ value: string; label: string; provider: string }>; best: string | null; hasGoogle?: boolean; error?: string }> {
+    async getImageModels(): Promise<{
+        models: Array<{ value: string; label: string; provider: string }>;
+        best: string | null;
+        hasGoogle?: boolean;
+        error?: string;
+    }> {
         await this.ensureInitialized();
         if (!this.baseURL) {
             throw new Error('API server not available');

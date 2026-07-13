@@ -827,6 +827,7 @@
             "test": "测试模型",
             "testSuccess": "测试通过",
             "testFailed": "测试失败",
+            "testTimedOut": "测试超时 — 模型未在限定时间内响应",
             "testSlow": "模型太慢 - 建议选择更快的模型",
             "testUnusable": "模型不可用 - 响应时间过长，请选择其他模型",
             "testExpensive": "模型太贵 - 高定价会快速累积成本，建议选择更便宜的模型",

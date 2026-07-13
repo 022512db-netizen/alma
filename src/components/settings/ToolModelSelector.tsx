@@ -8,6 +8,10 @@ import { AlertCircle, Settings, ChevronDown, Check, Loader2, Search, FlaskConica
 import { cn, extractModelId } from '@/lib/utils';
 import { apiClient, ModelWithCapabilities, ToolModelTestResult } from '@/services';
 
+// Frontend guard matching the backend's 90s test timeout (kept slightly
+// higher so the backend's own timeout error arrives first when it can).
+const TEST_REQUEST_TIMEOUT_MS = 100_000;
+
 interface ToolModelSelectorProps {
     value?: string;
     onChange: (value: string | undefined) => void;
@@ -48,6 +52,8 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
     const inputRef = useRef<HTMLInputElement>(null);
     const isInitialMount = useRef(true);
     const previousEffectiveValue = useRef<string | null | undefined>(undefined);
+    // Monotonic id of the latest test run; stale runs must not touch state.
+    const testSeqRef = useRef(0);
 
     const hasConfiguredProviders = useMemo(() => {
         return providers.some(p => {
@@ -271,24 +277,30 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
     const isLoading = isProvidersLoading || isToolModelLoading || isLoadingModels;
 
     const handleTest = useCallback(async () => {
-        if (!effectiveValue || isTesting) return;
+        if (!effectiveValue) return;
 
+        // Supersede any in-flight test instead of refusing to start: with an
+        // isTesting guard here, one hung request left the spinner stuck forever
+        // and silently blocked tests for every model selected afterwards.
+        const seq = ++testSeqRef.current;
         setIsTesting(true);
         setTestResult(null);
 
         try {
-            const result = await apiClient.testToolModel(effectiveValue);
+            const result = await apiClient.testToolModel(effectiveValue, AbortSignal.timeout(TEST_REQUEST_TIMEOUT_MS));
+            if (seq !== testSeqRef.current) return;
             setTestResult(result);
         } catch (error) {
+            if (seq !== testSeqRef.current) return;
             setTestResult({
                 success: false,
-                error: error instanceof Error ? error.message : 'Test failed',
+                error: error instanceof Error ? (error.name === 'TimeoutError' ? t('settings.toolModel.testTimedOut') : error.message) : 'Test failed',
                 metrics: { totalTimeMs: 0 },
             });
         } finally {
-            setIsTesting(false);
+            if (seq === testSeqRef.current) setIsTesting(false);
         }
-    }, [effectiveValue, isTesting]);
+    }, [effectiveValue, t]);
 
     // Auto-run test when model changes (not on initial mount)
     useEffect(() => {

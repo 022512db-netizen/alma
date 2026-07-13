@@ -12269,14 +12269,24 @@ export class APIServer {
             const testMessage = '~/Downloads 下有多少文件夹';
             const expectedTool = 'Bash';
 
-            // Use tool analysis to test if model can correctly identify the required tool
-            const analysisResult = await analyzeToolsForMessage(
-                testMessage,
-                undefined, // no progress callback needed for test
-                undefined, // no context messages
-                undefined, // no MCP tools
-                toolModelString // use the model being tested
-            );
+            // Use tool analysis to test if model can correctly identify the required tool.
+            // Race against a hard timeout: a provider whose request never settles
+            // (observed with plugin-provider proxies) would otherwise hang this
+            // endpoint forever and wedge the settings UI spinner.
+            const TEST_TIMEOUT_MS = 90_000;
+            const analysisResult = await Promise.race([
+                analyzeToolsForMessage(
+                    testMessage,
+                    undefined, // no progress callback needed for test
+                    undefined, // no context messages
+                    undefined, // no MCP tools
+                    toolModelString // use the model being tested
+                ),
+                new Promise<never>((_, reject) => {
+                    const timer = setTimeout(() => reject(new Error(`Tool model test timed out after ${TEST_TIMEOUT_MS / 1000}s`)), TEST_TIMEOUT_MS);
+                    timer.unref?.();
+                }),
+            ]);
 
             const totalTime = performance.now() - startTime;
             const selectedTools = analysisResult.tools;
