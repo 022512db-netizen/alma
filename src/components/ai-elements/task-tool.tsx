@@ -215,6 +215,26 @@ const getTaskError = (output: unknown): string | null => {
     return null;
 };
 
+// Status metadata from a TaskOutput tool result ({ status, updatedAt, ... }). Lets the
+// empty-output fallback say WHAT happened ("completed, no text output" / "task not
+// found") instead of a bare "No output". Task tool results without a status field
+// return null and keep the generic fallback.
+const getTaskStatusInfo = (output: unknown): { status: string; updatedAt: string | null } | null => {
+    if (typeof output !== 'object' || output === null) return null;
+    const outputObj = output as Record<string, unknown>;
+    if (typeof outputObj.status !== 'string' || !outputObj.status) return null;
+    return {
+        status: outputObj.status,
+        updatedAt: typeof outputObj.updatedAt === 'string' ? outputObj.updatedAt : null,
+    };
+};
+
+const formatTaskTimestamp = (iso: string): string | null => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return null;
+    return d.toLocaleTimeString();
+};
+
 // Extract tool name from part type (e.g., "tool-Read" -> "Read")
 const extractToolName = (partType: string): string => {
     if (partType.startsWith('tool-')) {
@@ -388,6 +408,23 @@ export const TaskToolBlock = memo(function TaskToolBlock({
     const taskId = useMemo(() => getTaskTaskId(part.output), [part.output]);
     const resumeTaskId = latestSubagentMessage?.taskId || taskId;
     const shouldHideResult = result === 'Agent started in background. Use TaskOutput to check results.';
+    // Empty-output fallback label: prefer the task's status metadata over a bare "No output".
+    const emptyOutputLabel = useMemo(() => {
+        const info = getTaskStatusInfo(part.output);
+        const key =
+            info?.status === 'completed'
+                ? 'statusCompletedNoOutput'
+                : info?.status === 'failed'
+                  ? 'statusFailedNoDetail'
+                  : info?.status === 'not_found'
+                    ? 'statusNotFound'
+                    : info?.status
+                      ? 'statusStillRunning'
+                      : 'noOutput';
+        const label = t(`chat.taskResume.${key}`);
+        const time = info?.updatedAt ? formatTaskTimestamp(info.updatedAt) : null;
+        return time ? `${label} · ${time}` : label;
+    }, [part.output, t]);
     const canResumeAsNewRun = useMemo(
         () => Boolean(onResumeTask && resumeTaskId) && isTaskInterruptedByAppRestart(part.state, part.errorText, taskError),
         [onResumeTask, part.state, part.errorText, resumeTaskId, taskError]
@@ -619,18 +656,17 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                     </div>
                                 )}
 
-                                {/* Completed but produced no textual output — show an explicit note so the
-                                    card isn't rendered as an empty "Completed" shell (e.g. a background task
-                                    read via TaskOutput whose result was empty). */}
+                                {/* Completed but produced no textual output — surface the task's status
+                                    metadata (completed / failed / not found, plus finish time) so the card
+                                    isn't rendered as an unexplained empty "Completed" shell (e.g. a
+                                    background task read via TaskOutput whose result was empty). */}
                                 {part.state === 'output-available' &&
                                     !result &&
                                     !taskError &&
                                     !shouldHideResult &&
                                     !hasSubagentContent &&
                                     !isStreaming &&
-                                    !asyncRunning && (
-                                        <div className="pt-2 border-t mt-3 text-sm text-muted-foreground/70 italic">{t('chat.taskResume.noOutput')}</div>
-                                    )}
+                                    !asyncRunning && <div className="pt-2 border-t mt-3 text-sm text-muted-foreground/70 italic">{emptyOutputLabel}</div>}
 
                                 {/* Error output */}
                                 {part.state === 'output-error' && part.errorText && (

@@ -142,7 +142,11 @@
             "runLabel": "実行 {{index}}",
             "resumeHint": "この中断地点から新しい実行をやり直します。",
             "resumeFailed": "中断されたタスクの再開に失敗しました",
-            "noOutput": "出力なし"
+            "noOutput": "出力なし",
+            "statusCompletedNoOutput": "タスクは完了しました（テキスト出力なし）",
+            "statusFailedNoDetail": "タスクは失敗しました（エラー詳細なし）",
+            "statusNotFound": "タスクが見つかりません（クリーンアップされた可能性があります）",
+            "statusStillRunning": "タスクは実行中です"
         },
         "todo": {
             "progress": "{{completed}} / {{total}} タスク完了",

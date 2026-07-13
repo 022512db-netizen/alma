@@ -142,7 +142,11 @@
             "runLabel": "Run {{index}}",
             "resumeHint": "Starts a fresh retry from this interruption point.",
             "resumeFailed": "Failed to resume the interrupted task",
-            "noOutput": "No output"
+            "noOutput": "No output",
+            "statusCompletedNoOutput": "Task completed with no text output",
+            "statusFailedNoDetail": "Task failed with no error details",
+            "statusNotFound": "Task not found — it may have been cleaned up",
+            "statusStillRunning": "Task is still running"
         },
         "todo": {
             "progress": "{{completed}} out of {{total}} tasks completed",
