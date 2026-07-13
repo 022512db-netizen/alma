@@ -1997,6 +1997,10 @@ export class APIServer {
     // BashOutput). Kept briefly so a completion that arrives just after the read is also
     // suppressed — a task already surfaced in-turn must not trigger a redundant resume.
     private bgResumeConsumed = new Map<string, number>();
+    // Controllers belonging to automated background-resume turns. A real user message
+    // takes priority over these: on collision the automated turn is aborted instead of
+    // letting two generations interleave on the same thread.
+    private bgResumeControllers = new WeakSet<AbortController>();
     private acpPermissionDeniedThreads = new Set<string>();
     private deniedAcpToolCallIds = new Map<string, Set<string>>();
     // Mutex lock for settings operations to prevent race conditions
@@ -14384,6 +14388,56 @@ ${memoryList}`;
         this.scheduleBgResume(c.threadId, BG_RESUME_DEBOUNCE_MS);
     }
 
+    /**
+     * True when the thread's active-generation slot is held by a DIFFERENT controller
+     * than the given one — i.e. a newer generation took the thread over (a user message
+     * ousting an automated background-resume turn). A superseded run must exit without
+     * touching shared per-thread state (activeGenerations, isGenerating, watchdog refs,
+     * tool contexts) — that state now belongs to the live generation. An empty slot is
+     * NOT a takeover; it's the plain user-stop case, which keeps its existing cleanup.
+     */
+    private threadTakenOverByAnotherGeneration(threadId: string, controller: AbortController): boolean {
+        const current = this.activeGenerations.get(threadId);
+        return current !== undefined && current !== controller;
+    }
+
+    private formatBgCompletionLines(items: BackgroundCompletion[]): string {
+        return items
+            .map(c => {
+                const status = c.ok ? '✅ succeeded' : '❌ failed';
+                const tool = c.kind === 'shell' ? 'BashOutput' : 'TaskOutput';
+                const sum = c.summary ? ` — last output: ${c.summary}` : '';
+                return `  • [${c.kind}] "${c.label}" (id: ${c.id}) ${status}; read full output with ${tool}${sum}`;
+            })
+            .join('\n');
+    }
+
+    /**
+     * A real user message is about to start a turn while completions are still pending
+     * (the debounce/deferral hasn't flushed them yet). Fold them into that turn instead
+     * of racing it with a separate automated resume: cancel the scheduled flush, mark
+     * the items consumed, and hand back the notice to inject as ephemeral context.
+     */
+    private drainBgCompletionsForUserTurn(threadId: string): string | null {
+        const pending = this.bgResumePending.get(threadId);
+        if (!pending || pending.size === 0) return null;
+        const items = [...pending.values()];
+        // Marks each id consumed AND removes it from the pending map, so a late-arriving
+        // duplicate completion for the same id can't schedule another resume either.
+        for (const c of items) this.handleBackgroundConsumed(c.id);
+        const timer = this.bgResumeTimers.get(threadId);
+        if (timer) {
+            clearTimeout(timer);
+            this.bgResumeTimers.delete(threadId);
+        }
+        this.bgResumeDeferrals.delete(threadId);
+        console.log(`[BGResume] folding ${items.length} completed background task(s) into the incoming user turn for thread ${threadId}`);
+        return (
+            `<system-reminder>Background task(s) started earlier in this conversation have finished:\n${this.formatBgCompletionLines(items)}\n\n` +
+            `Handle this together with the user's message below in this single reply — if the output matters, read it now (BashOutput for background shells, TaskOutput for background agents) and fold a brief status report into your answer. Do not defer it to a separate follow-up reply.</system-reminder>`
+        );
+    }
+
     private scheduleBgResume(threadId: string, delay: number): void {
         if (this.bgResumeTimers.has(threadId)) return; // a flush is already pending
         const timer = setTimeout(() => {
@@ -14449,14 +14503,8 @@ ${memoryList}`;
             return;
         }
 
-        const lines = items.map(c => {
-            const status = c.ok ? '✅ succeeded' : '❌ failed';
-            const tool = c.kind === 'shell' ? 'BashOutput' : 'TaskOutput';
-            const sum = c.summary ? ` — last output: ${c.summary}` : '';
-            return `  • [${c.kind}] "${c.label}" (id: ${c.id}) ${status}; read full output with ${tool}${sum}`;
-        });
         const text =
-            `<system-reminder>A background task you started has finished while you were idle:\n${lines.join('\n')}\n\n` +
+            `<system-reminder>A background task you started has finished while you were idle:\n${this.formatBgCompletionLines(items)}\n\n` +
             `Retrieve its full output (BashOutput for background shells, TaskOutput for background agents) and continue the original task to completion. ` +
             `If everything the user asked for is now done, report the final result; otherwise keep working.</system-reminder>`;
 
@@ -14508,6 +14556,27 @@ ${memoryList}`;
         // Track user message ID for snapshot association later (declared here for proper scoping)
         let savedUserMessageId: string | undefined;
         const _genStart = Date.now();
+
+        // A real user message takes priority over the automated background-resume flow.
+        // (1) If a background-resume turn is streaming right now, abort it — its system
+        //     note is already persisted, so the model keeps it as context in this turn.
+        // (2) Fold any pending (not-yet-flushed) completion notices into THIS turn as
+        //     ephemeral context, so the background result and the user's message get one
+        //     combined reply instead of a separate automated follow-up racing the thread.
+        if (opts?.source !== 'background-resume' && userMessage) {
+            const active = this.activeGenerations.get(threadId);
+            if (active && this.bgResumeControllers.has(active)) {
+                console.log(`[BGResume] user message arrived during a background-resume turn; stopping the automated turn for thread ${threadId}`);
+                this.stopGeneration(threadId);
+            }
+            const hasTextPart = Array.isArray(userMessage.parts) && userMessage.parts.some(p => p?.type === 'text');
+            if (hasTextPart) {
+                const folded = this.drainBgCompletionsForUserTurn(threadId);
+                if (folded) {
+                    opts = { ...opts, ephemeralContext: opts?.ephemeralContext ? `${opts.ephemeralContext}\n\n${folded}` : folded };
+                }
+            }
+        }
 
         // Step 1: If new message mode, save the user message to the database
         if (userMessage) {
@@ -14819,6 +14888,7 @@ ${memoryList}`;
         // controller stopGeneration() will abort. (A separate local would leave Stop unable to interrupt.)
         let abortController = new AbortController();
         this.activeGenerations.set(threadId, abortController);
+        if (opts?.source === 'background-resume') this.bgResumeControllers.add(abortController);
 
         // Capture the original error from onError callback since readUIMessageStream
         // may throw a simplified error that loses important details like responseBody
@@ -19247,17 +19317,20 @@ Never:
                         });
                     }
 
-                    // Clean up and set thread as not generating
-                    this.activeGenerations.delete(threadId);
-                    this.generationTimerResetRefs.delete(threadId);
-                    this.acpPermissionDeniedThreads.delete(threadId);
-                    this.deniedAcpToolCallIds.delete(threadId);
-                    toolHooksContext.clearContext();
-                    clearCurrentModelContext(threadId);
-                    clearSubagentContextForThread(threadId);
-                    clearBashStreamingContextForThread(threadId);
-                    databaseService.updateThread(threadId, { isGenerating: false });
-                    this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+                    // Clean up and set thread as not generating — unless a newer generation
+                    // took the thread over while this (aborted) run was winding down.
+                    if (!this.threadTakenOverByAnotherGeneration(threadId, abortController)) {
+                        this.activeGenerations.delete(threadId);
+                        this.generationTimerResetRefs.delete(threadId);
+                        this.acpPermissionDeniedThreads.delete(threadId);
+                        this.deniedAcpToolCallIds.delete(threadId);
+                        toolHooksContext.clearContext();
+                        clearCurrentModelContext(threadId);
+                        clearSubagentContextForThread(threadId);
+                        clearBashStreamingContextForThread(threadId);
+                        databaseService.updateThread(threadId, { isGenerating: false });
+                        this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+                    }
                 } // End of attemptCompletionRetryLoop while loop
             } catch (error) {
                 console.error('Chat generation error:', error);
@@ -19293,21 +19366,33 @@ Never:
                     throw tokenLimitError;
                 }
 
-                // Clean up
-                this.activeGenerations.delete(threadId);
-                this.generationTimerResetRefs.delete(threadId);
-                this.acpPermissionDeniedThreads.delete(threadId);
-                this.deniedAcpToolCallIds.delete(threadId);
-                toolHooksContext.clearContext();
-                clearCurrentModelContext(threadId);
-                clearSubagentContextForThread(threadId);
-                clearBashStreamingContextForThread(threadId);
+                // Clean up — but only if this run still owns the thread. A superseded run
+                // (user message ousted this automated turn) must not clear the live
+                // generation's controller/contexts or flip isGenerating under it.
+                const takenOver = this.threadTakenOverByAnotherGeneration(threadId, abortController);
+                if (!takenOver) {
+                    this.activeGenerations.delete(threadId);
+                    this.generationTimerResetRefs.delete(threadId);
+                    this.acpPermissionDeniedThreads.delete(threadId);
+                    this.deniedAcpToolCallIds.delete(threadId);
+                    toolHooksContext.clearContext();
+                    clearCurrentModelContext(threadId);
+                    clearSubagentContextForThread(threadId);
+                    clearBashStreamingContextForThread(threadId);
 
-                // Set thread as not generating
-                databaseService.updateThread(threadId, { isGenerating: false });
-                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+                    // Set thread as not generating
+                    databaseService.updateThread(threadId, { isGenerating: false });
+                    this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+                }
 
                 if (error instanceof Error && error.name === 'AbortError') {
+                    if (messageStorageId) agentTracingService.finalize(messageStorageId, { status: 'aborted', fallbackSource: 'abort' });
+                    return;
+                }
+
+                if (takenOver) {
+                    // Swallow the terminal error: the thread belongs to a newer live turn now,
+                    // and broadcasting generation_error would flash an error over it.
                     if (messageStorageId) agentTracingService.finalize(messageStorageId, { status: 'aborted', fallbackSource: 'abort' });
                     return;
                 }
@@ -19374,18 +19459,25 @@ Never:
                     // "re-understands the prompt", "keeps outputting, can't stop"). A missing controller
                     // is the precise user-stop signal (the inactivity watchdog aborts but does NOT
                     // delete it), so exit the retry loop without retrying.
-                    if (!this.activeGenerations.has(threadId)) {
-                        console.log(`[RETRY] Generation stopped by user — not retrying (thread: ${threadId})`);
-                        // stopGeneration() already reset the controller, isGenerating and UI state. Mirror
-                        // the per-thread context cleanup the graceful-abort path does, since a thrown abort
-                        // bypasses it. Don't broadcast generation_error — the stop was intentional.
-                        this.generationTimerResetRefs.delete(threadId);
-                        this.acpPermissionDeniedThreads.delete(threadId);
-                        this.deniedAcpToolCallIds.delete(threadId);
-                        toolHooksContext.clearContext();
-                        clearCurrentModelContext(threadId);
-                        clearSubagentContextForThread(threadId);
-                        clearBashStreamingContextForThread(threadId);
+                    if (this.activeGenerations.get(threadId) !== abortController) {
+                        const takenOverByNewer = this.activeGenerations.has(threadId);
+                        console.log(
+                            `[RETRY] Generation ${takenOverByNewer ? 'superseded by a newer generation' : 'stopped by user'} — not retrying (thread: ${threadId})`
+                        );
+                        if (!takenOverByNewer) {
+                            // stopGeneration() already reset the controller, isGenerating and UI state. Mirror
+                            // the per-thread context cleanup the graceful-abort path does, since a thrown abort
+                            // bypasses it. Don't broadcast generation_error — the stop was intentional.
+                            // (Skipped entirely when a newer generation owns the thread — the refs and
+                            // contexts below belong to IT now.)
+                            this.generationTimerResetRefs.delete(threadId);
+                            this.acpPermissionDeniedThreads.delete(threadId);
+                            this.deniedAcpToolCallIds.delete(threadId);
+                            toolHooksContext.clearContext();
+                            clearCurrentModelContext(threadId);
+                            clearSubagentContextForThread(threadId);
+                            clearBashStreamingContextForThread(threadId);
+                        }
                         return;
                     }
                     if (error instanceof Error && error.message === 'LLM_EMPTY_STREAM') {
@@ -19458,6 +19550,7 @@ Never:
                         this.deniedAcpToolCallIds.delete(threadId);
                         abortController = new AbortController();
                         this.activeGenerations.set(threadId, abortController);
+                        if (opts?.source === 'background-resume') this.bgResumeControllers.add(abortController);
                         await new Promise(resolve => setTimeout(resolve, delay));
                         continue;
                     }
@@ -19614,6 +19707,9 @@ Never:
                             throw (error as any).originalError || error;
                         } catch (compactError) {
                             console.error('[TokenLimit] Compaction failed:', compactError);
+                            // A newer generation may have taken the thread over while compaction ran;
+                            // in that case exit quietly — cleanup and error UI belong to the live turn.
+                            if (this.threadTakenOverByAnotherGeneration(threadId, abortController)) return;
                             // If compaction fails, re-throw the original error
                             const originalError = (error as any).originalError || error;
                             // Clean up
@@ -19647,9 +19743,10 @@ Never:
         } finally {
             // Safety net: ensure isGenerating is always reset even if an unexpected error escapes
             // the inner retry/catch handlers. Without this, the thread stays stuck in "generating"
-            // state forever if an unhandled error occurs.
+            // state forever if an unhandled error occurs. Skipped when a newer generation owns the
+            // thread — then isGenerating=true is ITS legitimate live state, not a stuck one.
             const thread = databaseService.getThreadById(threadId);
-            if (thread?.isGenerating) {
+            if (thread?.isGenerating && !this.threadTakenOverByAnotherGeneration(threadId, abortController)) {
                 console.warn(`[Safety] Thread ${threadId} still marked as generating after executeWithRetry — forcing cleanup`);
                 this.activeGenerations.delete(threadId);
                 this.generationTimerResetRefs.delete(threadId);
