@@ -1600,3 +1600,37 @@
 [data-sonner-toast].tts-download-toast [data-title] {
     width: 100%;
 }
+
+/* Image-generation dot-field placeholder (ported from Codex): a fine dot grid
+   lit by two soft radial fields drifting across it on <canvas>. The container
+   breathes its overall opacity and masks the corners on a diagonal so the field
+   dissolves at the top-left / bottom-right edges. The `color` here is what the
+   canvas samples for the dot fill, so it stays theme-aware. */
+.alma-dot-field {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    opacity: 0.38;
+    /* Alma theme tokens are hex, not HSL channels, so mix for the alpha. The
+       canvas samples this resolved `color` for the dot fill. */
+    color: color-mix(in srgb, var(--foreground) 72%, transparent);
+    animation: alma-dot-field-opacity 1.75s ease-in-out infinite;
+    -webkit-mask-image: linear-gradient(to top left, transparent 0%, #000 30% 70%, transparent 100%);
+    mask-image: linear-gradient(to top left, transparent 0%, #000 30% 70%, transparent 100%);
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+}
+
+@keyframes alma-dot-field-opacity {
+    50% {
+        opacity: 0.56;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .alma-dot-field {
+        animation: none;
+    }
+}
