@@ -1,16 +1,102 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { memo, useState, useEffect, useMemo, useCallback, useRef, type ReactNode, isValidElement } from 'react';
+import { memo, useState, useEffect, useMemo, useCallback, useContext, useRef, type ReactNode, isValidElement } from 'react';
 import { createPortal } from 'react-dom';
 import { highlightCode } from '@/lib/shikiHighlighter';
-import { useTheme } from '@/hooks';
+import { useTheme, useI18n } from '@/hooks';
 import { InfographicBlock } from './infographic-block';
 import { StrudelBlock } from './strudel-block';
 import { MermaidBlock } from './mermaid-block';
 import { LanguageIcon } from './language-icon';
 import { Check, Copy } from 'lucide-react';
 import { useStreamingContext } from './streaming-context';
+import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
+import { resolveFileReference, resolveFileReferenceLive, openWorkspaceFileLive, looksLikeFilePath } from '@/lib/fileReference';
+
+// Flatten any Streamdown children shape (string, number, array, element) to text.
+// The word-fade streaming wrapper can hand us array/element children instead of a
+// flat string, so both the inline-code file-reference check and the code-block
+// content extraction go through this.
+function extractText(node: ReactNode): string {
+    if (node == null || node === false || node === true) return '';
+    if (typeof node === 'string') return node;
+    if (typeof node === 'number') return String(node);
+    if (Array.isArray(node)) return node.map(extractText).join('');
+    if (isValidElement(node)) {
+        const props = node.props as { children?: ReactNode } | null;
+        return props && 'children' in props ? extractText(props.children) : '';
+    }
+    return '';
+}
+
+// Base pill styling shared by plain inline code and clickable file references.
+// Text color is applied separately so `text-primary` (file ref) doesn't collide
+// with `text-foreground` (plain) under Tailwind's same-specificity rules.
+const INLINE_CODE_BASE = 'rounded bg-muted px-1.5 py-0.5 font-mono text-sm';
+
+// Inline code. When its text names a file in the thread workspace it renders as a
+// clickable pill that opens the Artifact Sidebar's Files preview — same open sequence
+// as EndResourceCard. Otherwise it's ordinary inline code.
+//
+// Clickability is decided optimistically (path-shaped text is enough) rather than by
+// resolving against the file tree at render: a freshly-generated file lags the message
+// that references it (the workspace watcher syncs the tree a beat later), and a completed
+// message won't re-resolve afterwards. The real lookup happens at click time against the
+// live published tree, so a path-shaped string that isn't actually a file just no-ops.
+const InlineCode = memo(function InlineCode({ className, children, ...props }: { className?: string; children?: ReactNode }) {
+    const { t } = useI18n();
+    const workspaceCtx = useContext(ArtifactWorkspaceContext);
+    const text = useMemo(() => extractText(children), [children]);
+
+    // Resolve now if the tree already has it; otherwise fall back to the shape check
+    // so the pill is still clickable during the tree-sync race.
+    const resolvedNow = useMemo(() => {
+        const tree = workspaceCtx?.fileTree;
+        if (!tree || tree.length === 0) return null;
+        return resolveFileReference(text, tree, workspaceCtx?.workspacePath ?? null);
+    }, [text, workspaceCtx?.fileTree, workspaceCtx?.workspacePath]);
+
+    const isFileRef = !!workspaceCtx && (!!resolvedNow || looksLikeFilePath(text));
+
+    const openInSidebar = useCallback(() => {
+        // Resolve + open against the live module snapshot, NOT the (possibly stale)
+        // context closure: a completed message doesn't re-render on context change, so
+        // its captured fileTree/selectFile can predate the workspace being ready.
+        const ref = resolveFileReferenceLive(text);
+        if (!ref) return; // path-shaped but not a real file → do nothing
+        openWorkspaceFileLive(ref.relPath);
+    }, [text]);
+
+    if (!isFileRef) {
+        return (
+            <code className={cn(INLINE_CODE_BASE, 'text-foreground', className)} data-streamdown="inline-code" {...props}>
+                {children}
+            </code>
+        );
+    }
+
+    return (
+        <code
+            role="button"
+            tabIndex={0}
+            onClick={openInSidebar}
+            onKeyDown={e => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openInSidebar();
+                }
+            }}
+            className={cn(INLINE_CODE_BASE, 'cursor-pointer text-primary underline-offset-2 transition-colors hover:bg-primary/10 hover:underline', className)}
+            data-streamdown="inline-code"
+            data-file-ref={resolvedNow?.relPath ?? text}
+            title={t('chat.endResource.reviewInSidebar')}
+            {...props}
+        >
+            {children}
+        </code>
+    );
+});
 
 // Pattern to extract language from className
 const LANGUAGE_PATTERN = /language-([^\s]+)/;
@@ -349,9 +435,9 @@ export const AsyncCode = memo(function AsyncCode({ node, className, children, is
 
     if (isInline) {
         return (
-            <code className={cn('rounded bg-muted text-foreground px-1.5 py-0.5 font-mono text-sm', className)} data-streamdown="inline-code" {...props}>
+            <InlineCode className={className} {...props}>
                 {children}
-            </code>
+            </InlineCode>
         );
     }
 
@@ -364,17 +450,6 @@ export const AsyncCode = memo(function AsyncCode({ node, className, children, is
     // ARRAY of text/element nodes rather than a flat string. The old check only read string children,
     // so any array shape fell through and rendered as an EMPTY code box — the intermittent gpt-5.5
     // "empty code block" report ("上一轮正常下一轮就空"). Recurse to flatten any node shape to text.
-    const extractText = (node: ReactNode): string => {
-        if (node == null || node === false || node === true) return '';
-        if (typeof node === 'string') return node;
-        if (typeof node === 'number') return String(node);
-        if (Array.isArray(node)) return node.map(extractText).join('');
-        if (isValidElement(node)) {
-            const props = node.props as { children?: ReactNode } | null;
-            return props && 'children' in props ? extractText(props.children) : '';
-        }
-        return '';
-    };
     const code = extractText(children);
 
     // Use InfographicBlock for infographic DSL

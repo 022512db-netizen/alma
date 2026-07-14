@@ -4,6 +4,7 @@ import { ArtifactWorkspaceContext, type ArtifactSidebarTab, type StreamingFile, 
 import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
 import { workspaceApiClient, type FileTreeNode, type PreviewServerInfo } from '@/services/workspaceApiClient';
 import { chatApiClient } from '@/services';
+import { publishWorkspaceFiles } from '@/lib/fileReference';
 
 // Module-level state to persist across component remounts (e.g., React StrictMode)
 let globalInitializedWorkspaceId: string | null = null;
@@ -731,6 +732,19 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             }
         };
     }, []);
+
+    // Publish the current file tree + open action so clickable file references in
+    // message text (async-code-block's InlineCode) resolve and open against live data
+    // at click time, even from a completed message whose render captured a stale/empty
+    // tree and a selectFile bound to a null workspace id.
+    useEffect(() => {
+        publishWorkspaceFiles(fileTree, workspacePath, relPath => {
+            setIsOpen(true);
+            setActiveTab('files');
+            setExplorerCollapsed(true);
+            selectFile(relPath);
+        });
+    }, [fileTree, workspacePath, setIsOpen, setActiveTab, setExplorerCollapsed, selectFile]);
 
     return (
         <ArtifactWorkspaceContext.Provider
