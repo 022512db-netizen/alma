@@ -383,6 +383,10 @@ const LINE_HEIGHT = 19.5; // line-height: 1.5 * font-size: 13px
 interface SelectionPopup {
     x: number;
     y: number;
+    // Whether the popup renders above or below the cursor. Flipped to 'below' when the
+    // selection is near the top of the viewport so the popup isn't clipped by the scroll
+    // container's top edge (which reads as it hiding behind the file-path header).
+    placement: 'above' | 'below';
     text: string;
     startLine: number;
     endLine: number;
@@ -519,9 +523,17 @@ const ShikiHighlighter = memo(
                 const mouseX = e.clientX - containerRect.left;
                 const mouseY = e.clientY - containerRect.top + scrollContainerRef.current.scrollTop;
 
+                // How far above the cursor the popup reaches (offset in render + its height).
+                // If the cursor is closer than this to the top of the visible viewport, the
+                // popup would be clipped by the scroll container's top edge, so flip it below.
+                const POPUP_ABOVE_REACH = 48;
+                const viewportY = e.clientY - containerRect.top;
+                const placement: 'above' | 'below' = viewportY < POPUP_ABOVE_REACH ? 'below' : 'above';
+
                 setSelectionPopup({
                     x: mouseX,
                     y: mouseY - 8, // Slightly above cursor
+                    placement,
                     text: selectedText,
                     startLine: startLine || 1,
                     endLine: endLine || startLine || 1,
@@ -770,7 +782,7 @@ const ShikiHighlighter = memo(
                         )}
                         style={{
                             left: selectionPopup.x + 8,
-                            top: selectionPopup.y - 36,
+                            top: selectionPopup.placement === 'below' ? selectionPopup.y + 20 : selectionPopup.y - 36,
                         }}
                     >
                         <button
