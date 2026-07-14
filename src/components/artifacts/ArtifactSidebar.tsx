@@ -517,8 +517,14 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                 } as React.CSSProperties
                             }
                         >
+                            {/* py-2 keeps the focus ring/outline on the active tab from being clipped:
+                                overflow-x-auto forces overflow-y to compute to `auto`, so without vertical
+                                padding the scrollport (== button height) cuts off the 2px outline + 2px
+                                offset at the top and bottom of the focused tab. Spacing here rem-scales
+                                with the UI font size, so py-2 keeps a margin above the fixed 4px outline
+                                reach even at smaller font sizes. */}
                             <div
-                                className="flex items-center gap-0.5 overflow-x-auto min-w-0 flex-1"
+                                className="flex items-center gap-0.5 overflow-x-auto min-w-0 flex-1 py-2"
                                 style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                             >
                                 {tabs.map(tab => {
