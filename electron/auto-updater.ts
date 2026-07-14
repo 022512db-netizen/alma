@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import * as https from 'node:https';
 import type { AppUpdater, UpdateInfo } from 'electron-updater';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult } from '../src/types/auto-update';
+import { applyProxyToSession, getNetworkSettings, getProxyNodeAgent, onNetworkSettingsChanged } from './network';
 
 // ESM compatibility shim for __dirname and require
 const __filename = fileURLToPath(import.meta.url);
@@ -160,6 +161,20 @@ function registerAutoUpdaterListeners() {
     });
 }
 
+/**
+ * electron-updater performs update checks and downloads through its own
+ * session partition ("electron-updater") via Electron's net module — none of
+ * that traffic passes through networkFetch or the global undici dispatcher,
+ * so it would bypass the configured proxy entirely without this.
+ */
+async function applyProxyToUpdaterSession(updater: AppUpdater): Promise<void> {
+    try {
+        await applyProxyToSession(updater.netSession);
+    } catch (error) {
+        AUTO_UPDATE_LOGGER.warn(`Failed to apply proxy to updater session: ${error instanceof Error ? error.message : String(error)}`);
+    }
+}
+
 function hasUpdateConfig(): boolean {
     if (app.isPackaged) {
         // Check if app-update.yml exists in the resources directory
@@ -203,6 +218,24 @@ export function initializeAutoUpdater() {
     // Disable auto-download - user will trigger download manually via UpdaterDialog
     updater.autoDownload = false;
     updater.autoInstallOnAppQuit = true;
+
+    // Route updater traffic through the configured network proxy, and keep the
+    // session in sync when proxy settings change at runtime.
+    void applyProxyToUpdaterSession(updater);
+    onNetworkSettingsChanged(() => {
+        void applyProxyToUpdaterSession(updater);
+    });
+
+    // Supply credentials when an authenticating proxy challenges the updater.
+    updater.on('login', (authInfo, callback) => {
+        const proxy = getNetworkSettings().proxy;
+        if (authInfo.isProxy && proxy.enabled && proxy.username) {
+            callback(proxy.username, proxy.password || '');
+        } else {
+            // Empty credentials cancel the auth challenge (same as not answering)
+            callback('', '');
+        }
+    });
 
     registerAutoUpdaterListeners();
 
@@ -282,7 +315,9 @@ function downloadFile(url: string, dest: string, redirectsLeft = 5): Promise<voi
                 reject(err);
             });
         };
-        const req = https.get(url, response => {
+        // Honor the configured proxy — this is a bare node:https request that
+        // neither the global fetch dispatcher nor any Electron session covers.
+        const req = https.get(url, { agent: getProxyNodeAgent() }, response => {
             const status = response.statusCode ?? 0;
             if ((status === 301 || status === 302 || status === 307 || status === 308) && response.headers.location) {
                 file.close(() => {

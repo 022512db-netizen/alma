@@ -130,9 +130,30 @@ function disposeCachedDispatcher(): void {
     }
 }
 
+type NetworkSettingsChangeListener = () => void;
+const networkSettingsChangeListeners = new Set<NetworkSettingsChangeListener>();
+
+/**
+ * Register a listener invoked whenever network settings are invalidated
+ * (i.e. saved or reset). Used by consumers that push proxy config into
+ * long-lived Electron sessions (e.g. the auto-updater's session partition)
+ * and need to re-apply it on change.
+ */
+export function onNetworkSettingsChanged(listener: NetworkSettingsChangeListener): () => void {
+    networkSettingsChangeListeners.add(listener);
+    return () => networkSettingsChangeListeners.delete(listener);
+}
+
 export function invalidateNetworkSettingsCache(): void {
     lastLoadedAt = 0;
     disposeCachedDispatcher();
+    for (const listener of networkSettingsChangeListeners) {
+        try {
+            listener();
+        } catch (error) {
+            console.warn('Network settings change listener failed:', error);
+        }
+    }
 }
 
 function buildProxyUrl(proxy: ProxySettings): string {
