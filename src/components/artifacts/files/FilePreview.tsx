@@ -440,6 +440,7 @@ const ShikiHighlighter = memo(
         const [highlightedLines, setHighlightedLines] = useState<string[]>([]);
         const [highlightedContent, setHighlightedContent] = useState<string>(''); // Track which content was highlighted
         const scrollContainerRef = useRef<HTMLDivElement>(null);
+        const contentWrapperRef = useRef<HTMLDivElement>(null);
         const userHasScrolledRef = useRef(false);
         const lastHighlightTimeRef = useRef(0);
         const pendingHighlightRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -544,6 +545,46 @@ const ShikiHighlighter = memo(
             window.getSelection()?.removeAllRanges();
             setSelectionPopup(null);
         }, [selectionPopup, filePath, setFileQuote]);
+
+        // Select-all scoping: a bare Cmd/Ctrl+A selects the entire app document. When the
+        // code viewer is focused we instead confine the selection to just the file content.
+        // The list is virtualized, so a range only covers the rendered lines — the copy
+        // handler below substitutes the full file text so the clipboard still gets everything.
+        const selectAllActiveRef = useRef(false);
+
+        const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
+            const isSelectAll = (e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'a' || e.key === 'A');
+            if (!isSelectAll) return;
+            const wrapper = contentWrapperRef.current;
+            const selection = window.getSelection();
+            if (!wrapper || !selection) return;
+            e.preventDefault();
+            const range = document.createRange();
+            range.selectNodeContents(wrapper);
+            selection.removeAllRanges();
+            selection.addRange(range);
+            selectAllActiveRef.current = true;
+            setSelectionPopup(null);
+        }, []);
+
+        const handleCopy = useCallback(
+            (e: React.ClipboardEvent) => {
+                if (!selectAllActiveRef.current) return;
+                e.preventDefault();
+                e.clipboardData.setData('text/plain', content);
+            },
+            [content]
+        );
+
+        // Any new manual selection cancels the whole-file copy override.
+        const handleMouseDown = useCallback(() => {
+            selectAllActiveRef.current = false;
+        }, []);
+
+        // Reset when switching files so a stale flag can't leak the previous file's text.
+        useEffect(() => {
+            selectAllActiveRef.current = false;
+        }, [content]);
 
         // Clear popup when clicking elsewhere
         useEffect(() => {
@@ -664,8 +705,18 @@ const ShikiHighlighter = memo(
         const bgColor = isDark ? 'color-mix(in srgb, var(--muted) 30%, var(--background))' : 'color-mix(in srgb, var(--muted) 80%, var(--background))';
 
         return (
-            <div ref={scrollContainerRef} className="h-full overflow-auto relative" style={{ backgroundColor: bgColor }} onMouseUp={handleMouseUp}>
+            <div
+                ref={scrollContainerRef}
+                tabIndex={0}
+                className="h-full overflow-auto relative outline-none"
+                style={{ backgroundColor: bgColor }}
+                onMouseUp={handleMouseUp}
+                onMouseDown={handleMouseDown}
+                onKeyDown={handleKeyDown}
+                onCopy={handleCopy}
+            >
                 <div
+                    ref={contentWrapperRef}
                     style={{
                         height: `${rowVirtualizer.getTotalSize()}px`,
                         position: 'relative',
