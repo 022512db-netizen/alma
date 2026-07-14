@@ -3504,6 +3504,33 @@ export class APIServer {
                 res.status(500).json({ error: error.message });
             }
         });
+        // Picture-in-Picture: a floating always-on-top window that mirrors the
+        // in-app browser live (Codex Computer Use "Picture in Picture" parity).
+        // The PIP window polls this frame endpoint; show/hide/toggle manage it.
+        this.app.get('/api/iab/pip/frame', async (req, res) => {
+            try {
+                const ws = (req.query?.workspace as string) || iabManager.soleWorkspaceId();
+                res.json(await iabManager.pipFrame(ws));
+            } catch (error: any) {
+                res.json({ success: false, error: error.message });
+            }
+        });
+        this.app.post('/api/iab/pip/:action', async (req, res) => {
+            try {
+                const { showPreviewPip, hidePreviewPip, isPreviewPipOpen, getPreviewPipWorkspace } = await import('./preview-pip');
+                const action = req.params.action;
+                const ws = req.body?.workspace || iabManager.soleWorkspaceId();
+                if (action === 'show') showPreviewPip(ws);
+                else if (action === 'hide') hidePreviewPip();
+                else if (action === 'toggle') {
+                    if (isPreviewPipOpen()) hidePreviewPip();
+                    else showPreviewPip(ws);
+                }
+                res.json({ open: isPreviewPipOpen(), workspace: getPreviewPipWorkspace() });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
 
         // Computer Use (macOS desktop automation via AX — see computer-use/)
         //

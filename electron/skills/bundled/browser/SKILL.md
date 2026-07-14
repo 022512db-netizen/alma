@@ -167,6 +167,19 @@ alma iab history --source chrome --query github
 
 Importing a profile's cookies is done from the Preview toolbar's key button (macOS asks for Keychain access once). After importing, `alma iab reload` so logins take effect.
 
+### Picture-in-Picture — float the preview on top
+
+Pop the in-app browser into a small always-on-top window (visible across Spaces and over full-screen apps) so the user can watch you drive the page while working in another app — no switching back to Alma. Same idea as Codex's Computer Use "Picture in Picture".
+
+```bash
+alma iab pip show       # float an always-on-top mirror of the preview
+alma iab pip hide
+alma iab pip toggle
+alma iab pip status
+```
+
+Also toggleable from the Preview toolbar (the picture-in-picture button). The mirror is view-only (it reflects navigations/clicks you drive via the other iab commands). It keeps updating even when Alma is in the background.
+
 ### Raw CDP (escape hatch)
 
 ```bash

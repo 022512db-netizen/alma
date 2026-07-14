@@ -5515,6 +5515,9 @@ Examples:
   alma iab profiles                     List importable Chromium profiles
   alma iab history [--source chrome] [--profile <path>] [--limit N] [--query q]
 
+ Picture-in-Picture (float the preview on top, watch it anywhere):
+  alma iab pip show | hide | toggle | status
+
   Add --workspace <id> when more than one Preview panel is open.`);
             return;
         }
@@ -5767,6 +5770,19 @@ Examples:
             const data = await api('POST', '/api/iab/history', { source, profilePath, limit, query });
             if (data.success) prettyPrint(data.entries);
             else { console.error(data.error || 'history failed'); process.exit(1); }
+            return;
+        }
+
+        if (subcmd === 'pip') {
+            const action = posClean[0] || 'toggle';
+            if (!['show', 'hide', 'toggle', 'status'].includes(action)) { console.error('Usage: alma iab pip <show|hide|toggle|status>'); process.exit(1); }
+            if (action === 'status') {
+                const data = await api('POST', '/api/iab/pip/status', withWs());
+                console.log(data.open ? `PIP open${data.workspace ? ' (workspace ' + data.workspace + ')' : ''}.` : 'PIP closed.');
+                return;
+            }
+            const data = await api('POST', `/api/iab/pip/${action}`, withWs());
+            console.log(data.open ? 'PIP is floating (always-on-top mirror of the preview).' : 'PIP closed.');
             return;
         }
 

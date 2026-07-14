@@ -1038,6 +1038,22 @@ ipcMain.handle('iab:highlight', (_event, workspaceId: string | undefined, select
 ipcMain.handle('iab:clear-highlight', (_event, workspaceId?: string) => {
     return iabManager.clearHighlight(workspaceId);
 });
+// Picture-in-Picture: floating always-on-top window mirroring the in-app browser
+// (Codex Computer Use "Picture in Picture" parity).
+ipcMain.handle('iab:pip-show', async (_event, workspaceId?: string) => {
+    const { showPreviewPip, isPreviewPipOpen, getPreviewPipWorkspace } = await import('./preview-pip');
+    showPreviewPip(workspaceId || iabManager.soleWorkspaceId());
+    return { open: isPreviewPipOpen(), workspace: getPreviewPipWorkspace() };
+});
+ipcMain.handle('iab:pip-hide', async () => {
+    const { hidePreviewPip } = await import('./preview-pip');
+    hidePreviewPip();
+    return { open: false };
+});
+ipcMain.handle('iab:pip-status', async () => {
+    const { isPreviewPipOpen, getPreviewPipWorkspace } = await import('./preview-pip');
+    return { open: isPreviewPipOpen(), workspace: getPreviewPipWorkspace() };
+});
 
 // Browser profile import: list Chromium-family profiles on disk and import a
 // chosen profile's cookies into the preview <webview>'s session partition so

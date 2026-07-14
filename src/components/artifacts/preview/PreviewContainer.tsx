@@ -17,6 +17,7 @@ import {
     SquareDashedMousePointer,
     KeyRound,
     UserRound,
+    PictureInPicture2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSetAtom, useAtomValue } from 'jotai';
@@ -57,6 +58,9 @@ interface AlmaIabBridge {
     onElementPicked?: (callback: (payload: PickedElementPayload) => void) => () => void;
     highlightElement?: (workspaceId: string, selector: string) => Promise<{ success: boolean; error?: string }>;
     clearHighlight?: (workspaceId: string) => Promise<{ success: boolean }>;
+    pipShow?: (workspaceId?: string) => Promise<{ open: boolean; workspace?: string }>;
+    pipHide?: () => Promise<{ open: boolean }>;
+    pipStatus?: () => Promise<{ open: boolean; workspace?: string }>;
 }
 
 function getIabBridge(): AlmaIabBridge | undefined {
@@ -196,6 +200,27 @@ export const PreviewContainer = memo(function PreviewContainer() {
     const [profiles, setProfiles] = useState<ImportableProfile[]>([]);
     const [profilesLoading, setProfilesLoading] = useState(false);
     const [importingId, setImportingId] = useState<string | null>(null);
+
+    // Picture-in-Picture: pop the preview into a floating always-on-top mirror
+    // so the user can watch the agent drive it while working elsewhere.
+    const [pipOpen, setPipOpen] = useState(false);
+    const handleTogglePip = useCallback(async () => {
+        const iab = getIabBridge();
+        if (!iab?.pipShow || !iab.pipHide) return;
+        if (pipOpen) {
+            await iab.pipHide();
+            setPipOpen(false);
+        } else {
+            const r = await iab.pipShow(workspaceId || undefined);
+            setPipOpen(!!r?.open);
+        }
+    }, [pipOpen, workspaceId]);
+    // Reflect PIP state on mount (it lives in the main process, survives remounts).
+    useEffect(() => {
+        const iab = getIabBridge();
+        if (!iab?.pipStatus) return;
+        void iab.pipStatus().then(s => setPipOpen(!!s?.open));
+    }, []);
 
     const handleProfilePickerOpen = useCallback(async (open: boolean) => {
         setShowProfilePicker(open);
@@ -635,6 +660,20 @@ export const PreviewContainer = memo(function PreviewContainer() {
                             </div>
                         </PopoverContent>
                     </Popover>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className={cn('size-6', pipOpen && 'bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary')}
+                        onClick={handleTogglePip}
+                        title={
+                            pipOpen
+                                ? 'Close the floating Picture-in-Picture mirror'
+                                : 'Picture in Picture — float this preview on top so you can watch it anywhere'
+                        }
+                        disabled={!currentUrl}
+                    >
+                        <PictureInPicture2 className="size-3.5" />
+                    </Button>
                 </div>
 
                 {/* Address Bar */}
@@ -703,6 +742,9 @@ export const PreviewContainer = memo(function PreviewContainer() {
                             // Persistent partition so imported browser cookies (logins)
                             // survive reloads and are reused across preview sessions.
                             partition={PREVIEW_BROWSER_PARTITION}
+                            // Keep painting when Alma is backgrounded so the PIP mirror
+                            // (and CDP frame capture) stays live while the user works elsewhere.
+                            webpreferences="backgroundThrottling=false"
                             style={{
                                 position: 'absolute',
                                 top: 0,

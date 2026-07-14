@@ -1088,6 +1088,27 @@ export class IabManager {
         if (!clickRes.success) return clickRes;
         return this.cuaType(workspaceId, text);
     }
+
+    // ---------------------------------------------------------------------
+    // Picture-in-Picture frame source — a small JPEG of the current page, polled
+    // by the floating PIP window to mirror the in-app browser live (Codex's
+    // Computer Use "Picture in Picture").
+    // ---------------------------------------------------------------------
+    async pipFrame(workspaceId?: string): Promise<{ success: boolean; image_base64?: string; url?: string; title?: string; error?: string }> {
+        try {
+            const t = this.resolve(workspaceId);
+            const shot = await t.dbg.sendCommand('Page.captureScreenshot', { format: 'jpeg', quality: 55, optimizeForSpeed: true });
+            return { success: true, image_base64: shot?.data, url: safeUrl(t.wc), title: t.wc.getTitle() };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    /** The single live target's workspace id, or undefined if 0 or >1 are open. */
+    soleWorkspaceId(): string | undefined {
+        const live = [...this.targets.values()].filter(t => !t.wc.isDestroyed());
+        return live.length === 1 ? live[0].workspaceId : undefined;
+    }
 }
 
 // Map a key name to the CDP Input.dispatchKeyEvent fields. Covers common named

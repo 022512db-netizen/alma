@@ -87,6 +87,10 @@ contextBridge.exposeInMainWorld('almaIab', {
     // selector (driven by hovering rows in the chat's picked-elements card).
     highlightElement: (workspaceId: string, selector: string) => ipcRenderer.invoke('iab:highlight', workspaceId, selector),
     clearHighlight: (workspaceId: string) => ipcRenderer.invoke('iab:clear-highlight', workspaceId),
+    // Picture-in-Picture: pop the preview into a floating always-on-top mirror.
+    pipShow: (workspaceId?: string) => ipcRenderer.invoke('iab:pip-show', workspaceId),
+    pipHide: () => ipcRenderer.invoke('iab:pip-hide'),
+    pipStatus: () => ipcRenderer.invoke('iab:pip-status'),
 });
 
 // Expose browser-profile import API. Lists Chromium-family profiles on disk and
