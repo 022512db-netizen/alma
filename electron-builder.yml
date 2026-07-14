@@ -139,7 +139,16 @@ linux:
       to: lark-cli
       filter:
         - "**/*"
-  icon: public/AppIcons/alma.png
+  # Use a dedicated icon file (distinct inode) rather than public/AppIcons/alma.png.
+  # That same source is also shipped into resources/AppIcons via extraResources, and
+  # electron-builder's hardlinking staging would fuse the two into a single RPM
+  # hardlink set spanning /usr and /opt. fpm writes such a set with a zero-length
+  # placeholder member first and the data in the last member; openSUSE's rpm cannot
+  # restore that cross-directory link and aborts install with
+  #   cpio: link failed - No data available
+  # (Fedora's rpm tolerates it, which is why it only reproduced on SUSE.)
+  # A separate source file keeps the desktop icon as an independent payload entry.
+  icon: build/icon.png
   target:
     - target: deb
       arch:
