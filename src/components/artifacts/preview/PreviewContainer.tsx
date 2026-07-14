@@ -15,7 +15,10 @@ import {
     Lock,
     Wand2,
     SquareDashedMousePointer,
+    KeyRound,
+    UserRound,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useSetAtom, useAtomValue } from 'jotai';
 import { cn } from '@/lib/utils';
 import { stripAnsi } from '@/lib/stripAnsi';
@@ -58,6 +61,37 @@ interface AlmaIabBridge {
 
 function getIabBridge(): AlmaIabBridge | undefined {
     return (window as unknown as { almaIab?: AlmaIabBridge }).almaIab;
+}
+
+// Persistent session partition the preview <webview> runs in. Imported browser
+// cookies land here so logins persist and are reused. Must match
+// PREVIEW_BROWSER_PARTITION in electron/tools/chromeProfileImporter.ts.
+const PREVIEW_BROWSER_PARTITION = 'persist:alma-browser';
+
+// Chromium-family profile importer bridge exposed by preload (electron/preload.ts).
+interface ImportableProfile {
+    id: string;
+    source: string;
+    appName: string;
+    profileName: string;
+    profileDirectoryName: string;
+    profilePath: string;
+    rootPath: string;
+    hasCookies: boolean;
+    gaiaName?: string;
+    userName?: string;
+}
+interface AlmaBrowserProfileBridge {
+    list: () => Promise<{ success: boolean; error?: string; profiles: ImportableProfile[] }>;
+    import: (opts: {
+        source: string;
+        profilePath: string;
+        cookieDomainAllowlist?: string[];
+        targetPartition?: string;
+    }) => Promise<{ success: boolean; error?: string; discovered: number; imported: number; skippedInvalid: number; failed: number }>;
+}
+function getBrowserProfileBridge(): AlmaBrowserProfileBridge | undefined {
+    return (window as unknown as { almaBrowserProfile?: AlmaBrowserProfileBridge }).almaBrowserProfile;
 }
 
 export const PreviewContainer = memo(function PreviewContainer() {
@@ -154,6 +188,60 @@ export const PreviewContainer = memo(function PreviewContainer() {
             if (r?.success) setIsInspecting(true);
         }
     }, [isInspecting, workspaceId]);
+
+    // Browser-profile reuse: import a Chromium-family profile's cookies into the
+    // preview session so the in-app browser is already logged in (parity with
+    // Codex's "open browser" side panel that loads a Chrome profile).
+    const [showProfilePicker, setShowProfilePicker] = useState(false);
+    const [profiles, setProfiles] = useState<ImportableProfile[]>([]);
+    const [profilesLoading, setProfilesLoading] = useState(false);
+    const [importingId, setImportingId] = useState<string | null>(null);
+
+    const handleProfilePickerOpen = useCallback(async (open: boolean) => {
+        setShowProfilePicker(open);
+        if (!open) return;
+        const bridge = getBrowserProfileBridge();
+        if (!bridge) return;
+        setProfilesLoading(true);
+        try {
+            const res = await bridge.list();
+            setProfiles(res.success ? res.profiles : []);
+        } catch {
+            setProfiles([]);
+        } finally {
+            setProfilesLoading(false);
+        }
+    }, []);
+
+    const handleImportProfile = useCallback(
+        async (profile: ImportableProfile) => {
+            const bridge = getBrowserProfileBridge();
+            if (!bridge) return;
+            setImportingId(profile.id);
+            try {
+                const res = await bridge.import({
+                    source: profile.source,
+                    profilePath: profile.profilePath,
+                    targetPartition: PREVIEW_BROWSER_PARTITION,
+                });
+                if (res.success) {
+                    toast.success(`Imported ${res.imported} cookies from ${profile.appName}`, {
+                        description: 'Reloading the preview so your logins take effect.',
+                    });
+                    setShowProfilePicker(false);
+                    // Reload so the freshly-imported cookies are sent on the next request.
+                    if (webviewRef.current && currentUrl) webviewRef.current.reload();
+                } else {
+                    toast.error('Could not import browser profile', { description: res.error });
+                }
+            } catch (e) {
+                toast.error('Could not import browser profile', { description: e instanceof Error ? e.message : String(e) });
+            } finally {
+                setImportingId(null);
+            }
+        },
+        [currentUrl]
+    );
 
     useEffect(() => {
         const iab = getIabBridge();
@@ -495,6 +583,58 @@ export const PreviewContainer = memo(function PreviewContainer() {
                     >
                         <SquareDashedMousePointer className="size-3.5" />
                     </Button>
+                    <Popover open={showProfilePicker} onOpenChange={handleProfilePickerOpen}>
+                        <PopoverTrigger asChild>
+                            <Button variant="ghost" size="icon" className="size-6" title="Reuse a browser login (import cookies from Chrome, Edge, Brave…)">
+                                <KeyRound className="size-3.5" />
+                            </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-72 p-0" align="start">
+                            <div className="px-3 py-2.5 border-b border-border">
+                                <p className="text-xs font-medium text-left">Reuse a browser login</p>
+                                <p className="text-[11px] text-muted-foreground text-left mt-0.5">
+                                    Import cookies from a browser profile so this preview is already signed in. macOS may ask for Keychain access the first
+                                    time.
+                                </p>
+                            </div>
+                            <div className="max-h-64 overflow-y-auto py-1">
+                                {profilesLoading ? (
+                                    <div className="flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground">
+                                        <Loader2 className="size-3.5 animate-spin" />
+                                        Finding browser profiles…
+                                    </div>
+                                ) : profiles.length === 0 ? (
+                                    <div className="px-3 py-3 text-xs text-muted-foreground text-left">No Chromium-based browser profiles found.</div>
+                                ) : (
+                                    profiles.map(profile => (
+                                        <button
+                                            key={profile.id}
+                                            type="button"
+                                            onClick={() => handleImportProfile(profile)}
+                                            disabled={importingId !== null}
+                                            className="w-full flex items-center gap-2.5 px-3 py-2 text-left hover:bg-muted focus:bg-muted focus:outline-none disabled:opacity-50 transition-colors"
+                                        >
+                                            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                                                <UserRound className="size-3.5" />
+                                            </span>
+                                            <span className="flex-1 min-w-0 text-left">
+                                                <span className="block truncate text-xs font-medium">
+                                                    {profile.appName}
+                                                    {profile.profileName && profile.profileName !== profile.profileDirectoryName && (
+                                                        <span className="text-muted-foreground font-normal"> · {profile.profileName}</span>
+                                                    )}
+                                                </span>
+                                                <span className="block truncate text-[11px] text-muted-foreground">
+                                                    {profile.userName || profile.gaiaName || profile.profileDirectoryName}
+                                                </span>
+                                            </span>
+                                            {importingId === profile.id && <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />}
+                                        </button>
+                                    ))
+                                )}
+                            </div>
+                        </PopoverContent>
+                    </Popover>
                 </div>
 
                 {/* Address Bar */}
@@ -560,6 +700,9 @@ export const PreviewContainer = memo(function PreviewContainer() {
                             key={webviewKey}
                             ref={webviewRef as React.RefObject<HTMLElement>}
                             src={currentUrl}
+                            // Persistent partition so imported browser cookies (logins)
+                            // survive reloads and are reused across preview sessions.
+                            partition={PREVIEW_BROWSER_PARTITION}
                             style={{
                                 position: 'absolute',
                                 top: 0,

@@ -89,6 +89,15 @@ contextBridge.exposeInMainWorld('almaIab', {
     clearHighlight: (workspaceId: string) => ipcRenderer.invoke('iab:clear-highlight', workspaceId),
 });
 
+// Expose browser-profile import API. Lists Chromium-family profiles on disk and
+// imports a chosen profile's cookies into the preview <webview> session so the
+// in-app browser reuses the user's logins (parity with Codex's Chrome-profile
+// side panel). macOS-only for now.
+contextBridge.exposeInMainWorld('almaBrowserProfile', {
+    list: () => ipcRenderer.invoke('browser-profile:list'),
+    import: (opts: unknown) => ipcRenderer.invoke('browser-profile:import', opts),
+});
+
 // Expose settings window API
 contextBridge.exposeInMainWorld('settingsWindow', {
     open: (initialTab?: string) => ipcRenderer.invoke('settings-window-open', initialTab),

@@ -61,6 +61,7 @@ import { prewarmShutterSound } from './services/appshotSound';
 import { startHeapWatcher } from './services/heapWatcher';
 import type { AppshotHotkey } from './tools/computerUseManager';
 import { iabManager } from './tools/iabManager';
+import { listImportableProfiles, importProfile, type ImportProfileOptions } from './tools/chromeProfileImporter';
 
 // ESM compatibility shim for __dirname
 const __filename = fileURLToPath(import.meta.url);
@@ -1036,6 +1037,21 @@ ipcMain.handle('iab:highlight', (_event, workspaceId: string | undefined, select
 });
 ipcMain.handle('iab:clear-highlight', (_event, workspaceId?: string) => {
     return iabManager.clearHighlight(workspaceId);
+});
+
+// Browser profile import: list Chromium-family profiles on disk and import a
+// chosen profile's cookies into the preview <webview>'s session partition so
+// the in-app browser reuses the user's logins (mirrors Codex's "open browser"
+// side panel that loads a Chrome profile). macOS-only for now.
+ipcMain.handle('browser-profile:list', async () => {
+    try {
+        return { success: true, profiles: await listImportableProfiles() };
+    } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : String(error), profiles: [] };
+    }
+});
+ipcMain.handle('browser-profile:import', async (_event, opts: ImportProfileOptions) => {
+    return importProfile(opts);
 });
 
 ipcMain.handle('app-get-info', () => {
