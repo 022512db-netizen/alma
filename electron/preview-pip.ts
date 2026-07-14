@@ -1,4 +1,77 @@
-import { BrowserWindow, screen } from 'electron';
+import { BrowserWindow, screen, app } from 'electron';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
+type PipBounds = { x: number; y: number; width: number; height: number; displayId?: number };
+
+const DEFAULT_W = 380;
+const DEFAULT_H = 250;
+const MARGIN = 16;
+const STATE_FILE = () => path.join(app.getPath('userData'), 'preview-pip-state.json');
+
+/** The main Alma window (largest visible window that isn't the PIP itself). */
+function findMainWindow(): BrowserWindow | null {
+    let best: BrowserWindow | null = null;
+    let bestArea = 0;
+    for (const wd of BrowserWindow.getAllWindows()) {
+        if (wd === win || wd.isDestroyed() || !wd.isVisible()) continue;
+        const b = wd.getBounds();
+        const area = b.width * b.height;
+        if (area > bestArea) {
+            bestArea = area;
+            best = wd;
+        }
+    }
+    return best;
+}
+
+function rectsIntersect(a: Electron.Rectangle, b: PipBounds): boolean {
+    return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+/** Restore the user's last position if it's still (mostly) on a live display. */
+function loadSavedBounds(): PipBounds | null {
+    try {
+        const saved = JSON.parse(fs.readFileSync(STATE_FILE(), 'utf8')) as PipBounds;
+        if (!saved || typeof saved.x !== 'number') return null;
+        if (!screen.getAllDisplays().some(d => rectsIntersect(d.workArea, saved))) return null;
+        return saved;
+    } catch {
+        return null;
+    }
+}
+
+function saveBounds(): void {
+    if (!win || win.isDestroyed()) return;
+    try {
+        const b = win.getBounds();
+        const displayId = screen.getDisplayMatching(b).id;
+        fs.writeFileSync(STATE_FILE(), JSON.stringify({ ...b, displayId }));
+    } catch {
+        // best effort
+    }
+}
+
+/**
+ * Default placement, mirroring Codex's positionWindow: anchor to the display the
+ * app is actually on (never a hardcoded primary display), at the bottom-right
+ * corner of the Alma window (clamped to that display's workArea) so it reads as
+ * attached to Alma. Falls back to the cursor's display when no window is found.
+ */
+function defaultBounds(): PipBounds {
+    const main = findMainWindow();
+    if (main && !main.isDestroyed()) {
+        const b = main.getBounds();
+        const wa = screen.getDisplayMatching(b).workArea;
+        let x = b.x + b.width - DEFAULT_W - MARGIN;
+        let y = b.y + b.height - DEFAULT_H - MARGIN;
+        x = Math.max(wa.x + MARGIN, Math.min(x, wa.x + wa.width - DEFAULT_W - MARGIN));
+        y = Math.max(wa.y + MARGIN, Math.min(y, wa.y + wa.height - DEFAULT_H - MARGIN));
+        return { x, y, width: DEFAULT_W, height: DEFAULT_H };
+    }
+    const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    return { x: wa.x + wa.width - DEFAULT_W - MARGIN, y: wa.y + wa.height - DEFAULT_H - MARGIN, width: DEFAULT_W, height: DEFAULT_H };
+}
 
 /**
  * Picture-in-Picture for the in-app browser (artifact Preview panel).
@@ -119,17 +192,16 @@ export function showPreviewPip(workspace?: string): void {
         win.showInactive();
         return;
     }
-    const display = screen.getPrimaryDisplay();
-    const w = 380;
-    const h = 250;
-    const margin = 16;
+    // Position on the display Alma is on (or restore the user's last spot) —
+    // never a hardcoded primary-display corner.
+    const bounds = loadSavedBounds() ?? defaultBounds();
     win = new BrowserWindow({
-        width: w,
-        height: h,
+        width: bounds.width,
+        height: bounds.height,
         minWidth: 220,
         minHeight: 150,
-        x: display.workArea.x + display.workArea.width - w - margin,
-        y: display.workArea.y + margin,
+        x: bounds.x,
+        y: bounds.y,
         frame: false,
         resizable: true,
         alwaysOnTop: true,
@@ -162,6 +234,9 @@ export function showPreviewPip(workspace?: string): void {
     });
     win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(pipHtml(activeWorkspace)));
     win.once('ready-to-show', () => win?.showInactive());
+    // Remember where the user drags/resizes it (per Codex, which persists bounds).
+    win.on('moved', saveBounds);
+    win.on('resized', saveBounds);
     win.on('closed', () => {
         win = null;
         activeWorkspace = undefined;
