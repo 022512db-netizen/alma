@@ -80,6 +80,93 @@ alma iab reload
 alma iab read-dom        # or screenshot — confirm the change rendered
 ```
 
+### Files: upload, download, export
+
+```bash
+# Upload — set a file input's files directly (no OS file dialog)
+alma iab upload 'input[type=file]' /abs/path/photo.png            # one or many files
+alma iab upload '#avatar' /abs/a.png /abs/b.png
+
+# Download a URL using the page's own (logged-in) cookies
+alma iab download https://example.com/report.csv --out ~/Downloads/report.csv
+alma iab download-media 'video'                                   # download an element's media (img/video/audio/a[href])
+
+# Export the current page to a file
+alma iab export pdf --out ~/Downloads/page.pdf                    # pdf | html | mhtml | md
+alma iab export md                                                # -> ~/Downloads/<title>.md
+
+# Export a Google Workspace doc (must be on a docs.google.com tab, logged in)
+alma iab export-gsuite pdf                                        # docs: pdf|docx|odt|rtf|txt|html|epub|md
+alma iab export-gsuite xlsx                                       # sheets: xlsx|ods|csv|tsv|pdf ; slides: pptx|odp|pdf|txt
+```
+
+Upload uses `DOM.setFileInputFiles`, so it works even when clicking the input would pop a native OS dialog we can't drive. File paths must be absolute.
+
+### Background fetch (logged-in) — read pages without touching the Preview panel
+
+`alma iab fetch` loads URLs in hidden windows on the **same logged-in session** as the Preview browser (so it carries cookies imported via the profile picker), extracts title + visible text, and prints JSON. Great for pulling several pages behind a login without disturbing what the user sees.
+
+```bash
+alma iab fetch https://app.example.com/orders https://app.example.com/invoices
+alma iab fetch https://example.com/article --html            # include raw HTML too
+```
+
+### JavaScript dialogs (alert / confirm / prompt / beforeunload)
+
+By default a page's `alert()`/`confirm()`/`prompt()` are not automatically answered. Arm dialog handling before an action that triggers one:
+
+```bash
+alma iab dialog watch --auto accept       # auto-accept every dialog (or --auto dismiss)
+alma iab dialog watch                      # capture but hold each dialog for manual handling
+alma iab dialog get                        # inspect the pending dialog {type,message,defaultPrompt}
+alma iab dialog accept "prompt answer"     # accept (optionally supply prompt text)
+alma iab dialog dismiss                    # cancel
+alma iab dialog stop                       # stop capturing (dialogs behave natively again)
+```
+
+While watching without `--auto`, an unhandled dialog blocks the page until you `accept`/`dismiss` it.
+
+### Clipboard
+
+```bash
+alma iab clipboard read                    # {text, hasImage, image_base64?}
+alma iab clipboard write "text to paste"
+```
+
+### Coordinate (CUA) + dom_cua input — when CSS/locators aren't enough
+
+Pixel-precise input via CDP, plus a node-id modality that clicks the center of a snapshotted element. Coordinates are viewport CSS pixels (match a `screenshot`).
+
+```bash
+# CUA: raw coordinate mouse/keyboard
+alma iab cua click 320 210
+alma iab cua double-click 320 210
+alma iab cua move 100 100
+alma iab cua scroll 400 300 0 600           # x y deltaX deltaY
+alma iab cua type "hello"                    # types at the current focus
+alma iab cua keypress Enter
+alma iab cua keypress Control+c              # modifiers: control/ctrl/alt/shift/meta/cmd
+
+# dom_cua: snapshot refs, then act by ref (clicks the element's box center)
+alma iab get-visible-dom                     # -> [{ref:"e1", role, name, box:{x,y,w,h}}, ...]
+alma iab dom-click e5
+alma iab dom-type e3 "user@example.com"
+```
+
+Prefer the Playwright-facade locators for normal DOM work; reach for `cua`/`dom_cua` for canvas apps, drag interactions, or elements the locator engine can't target.
+
+### Reuse a browser login (profiles) + browsing history
+
+The Preview browser runs in a persistent session you can pre-load with a real browser's cookies (also available as a key button in the Preview toolbar). List profiles and read history:
+
+```bash
+alma iab profiles                            # Chrome/Edge/Brave/Arc… profiles on disk
+alma iab history --limit 50                   # recent history from the default profile
+alma iab history --source chrome --query github
+```
+
+Importing a profile's cookies is done from the Preview toolbar's key button (macOS asks for Keychain access once). After importing, `alma iab reload` so logins take effect.
+
 ### Raw CDP (escape hatch)
 
 ```bash

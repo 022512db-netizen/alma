@@ -411,3 +411,79 @@ export async function importProfile(opts: ImportProfileOptions): Promise<ImportR
     result.success = true;
     return result;
 }
+
+export interface HistoryEntry {
+    url: string;
+    title: string;
+    visitCount: number;
+    lastVisit?: number; // unix seconds
+}
+
+export interface ListHistoryOptions {
+    source: string;
+    profilePath: string;
+    limit?: number;
+    // Optional case-insensitive substring filter over url + title.
+    query?: string;
+}
+
+/**
+ * Read a browser profile's browsing history (the `urls` table of the History
+ * SQLite DB). Not encrypted — no Keychain prompt. Mirrors Codex
+ * `browser.user.history()`.
+ */
+export async function listHistory(opts: ListHistoryOptions): Promise<{ success: boolean; error?: string; entries: HistoryEntry[] }> {
+    if (process.platform !== 'darwin') {
+        return { success: false, error: 'Reading browser history is currently supported on macOS only.', entries: [] };
+    }
+    if (!catalogFor(opts.source)) {
+        return { success: false, error: `Unknown browser source: ${opts.source}`, entries: [] };
+    }
+    const historyDb = path.join(opts.profilePath, 'History');
+    if (!fs.existsSync(historyDb)) {
+        return { success: false, error: 'This profile has no History database.', entries: [] };
+    }
+
+    const limit = Math.min(Math.max(opts.limit ?? 200, 1), 5000);
+    const tmpDb = path.join(app.getPath('temp'), `alma-history-${process.pid}-${opts.source}.db`);
+    try {
+        fs.copyFileSync(historyDb, tmpDb);
+        for (const suffix of ['-wal', '-shm']) {
+            const side = historyDb + suffix;
+            if (fs.existsSync(side)) {
+                try {
+                    fs.copyFileSync(side, tmpDb + suffix);
+                } catch {
+                    // best effort
+                }
+            }
+        }
+        const db = new Database(tmpDb, { readonly: true, fileMustExist: true });
+        try {
+            const where = opts.query ? 'WHERE url LIKE ? OR title LIKE ?' : '';
+            const params: unknown[] = opts.query ? [`%${opts.query}%`, `%${opts.query}%`] : [];
+            const rows = db
+                .prepare(`SELECT url, title, visit_count, last_visit_time FROM urls ${where} ORDER BY last_visit_time DESC LIMIT ?`)
+                .all(...params, limit) as Array<{ url: string; title: string; visit_count: number; last_visit_time: number }>;
+            const entries: HistoryEntry[] = rows.map(r => ({
+                url: r.url,
+                title: r.title || '',
+                visitCount: r.visit_count,
+                lastVisit: chromeTimeToUnixSeconds(r.last_visit_time),
+            }));
+            return { success: true, entries };
+        } finally {
+            db.close();
+        }
+    } catch (e) {
+        return { success: false, error: `Failed to read history: ${e instanceof Error ? e.message : String(e)}`, entries: [] };
+    } finally {
+        for (const suffix of ['', '-wal', '-shm']) {
+            try {
+                fs.rmSync(tmpDb + suffix, { force: true });
+            } catch {
+                // best effort
+            }
+        }
+    }
+}

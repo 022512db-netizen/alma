@@ -11,7 +11,10 @@
 // `<webview>.getWebContentsId()` once the guest is ready; we resolve that id to a
 // WebContents, attach the debugger, and keep a per-workspace mapping.
 
-import { webContents as electronWebContents, type WebContents, type Debugger } from 'electron';
+import { webContents as electronWebContents, clipboard as electronClipboard, nativeImage, BrowserWindow, app, type WebContents, type Debugger } from 'electron';
+import fs from 'fs';
+import path from 'path';
+import { PREVIEW_BROWSER_PARTITION } from './chromeProfileImporter';
 
 export interface IabTarget {
     workspaceId: string;
@@ -22,6 +25,19 @@ export interface IabTarget {
     engineInstalled: boolean;
     // Live inspect-element session (comment mode), if any.
     inspectSession?: IabInspectSession;
+    // Live JS-dialog capture session, if any.
+    dialogSession?: IabDialogSession;
+    // get_visible_dom ref → element viewport box (dom_cua), rebuilt each snapshot.
+    domRefs?: Map<string, { x: number; y: number; w: number; h: number }>;
+}
+
+interface IabDialogSession {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    msgHandler: (event: unknown, method: string, params: any) => void;
+    // Auto-handling policy, if the caller armed one.
+    auto?: 'accept' | 'dismiss';
+    // The dialog currently open and awaiting a decision, if any.
+    pending?: { type: string; message: string; defaultPrompt?: string; url?: string };
 }
 
 interface IabStyleSheetHeader {
@@ -135,6 +151,14 @@ export class IabManager {
                 // best effort
             }
             t.inspectSession = undefined;
+        }
+        if (t.dialogSession) {
+            try {
+                t.dbg.removeListener('message', t.dialogSession.msgHandler);
+            } catch {
+                // best effort
+            }
+            t.dialogSession = undefined;
         }
         try {
             if (!t.wc.isDestroyed() && t.dbg.isAttached()) {
@@ -648,6 +672,452 @@ export class IabManager {
         }
         return out;
     }
+
+    // =====================================================================
+    // Codex-parity extensions: file upload/download, JS dialogs, clipboard,
+    // page/GSuite export, background content fetch, CUA coordinate input,
+    // dom_cua. Each mirrors a method on Codex's browser plugin api.json.
+    // =====================================================================
+
+    // ---------------------------------------------------------------------
+    // File upload — set a <input type=file>'s files via CDP (no OS dialog).
+    // ---------------------------------------------------------------------
+    async uploadFiles(workspaceId: string | undefined, selector: string, files: string[]): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            const abs = files.map(f => path.resolve(f));
+            for (const f of abs) {
+                if (!fs.existsSync(f)) return { success: false, error: `File not found: ${f}` };
+            }
+            await t.dbg.sendCommand('DOM.enable').catch(() => {});
+            const doc = await t.dbg.sendCommand('DOM.getDocument', { depth: 0 });
+            const rootNodeId = doc?.root?.nodeId;
+            if (!rootNodeId) return { success: false, error: 'no document' };
+            const found = await t.dbg.sendCommand('DOM.querySelector', { nodeId: rootNodeId, selector });
+            const nodeId = found?.nodeId;
+            if (!nodeId) return { success: false, error: `No element matches ${selector} (expected an <input type="file">)` };
+            await t.dbg.sendCommand('DOM.setFileInputFiles', { files: abs, nodeId });
+            return { success: true, value: { files: abs } };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Download — save a URL to disk using the guest's own (logged-in) session,
+    // so cookie-gated downloads work. `downloadMedia` resolves an element's
+    // media URL first.
+    // ---------------------------------------------------------------------
+    private resolveOutPath(outPath: string | undefined, filename: string): string {
+        const safe = (filename || 'download').replace(/[/\\]+/g, '_');
+        if (outPath) {
+            const looksDir = outPath.endsWith('/') || (fs.existsSync(outPath) && fs.statSync(outPath).isDirectory());
+            const full = looksDir ? path.join(outPath, safe) : outPath;
+            fs.mkdirSync(path.dirname(full), { recursive: true });
+            return full;
+        }
+        const dir = app.getPath('downloads');
+        return path.join(dir, safe);
+    }
+
+    async download(workspaceId: string | undefined, url: string, outPath?: string): Promise<IabActionResult> {
+        let t: IabTarget;
+        try {
+            t = this.resolve(workspaceId);
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+        const sess = t.wc.session;
+        return new Promise<IabActionResult>(resolve => {
+            let settled = false;
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const onWill = (_e: unknown, item: any) => {
+                try {
+                    const savePath = this.resolveOutPath(outPath, item.getFilename?.() || 'download');
+                    item.setSavePath(savePath);
+                    item.once('done', (_ev: unknown, state: string) => {
+                        done(
+                            state === 'completed'
+                                ? { success: true, value: { path: savePath, bytes: item.getReceivedBytes?.(), mimeType: item.getMimeType?.() } }
+                                : { success: false, error: `download ${state}` }
+                        );
+                    });
+                } catch (err) {
+                    done({ success: false, error: err instanceof Error ? err.message : String(err) });
+                }
+            };
+            const done = (r: IabActionResult) => {
+                if (settled) return;
+                settled = true;
+                try {
+                    sess.removeListener('will-download', onWill);
+                } catch {
+                    // best effort
+                }
+                resolve(r);
+            };
+            sess.on('will-download', onWill);
+            try {
+                t.wc.downloadURL(url);
+            } catch (err) {
+                done({ success: false, error: err instanceof Error ? err.message : String(err) });
+            }
+            setTimeout(() => done({ success: false, error: 'download timed out (120s)' }), 120_000);
+        });
+    }
+
+    async downloadMedia(workspaceId: string | undefined, selector: string, outPath?: string): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            const url = await this.evalInPage(
+                t,
+                `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; const inner = el.querySelector && el.querySelector('img,video,audio,source'); const u = el.currentSrc || el.src || el.href || el.getAttribute('data-src') || (inner && (inner.currentSrc || inner.src)) || null; return u ? new URL(u, location.href).href : null; })()`
+            );
+            if (!url) return { success: false, error: `No media URL found on ${selector}` };
+            return this.download(workspaceId, url, outPath);
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // JavaScript dialogs — capture alert/confirm/prompt/beforeunload and
+    // accept/dismiss them (or auto-handle). While watching, Page domain owns
+    // dialogs, so an unhandled one blocks the page until `dialog accept|dismiss`.
+    // ---------------------------------------------------------------------
+    async dialogWatch(workspaceId: string | undefined, auto?: 'accept' | 'dismiss'): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            if (t.dialogSession) {
+                t.dialogSession.auto = auto;
+                return { success: true, value: { watching: true, auto: auto ?? null } };
+            }
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const msgHandler = (_event: unknown, method: string, params: any) => {
+                const s = t.dialogSession;
+                if (!s) return;
+                if (method === 'Page.javascriptDialogOpening') {
+                    s.pending = { type: params?.type, message: params?.message ?? '', defaultPrompt: params?.defaultPrompt, url: params?.url };
+                    if (s.auto) {
+                        const accept = s.auto === 'accept';
+                        void t.dbg
+                            .sendCommand('Page.handleJavaScriptDialog', {
+                                accept,
+                                ...(accept && params?.type === 'prompt' ? { promptText: params?.defaultPrompt ?? '' } : {}),
+                            })
+                            .catch(() => {});
+                        s.pending = undefined;
+                    }
+                } else if (method === 'Page.javascriptDialogClosed') {
+                    s.pending = undefined;
+                }
+            };
+            t.dbg.on('message', msgHandler);
+            t.dialogSession = { msgHandler, auto };
+            await t.dbg.sendCommand('Page.enable').catch(() => {});
+            return { success: true, value: { watching: true, auto: auto ?? null } };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    async dialogGet(workspaceId?: string): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            return { success: true, value: t.dialogSession?.pending ?? null };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    async dialogHandle(workspaceId: string | undefined, accept: boolean, promptText?: string): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            if (!t.dialogSession) await this.dialogWatch(workspaceId);
+            await t.dbg.sendCommand('Page.handleJavaScriptDialog', { accept, ...(promptText != null ? { promptText } : {}) });
+            if (t.dialogSession) t.dialogSession.pending = undefined;
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    async dialogStop(workspaceId?: string): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            const s = t.dialogSession;
+            if (s) {
+                try {
+                    t.dbg.removeListener('message', s.msgHandler);
+                } catch {
+                    // best effort
+                }
+                t.dialogSession = undefined;
+            }
+            return { success: true };
+        } catch {
+            return { success: true };
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Clipboard — read/write the OS clipboard (text + image).
+    // ---------------------------------------------------------------------
+    clipboardRead(): IabActionResult {
+        try {
+            const text = electronClipboard.readText();
+            const img = electronClipboard.readImage();
+            const hasImage = !!img && !img.isEmpty();
+            return { success: true, value: { text, hasImage, image_base64: hasImage ? img.toPNG().toString('base64') : undefined } };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    clipboardWrite(text?: string, imageBase64?: string): IabActionResult {
+        try {
+            if (imageBase64) {
+                electronClipboard.writeImage(nativeImage.createFromBuffer(Buffer.from(imageBase64, 'base64')));
+            } else {
+                electronClipboard.writeText(text ?? '');
+            }
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Export the current page to a file: pdf / html / mhtml / md.
+    // ---------------------------------------------------------------------
+    async exportPage(workspaceId: string | undefined, format: 'pdf' | 'html' | 'mhtml' | 'md', outPath?: string): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            const title = (t.wc.getTitle() || 'page').replace(/[^\w.-]+/g, '_').slice(0, 80) || 'page';
+            const dest = this.resolveOutPath(outPath, `${title}.${format}`);
+            if (format === 'pdf') {
+                const buf = await t.wc.printToPDF({ printBackground: true });
+                fs.writeFileSync(dest, buf);
+            } else if (format === 'mhtml') {
+                const snap = await t.dbg.sendCommand('Page.captureSnapshot', { format: 'mhtml' });
+                fs.writeFileSync(dest, String(snap?.data ?? ''), 'utf8');
+            } else if (format === 'html') {
+                const html = await this.evalInPage(t, `'<!DOCTYPE html>\\n' + document.documentElement.outerHTML`);
+                fs.writeFileSync(dest, String(html ?? ''), 'utf8');
+            } else {
+                const text = await this.evalInPage(
+                    t,
+                    `(() => { const ttl = document.title || ''; const body = document.body ? document.body.innerText : ''; return (ttl ? '# ' + ttl + '\\n\\n' : '') + body; })()`
+                );
+                fs.writeFileSync(dest, String(text ?? ''), 'utf8');
+            }
+            return { success: true, value: { path: dest, format, url: safeUrl(t.wc) } };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    // Export a Google Workspace doc (Docs/Sheets/Slides/Drawings) via its
+    // /export URL, downloaded with the logged-in partition's cookies.
+    async exportGsuite(workspaceId: string | undefined, type: string, outPath?: string): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            const cur = safeUrl(t.wc);
+            const m = cur.match(/https:\/\/docs\.google\.com\/(document|spreadsheets|presentation|drawings)\/d\/([^/]+)/);
+            if (!m) return { success: false, error: `Current tab is not a Google Workspace doc (got ${cur || 'about:blank'})` };
+            const kind = m[1];
+            const id = m[2];
+            const allowed: Record<string, string[]> = {
+                document: ['pdf', 'docx', 'odt', 'rtf', 'txt', 'html', 'epub', 'md'],
+                spreadsheets: ['xlsx', 'ods', 'csv', 'tsv', 'pdf'],
+                presentation: ['pptx', 'odp', 'pdf', 'txt'],
+                drawings: ['png', 'svg', 'pdf', 'jpeg'],
+            };
+            if (allowed[kind] && !allowed[kind].includes(type)) {
+                return { success: false, error: `${kind} cannot export as "${type}"; allowed: ${allowed[kind].join(', ')}` };
+            }
+            const exportUrl = `https://docs.google.com/${kind}/d/${id}/export?format=${encodeURIComponent(type)}`;
+            return this.download(workspaceId, exportUrl, outPath);
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Background content fetch — load URLs in hidden windows on the logged-in
+    // preview partition and extract their content (WebFetch that carries the
+    // user's login). Mirrors Codex `browser.tabs.content`.
+    // ---------------------------------------------------------------------
+    async fetchUrls(urls: string[], opts?: { html?: boolean; waitMs?: number; timeoutMs?: number }): Promise<IabActionResult> {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const out: any[] = [];
+        for (const url of urls) {
+            let win: BrowserWindow | null = null;
+            try {
+                win = new BrowserWindow({
+                    show: false,
+                    webPreferences: { partition: PREVIEW_BROWSER_PARTITION, sandbox: true, contextIsolation: true },
+                });
+                const timeoutMs = opts?.timeoutMs ?? 30_000;
+                await Promise.race([win.loadURL(url), new Promise((_r, rej) => setTimeout(() => rej(new Error('load timeout')), timeoutMs))]);
+                if (opts?.waitMs) await new Promise(r => setTimeout(r, opts.waitMs));
+                const title = win.webContents.getTitle();
+                const finalUrl = win.webContents.getURL();
+                const text = await win.webContents.executeJavaScript(`document.body ? document.body.innerText.slice(0, 40000) : ''`).catch(() => '');
+                const html = opts?.html
+                    ? await win.webContents.executeJavaScript(`document.documentElement.outerHTML.slice(0, 200000)`).catch(() => '')
+                    : undefined;
+                out.push({ url, finalUrl, title, text, ...(html !== undefined ? { html } : {}) });
+            } catch (e) {
+                out.push({ url, error: e instanceof Error ? e.message : String(e) });
+            } finally {
+                try {
+                    win?.destroy();
+                } catch {
+                    // best effort
+                }
+            }
+        }
+        return { success: true, value: out };
+    }
+
+    // ---------------------------------------------------------------------
+    // CUA (coordinate) input — pixel-precise mouse/keyboard via CDP Input.
+    // ---------------------------------------------------------------------
+    async cuaMouse(
+        workspaceId: string | undefined,
+        kind: 'click' | 'double_click' | 'move',
+        x: number,
+        y: number,
+        button: 'left' | 'right' | 'middle' = 'left'
+    ): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            await t.dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+            if (kind === 'move') return { success: true };
+            const clickCount = kind === 'double_click' ? 2 : 1;
+            for (let i = 1; i <= clickCount; i++) {
+                await t.dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: i });
+                await t.dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: i });
+            }
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    async cuaScroll(workspaceId: string | undefined, x: number, y: number, deltaX: number, deltaY: number): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            await t.dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX, deltaY });
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    async cuaType(workspaceId: string | undefined, text: string): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            await t.dbg.sendCommand('Input.insertText', { text });
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    async cuaKeypress(workspaceId: string | undefined, keys: string[]): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            const MODS: Record<string, number> = { alt: 1, control: 2, ctrl: 2, meta: 4, cmd: 4, command: 4, shift: 8 };
+            let modifiers = 0;
+            const finalKeys: string[] = [];
+            for (const raw of keys) {
+                const k = raw.trim();
+                if (!k) continue;
+                const mod = MODS[k.toLowerCase()];
+                if (mod) modifiers |= mod;
+                else finalKeys.push(k);
+            }
+            if (finalKeys.length === 0) return { success: false, error: 'No non-modifier key to press' };
+            for (const k of finalKeys) {
+                const info = keyInfo(k);
+                const base = { modifiers, key: info.key, code: info.code, windowsVirtualKeyCode: info.vk, nativeVirtualKeyCode: info.vk };
+                await t.dbg.sendCommand('Input.dispatchKeyEvent', {
+                    type: info.text && modifiers === 0 ? 'keyDown' : 'rawKeyDown',
+                    ...base,
+                    ...(info.text ? { text: info.text } : {}),
+                });
+                await t.dbg.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+            }
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // dom_cua — snapshot interactable elements with refs (e1, e2…) + boxes,
+    // then click/type by ref (clicks the box center via CDP Input).
+    // ---------------------------------------------------------------------
+    async getVisibleDom(workspaceId?: string): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            await this.ensureEngine(t);
+            const value = await this.evalInPage(t, `window.__almaIab.snapshot()`);
+            const map = new Map<string, { x: number; y: number; w: number; h: number }>();
+            if (Array.isArray(value)) {
+                for (const el of value) if (el?.ref && el.box) map.set(el.ref, el.box);
+            }
+            t.domRefs = map;
+            return { success: true, value };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    async domClick(workspaceId: string | undefined, ref: string): Promise<IabActionResult> {
+        const t = this.resolve(workspaceId);
+        const box = t.domRefs?.get(ref);
+        if (!box) return { success: false, error: `Unknown ref "${ref}"; run get-visible-dom first` };
+        return this.cuaMouse(workspaceId, 'click', Math.round(box.x + box.w / 2), Math.round(box.y + box.h / 2));
+    }
+
+    async domType(workspaceId: string | undefined, ref: string, text: string): Promise<IabActionResult> {
+        const clickRes = await this.domClick(workspaceId, ref);
+        if (!clickRes.success) return clickRes;
+        return this.cuaType(workspaceId, text);
+    }
+}
+
+// Map a key name to the CDP Input.dispatchKeyEvent fields. Covers common named
+// keys + single printable characters; unknown keys pass through best-effort.
+function keyInfo(key: string): { key: string; code: string; vk: number; text?: string } {
+    const named: Record<string, { key: string; code: string; vk: number }> = {
+        Enter: { key: 'Enter', code: 'Enter', vk: 13 },
+        Tab: { key: 'Tab', code: 'Tab', vk: 9 },
+        Escape: { key: 'Escape', code: 'Escape', vk: 27 },
+        Backspace: { key: 'Backspace', code: 'Backspace', vk: 8 },
+        Delete: { key: 'Delete', code: 'Delete', vk: 46 },
+        ArrowUp: { key: 'ArrowUp', code: 'ArrowUp', vk: 38 },
+        ArrowDown: { key: 'ArrowDown', code: 'ArrowDown', vk: 40 },
+        ArrowLeft: { key: 'ArrowLeft', code: 'ArrowLeft', vk: 37 },
+        ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', vk: 39 },
+        Home: { key: 'Home', code: 'Home', vk: 36 },
+        End: { key: 'End', code: 'End', vk: 35 },
+        PageUp: { key: 'PageUp', code: 'PageUp', vk: 33 },
+        PageDown: { key: 'PageDown', code: 'PageDown', vk: 34 },
+        Space: { key: ' ', code: 'Space', vk: 32, text: ' ' } as { key: string; code: string; vk: number },
+    };
+    if (named[key]) return named[key];
+    if (key.length === 1) {
+        const up = key.toUpperCase();
+        const isAlpha = up >= 'A' && up <= 'Z';
+        const isDigit = key >= '0' && key <= '9';
+        const code = isAlpha ? 'Key' + up : isDigit ? 'Digit' + key : '';
+        return { key, code, vk: up.charCodeAt(0), text: key };
+    }
+    return { key, code: '', vk: 0 };
 }
 
 const INSPECT_BINDING = '__almaIabInspectReport';

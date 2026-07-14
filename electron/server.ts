@@ -188,6 +188,7 @@ import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type Fi
 import { terminalManager, stripTerminalAnsi } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
 import { iabManager } from './tools/iabManager';
+import { listImportableProfiles as listBrowserProfiles, listHistory as listBrowserHistory } from './tools/chromeProfileImporter';
 import { computerUseManager, ComputerUseError } from './tools/computerUseManager';
 import { previewServerManager } from './previewServerManager';
 import { resolveBunPath } from './bunPath';
@@ -3371,6 +3372,134 @@ export class APIServer {
         this.app.post('/api/iab/cdp', async (req, res) => {
             try {
                 res.json({ result: await iabManager.cdp(req.body?.workspace, req.body?.method, req.body?.params) });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        // --- Codex-parity extensions ---------------------------------------
+        // File upload: { workspace?, selector, files: string[] }
+        this.app.post('/api/iab/upload', async (req, res) => {
+            try {
+                const files = Array.isArray(req.body?.files) ? req.body.files : req.body?.file ? [req.body.file] : [];
+                res.json(await iabManager.uploadFiles(req.body?.workspace, req.body?.selector, files));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        // Download a URL with the page's cookies: { workspace?, url, out? }
+        this.app.post('/api/iab/download', async (req, res) => {
+            try {
+                res.json(await iabManager.download(req.body?.workspace, req.body?.url, req.body?.out));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        // Download an element's media: { workspace?, selector, out? }
+        this.app.post('/api/iab/download-media', async (req, res) => {
+            try {
+                res.json(await iabManager.downloadMedia(req.body?.workspace, req.body?.selector, req.body?.out));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        // JS dialogs: { workspace?, action: watch|get|accept|dismiss|stop, auto?, text? }
+        this.app.post('/api/iab/dialog', async (req, res) => {
+            try {
+                const { workspace, action, auto, text } = req.body || {};
+                if (action === 'watch') res.json(await iabManager.dialogWatch(workspace, auto));
+                else if (action === 'get') res.json(await iabManager.dialogGet(workspace));
+                else if (action === 'accept') res.json(await iabManager.dialogHandle(workspace, true, text));
+                else if (action === 'dismiss') res.json(await iabManager.dialogHandle(workspace, false));
+                else if (action === 'stop') res.json(await iabManager.dialogStop(workspace));
+                else res.status(400).json({ error: `Unknown dialog action: ${action}` });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        // Clipboard: { action: read|write, text?, imageBase64? }
+        this.app.post('/api/iab/clipboard', async (req, res) => {
+            try {
+                const { action, text, imageBase64 } = req.body || {};
+                if (action === 'write') res.json(iabManager.clipboardWrite(text, imageBase64));
+                else res.json(iabManager.clipboardRead());
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        // Export the page: { workspace?, format: pdf|html|mhtml|md, out? }
+        this.app.post('/api/iab/export', async (req, res) => {
+            try {
+                res.json(await iabManager.exportPage(req.body?.workspace, req.body?.format || 'pdf', req.body?.out));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        // Export a Google Workspace doc: { workspace?, type, out? }
+        this.app.post('/api/iab/export-gsuite', async (req, res) => {
+            try {
+                res.json(await iabManager.exportGsuite(req.body?.workspace, req.body?.type, req.body?.out));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        // Background content fetch (logged-in): { urls: string[], html?, waitMs?, timeoutMs? }
+        this.app.post('/api/iab/fetch', async (req, res) => {
+            try {
+                const urls = Array.isArray(req.body?.urls) ? req.body.urls : req.body?.url ? [req.body.url] : [];
+                res.json(await iabManager.fetchUrls(urls, { html: req.body?.html, waitMs: req.body?.waitMs, timeoutMs: req.body?.timeoutMs }));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        // CUA coordinate input: { workspace?, action, x?, y?, button?, deltaX?, deltaY?, text?, keys? }
+        this.app.post('/api/iab/cua', async (req, res) => {
+            try {
+                const { workspace, action, x, y, button, deltaX, deltaY, text, keys } = req.body || {};
+                if (action === 'click' || action === 'double_click' || action === 'move') res.json(await iabManager.cuaMouse(workspace, action, x, y, button));
+                else if (action === 'scroll') res.json(await iabManager.cuaScroll(workspace, x, y, deltaX || 0, deltaY || 0));
+                else if (action === 'type') res.json(await iabManager.cuaType(workspace, text || ''));
+                else if (action === 'keypress') res.json(await iabManager.cuaKeypress(workspace, Array.isArray(keys) ? keys : String(keys || '').split('+')));
+                else res.status(400).json({ error: `Unknown cua action: ${action}` });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        // dom_cua: snapshot + click/type by ref
+        this.app.post('/api/iab/get-visible-dom', async (req, res) => {
+            try {
+                res.json(await iabManager.getVisibleDom(req.body?.workspace));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        this.app.post('/api/iab/dom-click', async (req, res) => {
+            try {
+                res.json(await iabManager.domClick(req.body?.workspace, req.body?.ref));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        this.app.post('/api/iab/dom-type', async (req, res) => {
+            try {
+                res.json(await iabManager.domType(req.body?.workspace, req.body?.ref, req.body?.text || ''));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        // Browser profiles (list) + browsing history read.
+        this.app.get('/api/iab/profiles', async (_req, res) => {
+            try {
+                res.json({ profiles: await listBrowserProfiles() });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        // History: { source, profilePath, limit?, query? }
+        this.app.post('/api/iab/history', async (req, res) => {
+            try {
+                const { source, profilePath, limit, query } = req.body || {};
+                res.json(await listBrowserHistory({ source, profilePath, limit, query }));
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
             }
