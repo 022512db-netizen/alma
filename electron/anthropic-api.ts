@@ -17,9 +17,19 @@ import type {
 } from 'openai/resources/chat/completions';
 import type { FunctionParameters } from 'openai/resources/shared';
 import type { Request, Response as ExpressResponse } from 'express';
-import { getModelCapabilities } from './model-capabilities';
+import type { ModelCapabilities } from './model-capabilities';
+import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
 import { networkFetch, withStreamChunkTimeout, readWithTimeout } from './network';
 import type { ProxyOptions } from './responses-api';
+
+/**
+ * Resolve model capabilities for a proxied request, honoring the user's per-model
+ * overrides when the caller threaded a providerId through ProxyOptions. Falls back to
+ * the raw model string (auto caps) for the legacy no-providerId signature.
+ */
+function resolveProxyCapabilities(options: ProxyOptions, model: string): Promise<ModelCapabilities> {
+    return options.providerId ? resolveModelCapabilities(options.providerId, model) : resolveModelCapabilitiesFromString(model);
+}
 
 // ============================================================================
 // Anthropic Types
@@ -654,7 +664,7 @@ async function* runAnthropicStream(body: AnthropicMessagesRequestInput, options:
     const tools = convertToOpenAITools(body.tools);
 
     // Get model capabilities to determine max output tokens
-    const capabilities = await getModelCapabilities(body.model);
+    const capabilities = await resolveProxyCapabilities(options, body.model);
     const modelMaxTokens = capabilities.maxOutputTokens || DEFAULT_MAX_TOKENS_FALLBACK;
 
     // Cap max_tokens to model's limit to prevent errors
@@ -850,7 +860,7 @@ async function runAnthropicNonStream(body: AnthropicMessagesRequestInput, option
     const tools = convertToOpenAITools(body.tools);
 
     // Get model capabilities to determine max output tokens
-    const capabilities = await getModelCapabilities(body.model);
+    const capabilities = await resolveProxyCapabilities(options, body.model);
     const modelMaxTokens = capabilities.maxOutputTokens || DEFAULT_MAX_TOKENS_FALLBACK;
 
     // Cap max_tokens to model's limit to prevent errors
@@ -1091,7 +1101,7 @@ async function* runAnthropicStreamViaResponses(body: AnthropicMessagesRequestInp
     const messagesToConvert = hasPrefill ? { ...body, messages: body.messages.slice(0, -1) } : body;
 
     // Get model capabilities to determine max output tokens
-    const capabilities = await getModelCapabilities(body.model);
+    const capabilities = await resolveProxyCapabilities(options, body.model);
     const modelMaxTokens = capabilities.maxOutputTokens || DEFAULT_MAX_TOKENS_FALLBACK;
     const maxOutputTokens = Math.min(body.max_tokens, modelMaxTokens);
 
@@ -1275,7 +1285,7 @@ async function runAnthropicNonStreamViaResponses(body: AnthropicMessagesRequestI
     const messagesToConvert = hasPrefill ? { ...body, messages: body.messages.slice(0, -1) } : body;
 
     // Get model capabilities
-    const capabilities = await getModelCapabilities(body.model);
+    const capabilities = await resolveProxyCapabilities(options, body.model);
     const modelMaxTokens = capabilities.maxOutputTokens || DEFAULT_MAX_TOKENS_FALLBACK;
     const maxOutputTokens = Math.min(body.max_tokens, modelMaxTokens);
 

@@ -388,7 +388,8 @@ const HARDCODED_CAPABILITY_OVERRIDES: Array<{ pattern: RegExp; overrides: Partia
         // Image-generation models are routinely mis-fetched (they aren't in chat-model metadata, so
         // a provider /models fetch stores them WITHOUT imageOutput — e.g. gpt-image-2). Force it on
         // authoritatively so image features (the aspect control, image routing) recognize them.
-        pattern: /(?:^(?:chatgpt-image|gpt-image))|nano-banana|gemini-[\w.-]*image|grok.*imag(?:e|ine)|imagen|dall[-.\s]?e|stable[-\s]?diffusion|\bsdxl\b|\bflux\b/i,
+        pattern:
+            /(?:^(?:chatgpt-image|gpt-image))|nano-banana|gemini-[\w.-]*image|grok.*imag(?:e|ine)|imagen|dall[-.\s]?e|stable[-\s]?diffusion|\bsdxl\b|\bflux\b/i,
         overrides: {
             imageOutput: true,
         },
@@ -468,8 +469,14 @@ function applyCapabilityOverrides(modelId: string, capabilities: ModelCapabiliti
 }
 
 /**
- * Get capabilities for a model (async)
- * Ensures cache is loaded, then looks up capabilities
+ * Get AUTO-DETECTED capabilities for a model (async).
+ * Ensures cache is loaded, then looks up capabilities from hardcoded/cache/default.
+ *
+ * ⚠️ This does NOT apply the user's per-model `capabilityOverrides` (Context Window,
+ * Max Output Tokens, Tool Calling, Reasoning, …). If you have a providerId, call
+ * `resolveModelCapabilities(providerId, modelId)` from `./resolve-model-capabilities`
+ * instead — otherwise a user's overrides are silently dropped. An ESLint rule enforces
+ * this. Only reach for this directly when there is genuinely no provider context.
  */
 export async function getModelCapabilities(modelId: string, providerType?: string): Promise<ModelCapabilities> {
     // Defensive check for invalid modelId
@@ -559,9 +566,13 @@ export function getModelCapabilitiesForApiSync(modelId: string, providerType?: s
 }
 
 /**
- * Get capabilities for a model for API response (async)
+ * Get AUTO-DETECTED capabilities for a model for API response (async).
  * Sets functionCallingViaXml: true when model doesn't natively support function calling,
- * since we have middleware that enables tool support for all models via XML
+ * since we have middleware that enables tool support for all models via XML.
+ *
+ * ⚠️ Like {@link getModelCapabilities}, this does NOT apply the user's per-model
+ * `capabilityOverrides`. When you have a providerId, prefer
+ * `resolveModelCapabilities(providerId, modelId, { forApiResponse: true })`.
  */
 export async function getModelCapabilitiesForApi(modelId: string, providerType?: string): Promise<ModelCapabilities> {
     const capabilities = await getModelCapabilities(modelId, providerType);

@@ -26,6 +26,12 @@ export interface ProxyOptions {
     headers?: Record<string, string>;
     /** When true, skip Chat Completions and use Responses API directly */
     useResponsesAPI?: boolean;
+    /**
+     * Alma provider id for the request. Threaded through so capability lookups can
+     * honor the user's per-model `capabilityOverrides` (e.g. Max Output Tokens) via
+     * resolveModelCapabilities. Undefined for the legacy (baseUrl, apiKey) signature.
+     */
+    providerId?: string;
 }
 
 interface ResponseUsage {

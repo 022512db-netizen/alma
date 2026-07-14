@@ -129,6 +129,7 @@ import {
     findUserCapabilities,
     type ModelCapabilities,
 } from './model-capabilities';
+import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { generateToolGroupSummary, type ToolGroupCall } from './tool-group-summary';
 import { parseModelString, extractModelId } from './model-utils';
@@ -215,7 +216,7 @@ import {
     getBudgetAwareKeepIndex,
     type CompactionResult,
 } from './context-compactor';
-import { getModelCapabilities, getModelPricing, getModelPricingSync } from './model-capabilities';
+import { getModelPricing, getModelPricingSync } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
 import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
 
@@ -10129,12 +10130,14 @@ export class APIServer {
                 const proxyOptions: ProxyOptions = {
                     baseUrl,
                     apiKey,
+                    providerId,
                 };
                 await handleAnthropicApiViaGoogle(req, res, proxyOptions);
             } else if (provider.type === 'copilot') {
                 const proxyOptions: ProxyOptions = {
                     baseUrl,
                     apiKey,
+                    providerId,
                     headers: {
                         ...COPILOT_REQUEST_HEADERS,
                         'x-initiator': 'agent',
@@ -10143,7 +10146,9 @@ export class APIServer {
                 };
                 await handleAnthropicApiRequest(req, res, proxyOptions);
             } else {
-                await handleAnthropicApiRequest(req, res, baseUrl, apiKey);
+                // Pass providerId (not the legacy string signature) so capability lookups
+                // honor the user's per-model overrides.
+                await handleAnthropicApiRequest(req, res, { baseUrl, apiKey, providerId });
             }
         } catch (error) {
             console.error('[Anthropic API] Error:', error);
@@ -10302,6 +10307,7 @@ export class APIServer {
             const proxyOptions: ProxyOptions = {
                 baseUrl: sdkConfig.baseURL,
                 apiKey: sdkConfig.apiKey,
+                providerId,
                 customFetch: wrapFetchWithProxy(sdkConfig.fetch),
                 headers: sdkConfig.headers,
                 useResponsesAPI: sdkConfig.useResponsesAPI,
@@ -10646,9 +10652,12 @@ export class APIServer {
             const triggerHook = async () => {
                 let pricing: { input?: number; output?: number; cacheRead?: number } | undefined;
                 if (modelId) {
-                    // Use getUnifiedProvider to support both database and plugin providers
-                    const unifiedProvider = providerId ? await getUnifiedProvider(providerId) : undefined;
-                    const caps = await getModelCapabilities(modelId, unifiedProvider?.type);
+                    // resolveModelCapabilities honors the user's per-model overrides (and handles
+                    // db-vs-plugin providers). Fall back to the raw model string when the thread
+                    // model isn't provider-prefixed (no provider context to override against).
+                    const caps = providerId
+                        ? await resolveModelCapabilities(providerId, modelId)
+                        : await resolveModelCapabilitiesFromString(modelString ?? modelId);
                     pricing = caps.pricing;
                 }
 
@@ -11761,44 +11770,10 @@ export class APIServer {
                 return res.status(400).json({ error: 'Invalid model format' });
             }
 
-            let contextWindow = 128000;
-
-            // Check if this is a plugin-registered provider
-            if (providerRegistry.isPluginProvider(parsed.providerId)) {
-                // Try to get context window from plugin provider's model info
-                try {
-                    const pluginModels = await providerRegistry.getModels(parsed.providerId);
-                    const pluginModel = pluginModels.find(m => m.id === parsed.modelId);
-                    if (pluginModel?.contextWindow) {
-                        contextWindow = pluginModel.contextWindow;
-                    } else {
-                        // Fall back to getModelCapabilities with 'plugin' type
-                        const capabilities = await getModelCapabilities(parsed.modelId, 'plugin');
-                        contextWindow = capabilities.contextWindow || 128000;
-                    }
-                } catch (error) {
-                    console.error('Error getting plugin provider models:', error);
-                    // Fall back to default
-                    const capabilities = await getModelCapabilities(parsed.modelId, 'plugin');
-                    contextWindow = capabilities.contextWindow || 128000;
-                }
-            } else {
-                const provider = databaseService.getProviderByIdFromDatabaseOnly(parsed.providerId);
-                if (!provider) {
-                    return res.status(404).json({ error: 'Provider not found' });
-                }
-
-                // Get model capabilities for context window with user overrides
-                const enabledModel = (provider.availableModels || []).find((m: StoredProviderModel) => m.id === parsed.modelId);
-                const ctxStoredCaps = enabledModel?.capabilities;
-                const ctxHasStoredCaps = ctxStoredCaps && Object.keys(ctxStoredCaps).length > 0;
-                const capabilities = await getModelCapabilitiesWithOverrides(parsed.modelId, provider.type, {
-                    userCapabilities: enabledModel?.capabilityOverrides,
-                    forApiResponse: false,
-                    autoCapabilities: ctxHasStoredCaps ? ctxStoredCaps : undefined,
-                });
-                contextWindow = capabilities.contextWindow || 128000;
-            }
+            // Effective context window, honoring the user's per-model override (handles both
+            // db and plugin providers). Single source of truth: resolveModelCapabilities.
+            const capabilities = await resolveModelCapabilities(parsed.providerId, parsed.modelId, { forApiResponse: false });
+            const contextWindow = capabilities.contextWindow || 128000;
 
             // Filter messages to match what will actually be sent to LLM:
             // - Skip messages marked as compacted (isCompacted: true)
@@ -18046,7 +18021,8 @@ Never:
                             };
 
                             // Get model's output limit for proper overflow calculation
-                            const modelCaps = await getModelCapabilities(modelId, provider?.type ?? 'openai');
+                            // (resolveModelCapabilities honors the user's Max Output Tokens override).
+                            const modelCaps = await resolveModelCapabilities(providerId, modelId);
                             const outputLimit = modelCaps.maxOutputTokens;
 
                             // Check overflow using opencode's formula: count > (context - output_reserve)
@@ -19228,8 +19204,8 @@ Never:
                     if (totalUsage) {
                         const finalMessage = databaseService.getMessageById(messageStorageId);
                         if (finalMessage) {
-                            // Get pricing info for the model (use providerTypeForCapabilities for plugin providers)
-                            getModelCapabilities(modelId, providerTypeForCapabilities)
+                            // Get pricing info for the model (honors user overrides; handles plugin providers)
+                            resolveModelCapabilities(providerId, modelId)
                                 .then(caps => {
                                     pluginHooks
                                         .trigger('chat.message.didReceive', {
@@ -19282,8 +19258,12 @@ Never:
                     console.log(`[Memory] Fresh messages count: ${freshMessages.length}, roles: ${freshMessages.map(m => m.role).join(', ')}`);
 
                     // === CONTEXT USAGE: Broadcast current context usage and check for overflow ===
-                    // Do this in the background to not block the response (use providerTypeForCapabilities for plugin providers)
-                    getModelCapabilities(modelId, providerTypeForCapabilities)
+                    // Do this in the background to not block the response. resolveModelCapabilities
+                    // honors the user's per-model capabilityOverrides (Context Window / Max Output
+                    // Tokens from Model Options) and handles db-vs-plugin providers. The raw
+                    // getModelCapabilities would drop a user-set Context Window (e.g. 1M) and revert
+                    // the indicator to the auto-detected window after every answer.
+                    resolveModelCapabilities(providerId, modelId)
                         .then(caps => {
                             const contextWindow = caps.contextWindow || 128000; // Default to 128k if unknown
 
@@ -19760,10 +19740,9 @@ Never:
                                 throw (error as any).originalError || error;
                             }
 
-                            // Use getUnifiedProvider to support both database and plugin providers
-                            const unifiedProvider = await getUnifiedProvider(parsedModel.providerId);
-                            const providerType = unifiedProvider?.type ?? 'openai';
-                            const modelCapabilities = await getModelCapabilities(parsedModel.modelId, providerType);
+                            // resolveModelCapabilities honors the user's Context Window override and
+                            // handles db-vs-plugin providers internally.
+                            const modelCapabilities = await resolveModelCapabilities(parsedModel.providerId, parsedModel.modelId);
                             const contextWindow = modelCapabilities.contextWindow || 128000;
 
                             if (!contextWindow || contextWindow <= 0) {
