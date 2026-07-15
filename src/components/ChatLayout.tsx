@@ -105,7 +105,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const { providers } = useProvidersWithSync();
     const { recordModelUsage } = useModelUsage();
     const { clearArtifacts } = useArtifactPanelContext();
-    const { initWorkspace, cleanup: cleanupWorkspace } = useArtifactWorkspaceContext();
+    const { initWorkspace, cleanup: cleanupWorkspace, workspaceId: artifactBoundWorkspaceId, threadId: artifactBoundThreadId } = useArtifactWorkspaceContext();
     const { cache, mutate: mutateThreadCache } = useSWRConfig();
     // Initialize currentThread from the SWR cache when available so the very
     // first render after navigation (e.g. from new-chat in src/pages/Main.tsx,
@@ -535,6 +535,63 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         currentThread?.artifactWorkspaceId,
         currentThread?.workspaceId,
         currentThread?.metadata?.showHiddenFiles,
+        initWorkspace,
+    ]);
+
+    // Self-healing safety net for the Artifact Sidebar binding.
+    //
+    // The artifact context binds to a thread's workspace via the fire-once effect above
+    // plus a module-level lock state machine in ArtifactWorkspaceContext. A handful of
+    // races (an init racing cleanup on a fast thread switch, a dropped concurrent init,
+    // etc.) can leave the context bound to the previous thread's workspace — or to nothing
+    // — and then the floating rail's click can't open the sidebar until a full page reload
+    // (effectiveIsOpen requires !!workspaceId && the context thread matching the URL). This
+    // is the recurring "点 float artifact rail 不展开、强刷才好" bug.
+    //
+    // Rather than depend on pinning the exact race, we enforce the invariant continuously:
+    // once the thread has settled, if the context is NOT bound to this thread's workspace,
+    // re-init. We wait one short beat so we only heal a genuinely STUCK binding (the normal
+    // init above binds within that window and clears this via the deps → guard), which also
+    // avoids a redundant getWorkspace on every ordinary thread switch. initWorkspace's fast
+    // paths are idempotent, so a single heal converges and this cannot loop.
+    useEffect(() => {
+        if (!threadId || currentThread?.id !== threadId) return;
+        const targetWorkspaceId =
+            currentThread?.enableArtifacts && currentThread?.artifactWorkspaceId ? currentThread.artifactWorkspaceId : currentThread?.workspaceId;
+        if (!targetWorkspaceId) return;
+        // Already correctly bound — nothing to heal.
+        if (artifactBoundWorkspaceId === targetWorkspaceId && artifactBoundThreadId === threadId) return;
+
+        let cancelled = false;
+        const timer = setTimeout(async () => {
+            if (cancelled || threadIdRef.current !== threadId) return;
+            try {
+                const workspace = await workspaceApiClient.getWorkspace(targetWorkspaceId);
+                if (cancelled || !workspace || threadIdRef.current !== threadId) return;
+                console.warn('[ChatLayout] Artifact context still unbound after settle — rebinding sidebar workspace', {
+                    threadId,
+                    targetWorkspaceId,
+                    boundWorkspaceId: artifactBoundWorkspaceId,
+                    boundThreadId: artifactBoundThreadId,
+                });
+                initWorkspace(targetWorkspaceId, workspace.path, currentThread?.enableArtifacts ?? false, currentThread?.metadata?.showHiddenFiles, threadId);
+            } catch (error) {
+                console.error('[ChatLayout] Artifact context reconcile failed:', error);
+            }
+        }, 600);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [
+        threadId,
+        currentThread?.id,
+        currentThread?.enableArtifacts,
+        currentThread?.artifactWorkspaceId,
+        currentThread?.workspaceId,
+        currentThread?.metadata?.showHiddenFiles,
+        artifactBoundWorkspaceId,
+        artifactBoundThreadId,
         initWorkspace,
     ]);
 

@@ -11,6 +11,20 @@ let globalInitializedWorkspaceId: string | null = null;
 let globalInitializedThreadId: string | null = null;
 let globalInitializing = false;
 
+// Latest workspace/thread requested while a full init was already running. The init
+// guard used to silently DROP such requests, which left the context bound to the
+// previous thread's workspace until a full page reload (the recurring "Artifact Sidebar
+// won't expand" bug). We now park the latest request here and drain it when the in-flight
+// init finishes, so the newest target always wins.
+type PendingInit = {
+    newWorkspaceId: string;
+    newWorkspacePath: string;
+    enableArtifacts: boolean;
+    initialShowHiddenFiles?: boolean;
+    newThreadId: string | null;
+};
+let globalPendingInit: PendingInit | null = null;
+
 // Per-workspace sidebar state persistence using localStorage
 type WorkspaceSidebarState = {
     isOpen: boolean;
@@ -102,6 +116,11 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const wsRef = useRef<WebSocket | null>(null);
     // WebSocket ref for preview server status
     const previewWsRef = useRef<WebSocket | null>(null);
+    // Always-latest reference to initWorkspace, so the init routine can re-enter itself
+    // to drain a parked request (globalPendingInit) without depending on its own identity.
+    const initWorkspaceRef = useRef<
+        ((workspaceId: string, workspacePath: string, enableArtifacts: boolean, initialShowHiddenFiles?: boolean, threadId?: string) => Promise<void>) | null
+    >(null);
 
     // Send message callback (provided by Chat component)
     const [sendMessage, setSendMessageState] = useState<((message: string) => void) | null>(null);
@@ -519,28 +538,41 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     // Initialize workspace
     const initWorkspace = useCallback(
         async (newWorkspaceId: string, newWorkspacePath: string, enableArtifacts: boolean, initialShowHiddenFiles?: boolean, threadId?: string) => {
-            // Skip if initialization is in progress
+            const newThreadId = threadId ?? null;
+
+            // A full init is already running. Don't drop this request — park the LATEST one
+            // so it's honored when the in-flight init finishes (see the drain block below).
+            // Dropping it left the context stuck on the previous thread's workspace, so the
+            // Artifact Sidebar refused to open until a full page reload.
             if (globalInitializing) {
-                console.log('[ArtifactWorkspace] Skipping - initialization in progress');
+                globalPendingInit = { newWorkspaceId, newWorkspacePath, enableArtifacts, initialShowHiddenFiles, newThreadId };
+                console.log('[ArtifactWorkspace] Init in progress — parking latest request for', newWorkspaceId, 'thread', newThreadId);
                 return;
             }
 
-            const newThreadId = threadId ?? null;
-
-            // If already initialized with the same workspace AND same thread, just refresh
-            // Only check globals (not React state) to avoid race conditions
-            // where the state hasn't updated yet but the effect runs again
+            // If already initialized with the same workspace AND same thread, just refresh.
+            // The guard checks the module globals (which persist across renders), but React
+            // state can lag or diverge from them; re-assert it idempotently so this fast path
+            // can never LEAVE the context bound to null/stale values (which would keep the
+            // Artifact Sidebar shut). setState to an equal value is a no-op, so this is free
+            // in the common case and self-healing in the divergent one.
             if (globalInitializedWorkspaceId === newWorkspaceId && globalInitializedThreadId === newThreadId) {
                 console.log('[ArtifactWorkspace] Same workspace and thread, refreshing file tree:', newWorkspaceId);
+                setWorkspaceId(newWorkspaceId);
+                setWorkspacePath(newWorkspacePath);
+                setCurrentThreadId(newThreadId);
                 refreshFileTree();
                 return;
             }
 
-            // Same workspace but thread changed: only swap thread-scoped state
-            // (terminal sessions are per-thread; workspace-level state can stay)
+            // Same workspace but thread changed: swap thread-scoped state (terminal sessions
+            // are per-thread; workspace-level state can stay). Re-assert the workspace React
+            // state here too (same idempotent-sync reasoning as above).
             if (globalInitializedWorkspaceId === newWorkspaceId) {
                 console.log('[ArtifactWorkspace] Same workspace, switching thread:', globalInitializedThreadId, '->', newThreadId);
                 globalInitializedThreadId = newThreadId;
+                setWorkspaceId(newWorkspaceId);
+                setWorkspacePath(newWorkspacePath);
                 setCurrentThreadId(newThreadId);
                 await loadTerminalSessionsForThread(newThreadId);
                 refreshFileTree();
@@ -554,119 +586,156 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             globalInitializedThreadId = newThreadId;
             console.log('[ArtifactWorkspace] Initializing workspace:', newWorkspaceId, '(previous:', previousWorkspaceId, ') thread:', newThreadId);
 
-            // Clean up previous workspace connection
-            if (wsRef.current) {
-                wsRef.current.close();
-                wsRef.current = null;
-            }
-
-            setWorkspaceId(newWorkspaceId);
-            setWorkspacePath(newWorkspacePath);
-            setIsArtifactModeEnabled(enableArtifacts);
-            const initialHidden = initialShowHiddenFiles ?? false;
-            setShowHiddenFilesState(initialHidden);
-            showHiddenFilesRef.current = initialHidden;
-            setCurrentThreadId(newThreadId);
-            setFileTree([]);
-            setSelectedFilePath(null);
-            setSelectedFileContent(null);
-            setSelectedFileLanguage(null);
-            setSelectedFileSize(null);
-            setSelectedFileTooLarge(false);
-            setSelectedFileTruncated(false);
-            setStreamingFiles([]);
-            setPreviewServer(null);
-
-            // Restore persisted terminal sessions for this thread, or start fresh
-            await loadTerminalSessionsForThread(newThreadId);
-
-            // Connect WebSocket for any workspace (artifact mode or regular)
-            if (newWorkspaceId) {
-                // Get dynamic WebSocket URL
-                const wsBaseUrl = await workspaceApiClient.getWsBaseUrl();
-                const wsUrl = `${wsBaseUrl}/ws/workspace/${newWorkspaceId}`;
-                console.log('[ArtifactWorkspace] Connecting to WebSocket:', wsUrl);
-                const ws = new WebSocket(wsUrl);
-
-                ws.onopen = () => {
-                    console.log('[ArtifactWorkspace] WebSocket connected for', newWorkspaceId);
-                    // Send initial showHiddenFiles setting
-                    if (initialShowHiddenFiles) {
-                        ws.send(JSON.stringify({ type: 'set_show_hidden_files', showHiddenFiles: true }));
-                    }
-                };
-
-                ws.onmessage = event => {
-                    const data = JSON.parse(event.data);
-                    console.log('[ArtifactWorkspace] WebSocket message:', data.type, 'for workspace:', newWorkspaceId);
-
-                    // Verify this message is for the current workspace
-                    if (globalInitializedWorkspaceId !== newWorkspaceId) {
-                        console.log('[ArtifactWorkspace] WebSocket message discarded - workspace changed');
-                        return;
-                    }
-
-                    if (data.type === 'file_tree_sync') {
-                        setFileTree(data.files);
-                    } else if (data.type === 'file_change') {
-                        // Refresh file tree on any change
-                        refreshFileTree(newWorkspaceId);
-                        // Reload file content if the changed file is currently selected
-                        if (data.path && currentFileRequestRef.current === data.path) {
-                            workspaceApiClient
-                                .getWorkspaceFileContent(newWorkspaceId, data.path)
-                                .then(fileData => {
-                                    // Only update if still the same file is selected
-                                    if (currentFileRequestRef.current === data.path) {
-                                        setSelectedFileContent(fileData.content);
-                                        setSelectedFileLanguage(fileData.language);
-                                        setSelectedFileSize(fileData.size ?? null);
-                                        setSelectedFileTooLarge(fileData.tooLarge ?? false);
-                                        setSelectedFileTruncated(fileData.truncated ?? false);
-                                    }
-                                })
-                                .catch(error => {
-                                    console.error('[ArtifactWorkspace] Failed to reload file content:', error);
-                                });
-                        }
-                    } else if (data.type === 'error') {
-                        console.error('[ArtifactWorkspace] WebSocket server error:', data.error);
-                    }
-                };
-
-                ws.onerror = error => {
-                    console.error('[ArtifactWorkspace] WebSocket connection error:', error);
-                };
-
-                ws.onclose = event => {
-                    console.log('[ArtifactWorkspace] WebSocket closed:', event.code, event.reason);
-                };
-
-                wsRef.current = ws;
-
-                // Restore saved sidebar state for this workspace if any. Never auto-open by default —
-                // opening the sidebar is always a user action.
-                const savedState = getSidebarState(newWorkspaceId);
-                if (savedState) {
-                    setIsOpenState(savedState.isOpen);
-                    setActiveTabState(savedState.activeTab);
+            // Everything below runs under the globalInitializing lock. The try/finally
+            // guarantees the lock is released even if an await throws (e.g. getWsBaseUrl
+            // rejecting while the backend is busy) — otherwise the lock wedges and every
+            // future init is dropped by the guard above until a page reload.
+            try {
+                // Clean up previous workspace connection
+                if (wsRef.current) {
+                    wsRef.current.close();
+                    wsRef.current = null;
                 }
 
-                // Fetch initial file tree via HTTP as a backup
-                // (WebSocket should send file_tree_sync, but this ensures we have data)
-                setTimeout(() => {
-                    // Verify workspace hasn't changed before fetching
-                    if (globalInitializedWorkspaceId === newWorkspaceId) {
-                        refreshFileTree(newWorkspaceId);
+                setWorkspaceId(newWorkspaceId);
+                setWorkspacePath(newWorkspacePath);
+                setIsArtifactModeEnabled(enableArtifacts);
+                const initialHidden = initialShowHiddenFiles ?? false;
+                setShowHiddenFilesState(initialHidden);
+                showHiddenFilesRef.current = initialHidden;
+                setCurrentThreadId(newThreadId);
+                setFileTree([]);
+                setSelectedFilePath(null);
+                setSelectedFileContent(null);
+                setSelectedFileLanguage(null);
+                setSelectedFileSize(null);
+                setSelectedFileTooLarge(false);
+                setSelectedFileTruncated(false);
+                setStreamingFiles([]);
+                setPreviewServer(null);
+
+                // Restore persisted terminal sessions for this thread, or start fresh
+                await loadTerminalSessionsForThread(newThreadId);
+
+                // Connect WebSocket for any workspace (artifact mode or regular)
+                if (newWorkspaceId) {
+                    // Get dynamic WebSocket URL
+                    const wsBaseUrl = await workspaceApiClient.getWsBaseUrl();
+                    const wsUrl = `${wsBaseUrl}/ws/workspace/${newWorkspaceId}`;
+                    console.log('[ArtifactWorkspace] Connecting to WebSocket:', wsUrl);
+                    const ws = new WebSocket(wsUrl);
+
+                    ws.onopen = () => {
+                        console.log('[ArtifactWorkspace] WebSocket connected for', newWorkspaceId);
+                        // Send initial showHiddenFiles setting
+                        if (initialShowHiddenFiles) {
+                            ws.send(JSON.stringify({ type: 'set_show_hidden_files', showHiddenFiles: true }));
+                        }
+                    };
+
+                    ws.onmessage = event => {
+                        const data = JSON.parse(event.data);
+                        console.log('[ArtifactWorkspace] WebSocket message:', data.type, 'for workspace:', newWorkspaceId);
+
+                        // Verify this message is for the current workspace
+                        if (globalInitializedWorkspaceId !== newWorkspaceId) {
+                            console.log('[ArtifactWorkspace] WebSocket message discarded - workspace changed');
+                            return;
+                        }
+
+                        if (data.type === 'file_tree_sync') {
+                            setFileTree(data.files);
+                        } else if (data.type === 'file_change') {
+                            // Refresh file tree on any change
+                            refreshFileTree(newWorkspaceId);
+                            // Reload file content if the changed file is currently selected
+                            if (data.path && currentFileRequestRef.current === data.path) {
+                                workspaceApiClient
+                                    .getWorkspaceFileContent(newWorkspaceId, data.path)
+                                    .then(fileData => {
+                                        // Only update if still the same file is selected
+                                        if (currentFileRequestRef.current === data.path) {
+                                            setSelectedFileContent(fileData.content);
+                                            setSelectedFileLanguage(fileData.language);
+                                            setSelectedFileSize(fileData.size ?? null);
+                                            setSelectedFileTooLarge(fileData.tooLarge ?? false);
+                                            setSelectedFileTruncated(fileData.truncated ?? false);
+                                        }
+                                    })
+                                    .catch(error => {
+                                        console.error('[ArtifactWorkspace] Failed to reload file content:', error);
+                                    });
+                            }
+                        } else if (data.type === 'error') {
+                            console.error('[ArtifactWorkspace] WebSocket server error:', data.error);
+                        }
+                    };
+
+                    ws.onerror = error => {
+                        console.error('[ArtifactWorkspace] WebSocket connection error:', error);
+                    };
+
+                    ws.onclose = event => {
+                        console.log('[ArtifactWorkspace] WebSocket closed:', event.code, event.reason);
+                    };
+
+                    wsRef.current = ws;
+
+                    // Restore saved sidebar state for this workspace if any. Never auto-open by default —
+                    // opening the sidebar is always a user action.
+                    const savedState = getSidebarState(newWorkspaceId);
+                    if (savedState) {
+                        setIsOpenState(savedState.isOpen);
+                        setActiveTabState(savedState.activeTab);
                     }
-                }, 500);
+
+                    // Fetch initial file tree via HTTP as a backup
+                    // (WebSocket should send file_tree_sync, but this ensures we have data)
+                    setTimeout(() => {
+                        // Verify workspace hasn't changed before fetching
+                        if (globalInitializedWorkspaceId === newWorkspaceId) {
+                            refreshFileTree(newWorkspaceId);
+                        }
+                    }, 500);
+                }
+            } catch (error) {
+                // Swallow init failures (e.g. a transient getWsBaseUrl/network hiccup while the
+                // backend is busy): log, release the lock in finally, and still drain any parked
+                // request below. If this rejected instead, the throw would skip the drain and
+                // strand the parked target. The stale artifact-workspace 404 recovery lives in
+                // ChatLayout around getWorkspace, so nothing downstream needs this to reject.
+                console.error('[ArtifactWorkspace] Workspace initialization failed:', error);
+            } finally {
+                // Always release the lock, even after a throw. Leaving it set wedges every
+                // future init behind the guard at the top until a full page reload.
+                globalInitializing = false;
             }
 
-            // Mark initialization as complete
-            globalInitializing = false;
+            // Honor any target requested while we were initializing (parked in
+            // globalPendingInit above) so the context can never stay bound to the previous
+            // thread's workspace — the state that made the Artifact Sidebar refuse to open.
+            if (globalPendingInit) {
+                const pending = globalPendingInit;
+                globalPendingInit = null;
+                if (pending.newWorkspaceId !== newWorkspaceId || pending.newThreadId !== newThreadId) {
+                    await initWorkspaceRef.current?.(
+                        pending.newWorkspaceId,
+                        pending.newWorkspacePath,
+                        pending.enableArtifacts,
+                        pending.initialShowHiddenFiles,
+                        pending.newThreadId ?? undefined
+                    );
+                }
+            }
         },
         [refreshFileTree, loadTerminalSessionsForThread]
     );
+
+    // Keep the ref pointing at the latest initWorkspace so the drain step above can
+    // re-enter it without adding initWorkspace to its own dependency list.
+    useEffect(() => {
+        initWorkspaceRef.current = initWorkspace;
+    }, [initWorkspace]);
 
     // Cleanup
     const cleanup = useCallback(() => {
