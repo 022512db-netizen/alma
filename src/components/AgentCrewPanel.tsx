@@ -40,27 +40,23 @@ function formatTimeLabel(timestamp: string): string {
 function missionStatusTone(status: AgentMissionWithTimeline['status']): string {
     switch (status) {
         case 'completed':
-            return 'border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
+            return 'border-border/60 text-emerald-600 dark:text-emerald-400';
         case 'failed':
-            return 'border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-300';
-        case 'blocked':
-            return 'border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-300';
+            return 'border-border/60 text-red-600 dark:text-red-400';
         default:
-            return 'border-sky-500/20 bg-sky-500/10 text-sky-700 dark:text-sky-300';
+            return 'border-border/60 text-muted-foreground';
     }
 }
 
 function runStatusTone(status: AgentRunRecord['status']): string {
     switch (status) {
         case 'completed':
-            return 'text-emerald-600 dark:text-emerald-300';
+            return 'text-emerald-600 dark:text-emerald-400';
         case 'failed':
         case 'cancelled':
-            return 'text-red-600 dark:text-red-300';
-        case 'running':
-            return 'text-sky-600 dark:text-sky-300';
+            return 'text-red-600 dark:text-red-400';
         default:
-            return 'text-amber-600 dark:text-amber-300';
+            return 'text-muted-foreground';
     }
 }
 
@@ -121,7 +117,7 @@ function CrewMissionCard({ mission }: { mission: AgentMissionWithTimeline }) {
         <section className="rounded-[22px] border border-border/60 bg-card p-4 shadow-sm">
             <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-muted-foreground/70">{t('chat.crew.mission', 'Mission')}</p>
+                    <p className="text-[11px] font-medium text-muted-foreground/70">{t('chat.crew.mission', 'Mission')}</p>
                     <h4 className="mt-1 text-sm font-semibold text-foreground">{mission.title}</h4>
                     <CrewRichText className="mt-1 text-xs leading-5 text-muted-foreground">{mission.objective}</CrewRichText>
                 </div>
@@ -390,10 +386,7 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
                     <div className="border-b border-border/60 px-5 py-4">
                         <div className="flex items-start justify-between gap-3">
                             <div>
-                                <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-muted-foreground/70">
-                                    {t('chat.crew.kicker', 'Agent Crew')}
-                                </p>
-                                <h3 className="mt-1 text-base font-semibold text-foreground">{t('chat.crew.title', 'Crew')}</h3>
+                                <h3 className="text-base font-semibold text-foreground">{t('chat.crew.title', 'Crew')}</h3>
                                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
                                     {t('chat.crew.summary', {
                                         defaultValue: '{{missions}} missions, {{runs}} runs, {{active}} active',
