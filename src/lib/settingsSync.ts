@@ -1,4 +1,5 @@
 import { AppSettings } from '@/types';
+import { PluginUpdateInfo } from '@/services/pluginsApiClient';
 
 export interface SettingsUpdatedMessage {
     type: 'settings_updated';
@@ -25,7 +26,17 @@ export interface LabelsUpdatedMessage {
     timestamp: string;
 }
 
-export type SettingsBroadcastMessage = SettingsUpdatedMessage | ThemePreviewMessage | PluginSettingsUpdatedMessage | LabelsUpdatedMessage;
+export interface PluginUpdatesAvailableMessage {
+    type: 'plugin_updates_available';
+    data: PluginUpdateInfo[];
+}
+
+export type SettingsBroadcastMessage =
+    | SettingsUpdatedMessage
+    | ThemePreviewMessage
+    | PluginSettingsUpdatedMessage
+    | LabelsUpdatedMessage
+    | PluginUpdatesAvailableMessage;
 
 class SettingsSyncClient {
     private baseURL: string | null = null;

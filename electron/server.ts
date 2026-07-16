@@ -5135,6 +5135,7 @@ export class APIServer {
         this.app.post('/api/plugins', this.installPlugin.bind(this));
         this.app.post('/api/plugins/refresh', this.refreshPlugins.bind(this));
         this.app.get('/api/plugins/updates', this.checkPluginUpdates.bind(this));
+        this.app.get('/api/plugins/updates/known', this.getKnownPluginUpdates.bind(this));
         this.app.get('/api/plugins-path', this.getPluginsPath.bind(this));
         // Routes with :id parameter must come after specific routes
         this.app.get('/api/plugins/:id', this.getPlugin.bind(this));
@@ -21394,6 +21395,9 @@ Never:
                     // Start heartbeat self-check
                     this.startHeartbeat();
 
+                    // Start periodic plugin update checks
+                    this.startPluginUpdateChecker();
+
                     // Start Telegram bot if enabled
                     this.initializeTelegramBot();
 
@@ -21632,6 +21636,12 @@ Never:
         if (this.larkBridge) {
             await this.larkBridge.stop();
             this.larkBridge = null;
+        }
+
+        // Stop periodic plugin update checks
+        if (this.pluginUpdateCheckInterval) {
+            clearInterval(this.pluginUpdateCheckInterval);
+            this.pluginUpdateCheckInterval = null;
         }
 
         // Stop heartbeat, cron, and activity recorder services
@@ -25747,6 +25757,8 @@ ${result.logs}
 
             // Broadcast plugin uninstallation
             this.broadcastPluginsSync('plugin_uninstalled', { id });
+            // Drop any pending-update badge for the removed plugin
+            this.broadcastPluginsSync('plugin_updates_available', pluginManager.getKnownUpdates());
 
             // Also broadcast provider sync to refresh models list (plugin may have providers)
             this.broadcastProviderSync('provider_deleted', { id });
@@ -25926,10 +25938,23 @@ ${result.logs}
             console.log('[Server] Calling pluginManager.checkForUpdates()...');
             const updates = await pluginManager.checkForUpdates();
             console.log('[Server] checkForUpdates returned:', updates.length, 'updates');
+
+            // Keep update badges in other windows in sync with this fresh check
+            this.broadcastPluginsSync('plugin_updates_available', updates);
+
             res.json({ updates });
         } catch (error) {
             console.error('Error checking plugin updates:', error);
             res.status(500).json({ error: `Failed to check for plugin updates: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    private getKnownPluginUpdates(_req: express.Request, res: express.Response) {
+        try {
+            res.json({ updates: pluginManager.getKnownUpdates() });
+        } catch (error) {
+            console.error('Error getting known plugin updates:', error);
+            res.status(500).json({ error: `Failed to get known plugin updates: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -25940,6 +25965,8 @@ ${result.logs}
 
             // Broadcast plugin update
             this.broadcastPluginsSync('plugin_updated', plugin);
+            // The updated plugin no longer has a pending update — clear badges
+            this.broadcastPluginsSync('plugin_updates_available', pluginManager.getKnownUpdates());
 
             res.json(plugin);
         } catch (error) {
@@ -26080,6 +26107,29 @@ ${result.logs}
     // ========================================================================
     // Telegram Bot Integration
     // ========================================================================
+
+    private pluginUpdateCheckInterval: ReturnType<typeof setInterval> | null = null;
+
+    // Proactively check for plugin updates and push the result to all windows,
+    // mirroring the app auto-updater cadence — the user shouldn't have to open
+    // the Plugins settings page to learn that updates exist.
+    private startPluginUpdateChecker(): void {
+        const CHECK_INTERVAL = 30 * 60 * 1000; // 30 minutes, same as the app auto-updater
+        const INITIAL_DELAY = 20_000; // let plugins finish loading in the background first
+
+        const check = async () => {
+            try {
+                const updates = await pluginManager.checkForUpdates();
+                this.broadcastPluginsSync('plugin_updates_available', updates);
+            } catch (error) {
+                console.error('[Plugins] Scheduled update check failed:', error);
+            }
+        };
+
+        setTimeout(() => void check(), INITIAL_DELAY).unref?.();
+        this.pluginUpdateCheckInterval = setInterval(() => void check(), CHECK_INTERVAL);
+        this.pluginUpdateCheckInterval.unref?.();
+    }
 
     private heartbeatInterval: ReturnType<typeof setInterval> | null = null;
 

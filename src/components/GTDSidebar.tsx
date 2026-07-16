@@ -27,6 +27,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useUnreadThreads } from '@/contexts/useUnreadThreads';
 import { UpdaterDialog } from '@/components/UpdaterDialog';
+import { PluginUpdatesBadge } from '@/components/PluginUpdatesBadge';
 import type { AutoUpdateStatusPayload } from '@/types';
 import type { ChatThread } from '@/lib/newChatThreads';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
@@ -1575,6 +1576,9 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
                             <span>{t('updater.badge')}</span>
                         </button>
                     )}
+
+                    {/* Plugin Updates Badge */}
+                    <PluginUpdatesBadge />
                 </div>
             )}
 

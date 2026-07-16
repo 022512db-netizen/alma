@@ -1050,6 +1050,7 @@ export default _default;
 
         // Remove from cache
         this.plugins.delete(id);
+        this.knownUpdates = this.knownUpdates.filter(u => u.pluginId !== id);
 
         console.log(`[Plugins] Plugin uninstalled: ${plugin.name}`);
         return true;
@@ -1299,6 +1300,16 @@ export default _default;
     private readonly MARKETPLACE_REGISTRY_URL = 'https://raw.githubusercontent.com/yetone/alma-plugins/main/registry.json';
 
     /**
+     * Last known result of checkForUpdates(). Lets late-connecting windows read
+     * the current "updates available" state without triggering network fetches.
+     */
+    private knownUpdates: PluginUpdateInfo[] = [];
+
+    getKnownUpdates(): PluginUpdateInfo[] {
+        return this.knownUpdates;
+    }
+
+    /**
      * Fetch the latest version from a GitHub URL by reading the manifest.json
      */
     private async fetchLatestVersionFromGitHub(url: string): Promise<string | null> {
@@ -1424,6 +1435,7 @@ export default _default;
         }
 
         console.log(`[Plugins] Found ${updates.length} updates available`);
+        this.knownUpdates = updates;
         return updates;
     }
 
@@ -1539,6 +1551,7 @@ export default _default;
             }
 
             console.log(`[Plugins] Successfully updated plugin ${id} to version ${updatedPlugin.version}`);
+            this.knownUpdates = this.knownUpdates.filter(u => u.pluginId !== id);
             return updatedPlugin;
         } finally {
             // Clean up temp directory

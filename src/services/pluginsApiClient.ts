@@ -232,6 +232,13 @@ class PluginsAPIClient {
         return response.updates;
     }
 
+    // Last known updates snapshot — no network fetch to plugin registries,
+    // safe to call from every window on mount
+    async getKnownUpdates(): Promise<PluginUpdateInfo[]> {
+        const response = await this.request<PluginUpdatesResponse>('/api/plugins/updates/known');
+        return response.updates;
+    }
+
     async updatePlugin(id: string): Promise<PluginInfo> {
         return this.request<PluginInfo>(`/api/plugins/${encodeURIComponent(id)}/update`, {
             method: 'POST',

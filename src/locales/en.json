@@ -519,7 +519,10 @@
     "settings": {
         "plugins": {
             "providerSetupHint": "After installing a Provider plugin, head to the {link} to finish setting it up.",
-            "providersPageLink": "Providers page"
+            "providersPageLink": "Providers page",
+            "updatesBadge": "Plugin updates ({{count}})",
+            "updatesAvailable": "{{count}} plugin update(s) available",
+            "updateAll": "Update All"
         },
         "title": "Settings",
         "language": "Language",

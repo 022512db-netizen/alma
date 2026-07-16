@@ -50,6 +50,7 @@ import {
     Info,
 } from 'lucide-react';
 import type { PluginInfo, PluginSource, PluginUpdateInfo } from '@/services/pluginsApiClient';
+import { settingsSyncClient } from '@/lib/settingsSync';
 
 // Marketplace plugin type from registry
 interface MarketplacePlugin {
@@ -159,6 +160,16 @@ export function PluginsSettings() {
     // Create a map of plugin ID to update info for quick lookup
     const updatesMap = new Map(availableUpdates?.map(u => [u.pluginId, u]) || []);
 
+    // Follow update broadcasts from the periodic checker / other windows so the
+    // page reflects newly detected updates while it is already open
+    useEffect(() => {
+        return settingsSyncClient.addSettingsListener(message => {
+            if (message.type === 'plugin_updates_available') {
+                mutateUpdates(message.data, { revalidate: false });
+            }
+        });
+    }, [mutateUpdates]);
+
     // Install dialog state
     const [isInstallDialogOpen, setIsInstallDialogOpen] = useState(false);
     const [installSource, setInstallSource] = useState<'url' | 'npm' | 'local'>('url');
@@ -264,6 +275,14 @@ export function PluginsSettings() {
                 next.delete(pluginId);
                 return next;
             });
+        }
+    };
+
+    const handleUpdateAll = async () => {
+        // Sequential on purpose: each update deactivates/reloads plugins in the
+        // main process, and concurrent reloads would race each other
+        for (const update of availableUpdates ?? []) {
+            await handleUpdatePlugin(update.pluginId);
         }
     };
 
@@ -742,6 +761,12 @@ export function PluginsSettings() {
                         </TabsTrigger>
                     </TabsList>
                     <div className="flex items-center gap-2">
+                        {(availableUpdates?.length ?? 0) > 0 && (
+                            <Button size="sm" variant="outline" onClick={handleUpdateAll} disabled={updatingPlugins.size > 0}>
+                                {updatingPlugins.size > 0 ? <Loader2 size={14} className="mr-1 animate-spin" /> : <ArrowUpCircle size={14} className="mr-1" />}
+                                {t('settings.plugins.updateAll', 'Update All')} ({availableUpdates?.length})
+                            </Button>
+                        )}
                         <Button size="sm" variant="default" onClick={handleOpenInstallDialog}>
                             <Plus size={14} className="mr-1" />
                             {t('settings.plugins.install', 'Install')}
@@ -798,11 +823,7 @@ export function PluginsSettings() {
                                         {tmpl.slice(0, idx)}
                                         <button
                                             type="button"
-                                            onClick={() =>
-                                                window.dispatchEvent(
-                                                    new CustomEvent('settings:navigate', { detail: { tabId: 'providers' } })
-                                                )
-                                            }
+                                            onClick={() => window.dispatchEvent(new CustomEvent('settings:navigate', { detail: { tabId: 'providers' } }))}
                                             className="font-medium text-primary underline-offset-2 hover:underline"
                                         >
                                             {linkText}

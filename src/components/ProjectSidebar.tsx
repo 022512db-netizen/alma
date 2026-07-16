@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useUnreadThreads } from '@/contexts/useUnreadThreads';
 import { UpdaterDialog } from '@/components/UpdaterDialog';
+import { PluginUpdatesBadge } from '@/components/PluginUpdatesBadge';
 import type { AutoUpdateStatusPayload } from '@/types';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
@@ -1906,6 +1907,9 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                 <span>{t('updater.badge')}</span>
                             </button>
                         )}
+
+                        {/* Plugin Updates Badge */}
+                        <PluginUpdatesBadge className="rounded-full px-2.5 text-[11px] font-medium tracking-[0.01em] bg-foreground/[0.05] hover:bg-foreground/[0.08] text-muted-foreground/80 hover:text-foreground" />
                     </div>
                 )}
 

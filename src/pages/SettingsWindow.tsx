@@ -72,6 +72,7 @@ import {
     ChevronLeft,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
+import { usePluginUpdates } from '@/hooks/usePluginUpdates';
 import { WindowControls } from '@/components/WindowControls';
 import { OpenClawIcon } from '@/components/icons/OpenClawIcon';
 import { settingsSyncClient } from '@/lib/settingsSync';
@@ -300,6 +301,8 @@ export function SettingsWindow() {
     const settingsTabs: SettingsTab[] = isIOS ? allSettingsTabs.filter(tab => !iosHiddenTabs.has(tab.id)) : allSettingsTabs;
 
     const [activeTab, setActiveTab] = useState(isIOS ? 'ios-connection' : 'general');
+    // Count badge on the Plugins nav item when installed plugins have updates
+    const pluginUpdateCount = usePluginUpdates().length;
     // iOS settings drill in like the native Settings app: a root list, then a
     // pushed detail pane with a back chevron.
     const [iosView, setIosView] = useState<'list' | 'detail'>('list');
@@ -530,7 +533,12 @@ export function SettingsWindow() {
                                         } active:bg-muted`}
                                     >
                                         <span className="flex h-7 w-7 items-center justify-center text-muted-foreground">{tab.icon}</span>
-                                        <span className="flex-1 text-[15px] font-medium">{tab.name}</span>
+                                        <span className="flex-1 text-left text-[15px] font-medium">{tab.name}</span>
+                                        {tab.id === 'plugins' && pluginUpdateCount > 0 && (
+                                            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/15 px-1 text-[10px] font-semibold text-primary">
+                                                {pluginUpdateCount}
+                                            </span>
+                                        )}
                                         <ChevronRight size={17} className="text-muted-foreground/60" />
                                     </button>
                                 ))}
@@ -601,7 +609,12 @@ export function SettingsWindow() {
                                 }`}
                             >
                                 <span className={`text-base transition-opacity duration-200 ${isActive ? 'opacity-100' : 'opacity-70'}`}>{tab.icon}</span>
-                                <span className="leading-tight text-left">{tab.name}</span>
+                                <span className="flex-1 leading-tight text-left">{tab.name}</span>
+                                {tab.id === 'plugins' && pluginUpdateCount > 0 && (
+                                    <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/15 px-1 text-[10px] font-semibold text-primary">
+                                        {pluginUpdateCount}
+                                    </span>
+                                )}
                             </button>
                         );
                     })}
