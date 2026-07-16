@@ -91,6 +91,16 @@ contextBridge.exposeInMainWorld('almaIab', {
     pipShow: (workspaceId?: string) => ipcRenderer.invoke('iab:pip-show', workspaceId),
     pipHide: () => ipcRenderer.invoke('iab:pip-hide'),
     pipStatus: () => ipcRenderer.invoke('iab:pip-status'),
+    // Agent-driven "open a new tab": main pushes this when the agent starts
+    // browsing with no in-app browser open, so the renderer opens a visible tab.
+    onOpenTab: (callback: (payload: { workspaceId: string | null; url: string }) => void) => {
+        const handler = (_: unknown, payload: { workspaceId: string | null; url: string }) => callback(payload);
+        ipcRenderer.on('iab:open-tab', handler);
+        return () => ipcRenderer.removeListener('iab:open-tab', handler);
+    },
+    // Renderer → main: report whether the sidebar Browser panel is currently
+    // visible, so main can auto-suppress the PIP when the user can already see it.
+    reportBrowserVisible: (workspaceId: string, visible: boolean) => ipcRenderer.send('iab:browser-visible', workspaceId, visible),
 });
 
 // Expose browser-profile import API. Lists Chromium-family profiles on disk and

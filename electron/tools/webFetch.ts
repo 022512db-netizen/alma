@@ -1,10 +1,11 @@
 import { tool, zodSchema } from 'ai';
-import { BrowserWindow, session } from 'electron';
+import { BrowserWindow, session, type WebContents } from 'electron';
+import { resolveVisibleBrowsingWc } from './visibleBrowsing';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { DEFAULT_MAX_BYTES } from './utils';
-import { networkFetch, applyProxyToSession, setupProxyAuth } from '../network';
+import { networkFetch, applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
 
 const _require = createRequire(import.meta.url);
 const TurndownService: typeof import('turndown') = _require('turndown');
@@ -20,8 +21,6 @@ turndown.use(gfm);
 const MAX_MARKDOWN_CHARS = 60_000;
 const SELECTORS_TO_REMOVE: readonly string[] = ['script,noscript,style,link,svg,img,video,iframe,canvas', '.reflist'];
 const MAX_VISIT_TIMEOUT_MS = 20_000;
-// Use Chrome 124 User-Agent to match Electron 30's Chromium version
-const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 const webFetchInputSchema = z.object({
     url: z.string().url(),
@@ -58,15 +57,17 @@ const getReadabilityBundle = (): string => {
 };
 
 /**
- * Create a BrowserWindow for fetching web content
- * Window is positioned off-screen and transparent to avoid disturbing user
- * but still "shown" to avoid triggering anti-bot detection.
- * Uses a dedicated session partition to avoid blocking the main app's network requests.
+ * Create a BrowserWindow for fetching web content.
+ *
+ * Runs off-screen and transparent so it never disturbs the user, but stays
+ * "shown" to avoid anti-bot heuristics. Uses the shared TOOL_BROWSER_PARTITION
+ * so it inherits the sidebar browser's imported Chrome logins — and, crucially,
+ * keeps its traffic off the main app's defaultSession. UA spoofing is applied
+ * per-webContents (setUserAgent), never as a session-level header handler,
+ * which would clobber the sidebar's single allowed handler.
  */
 const createFetchWindow = async (): Promise<BrowserWindow> => {
-    // Share defaultSession with the WebFetch Browser login window
-    // so cookies (login state) are shared without needing sync
-    const fetchSession = session.defaultSession;
+    const fetchSession = session.fromPartition(TOOL_BROWSER_PARTITION);
 
     const fetchWindow = new BrowserWindow({
         width: 1280,
@@ -91,15 +92,9 @@ const createFetchWindow = async (): Promise<BrowserWindow> => {
     // Set up proxy authentication for this window
     setupProxyAuth(fetchWindow.webContents);
 
-    // Session-level User-Agent spoofing to avoid anti-bot detection
-    // This only affects the WebFetch session, not the main app
-    fetchSession.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
-        const headers = {
-            ...details.requestHeaders,
-            'User-Agent': USER_AGENT,
-        };
-        callback({ requestHeaders: headers });
-    });
+    // Per-webContents UA spoof — scoped to this window only, so the shared
+    // partition's user-facing sidebar browser keeps its own UA.
+    fetchWindow.webContents.setUserAgent(TOOL_BROWSER_USER_AGENT);
 
     // Mute audio
     fetchWindow.webContents.setAudioMuted(true);
@@ -129,7 +124,7 @@ const htmlToMarkdown = (html: string): string => {
  * 2. DOM stability (no changes for a period)
  * 3. Minimum wait time to allow JS frameworks to initialize
  */
-const waitForPageLoad = async (win: BrowserWindow, maxWaitMs: number = 20000): Promise<void> => {
+const waitForPageLoad = async (wc: WebContents, maxWaitMs: number = 20000): Promise<void> => {
     return new Promise(resolve => {
         const startTime = Date.now();
         const networkIdleThreshold = 2000; // No network activity for 2 seconds
@@ -143,7 +138,6 @@ const waitForPageLoad = async (win: BrowserWindow, maxWaitMs: number = 20000): P
         let domStableSince = 0;
 
         // Track network requests via webContents events (per-window, no session conflict)
-        const wc = win.webContents;
         const onDidStartNavigation = () => {
             pendingRequests++;
             lastNetworkActivity = Date.now();
@@ -228,19 +222,26 @@ const waitForPageLoad = async (win: BrowserWindow, maxWaitMs: number = 20000): P
     });
 };
 
-const fetchWithElectron = async (url: string): Promise<{ html: string; contentType: string | null }> => {
-    const window = await createFetchWindow();
+/**
+ * Fetch + extract a page. When `guestWc` is provided ("visible agent browsing"),
+ * runs inside the user's sidebar browser so they watch the navigation happen;
+ * otherwise spins up a hidden off-screen window. Extraction logic is identical
+ * either way — only the WebContents and its teardown differ.
+ */
+const fetchWithElectron = async (url: string, guestWc?: WebContents): Promise<{ html: string; contentType: string | null }> => {
+    const ownWindow = guestWc ? null : await createFetchWindow();
+    const wc = guestWc ?? ownWindow!.webContents;
 
     try {
         // Load URL with timeout
         const loadTimeout = setTimeout(() => {
-            if (!window.isDestroyed()) {
-                window.webContents.stop();
+            if (!wc.isDestroyed()) {
+                wc.stop();
             }
         }, MAX_VISIT_TIMEOUT_MS);
 
         try {
-            await window.loadURL(url);
+            await wc.loadURL(url);
         } catch (error) {
             console.error('[WebFetch] Failed to load URL:', error);
             throw error;
@@ -249,10 +250,10 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
         }
 
         // Wait for page to be fully loaded (dynamic content, network idle, DOM stable)
-        await waitForPageLoad(window);
+        await waitForPageLoad(wc);
 
         // Debug: log page info
-        const pageInfo = await window.webContents.executeJavaScript(`
+        const pageInfo = await wc.executeJavaScript(`
             (function() {
                 return {
                     url: window.location.href,
@@ -272,7 +273,7 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
         if (currentUrl.includes('xiaohongshu.com')) {
             console.log('[WebFetch] Detected Xiaohongshu, using site-specific extraction');
 
-            const xhsContent = await window.webContents.executeJavaScript(`
+            const xhsContent = await wc.executeJavaScript(`
                 (function() {
                     const noteContainer = document.querySelector('.note-content');
                     const detailTitle = document.querySelector('#detail-title');
@@ -318,14 +319,14 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
                 console.log('[WebFetch] Using Xiaohongshu extraction');
             } else {
                 // Fallback to body text for XHS
-                html = await window.webContents.executeJavaScript('document.body ? document.body.innerText : ""');
+                html = await wc.executeJavaScript('document.body ? document.body.innerText : ""');
                 console.log('[WebFetch] XHS fallback to body.innerText, length:', html.length);
             }
         } else {
             // For other sites, use Readability
 
             // Remove unwanted elements
-            await window.webContents.executeJavaScript(`
+            await wc.executeJavaScript(`
                 (function() {
                     const selectors = ${JSON.stringify(SELECTORS_TO_REMOVE)};
                     selectors.forEach(selector => {
@@ -335,9 +336,9 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
             `);
 
             // Inject Readability and extract article
-            await window.webContents.executeJavaScript(getReadabilityBundle());
+            await wc.executeJavaScript(getReadabilityBundle());
 
-            const article = await window.webContents.executeJavaScript(`
+            const article = await wc.executeJavaScript(`
                 (function() {
                     const Readability = window.Readability;
                     if (typeof Readability !== 'function') return null;
@@ -359,7 +360,7 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
                 html = article.content;
             } else {
                 // Fallback to body
-                html = await window.webContents.executeJavaScript(`
+                html = await wc.executeJavaScript(`
                     (function() {
                         const selectors = ['main', 'article', '[role="main"]', '.content', '#content', '.post', '.article'];
                         for (const sel of selectors) {
@@ -379,8 +380,9 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
 
         return { html, contentType };
     } finally {
-        if (!window.isDestroyed()) {
-            window.destroy();
+        // Only tear down a window we created — never the user's sidebar guest.
+        if (ownWindow && !ownWindow.isDestroyed()) {
+            ownWindow.destroy();
         }
     }
 };
@@ -429,9 +431,12 @@ export const webFetchTool = tool<z.infer<typeof webFetchInputSchema>, z.infer<ty
             html = new TextDecoder('utf8').decode(limited);
             contentType = response.headers.get('content-type');
         } else {
+            // "Visible agent browsing": if enabled and the user has the sidebar
+            // browser open for this workspace, drive that visible tab so they
+            // watch the agent open the page — otherwise a hidden window.
+            const visible = resolveVisibleBrowsingWc();
             try {
-                // Try Electron BrowserWindow first to get JS-rendered content
-                const result = await fetchWithElectron(url);
+                const result = await fetchWithElectron(url, visible?.wc);
                 html = result.html;
                 contentType = result.contentType;
             } catch (electronError) {

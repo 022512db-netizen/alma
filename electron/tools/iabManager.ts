@@ -15,6 +15,20 @@ import { webContents as electronWebContents, clipboard as electronClipboard, nat
 import fs from 'fs';
 import path from 'path';
 import { PREVIEW_BROWSER_PARTITION } from './chromeProfileImporter';
+import { getMainWindow } from '../main-window-ref';
+import { databaseService } from '../database-sqlite';
+import { showPreviewPip } from '../preview-pip';
+import { isBrowserPanelVisible } from '../browser-panel-state';
+
+/** Whether "visible agent browsing" is enabled (read inline to avoid a cycle with visibleBrowsing.ts). */
+function visibleAgentBrowsingOn(): boolean {
+    try {
+        const s = databaseService.getSettings();
+        return s?.settingsData ? JSON.parse(s.settingsData)?.visibleAgentBrowsing === true : false;
+    } catch {
+        return false;
+    }
+}
 
 export interface IabTarget {
     workspaceId: string;
@@ -29,6 +43,15 @@ export interface IabTarget {
     dialogSession?: IabDialogSession;
     // get_visible_dom ref → element viewport box (dom_cua), rebuilt each snapshot.
     domRefs?: Map<string, { x: number; y: number; w: number; h: number }>;
+    // Live CDP screencast feeding the Picture-in-Picture mirror, if any.
+    screencast?: IabScreencastSession;
+}
+
+interface IabScreencastSession {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    msgHandler: (event: unknown, method: string, params: any) => void;
+    // Latest JPEG frame (base64), updated on every Page.screencastFrame.
+    latest?: string;
 }
 
 interface IabDialogSession {
@@ -160,6 +183,7 @@ export class IabManager {
             }
             t.dialogSession = undefined;
         }
+        this.stopPipStream(t);
         try {
             if (!t.wc.isDestroyed() && t.dbg.isAttached()) {
                 t.dbg.detach();
@@ -230,10 +254,62 @@ export class IabManager {
     // Navigation & page info
     // ---------------------------------------------------------------------
 
+    /**
+     * Ask the renderer to open a NEW agent tab in the sidebar browser and wait
+     * until it binds. Used when the agent starts browsing but no in-app browser
+     * is open — so the agent gets its own visible tab (Codex-style) instead of
+     * failing with "open the Preview panel first". Returns true once bound.
+     */
+    async requestAgentTab(workspaceId: string | undefined, url: string): Promise<boolean> {
+        const win = getMainWindow();
+        if (!win || win.isDestroyed()) return false;
+        win.webContents.send('iab:open-tab', { workspaceId: workspaceId ?? null, url });
+        const deadline = Date.now() + 6000;
+        while (Date.now() < deadline) {
+            await new Promise(r => setTimeout(r, 150));
+            if (this.hasLiveTarget(workspaceId)) return true;
+        }
+        return false;
+    }
+
     async navigate(workspaceId: string | undefined, url: string): Promise<IabPageInfo> {
+        // No browser open yet? If "visible agent browsing" is on, open a fresh
+        // agent tab in the sidebar and let it load the URL, so the user watches
+        // the agent browse rather than hitting "open the Preview panel first".
+        let openedFreshTab = false;
+        if (!this.hasLiveTarget(workspaceId) && visibleAgentBrowsingOn()) {
+            openedFreshTab = await this.requestAgentTab(workspaceId, url);
+        }
         const t = this.resolve(workspaceId);
-        await t.wc.loadURL(url);
+        if (openedFreshTab) {
+            // The new tab's <webview> is already loading `url` from its src; just
+            // wait for it to settle instead of issuing a second navigation.
+            await new Promise<void>(resolve => {
+                if (!t.wc.isLoadingMainFrame()) return resolve();
+                const done = () => resolve();
+                t.wc.once('did-stop-loading', done);
+                setTimeout(done, 8000);
+            });
+        } else {
+            await t.wc.loadURL(url);
+        }
+        this.maybeAutoShowPip(workspaceId);
         return this.info(workspaceId);
+    }
+
+    /**
+     * Auto-show the floating PIP mirror when the agent browses but the Browser
+     * panel isn't visible to the user (Codex-style: watch it while you work
+     * elsewhere). No-op if "visible agent browsing" is off, the panel is already
+     * visible, or nothing is bound.
+     */
+    private maybeAutoShowPip(workspaceId: string | undefined): void {
+        try {
+            if (!visibleAgentBrowsingOn() || isBrowserPanelVisible() || !this.hasLiveTarget(workspaceId)) return;
+            showPreviewPip(workspaceId ?? this.soleWorkspaceId());
+        } catch {
+            // best effort — the PIP is a nicety, never block navigation
+        }
     }
 
     async reload(workspaceId?: string): Promise<void> {
@@ -1097,6 +1173,14 @@ export class IabManager {
     async pipFrame(workspaceId?: string): Promise<{ success: boolean; image_base64?: string; url?: string; title?: string; error?: string }> {
         try {
             const t = this.resolve(workspaceId);
+            // Change-driven CDP screencast: the poll just reads the buffered latest
+            // frame (instant, no per-request CDP round-trip); frames only arrive when
+            // the page actually paints. Falls back to a one-shot capture until the
+            // first screencast frame lands so the PIP never shows blank.
+            this.ensurePipStream(t);
+            if (t.screencast?.latest) {
+                return { success: true, image_base64: t.screencast.latest, url: safeUrl(t.wc), title: t.wc.getTitle() };
+            }
             const shot = await t.dbg.sendCommand('Page.captureScreenshot', { format: 'jpeg', quality: 55, optimizeForSpeed: true });
             return { success: true, image_base64: shot?.data, url: safeUrl(t.wc), title: t.wc.getTitle() };
         } catch (e) {
@@ -1104,10 +1188,91 @@ export class IabManager {
         }
     }
 
+    /** Start a screencast on this target (idempotent) buffering the latest JPEG frame. */
+    private ensurePipStream(t: IabTarget): void {
+        if (t.screencast) return;
+        const session: IabScreencastSession = {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            msgHandler: (_e: unknown, method: string, params: any) => {
+                if (method !== 'Page.screencastFrame') return;
+                session.latest = params?.data;
+                // Ack so Chromium keeps sending frames.
+                try {
+                    void t.dbg.sendCommand('Page.screencastFrameAck', { sessionId: params.sessionId });
+                } catch {
+                    // best effort
+                }
+            },
+        };
+        t.screencast = session;
+        t.dbg.on('message', session.msgHandler);
+        try {
+            void t.dbg.sendCommand('Page.enable');
+            void t.dbg.sendCommand('Page.startScreencast', { format: 'jpeg', quality: 55, maxWidth: 1024, maxHeight: 768, everyNthFrame: 1 });
+        } catch {
+            // best effort — pipFrame falls back to one-shot capture
+        }
+    }
+
+    private stopPipStream(t: IabTarget): void {
+        if (!t.screencast) return;
+        try {
+            void t.dbg.sendCommand('Page.stopScreencast');
+        } catch {
+            // best effort
+        }
+        try {
+            t.dbg.removeListener('message', t.screencast.msgHandler);
+        } catch {
+            // best effort
+        }
+        t.screencast = undefined;
+    }
+
+    /** Stop the PIP screencast for a workspace (called when the PIP window closes). */
+    stopPipStreamFor(workspaceId?: string): void {
+        try {
+            this.stopPipStream(this.resolve(workspaceId));
+        } catch {
+            // no target — nothing to stop
+        }
+    }
+
     /** The single live target's workspace id, or undefined if 0 or >1 are open. */
     soleWorkspaceId(): string | undefined {
         const live = [...this.targets.values()].filter(t => !t.wc.isDestroyed());
         return live.length === 1 ? live[0].workspaceId : undefined;
+    }
+
+    // ---------------------------------------------------------------------
+    // "Visible agent browsing" support — lets WebFetch/WebSearch run inside the
+    // user-facing sidebar browser instead of a hidden off-screen window, so the
+    // user watches the agent navigate in real time (Codex-style). The tools
+    // reuse the guest's own WebContents (already logged in via the imported
+    // Chrome profile) rather than spawning a throwaway window.
+    // ---------------------------------------------------------------------
+
+    /** True if a live in-app browser is bound for this workspace (or the sole one). */
+    hasLiveTarget(workspaceId?: string): boolean {
+        try {
+            this.resolve(workspaceId);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    /**
+     * The guest WebContents of the bound in-app browser, so a tool can drive the
+     * visible sidebar tab directly (executeJavaScript / loadURL). Returns null
+     * when no browser is open — callers fall back to their hidden-window path.
+     */
+    toolWebContents(workspaceId?: string): WebContents | null {
+        try {
+            return this.resolve(workspaceId).wc;
+        } catch {
+            return null;
+        }
     }
 }
 

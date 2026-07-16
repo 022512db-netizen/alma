@@ -1,0 +1,166 @@
+import { forwardRef, useCallback, useImperativeHandle, useRef } from 'react';
+import type { BrowserTab } from '@/atoms/browserTabs';
+
+// Electron <webview> element surface we use.
+interface WebviewElement extends HTMLElement {
+    src: string;
+    reload: () => void;
+    goBack: () => void;
+    goForward: () => void;
+    canGoBack: () => boolean;
+    canGoForward: () => boolean;
+    getURL: () => string;
+    getTitle: () => string;
+    getWebContentsId: () => number;
+    loadURL: (url: string) => Promise<void>;
+    addEventListener: (event: string, cb: (event: Event & { url?: string; title?: string }) => void) => void;
+    removeEventListener: (event: string, cb: (event: Event & { url?: string; title?: string }) => void) => void;
+}
+
+export interface BrowserTabHandle {
+    reload: () => void;
+    goBack: () => void;
+    goForward: () => void;
+    loadURL: (url: string) => void;
+    getWebContentsId: () => number | null;
+}
+
+interface BrowserTabViewProps {
+    tab: BrowserTab;
+    active: boolean;
+    partition: string;
+    /** Report live nav-state changes (url/title/history/loading) back to the tab store. */
+    onNavState: (patch: Partial<BrowserTab>) => void;
+    /** Report the guest WebContents id once (re)ready, so the parent can bind the active tab to CDP. */
+    onReady: (webContentsId: number) => void;
+    /** A full document navigation happened (drop inspect overlay etc.). */
+    onDidNavigate?: () => void;
+}
+
+/**
+ * One live browser tab: a single <webview> that stays mounted while its tab
+ * exists (hidden, not destroyed, when inactive — so background tabs keep their
+ * page, history and scroll). The parent PreviewContainer renders one of these
+ * per tab, shows only the active one, and drives it through the imperative
+ * handle. The parent owns the CDP binding (see onReady) so exactly one tab —
+ * the active one — is bound to IabManager at a time.
+ */
+export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(function BrowserTabView(
+    { tab, active, partition, onNavState, onReady, onDidNavigate },
+    ref
+) {
+    const webviewRef = useRef<WebviewElement | null>(null);
+    const detachRef = useRef<(() => void) | null>(null);
+    // The <webview> src is captured once, at the tab's first real URL. All later
+    // navigation goes through the imperative loadURL so did-navigate updates
+    // (redirects, link clicks, back/forward) never feed back into src — which
+    // would re-navigate or loop. tab.url still tracks the committed URL for the
+    // address bar, tab label and session-restore.
+    const initialSrcRef = useRef<string>('');
+    if (!initialSrcRef.current && tab.url) initialSrcRef.current = tab.url;
+
+    // Latest callbacks in a ref so the listeners (attached once, when the element
+    // mounts) always call the current props without needing to re-attach.
+    const cbRef = useRef({ onNavState, onReady, onDidNavigate });
+    cbRef.current = { onNavState, onReady, onDidNavigate };
+
+    useImperativeHandle(
+        ref,
+        () => ({
+            reload: () => webviewRef.current?.reload(),
+            goBack: () => {
+                if (webviewRef.current?.canGoBack()) webviewRef.current.goBack();
+            },
+            goForward: () => {
+                if (webviewRef.current?.canGoForward()) webviewRef.current.goForward();
+            },
+            loadURL: (url: string) => {
+                void webviewRef.current?.loadURL(url);
+            },
+            getWebContentsId: () => {
+                try {
+                    return webviewRef.current?.getWebContentsId() ?? null;
+                } catch {
+                    return null;
+                }
+            },
+        }),
+        []
+    );
+
+    // Callback ref: attach listeners exactly when the <webview> element mounts
+    // (which, for a tab that starts blank, is only after its first navigation —
+    // a plain useEffect([]) would have run before the element existed and missed
+    // dom-ready, so the tab would never bind to CDP).
+    const setWebviewNode = useCallback((node: HTMLElement | null) => {
+        // Tear down any previous element's listeners first.
+        detachRef.current?.();
+        detachRef.current = null;
+        webviewRef.current = node as WebviewElement | null;
+        if (!node) return;
+        const webview = node as WebviewElement;
+
+        const syncHistory = () => cbRef.current.onNavState({ canGoBack: webview.canGoBack(), canGoForward: webview.canGoForward() });
+        const handleDidNavigate = (e: Event & { url?: string }) => {
+            cbRef.current.onNavState({ url: e.url || webview.getURL(), canGoBack: webview.canGoBack(), canGoForward: webview.canGoForward(), loading: false });
+            cbRef.current.onDidNavigate?.();
+        };
+        const handleDidNavigateInPage = (e: Event & { url?: string }) => {
+            cbRef.current.onNavState({ url: e.url || webview.getURL(), canGoBack: webview.canGoBack(), canGoForward: webview.canGoForward() });
+        };
+        const handleStart = () => cbRef.current.onNavState({ loading: true });
+        const handleStop = () => {
+            cbRef.current.onNavState({ loading: false });
+            syncHistory();
+        };
+        const handleTitle = (e: Event & { title?: string }) => {
+            if (e.title) cbRef.current.onNavState({ title: e.title });
+        };
+        const handleDomReady = () => {
+            try {
+                const id = webview.getWebContentsId();
+                if (typeof id === 'number') cbRef.current.onReady(id);
+            } catch {
+                // not attached yet
+            }
+        };
+
+        webview.addEventListener('did-navigate', handleDidNavigate);
+        webview.addEventListener('did-navigate-in-page', handleDidNavigateInPage);
+        webview.addEventListener('did-start-loading', handleStart);
+        webview.addEventListener('did-stop-loading', handleStop);
+        webview.addEventListener('page-title-updated', handleTitle);
+        webview.addEventListener('dom-ready', handleDomReady);
+        detachRef.current = () => {
+            webview.removeEventListener('did-navigate', handleDidNavigate);
+            webview.removeEventListener('did-navigate-in-page', handleDidNavigateInPage);
+            webview.removeEventListener('did-start-loading', handleStart);
+            webview.removeEventListener('did-stop-loading', handleStop);
+            webview.removeEventListener('page-title-updated', handleTitle);
+            webview.removeEventListener('dom-ready', handleDomReady);
+        };
+    }, []);
+
+    // A blank "new tab" has never navigated — render nothing; the parent shows the idle state.
+    if (!initialSrcRef.current) return null;
+
+    return (
+        <webview
+            ref={setWebviewNode as unknown as React.RefObject<HTMLElement>}
+            src={initialSrcRef.current}
+            partition={partition}
+            // Keep painting when backgrounded so the PIP mirror / CDP capture stays live.
+            webpreferences="backgroundThrottling=false"
+            style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                border: 'none',
+                display: active ? 'flex' : 'none',
+            }}
+            // @ts-expect-error webview is an Electron-specific element
+            allowpopups="true"
+        />
+    );
+});

@@ -6,6 +6,28 @@ import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
 import type { Agent as HttpAgent } from 'http';
 
+/**
+ * The session partition shared by every web-facing surface: the artifact
+ * sidebar's preview <webview> (PREVIEW_BROWSER_PARTITION), the imported Chrome
+ * profile cookies (chromeProfileImporter), and the headless WebFetch/WebSearch/
+ * BrowserManager tool windows. Sharing one persistent jar means a fetch returns
+ * the same logged-in result whether it runs headless or visibly in a sidebar
+ * tab — and keeps tool traffic off the main app's defaultSession, which must
+ * never be UA-spoofed. UA spoofing is applied per-webContents (setUserAgent),
+ * never as a session-level onBeforeSendHeaders handler (only one such handler
+ * is allowed per session, so registering one clobbers the sidebar's).
+ */
+export const TOOL_BROWSER_PARTITION = 'persist:alma-browser';
+
+/**
+ * Chrome UA used by the headless scraping tools to dodge bot detection. Built
+ * from the actual bundled Chromium major so the UA never mismatches the engine
+ * (a mismatch is itself a bot signal).
+ */
+export const TOOL_BROWSER_USER_AGENT = `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${
+    (process.versions.chrome || '124').split('.')[0]
+}.0.0.0 Safari/537.36`;
+
 export type ProxyType = 'http' | 'https' | 'socks5';
 
 export interface ProxySettings {

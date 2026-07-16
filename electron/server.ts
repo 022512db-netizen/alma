@@ -3522,10 +3522,14 @@ export class APIServer {
                 const action = req.params.action;
                 const ws = req.body?.workspace || iabManager.soleWorkspaceId();
                 if (action === 'show') showPreviewPip(ws);
-                else if (action === 'hide') hidePreviewPip();
-                else if (action === 'toggle') {
-                    if (isPreviewPipOpen()) hidePreviewPip();
-                    else showPreviewPip(ws);
+                else if (action === 'hide') {
+                    hidePreviewPip();
+                    iabManager.stopPipStreamFor(ws);
+                } else if (action === 'toggle') {
+                    if (isPreviewPipOpen()) {
+                        hidePreviewPip();
+                        iabManager.stopPipStreamFor(ws);
+                    } else showPreviewPip(ws);
                 }
                 res.json({ open: isPreviewPipOpen(), workspace: getPreviewPipWorkspace() });
             } catch (error: any) {
@@ -3645,40 +3649,11 @@ export class APIServer {
                 res.status(500).json({ error: (e as Error).message });
             }
         });
-        // PIP preview (P9).
-        this.app.get('/api/computer-use/pip/latest', async (_req, res) => {
-            try {
-                const { findLatestPipScreenshot } = await import('./computer-use-pip');
-                const shot = findLatestPipScreenshot();
-                if (!shot) {
-                    res.json({ path: null, mtime_ms: 0 });
-                    return;
-                }
-                res.json({ path: shot.path, mtime_ms: shot.mtimeMs });
-            } catch (e) {
-                res.status(500).json({ error: (e as Error).message });
-            }
-        });
-        this.app.post('/api/computer-use/pip/:action', async (req, res) => {
-            try {
-                const { showPipWindow, hidePipWindow, isPipWindowOpen } = await import('./computer-use-pip');
-                const action = req.params.action;
-                if (action === 'show') {
-                    showPipWindow();
-                } else if (action === 'hide') {
-                    hidePipWindow();
-                } else if (action === 'toggle') {
-                    if (isPipWindowOpen()) hidePipWindow();
-                    else showPipWindow();
-                } else {
-                    res.status(400).json({ error: 'action must be show/hide/toggle' });
-                    return;
-                }
-                res.json({ open: isPipWindowOpen() });
-            } catch (e) {
-                res.status(500).json({ error: (e as Error).message });
-            }
-        });
+        // Computer Use PIP lives in the Swift daemon (PIPManager in
+        // computer-use/src/PIPWindow.swift, driven by the pip_open/pip_close
+        // MCP tools) — a live ScreenCaptureKit mirror. The old Electron
+        // /api/computer-use/pip endpoints were an orphaned duplicate that
+        // could never render (file:// images are blocked from data: pages).
 
         this.app.get('/api/computer-use/action_log', (req, res) => {
             try {

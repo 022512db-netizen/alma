@@ -305,6 +305,12 @@ export interface AppSettings {
         engine: 'google' | 'xiaohongshu'; // Search engine to use
     };
 
+    // When on, WebFetch/WebSearch run inside the artifact sidebar's in-app
+    // browser (a visible tab) instead of a hidden off-screen window, so the user
+    // watches the agent navigate in real time. Falls back to the hidden window
+    // when no sidebar browser is open. Off by default.
+    visibleAgentBrowsing?: boolean;
+
     // Image generation settings
     imageGen?: {
         model?: string; // Preferred image model id; empty = auto-select best available

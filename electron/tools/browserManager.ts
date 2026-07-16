@@ -1,7 +1,8 @@
 import { app, BrowserWindow, session } from 'electron';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { applyProxyToSession, setupProxyAuth } from '../network';
+import { applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
+import { toolHooksContext } from './toolHooks';
 
 const _require = createRequire(import.meta.url);
 const TurndownService: typeof import('turndown') = _require('turndown');
@@ -13,8 +14,6 @@ const { gfm } = _require('turndown-plugin-gfm') as {
     gfm: Parameters<(typeof turndown)['use']>[0];
 };
 turndown.use(gfm);
-
-const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 // All browser windows now share defaultSession for cookie consistency
 const MAX_NAV_TIMEOUT_MS = 30_000;
 const MAX_MARKDOWN_CHARS = 60_000;
@@ -149,7 +148,15 @@ const waitForPageLoad = (win: BrowserWindow, maxWaitMs = 15_000): Promise<void> 
 };
 
 class BrowserManager {
-    private window: BrowserWindow | null = null;
+    // One hidden window PER thread, so two concurrent turns (or a subagent + its
+    // parent) don't fight over the same window's navigation. Keyed by threadId;
+    // ad-hoc/CLI calls with no thread context share a 'default' window.
+    private windows = new Map<string, BrowserWindow>();
+
+    /** The window key for the current tool-execution thread (or 'default'). */
+    private currentKey(): string {
+        return toolHooksContext.getContext()?.threadId || 'default';
+    }
 
     async ensureWindow(): Promise<BrowserWindow> {
         if (process.env.ALMA_HEADLESS === '1') {
@@ -158,26 +165,22 @@ class BrowserManager {
 
         await app.whenReady();
 
-        if (this.window && !this.window.isDestroyed()) {
-            return this.window;
+        const key = this.currentKey();
+        const existing = this.windows.get(key);
+        if (existing && !existing.isDestroyed()) {
+            return existing;
         }
 
-        // Use defaultSession so all windows share cookies (login state, etc.)
-        const browserSession = session.defaultSession;
+        // Shared tool partition — inherits the sidebar browser's imported Chrome
+        // logins and keeps traffic off the main app's defaultSession.
+        const browserSession = session.fromPartition(TOOL_BROWSER_PARTITION);
         await applyProxyToSession(browserSession);
-
-        // UA spoofing at session level
-        browserSession.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
-            callback({
-                requestHeaders: { ...details.requestHeaders, 'User-Agent': USER_AGENT },
-            });
-        });
 
         // Create window off-screen so it doesn't disrupt the user's view
         const winW = 1280;
         const winH = 800;
 
-        this.window = new BrowserWindow({
+        const win = new BrowserWindow({
             width: winW,
             height: winH,
             x: -winW - 100,
@@ -190,33 +193,39 @@ class BrowserManager {
                 session: browserSession,
             },
         });
+        this.windows.set(key, win);
 
-        setupProxyAuth(this.window.webContents);
-        this.window.webContents.setAudioMuted(true);
+        setupProxyAuth(win.webContents);
+        // Per-webContents UA spoof — scoped to this window, never leaks onto the
+        // shared partition's user-facing sidebar browser.
+        win.webContents.setUserAgent(TOOL_BROWSER_USER_AGENT);
+        win.webContents.setAudioMuted(true);
 
         // Anti-detection on every navigation
-        this.window.webContents.on('did-start-navigation', () => {
-            if (this.window && !this.window.isDestroyed()) {
-                this.window.webContents.executeJavaScript(ANTI_DETECTION_SCRIPT).catch(() => {});
+        win.webContents.on('did-start-navigation', () => {
+            if (!win.isDestroyed()) {
+                win.webContents.executeJavaScript(ANTI_DETECTION_SCRIPT).catch(() => {});
             }
         });
 
-        this.window.on('closed', () => {
-            this.window = null;
+        win.on('closed', () => {
+            if (this.windows.get(key) === win) this.windows.delete(key);
         });
 
-        return this.window;
+        return win;
     }
 
     isOpen(): boolean {
-        return this.window !== null && !this.window.isDestroyed();
+        const win = this.windows.get(this.currentKey());
+        return win !== undefined && !win.isDestroyed();
     }
 
     private getWindowOrThrow(): BrowserWindow {
-        if (!this.window || this.window.isDestroyed()) {
+        const win = this.windows.get(this.currentKey());
+        if (!win || win.isDestroyed()) {
             throw new Error('Browser window is not open. Use BrowserOpen first.');
         }
-        return this.window;
+        return win;
     }
 
     async navigate(url: string): Promise<{ url: string; title: string }> {
@@ -485,10 +494,12 @@ class BrowserManager {
     }
 
     close(): void {
-        if (this.window && !this.window.isDestroyed()) {
-            this.window.destroy();
+        const key = this.currentKey();
+        const win = this.windows.get(key);
+        if (win && !win.isDestroyed()) {
+            win.destroy();
         }
-        this.window = null;
+        this.windows.delete(key);
     }
 }
 

@@ -1,11 +1,12 @@
 import { tool, zodSchema } from 'ai';
-import { BrowserWindow, session } from 'electron';
+import { BrowserWindow, session, type WebContents } from 'electron';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { databaseService } from '../database-sqlite';
-import { applyProxyToSession, setupProxyAuth } from '../network';
+import { applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
 import { toolHooksContext } from './toolHooks';
+import { resolveVisibleBrowsingWc } from './visibleBrowsing';
 
 type SearchEngine = 'google' | 'xiaohongshu';
 
@@ -27,11 +28,11 @@ const MAX_SERP_TIMEOUT_MS = 60_000; // 60 seconds to allow user to solve CAPTCHA
 const MAX_SERP_SELECTOR_TIMEOUT_MS = 60_000; // Wait up to 60 seconds for search results
 const MAX_MARKDOWN_CHARS = 6_000;
 const MAX_MARKDOWN_CHARS_FOR_MODEL = 1_500;
-// Spoof a clean desktop-Chrome UA (no "Electron/…") whose major version tracks the bundled
-// Chromium — a hardcoded version goes stale across Electron upgrades and trips version-gating
-// sites (e.g. stdaily.com serves a "your browser is too old" page to Chrome 124).
-const CHROME_MAJOR = (process.versions.chrome || '124').split('.')[0];
-const USER_AGENT = `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_MAJOR}.0.0.0 Safari/537.36`;
+// Clean desktop-Chrome UA (no "Electron/…") whose major version tracks the bundled Chromium —
+// a hardcoded version goes stale across Electron upgrades and trips version-gating sites (e.g.
+// stdaily.com serves a "your browser is too old" page to Chrome 124). Shared via network.ts so
+// WebFetch/WebSearch/BrowserManager all spoof the same, engine-accurate UA.
+const USER_AGENT = TOOL_BROWSER_USER_AGENT;
 
 type BaseResult = {
     title: string;
@@ -263,8 +264,9 @@ const ANTI_DETECTION_SCRIPT = `
  * Uses session-level User-Agent spoofing like deepchat
  */
 const createSearchWindow = async (show: boolean = true): Promise<BrowserWindow> => {
-    // Share defaultSession so cookies from WebFetch Browser login are available
-    const searchSession = session.defaultSession;
+    // Shared tool partition — inherits the sidebar browser's imported Chrome
+    // logins and keeps search traffic off the main app's defaultSession.
+    const searchSession = session.fromPartition(TOOL_BROWSER_PARTITION);
 
     const searchWindow = new BrowserWindow({
         width: 1280,
@@ -290,15 +292,9 @@ const createSearchWindow = async (show: boolean = true): Promise<BrowserWindow> 
     // Set up proxy authentication for this window
     setupProxyAuth(searchWindow.webContents);
 
-    // Session-level User-Agent spoofing (like deepchat)
-    // This only affects the WebSearch session, not the main app
-    searchSession.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
-        const headers = {
-            ...details.requestHeaders,
-            'User-Agent': USER_AGENT,
-        };
-        callback({ requestHeaders: headers });
-    });
+    // Per-webContents UA spoof — scoped to this window, so it never leaks onto
+    // the shared partition's user-facing sidebar browser.
+    searchWindow.webContents.setUserAgent(TOOL_BROWSER_USER_AGENT);
 
     // Inject anti-detection script before page loads
     searchWindow.webContents.on('did-start-navigation', () => {
@@ -745,8 +741,8 @@ const XIAOHONGSHU_SERP_EXTRACTOR_SOURCE = xiaohongshuSerpExtractor.toString().re
 /**
  * Extract search results using Electron's executeJavaScript
  */
-const extractSerpResults = async (window: BrowserWindow, extractorSource: string): Promise<BaseResult[]> => {
-    const rawResults = await window.webContents.executeJavaScript(`
+const extractSerpResults = async (wc: WebContents, extractorSource: string): Promise<BaseResult[]> => {
+    const rawResults = await wc.executeJavaScript(`
         (function() {
             const factory = new Function('return (' + ${JSON.stringify(extractorSource)} + ');');
             const extractor = factory();
@@ -880,14 +876,14 @@ const visitAndExtract = async (result: BaseResult): Promise<EnrichedResult> => {
 /**
  * Simulate page scrolling to trigger lazy-loaded content (like deepchat does)
  */
-const simulatePageScrolling = async (window: BrowserWindow): Promise<void> => {
+const simulatePageScrolling = async (wc: WebContents): Promise<void> => {
     try {
-        const viewportHeight = await window.webContents.executeJavaScript('window.innerHeight');
+        const viewportHeight = await wc.executeJavaScript('window.innerHeight');
         const scrollIterations = 3;
         const scrollDistance = viewportHeight * 0.8;
 
         for (let i = 0; i < scrollIterations; i++) {
-            await window.webContents.executeJavaScript(`
+            await wc.executeJavaScript(`
                 new Promise((resolve) => {
                     const currentScroll = window.scrollY || document.documentElement.scrollTop;
                     const targetScroll = currentScroll + ${scrollDistance};
@@ -913,9 +909,9 @@ const simulatePageScrolling = async (window: BrowserWindow): Promise<void> => {
 /**
  * Detect if the page shows a CAPTCHA or verification challenge
  */
-const detectCaptcha = async (window: BrowserWindow): Promise<boolean> => {
+const detectCaptcha = async (wc: WebContents): Promise<boolean> => {
     try {
-        return await window.webContents.executeJavaScript(`
+        return await wc.executeJavaScript(`
             (function() {
                 // Google reCAPTCHA indicators
                 if (document.querySelector('iframe[src*="recaptcha"]')) return true;
@@ -981,7 +977,7 @@ const waitForSelector = (window: BrowserWindow, selector: string, timeout: numbe
 
                 // Check for CAPTCHA - if found, bring window to front and disable timeout
                 if (!captchaDetected && !window.isDestroyed()) {
-                    const hasCaptcha = await detectCaptcha(window);
+                    const hasCaptcha = await detectCaptcha(window.webContents);
                     if (hasCaptcha && !window.isDestroyed()) {
                         captchaDetected = true;
                         if (timeoutId) {
@@ -1182,7 +1178,7 @@ const collectSerpResults = async (url: string, extractorSource: string, waitSele
         }
 
         // Simulate scrolling to load lazy content (like deepchat)
-        await simulatePageScrolling(searchWindow);
+        await simulatePageScrolling(searchWindow.webContents);
 
         // Debug: log page title and URL
         const pageTitle = await searchWindow.webContents.executeJavaScript('document.title');
@@ -1190,7 +1186,7 @@ const collectSerpResults = async (url: string, extractorSource: string, waitSele
         console.log(`[WebSearch] Page loaded: "${pageTitle}" (${pageUrl})`);
 
         // Extract results
-        const results = await extractSerpResults(searchWindow, extractorSource);
+        const results = await extractSerpResults(searchWindow.webContents, extractorSource);
 
         // If no results, log a snippet of the page content for debugging
         if (results.length === 0) {
@@ -1209,10 +1205,64 @@ const collectSerpResults = async (url: string, extractorSource: string, waitSele
     }
 };
 
+/**
+ * "Visible agent browsing" SERP fetch: run the search inside the user's sidebar
+ * browser tab so they watch it happen. The guest carries the imported Chrome
+ * profile's real logins + UA, so a direct results-page load rarely trips the
+ * 403 the hidden-window path dodges with its homepage-typing dance. If a consent
+ * wall or CAPTCHA appears, it shows in the visible sidebar and the user can
+ * solve it in place while this polls. Falls back to the hidden window on error
+ * or empty results, so search never regresses.
+ */
+const collectSerpResultsInGuest = async (
+    wc: WebContents,
+    url: string,
+    extractorSource: string,
+    waitSelector: string | undefined,
+    abortSignal?: AbortSignal
+): Promise<BaseResult[]> => {
+    if (abortSignal?.aborted || wc.isDestroyed()) return [];
+    await wc.loadURL(url);
+
+    const selector = waitSelector || 'h3';
+    const deadline = Date.now() + MAX_SERP_SELECTOR_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+        if (abortSignal?.aborted || wc.isDestroyed()) return [];
+        try {
+            const found = await wc.executeJavaScript(`!!document.querySelector(${JSON.stringify(selector)})`);
+            if (found) break;
+        } catch {
+            // Page still navigating — keep polling.
+        }
+        await new Promise(resolve => setTimeout(resolve, 800));
+    }
+    if (wc.isDestroyed()) return [];
+
+    await simulatePageScrolling(wc);
+    return extractSerpResults(wc, extractorSource);
+};
+
 const performSearch = async (
     { query, allowed_domains, blocked_domains, max_results, include_markdown }: z.infer<typeof webSearchInputSchema>,
     abortSignal?: AbortSignal
 ): Promise<EnrichedResult[]> => {
+    // If "visible agent browsing" is on and the sidebar browser is open for this
+    // thread's workspace, run the SERP in that visible tab (with hidden-window
+    // fallback). Resolved once and shared by every engine branch below.
+    const visible = resolveVisibleBrowsingWc();
+    const runSerp = async (url: string, extractorSource: string, selector: string): Promise<BaseResult[]> => {
+        if (visible) {
+            try {
+                const r = await collectSerpResultsInGuest(visible.wc, url, extractorSource, selector, abortSignal);
+                if (r.length > 0 || abortSignal?.aborted) return r;
+                console.warn('[WebSearch] Visible search yielded no results; falling back to hidden window');
+            } catch (e) {
+                console.warn('[WebSearch] Visible search failed; falling back to hidden window:', e);
+            }
+        }
+        return collectSerpResults(url, extractorSource, selector, abortSignal);
+    };
+
     const normalizedAllowed = new Set((allowed_domains ?? []).map(normalizeDomain).filter(Boolean));
     const normalizedBlocked = new Set([...DEFAULT_SKIPPED_DOMAINS, ...(blocked_domains ?? [])].map(normalizeDomain).filter(Boolean));
     const maxResults = max_results ?? 5;
@@ -1229,7 +1279,7 @@ const performSearch = async (
         console.log(`[WebSearch] User-Agent: ${USER_AGENT}`);
 
         // Xiaohongshu uses different selectors
-        serpResults = await collectSerpResults(xiaohongshuUrl, XIAOHONGSHU_SERP_EXTRACTOR_SOURCE, '.note-item, section.note-item, a.cover', abortSignal);
+        serpResults = await runSerp(xiaohongshuUrl, XIAOHONGSHU_SERP_EXTRACTOR_SOURCE, '.note-item, section.note-item, a.cover');
         console.log(`[WebSearch] Xiaohongshu returned ${serpResults.length} results`);
     } else {
         // Use Google search - simple URL like deepchat to avoid bot detection
@@ -1237,7 +1287,7 @@ const performSearch = async (
         console.log(`[WebSearch] Search URL: ${googleUrl}`);
         console.log(`[WebSearch] User-Agent: ${USER_AGENT}`);
 
-        serpResults = await collectSerpResults(googleUrl, GOOGLE_SERP_EXTRACTOR_SOURCE, '#search .MjjYud', abortSignal);
+        serpResults = await runSerp(googleUrl, GOOGLE_SERP_EXTRACTOR_SOURCE, '#search .MjjYud');
         console.log(`[WebSearch] Google returned ${serpResults.length} results`);
     }
 

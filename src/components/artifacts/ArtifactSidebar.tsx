@@ -2,8 +2,10 @@ import { memo, useCallback, useRef, useEffect, useLayoutEffect, useState } from 
 import { useParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { motion } from 'framer-motion';
+import { useSetAtom } from 'jotai';
 import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff, Wrench, PanelLeftOpen } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { browserTabsAtom, makeBlankTab } from '@/atoms/browserTabs';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
@@ -30,7 +32,7 @@ const allTabs = [
     { id: 'diff' as const, label: 'Changes', icon: FileDiff },
     { id: 'commit' as const, label: 'Commit', icon: GitCommitHorizontal },
     { id: 'terminal' as const, label: 'Terminal', icon: Terminal },
-    { id: 'preview' as const, label: 'Preview', icon: Globe },
+    { id: 'preview' as const, label: 'Browser', icon: Globe },
     { id: 'tools' as const, label: 'Tools', icon: Wrench },
 ];
 
@@ -63,6 +65,29 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts } = useArtifactPanelContext();
     const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
     const tabs = allTabs;
+
+    // Agent-driven "open a new tab": main pushes iab:open-tab when the agent
+    // starts browsing with no in-app browser open. We open the sidebar, switch to
+    // the Browser tab, and add a fresh agent tab that loads the URL — so the user
+    // watches the agent browse (its <webview> mounting rebinds it to CDP, which
+    // is what unblocks the agent's pending navigate in the main process).
+    const setBrowserTabs = useSetAtom(browserTabsAtom);
+    useEffect(() => {
+        const iab = (window as unknown as { almaIab?: { onOpenTab?: (cb: (p: { workspaceId: string | null; url: string }) => void) => () => void } }).almaIab;
+        if (!iab?.onOpenTab) return;
+        return iab.onOpenTab(({ workspaceId: pushedWs, url }) => {
+            // A background thread must not hijack the sidebar the user is viewing.
+            if (pushedWs && workspaceId && pushedWs !== workspaceId) return;
+            const key = workspaceId || '__none__';
+            setBrowserTabs(prev => {
+                const cur = prev[key] ?? { tabs: [], activeTabId: '' };
+                const tab = { ...makeBlankTab(), url, loading: true, origin: 'agent' as const };
+                return { ...prev, [key]: { tabs: [...cur.tabs, tab], activeTabId: tab.id } };
+            });
+            setIsOpen(true);
+            setActiveTab('preview');
+        });
+    }, [workspaceId, setBrowserTabs, setIsOpen, setActiveTab]);
     const artifactPanelOccupiedWidth = artifactPanelOpen && artifacts.length > 0 ? artifactPanelWidth : 0;
 
     // Fetch git status to show badge on Commit tab
@@ -631,7 +656,12 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                 <TerminalContainer isVisible={activeTab === 'terminal'} />
                             </div>
 
-                            {activeTab === 'preview' && <PreviewContainer />}
+                            {/* Browser stays mounted across tab switches (like Terminal) so the
+                                page keeps its state, the agent's CDP binding survives, and the PIP
+                                mirror keeps running while the user looks at another tab. */}
+                            <div className={cn('flex-1 min-h-0', activeTab !== 'preview' && 'hidden')}>
+                                <PreviewContainer isVisible={activeTab === 'preview'} />
+                            </div>
 
                             {activeTab === 'tools' && <ToolRunsPanel />}
                         </div>

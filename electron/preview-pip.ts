@@ -96,6 +96,45 @@ function defaultBounds(): PipBounds {
 let win: BrowserWindow | null = null;
 let activeWorkspace: string | undefined;
 
+// The PIP "anchors" to the main window by following its moves (keeping the same
+// offset), rather than being a hard OS child window — a child would inherit the
+// parent's Space and z-order, undoing the whole "watch it while you work in
+// another app / Space" point.
+let anchoredMain: BrowserWindow | null = null;
+let mainMoveHandler: (() => void) | null = null;
+let lastMainBounds: Electron.Rectangle | null = null;
+
+function attachToMainWindow(): void {
+    detachFromMainWindow();
+    const main = findMainWindow();
+    if (!main || main.isDestroyed()) return;
+    anchoredMain = main;
+    lastMainBounds = main.getBounds();
+    mainMoveHandler = () => {
+        if (!win || win.isDestroyed() || !anchoredMain || anchoredMain.isDestroyed() || !lastMainBounds) return;
+        const nb = anchoredMain.getBounds();
+        const dx = nb.x - lastMainBounds.x;
+        const dy = nb.y - lastMainBounds.y;
+        lastMainBounds = nb;
+        if (dx === 0 && dy === 0) return;
+        const pb = win.getBounds();
+        win.setBounds({ x: pb.x + dx, y: pb.y + dy, width: pb.width, height: pb.height });
+        saveBounds();
+    };
+    anchoredMain.on('move', mainMoveHandler);
+    anchoredMain.on('moved', mainMoveHandler);
+}
+
+function detachFromMainWindow(): void {
+    if (anchoredMain && !anchoredMain.isDestroyed() && mainMoveHandler) {
+        anchoredMain.off('move', mainMoveHandler);
+        anchoredMain.off('moved', mainMoveHandler);
+    }
+    anchoredMain = null;
+    mainMoveHandler = null;
+    lastMainBounds = null;
+}
+
 const FOCUS_SENTINEL = 'https://alma.pip.local/focus-main';
 
 function pipHtml(workspace: string | undefined): string {
@@ -238,12 +277,16 @@ export function showPreviewPip(workspace?: string): void {
     win.on('moved', saveBounds);
     win.on('resized', saveBounds);
     win.on('closed', () => {
+        detachFromMainWindow();
         win = null;
         activeWorkspace = undefined;
     });
+    // Follow the main window so the PIP reads as attached to Alma.
+    attachToMainWindow();
 }
 
 export function hidePreviewPip(): void {
+    detachFromMainWindow();
     if (win && !win.isDestroyed()) win.close();
     win = null;
     activeWorkspace = undefined;

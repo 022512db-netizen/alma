@@ -20,34 +20,22 @@ import {
     PictureInPicture2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { useSetAtom, useAtomValue } from 'jotai';
+import { useSetAtom, useAtomValue, useAtom } from 'jotai';
 import { cn } from '@/lib/utils';
 import { stripAnsi } from '@/lib/stripAnsi';
 import { composerPrefillAtom, makeComposerPrefill } from '@/atoms/composerPrefill';
 import { pendingElementPickAtom, makePendingElementPick, previewHighlightAtom, type PickedElementPayload } from '@/atoms/elementPick';
+import { browserTabsAtom, makeBlankTab, tabLabel, type BrowserTab, type WorkspaceBrowserState } from '@/atoms/browserTabs';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+import { BrowserTabView, type BrowserTabHandle } from './BrowserTabView';
 import { Button } from '@/components/ui/button';
 import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { Plus, X } from 'lucide-react';
 
 // Keys that should be prevented from scrolling when preview is running (for games etc.)
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ']);
-
-// Electron webview element type
-interface WebviewElement extends HTMLElement {
-    src: string;
-    reload: () => void;
-    goBack: () => void;
-    goForward: () => void;
-    canGoBack: () => boolean;
-    canGoForward: () => boolean;
-    getURL: () => string;
-    getWebContentsId: () => number;
-    loadURL: (url: string) => Promise<void>;
-    addEventListener: (event: string, callback: (event: Event & { url?: string }) => void) => void;
-    removeEventListener: (event: string, callback: (event: Event & { url?: string }) => void) => void;
-}
 
 // In-app browser binding bridge exposed by preload (electron/preload.ts).
 interface AlmaIabBridge {
@@ -61,6 +49,7 @@ interface AlmaIabBridge {
     pipShow?: (workspaceId?: string) => Promise<{ open: boolean; workspace?: string }>;
     pipHide?: () => Promise<{ open: boolean }>;
     pipStatus?: () => Promise<{ open: boolean; workspace?: string }>;
+    reportBrowserVisible?: (workspaceId: string, visible: boolean) => void;
 }
 
 function getIabBridge(): AlmaIabBridge | undefined {
@@ -98,18 +87,46 @@ function getBrowserProfileBridge(): AlmaBrowserProfileBridge | undefined {
     return (window as unknown as { almaBrowserProfile?: AlmaBrowserProfileBridge }).almaBrowserProfile;
 }
 
-export const PreviewContainer = memo(function PreviewContainer() {
+export const PreviewContainer = memo(function PreviewContainer({ isVisible = true }: { isVisible?: boolean }) {
     const { previewServer, startPreview, stopPreview, workspaceId, getHtmlFiles, fileTree, isResizing } = useArtifactWorkspaceContext();
-    const webviewRef = useRef<WebviewElement>(null);
     const logEndRef = useRef<HTMLDivElement>(null);
-    const [webviewKey, setWebviewKey] = useState(0);
     const [htmlFiles, setHtmlFiles] = useState<string[]>([]);
     const [showFileSelector, setShowFileSelector] = useState(false);
     const [selectedHtmlFile, setSelectedHtmlFile] = useState<string | null>(null);
     const [addressBarValue, setAddressBarValue] = useState('');
-    const [currentUrl, setCurrentUrl] = useState('');
-    const [isLoading, setIsLoading] = useState(false);
     const addressInputRef = useRef<HTMLInputElement>(null);
+
+    // ---- Multi-tab browser state -------------------------------------------
+    // Tabs live in a jotai atom keyed by workspace so they survive this panel
+    // unmounting (sidebar close / tab switch). Live <webview>s are owned by the
+    // BrowserTabView children; the active one is bound to IabManager via CDP.
+    const [browserState, setBrowserState] = useAtom(browserTabsAtom);
+    const wsKey = workspaceId || '__none__';
+    const wsBrowser = browserState[wsKey];
+    const tabs = wsBrowser?.tabs ?? [];
+    const activeTabId = wsBrowser?.activeTabId ?? '';
+    const activeTab = tabs.find(t => t.id === activeTabId);
+    const tabRefs = useRef<Map<string, BrowserTabHandle>>(new Map());
+    const wcIdByTab = useRef<Map<string, number>>(new Map());
+
+    const currentUrl = activeTab?.url ?? '';
+    const isLoading = activeTab?.loading ?? false;
+
+    const setWsBrowser = useCallback(
+        (updater: (s: WorkspaceBrowserState) => WorkspaceBrowserState) => {
+            setBrowserState(prev => {
+                const cur = prev[wsKey] ?? { tabs: [], activeTabId: '' };
+                return { ...prev, [wsKey]: updater(cur) };
+            });
+        },
+        [setBrowserState, wsKey]
+    );
+    const updateTab = useCallback(
+        (tabId: string, patch: Partial<BrowserTab>) => {
+            setWsBrowser(s => ({ ...s, tabs: s.tabs.map(t => (t.id === tabId ? { ...t, ...patch } : t)) }));
+        },
+        [setWsBrowser]
+    );
 
     const isRunning = previewServer?.status === 'running';
     const isStarting = previewServer?.status === 'starting';
@@ -165,8 +182,8 @@ export const PreviewContainer = memo(function PreviewContainer() {
         [startPreview]
     );
 
-    const [canGoBack, setCanGoBack] = useState(false);
-    const [canGoForward, setCanGoForward] = useState(false);
+    const canGoBack = activeTab?.canGoBack ?? false;
+    const canGoForward = activeTab?.canGoForward ?? false;
 
     const setComposerPrefill = useSetAtom(composerPrefillAtom);
     const setPendingElementPick = useSetAtom(pendingElementPickAtom);
@@ -215,11 +232,27 @@ export const PreviewContainer = memo(function PreviewContainer() {
             setPipOpen(!!r?.open);
         }
     }, [pipOpen, workspaceId]);
-    // Reflect PIP state on mount (it lives in the main process, survives remounts).
+    // Reflect PIP state on mount and keep it in sync: the PIP window lives in the
+    // main process and the user can close it from the window's own close button,
+    // so a mount-only read would leave this toolbar button stuck "on". Reconcile
+    // on a light interval and whenever the main window regains focus.
     useEffect(() => {
         const iab = getIabBridge();
         if (!iab?.pipStatus) return;
-        void iab.pipStatus().then(s => setPipOpen(!!s?.open));
+        let cancelled = false;
+        const sync = () => {
+            void iab.pipStatus?.().then(s => {
+                if (!cancelled) setPipOpen(!!s?.open);
+            });
+        };
+        sync();
+        const interval = setInterval(sync, 2000);
+        window.addEventListener('focus', sync);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+            window.removeEventListener('focus', sync);
+        };
     }, []);
 
     const handleProfilePickerOpen = useCallback(async (open: boolean) => {
@@ -255,7 +288,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
                     });
                     setShowProfilePicker(false);
                     // Reload so the freshly-imported cookies are sent on the next request.
-                    if (webviewRef.current && currentUrl) webviewRef.current.reload();
+                    if (currentUrl) tabRefs.current.get(activeTabId)?.reload();
                 } else {
                     toast.error('Could not import browser profile', { description: res.error });
                 }
@@ -265,7 +298,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
                 setImportingId(null);
             }
         },
-        [currentUrl]
+        [currentUrl, activeTabId]
     );
 
     useEffect(() => {
@@ -280,12 +313,11 @@ export const PreviewContainer = memo(function PreviewContainer() {
         return off;
     }, [workspaceId, setPendingElementPick]);
 
-    // The overlay lives inside the guest page, so a webview remount kills it —
-    // drop the toggle state (and the CDP session) with it. A *full* page
-    // navigation is handled in the did-navigate listener below; we deliberately
-    // do NOT tear down on every currentUrl change, because an in-page navigation
-    // (SPA routing / history.pushState / hash change) fires did-navigate-in-page
-    // yet leaves the overlay — and the user's queued review — perfectly alive.
+    // The inspect overlay lives inside the active tab's guest page. Switching
+    // tabs (activeTabId change) rebinds IabManager to a different guest, so tear
+    // down inspect mode + its CDP session. A full page navigation within a tab is
+    // handled by BrowserTabView.onDidNavigate; in-page (SPA) navigation leaves
+    // the overlay — and the user's queued review — alive.
     useEffect(() => {
         if (!isInspecting) return;
         return () => {
@@ -294,7 +326,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
             if (workspaceId && iab?.stopInspect) void iab.stopInspect(workspaceId);
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isInspecting, webviewKey, workspaceId]);
+    }, [isInspecting, activeTabId, workspaceId]);
 
     // Hover-to-highlight: when the user hovers an element row in a chat
     // picked-elements card, draw the inspector overlay over the matching
@@ -333,22 +365,13 @@ export const PreviewContainer = memo(function PreviewContainer() {
         setComposerPrefill(makeComposerPrefill(body, true));
     }, [previewServer?.logOutput, previewServer?.lastError, setComposerPrefill]);
 
-    // Stop must also unload the guest page. Killing the server alone leaves the
-    // already-loaded page running (timers, animations, requests) inside the
-    // <webview>; clearing the URL unmounts it, destroying the WebContents so the
-    // page truly stops. currentUrl isn't a dep of the auto-refresh effect below,
-    // so this won't get immediately re-loaded while the server is winding down.
     const handleStop = useCallback(() => {
         void stopPreview();
-        setCurrentUrl('');
-        setAddressBarValue('');
     }, [stopPreview]);
 
     const handleRefresh = useCallback(() => {
-        if (webviewRef.current) {
-            webviewRef.current.reload();
-        }
-    }, []);
+        tabRefs.current.get(activeTabId)?.reload();
+    }, [activeTabId]);
 
     const handleOpenExternal = useCallback(() => {
         if (!currentUrl) return;
@@ -361,12 +384,21 @@ export const PreviewContainer = memo(function PreviewContainer() {
         }
     }, [currentUrl]);
 
-    // Navigate to a URL
-    const navigateTo = useCallback((url: string) => {
-        setCurrentUrl(url);
-        setAddressBarValue(url);
-        setWebviewKey(prev => prev + 1);
-    }, []);
+    // Navigate the active tab. A tab with a live <webview> navigates imperatively
+    // (loadURL); a blank tab gets its url set, which mounts a <webview> for it.
+    const navigateActiveTo = useCallback(
+        (url: string) => {
+            if (!activeTabId) return;
+            const handle = tabRefs.current.get(activeTabId);
+            if (handle && handle.getWebContentsId() != null) {
+                updateTab(activeTabId, { loading: true });
+                handle.loadURL(url);
+            } else {
+                updateTab(activeTabId, { url, loading: true });
+            }
+        },
+        [activeTabId, updateTab]
+    );
 
     // Handle address bar submission
     const handleAddressSubmit = useCallback(
@@ -385,115 +417,136 @@ export const PreviewContainer = memo(function PreviewContainer() {
                 }
             }
 
-            navigateTo(url);
+            navigateActiveTo(url);
         },
-        [addressBarValue, navigateTo]
+        [addressBarValue, navigateActiveTo]
     );
 
-    // Go back in history
     const handleGoBack = useCallback(() => {
-        if (webviewRef.current?.canGoBack()) {
-            webviewRef.current.goBack();
-        }
-    }, []);
+        tabRefs.current.get(activeTabId)?.goBack();
+    }, [activeTabId]);
 
-    // Go forward in history
     const handleGoForward = useCallback(() => {
-        if (webviewRef.current?.canGoForward()) {
-            webviewRef.current.goForward();
-        }
-    }, []);
+        tabRefs.current.get(activeTabId)?.goForward();
+    }, [activeTabId]);
 
     const isSecure = currentUrl.startsWith('https://');
 
-    // Auto-refresh webview when preview becomes ready and set initial URL
+    // --- Tab lifecycle ------------------------------------------------------
+    // Seed a first (blank) tab whenever a workspace has none yet.
     useEffect(() => {
-        if (isRunning && previewUrl && currentUrl !== previewUrl) {
-            setCurrentUrl(previewUrl);
-            setAddressBarValue(previewUrl);
-            setWebviewKey(prev => prev + 1);
-        }
+        if (!workspaceId) return;
+        setWsBrowser(s => {
+            if (s.tabs.length > 0) return s;
+            const t = makeBlankTab();
+            return { tabs: [t], activeTabId: t.id };
+        });
+    }, [workspaceId, setWsBrowser]);
+
+    const handleNewTab = useCallback(() => {
+        const t = makeBlankTab();
+        setWsBrowser(s => ({ tabs: [...s.tabs, t], activeTabId: t.id }));
+        setTimeout(() => addressInputRef.current?.focus(), 0);
+    }, [setWsBrowser]);
+
+    const handleSelectTab = useCallback(
+        (tabId: string) => {
+            setWsBrowser(s => ({ ...s, activeTabId: tabId }));
+            // Inspect mode was bound to the previously-active tab.
+            setIsInspecting(false);
+        },
+        [setWsBrowser]
+    );
+
+    const handleCloseTab = useCallback(
+        (tabId: string) => {
+            setWsBrowser(s => {
+                const idx = s.tabs.findIndex(t => t.id === tabId);
+                if (idx < 0) return s;
+                const remaining = s.tabs.filter(t => t.id !== tabId);
+                if (remaining.length === 0) {
+                    const t = makeBlankTab();
+                    return { tabs: [t], activeTabId: t.id };
+                }
+                let nextActive = s.activeTabId;
+                if (s.activeTabId === tabId) {
+                    const neighbour = s.tabs[idx + 1] ?? s.tabs[idx - 1];
+                    nextActive = neighbour ? neighbour.id : remaining[0].id;
+                }
+                return { tabs: remaining, activeTabId: nextActive };
+            });
+            tabRefs.current.delete(tabId);
+            wcIdByTab.current.delete(tabId);
+        },
+        [setWsBrowser]
+    );
+
+    // A tab reported its (re)ready guest WebContents id. Remember it, and if this
+    // is the active tab, (re)bind it to IabManager so the agent drives it.
+    const handleTabReady = useCallback(
+        (tabId: string, wcId: number) => {
+            wcIdByTab.current.set(tabId, wcId);
+            if (tabId === activeTabId && workspaceId) {
+                const iab = getIabBridge();
+                void iab?.register(workspaceId, wcId);
+            }
+        },
+        [activeTabId, workspaceId]
+    );
+
+    // Tell main whether the Browser panel is currently visible to the user, so it
+    // can auto-suppress the floating PIP mirror when you can already see the page
+    // (and auto-show it once the panel is hidden). Report false on unmount.
+    useEffect(() => {
+        const iab = getIabBridge();
+        if (!iab?.reportBrowserVisible || !workspaceId) return;
+        iab.reportBrowserVisible(workspaceId, isVisible);
+        return () => iab.reportBrowserVisible?.(workspaceId, false);
+    }, [workspaceId, isVisible]);
+
+    // Switching to (or opening) a tab always shows that tab's own URL — even if
+    // the address bar is focused. Without this, opening a blank tab while the bar
+    // is focused keeps the previous tab's URL, and typing appends to it (e.g.
+    // "https://x.com" + "example.org" → a garbage address).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    useEffect(() => setAddressBarValue(activeTab?.url ?? ''), [activeTabId]);
+
+    // Reflect a committed URL change within the *same* tab (redirect, link click,
+    // back/forward) — but never clobber what the user is actively typing.
+    useEffect(() => {
+        if (document.activeElement === addressInputRef.current) return;
+        setAddressBarValue(activeTab?.url ?? '');
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeTab?.url]);
+
+    // Bind the active tab to IabManager (workspace-keyed); rebind on tab switch,
+    // release on unmount. Exactly one tab — the active one — is ever bound.
+    useEffect(() => {
+        if (!workspaceId) return;
+        const iab = getIabBridge();
+        if (!iab) return;
+        const wcId = activeTabId ? wcIdByTab.current.get(activeTabId) : undefined;
+        if (typeof wcId === 'number') void iab.register(workspaceId, wcId);
+        return () => {
+            void iab.unregister(workspaceId);
+        };
+    }, [workspaceId, activeTabId]);
+
+    // Open the dev-server preview when it comes up: reuse the active tab if it's
+    // blank, otherwise open a dedicated tab so the user's browsing isn't clobbered.
+    useEffect(() => {
+        if (!isRunning || !previewUrl) return;
+        setWsBrowser(s => {
+            if (s.tabs.some(t => t.url === previewUrl)) return s;
+            const active = s.tabs.find(t => t.id === s.activeTabId);
+            if (active && !active.url) {
+                return { ...s, tabs: s.tabs.map(t => (t.id === active.id ? { ...t, url: previewUrl, loading: true } : t)) };
+            }
+            const t: BrowserTab = { ...makeBlankTab(), url: previewUrl, loading: true };
+            return { tabs: [...s.tabs, t], activeTabId: t.id };
+        });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isRunning, previewUrl]);
-
-    // Setup webview event listeners
-    useEffect(() => {
-        const webview = webviewRef.current;
-        if (!webview || !currentUrl) return;
-
-        const handleDidNavigate = (event: Event & { url?: string }) => {
-            if (event.url) {
-                setCurrentUrl(event.url);
-                setAddressBarValue(event.url);
-            }
-            setCanGoBack(webview.canGoBack());
-            setCanGoForward(webview.canGoForward());
-            setIsLoading(false);
-            // A full navigation/reload (incl. dev-server HMR full reload) replaces
-            // the document, so the injected inspect overlay is gone — reflect that
-            // in the UI. In-page navigation keeps its own handler and is left alone.
-            if (isInspectingRef.current) setIsInspecting(false);
-        };
-
-        const handleDidNavigateInPage = (event: Event & { url?: string }) => {
-            if (event.url) {
-                setCurrentUrl(event.url);
-                setAddressBarValue(event.url);
-            }
-            setCanGoBack(webview.canGoBack());
-            setCanGoForward(webview.canGoForward());
-        };
-
-        const handleDidStartLoading = () => {
-            setIsLoading(true);
-        };
-
-        const handleDidStopLoading = () => {
-            setIsLoading(false);
-            setCanGoBack(webview.canGoBack());
-            setCanGoForward(webview.canGoForward());
-        };
-
-        webview.addEventListener('did-navigate', handleDidNavigate);
-        webview.addEventListener('did-navigate-in-page', handleDidNavigateInPage);
-        webview.addEventListener('did-start-loading', handleDidStartLoading);
-        webview.addEventListener('did-stop-loading', handleDidStopLoading);
-
-        return () => {
-            webview.removeEventListener('did-navigate', handleDidNavigate);
-            webview.removeEventListener('did-navigate-in-page', handleDidNavigateInPage);
-            webview.removeEventListener('did-start-loading', handleDidStartLoading);
-            webview.removeEventListener('did-stop-loading', handleDidStopLoading);
-        };
-    }, [currentUrl, webviewKey]);
-
-    // Bind this preview <webview> to the main-process in-app browser manager so the
-    // agent can drive it via CDP (`alma iab` / browser skill). We report the guest
-    // webContents id once the DOM is ready, and release it on teardown.
-    useEffect(() => {
-        const webview = webviewRef.current;
-        const iab = (window as unknown as { almaIab?: AlmaIabBridge }).almaIab;
-        if (!webview || !currentUrl || !workspaceId || !iab) return;
-
-        let registered = false;
-        const handleDomReady = () => {
-            try {
-                const id = webview.getWebContentsId();
-                if (typeof id === 'number') {
-                    registered = true;
-                    void iab.register(workspaceId, id);
-                }
-            } catch {
-                // webview not attached yet; ignore
-            }
-        };
-
-        webview.addEventListener('dom-ready', handleDomReady);
-        return () => {
-            webview.removeEventListener('dom-ready', handleDomReady);
-            if (registered) void iab.unregister(workspaceId);
-        };
-    }, [currentUrl, webviewKey, workspaceId]);
 
     // Auto-scroll log output
     useEffect(() => {
@@ -523,6 +576,61 @@ export const PreviewContainer = memo(function PreviewContainer() {
 
     return (
         <div className="h-full flex flex-col bg-background">
+            {/* Tab strip */}
+            <div className="flex items-center gap-0.5 px-1.5 h-8 border-b border-border bg-muted/20 overflow-x-auto scrollbar-none">
+                {tabs.map(tab => {
+                    const isActive = tab.id === activeTabId;
+                    return (
+                        <div
+                            key={tab.id}
+                            role="tab"
+                            aria-selected={isActive}
+                            onClick={() => handleSelectTab(tab.id)}
+                            onAuxClick={e => {
+                                // Middle-click closes, like a real browser.
+                                if (e.button === 1) handleCloseTab(tab.id);
+                            }}
+                            className={cn(
+                                'group flex items-center gap-1.5 h-6 pl-2.5 pr-1 rounded-md cursor-default select-none shrink-0 max-w-[160px] transition-colors',
+                                isActive ? 'bg-background border border-border shadow-sm' : 'hover:bg-muted/60 border border-transparent'
+                            )}
+                            title={tab.url || tabLabel(tab)}
+                        >
+                            {tab.loading ? (
+                                <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" />
+                            ) : (
+                                <Globe className={cn('size-3 shrink-0', isActive ? 'text-foreground/70' : 'text-muted-foreground')} />
+                            )}
+                            <span className={cn('flex-1 min-w-0 truncate text-left text-xs', isActive ? 'text-foreground' : 'text-muted-foreground')}>
+                                {tabLabel(tab)}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={e => {
+                                    e.stopPropagation();
+                                    handleCloseTab(tab.id);
+                                }}
+                                className={cn(
+                                    'flex items-center justify-center size-4 rounded shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors',
+                                    !isActive && 'opacity-0 group-hover:opacity-100'
+                                )}
+                                title="Close tab"
+                            >
+                                <X className="size-3" />
+                            </button>
+                        </div>
+                    );
+                })}
+                <button
+                    type="button"
+                    onClick={handleNewTab}
+                    className="flex items-center justify-center size-6 rounded-md shrink-0 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
+                    title="New tab"
+                >
+                    <Plus className="size-3.5" />
+                </button>
+            </div>
+
             {/* Browser Chrome - Control Bar */}
             <div className="flex items-center gap-2 px-2 h-9 border-b border-border bg-muted/30">
                 {/* Server Controls */}
@@ -532,7 +640,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
                             <PopoverTrigger asChild>
                                 <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={handleStartPreview} disabled={!workspaceId}>
                                     <Play className="size-3 mr-1" />
-                                    Start
+                                    Run dev server
                                     {selectedHtmlFile && (
                                         <>
                                             <span className="mx-1 text-muted-foreground">·</span>
@@ -668,7 +776,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
                         title={
                             pipOpen
                                 ? 'Close the floating Picture-in-Picture mirror'
-                                : 'Picture in Picture — float this preview on top so you can watch it anywhere'
+                                : 'Picture in Picture — float this browser tab on top so you can watch it anywhere'
                         }
                         disabled={!currentUrl}
                     >
@@ -695,7 +803,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
                             type="text"
                             value={addressBarValue}
                             onChange={e => setAddressBarValue(e.target.value)}
-                            placeholder="Enter URL or start a preview server..."
+                            placeholder="Search or enter a URL"
                             className={cn(
                                 'w-full h-6 pl-7 pr-2 text-xs rounded-md',
                                 'bg-muted/50 border border-transparent',
@@ -733,107 +841,106 @@ export const PreviewContainer = memo(function PreviewContainer() {
                         `}</style>
                     </div>
                 )}
-                {currentUrl ? (
-                    <>
-                        <webview
-                            key={webviewKey}
-                            ref={webviewRef as React.RefObject<HTMLElement>}
-                            src={currentUrl}
-                            // Persistent partition so imported browser cookies (logins)
-                            // survive reloads and are reused across preview sessions.
-                            partition={PREVIEW_BROWSER_PARTITION}
-                            // Keep painting when Alma is backgrounded so the PIP mirror
-                            // (and CDP frame capture) stays live while the user works elsewhere.
-                            webpreferences="backgroundThrottling=false"
-                            style={{
-                                position: 'absolute',
-                                top: 0,
-                                left: 0,
-                                width: '100%',
-                                height: '100%',
-                                border: 'none',
-                            }}
-                            // @ts-expect-error webview is an Electron-specific element
-                            allowpopups="true"
-                        />
-                        {/* Overlay to prevent webview from capturing mouse events during resize */}
-                        {isResizing && <div className="absolute inset-0 z-10" />}
-                    </>
-                ) : hasError ? (
-                    <div className="h-full flex flex-col bg-background">
-                        <div className="flex items-start gap-2 px-3 py-2.5 border-b border-border">
-                            <AlertCircle className="size-4 shrink-0 text-destructive mt-0.5" />
-                            <div className="flex-1 min-w-0 text-left">
-                                <p className="text-sm font-medium text-destructive">Failed to start preview server</p>
-                                <p className="text-xs text-muted-foreground truncate">{previewServer?.lastError || 'An unknown error occurred'}</p>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                                <Button variant="outline" size="sm" className="h-7" onClick={handleStartPreview}>
-                                    <RefreshCw className="size-3 mr-1" />
-                                    Retry
-                                </Button>
-                                {(previewServer?.logOutput || previewServer?.lastError) && (
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-7"
-                                        onClick={handleSendErrorToChat}
-                                        title="Send the error to the AI to diagnose and fix"
-                                    >
-                                        <Wand2 className="size-3 mr-1" />
-                                        Fix with AI
+                {/* Live browser tabs — one <webview> per tab, only the active visible.
+                    Each stays mounted while its tab exists, so background tabs keep
+                    their page, history and scroll. */}
+                {tabs.map(tab => (
+                    <BrowserTabView
+                        key={tab.id}
+                        ref={node => {
+                            if (node) tabRefs.current.set(tab.id, node);
+                            else tabRefs.current.delete(tab.id);
+                        }}
+                        tab={tab}
+                        active={tab.id === activeTabId}
+                        partition={PREVIEW_BROWSER_PARTITION}
+                        onNavState={patch => updateTab(tab.id, patch)}
+                        onReady={id => handleTabReady(tab.id, id)}
+                        onDidNavigate={() => {
+                            // A full navigation replaces the document, killing the inspect overlay.
+                            if (tab.id === activeTabId && isInspectingRef.current) setIsInspecting(false);
+                        }}
+                    />
+                ))}
+                {/* Overlay to prevent the webview from capturing mouse events during resize */}
+                {isResizing && <div className="absolute inset-0 z-10" />}
+                {/* Idle / error / starting overlays — shown when the active tab has no page */}
+                {!currentUrl &&
+                    (hasError ? (
+                        <div className="h-full flex flex-col bg-background">
+                            <div className="flex items-start gap-2 px-3 py-2.5 border-b border-border">
+                                <AlertCircle className="size-4 shrink-0 text-destructive mt-0.5" />
+                                <div className="flex-1 min-w-0 text-left">
+                                    <p className="text-sm font-medium text-destructive">Failed to start preview server</p>
+                                    <p className="text-xs text-muted-foreground truncate">{previewServer?.lastError || 'An unknown error occurred'}</p>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                    <Button variant="outline" size="sm" className="h-7" onClick={handleStartPreview}>
+                                        <RefreshCw className="size-3 mr-1" />
+                                        Retry
                                     </Button>
+                                    {(previewServer?.logOutput || previewServer?.lastError) && (
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-7"
+                                            onClick={handleSendErrorToChat}
+                                            title="Send the error to the AI to diagnose and fix"
+                                        >
+                                            <Wand2 className="size-3 mr-1" />
+                                            Fix with AI
+                                        </Button>
+                                    )}
+                                </div>
+                            </div>
+                            <OverflowContainer className="flex-1 min-h-0 bg-muted/30">
+                                <pre className="p-3 text-xs font-mono whitespace-pre-wrap break-words text-destructive/90">
+                                    {stripAnsi(previewServer?.logOutput || '').trim() || previewServer?.lastError || 'No error output was captured.'}
+                                </pre>
+                            </OverflowContainer>
+                        </div>
+                    ) : isInstalling || isStarting ? (
+                        <div className="h-full flex flex-col bg-background">
+                            <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
+                                {isInstalling ? (
+                                    <>
+                                        <Download className="size-4 animate-pulse text-primary" />
+                                        <span className="text-sm font-medium">Installing dependencies...</span>
+                                    </>
+                                ) : (
+                                    <>
+                                        <Loader2 className="size-4 animate-spin text-primary" />
+                                        <span className="text-sm font-medium">Starting server...</span>
+                                    </>
                                 )}
                             </div>
+                            <OverflowContainer className="flex-1 min-h-0 bg-muted/30">
+                                <pre className="p-3 text-xs font-mono whitespace-pre-wrap text-muted-foreground">
+                                    {logOutput || (isInstalling ? 'Preparing to install...' : 'Initializing...')}
+                                    <div ref={logEndRef} />
+                                </pre>
+                            </OverflowContainer>
                         </div>
-                        <OverflowContainer className="flex-1 min-h-0 bg-muted/30">
-                            <pre className="p-3 text-xs font-mono whitespace-pre-wrap break-words text-destructive/90">
-                                {stripAnsi(previewServer?.logOutput || '').trim() || previewServer?.lastError || 'No error output was captured.'}
-                            </pre>
-                        </OverflowContainer>
-                    </div>
-                ) : isInstalling || isStarting ? (
-                    <div className="h-full flex flex-col bg-background">
-                        <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
-                            {isInstalling ? (
-                                <>
-                                    <Download className="size-4 animate-pulse text-primary" />
-                                    <span className="text-sm font-medium">Installing dependencies...</span>
-                                </>
-                            ) : (
-                                <>
-                                    <Loader2 className="size-4 animate-spin text-primary" />
-                                    <span className="text-sm font-medium">Starting server...</span>
-                                </>
-                            )}
+                    ) : (
+                        <div className="h-full flex flex-col items-center justify-center text-muted-foreground bg-background">
+                            <div
+                                className={cn(
+                                    'size-20 rounded-2xl bg-gradient-to-br from-muted/80 to-muted/40 flex items-center justify-center mb-4',
+                                    'border border-border/50 shadow-sm'
+                                )}
+                            >
+                                <Globe className="size-8 opacity-40" />
+                            </div>
+                            <p className="text-sm font-medium mb-1">Ready to browse</p>
+                            <p className="text-xs text-muted-foreground/60 mb-4 max-w-[260px] text-center">
+                                Type a URL in the address bar to browse, or run this project's dev server
+                            </p>
+                            <Button variant="outline" size="sm" onClick={handleStartPreview} disabled={!workspaceId}>
+                                <Play className="size-3 mr-1" />
+                                Run dev server
+                            </Button>
                         </div>
-                        <OverflowContainer className="flex-1 min-h-0 bg-muted/30">
-                            <pre className="p-3 text-xs font-mono whitespace-pre-wrap text-muted-foreground">
-                                {logOutput || (isInstalling ? 'Preparing to install...' : 'Initializing...')}
-                                <div ref={logEndRef} />
-                            </pre>
-                        </OverflowContainer>
-                    </div>
-                ) : (
-                    <div className="h-full flex flex-col items-center justify-center text-muted-foreground bg-background">
-                        <div
-                            className={cn(
-                                'size-20 rounded-2xl bg-gradient-to-br from-muted/80 to-muted/40 flex items-center justify-center mb-4',
-                                'border border-border/50 shadow-sm'
-                            )}
-                        >
-                            <Globe className="size-8 opacity-40" />
-                        </div>
-                        <p className="text-sm font-medium mb-1">Ready to Browse</p>
-                        <p className="text-xs text-muted-foreground/60 mb-4 max-w-[240px] text-center">
-                            Enter a URL in the address bar or start a preview server
-                        </p>
-                        <Button variant="outline" size="sm" onClick={handleStartPreview} disabled={!workspaceId}>
-                            <Play className="size-3 mr-1" />
-                            Start Preview
-                        </Button>
-                    </div>
-                )}
+                    ))}
             </div>
         </div>
     );

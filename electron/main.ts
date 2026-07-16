@@ -52,7 +52,7 @@ import { claudeSubscriptionService } from './claude-subscription-service';
 import { mcpOAuthManager, setOAuthServerPort } from './mcp-oauth-service';
 import { whisperService } from './whisper-service';
 import { acpSessionManager } from './acp-session-manager';
-import { applyProxyToSession } from './network';
+import { applyProxyToSession, TOOL_BROWSER_PARTITION } from './network';
 import { getSnapshotService, type SnapshotMeta, type Snapshot, type SnapshotDiff, type RollbackResult } from './snapshotService';
 import { initNotificationsManager } from './notifications-manager';
 import { setMainWindow } from './main-window-ref';
@@ -1053,6 +1053,19 @@ ipcMain.handle('iab:pip-hide', async () => {
 ipcMain.handle('iab:pip-status', async () => {
     const { isPreviewPipOpen, getPreviewPipWorkspace } = await import('./preview-pip');
     return { open: isPreviewPipOpen(), workspace: getPreviewPipWorkspace() };
+});
+// Renderer reports whether the Browser panel is visible. When it becomes visible
+// the user can see the page directly, so auto-hide the floating PIP mirror (and
+// stop its screencast). The auto-SHOW happens in iabManager when the agent
+// browses while the panel is hidden.
+ipcMain.on('iab:browser-visible', async (_event, workspaceId: string, visible: boolean) => {
+    const { setBrowserPanelVisible } = await import('./browser-panel-state');
+    setBrowserPanelVisible(visible);
+    if (visible) {
+        const { hidePreviewPip } = await import('./preview-pip');
+        hidePreviewPip();
+        iabManager.stopPipStreamFor(workspaceId);
+    }
 });
 
 // Browser profile import: list Chromium-family profiles on disk and import a
@@ -3626,10 +3639,12 @@ ipcMain.handle('snapshot-cleanup', async (_, workspaceRoot: string, keepCount?: 
     return service.cleanup(keepCount ?? 50);
 });
 
-// Helper to sync all cookies from defaultSession to a target session
+// Helper to sync all cookies from defaultSession (where login debug windows run,
+// to avoid UA-spoof interference) into the shared tool partition that
+// WebFetch/WebSearch/BrowserManager now use.
 const syncAllCookiesToToolSessions = async () => {
     try {
-        const targetSessions = [session.fromPartition('persist:websearch'), session.fromPartition('persist:webfetch')];
+        const targetSessions = [session.fromPartition(TOOL_BROWSER_PARTITION)];
 
         const cookies = await session.defaultSession.cookies.get({});
         if (cookies.length === 0) {
@@ -3714,12 +3729,13 @@ ipcMain.handle('webfetch-open-debug-window', async (_, url?: string) => {
     return 'opened';
 });
 
-// Helper to sync Google cookies from defaultSession to tool sessions (persist:websearch, persist:webfetch)
-// The login debug window uses defaultSession (to avoid UA spoofing interference with Google login),
-// but the search/fetch tools use separate partitions. This syncs auth cookies after login.
+// Helper to sync Google cookies from defaultSession into the shared tool partition.
+// The login debug window uses defaultSession (to avoid UA spoofing interference with
+// Google login), but the search/fetch tools use TOOL_BROWSER_PARTITION. This carries
+// auth cookies over after login.
 const syncGoogleCookiesToToolSessions = async () => {
     try {
-        const targetSessions = [session.fromPartition('persist:websearch'), session.fromPartition('persist:webfetch')];
+        const targetSessions = [session.fromPartition(TOOL_BROWSER_PARTITION)];
 
         // Get all Google cookies from defaultSession
         const cookies = await session.defaultSession.cookies.get({ domain: 'google.com' });
@@ -3841,14 +3857,14 @@ ipcMain.handle('websearch-open-xiaohongshu-debug-window', async () => {
 });
 
 // Helper to get all Xiaohongshu-related sessions
-const getXiaohongshuSessions = () => [session.defaultSession, session.fromPartition('persist:websearch'), session.fromPartition('persist:webfetch')];
+const getXiaohongshuSessions = () => [session.defaultSession, session.fromPartition(TOOL_BROWSER_PARTITION)];
 
 // Export Xiaohongshu cookies - returns cookies in cookie-editor.com compatible JSON format
-// Exports from persist:websearch session since that's what WebSearch tool uses
+// Exports from the shared tool partition since that's what WebSearch tool uses
 ipcMain.handle('xiaohongshu-export-cookies', async () => {
     try {
-        // Export from websearch session since that's the primary session for Xiaohongshu
-        const webSearchSession = session.fromPartition('persist:websearch');
+        // Export from the shared tool partition since that's what WebSearch uses for Xiaohongshu
+        const webSearchSession = session.fromPartition(TOOL_BROWSER_PARTITION);
         const cookies = await webSearchSession.cookies.get({ domain: 'xiaohongshu.com' });
         // Convert to cookie-editor.com compatible format
         const exportedCookies = cookies.map(cookie => ({
@@ -3872,7 +3888,7 @@ ipcMain.handle('xiaohongshu-export-cookies', async () => {
 });
 
 // Import Xiaohongshu cookies - accepts cookies in cookie-editor.com compatible JSON format
-// Imports to ALL sessions: defaultSession, persist:websearch, persist:webfetch
+// Imports to ALL sessions: defaultSession + the shared tool partition
 ipcMain.handle('xiaohongshu-import-cookies', async (_, cookiesJson: string) => {
     try {
         const cookies = JSON.parse(cookiesJson);
