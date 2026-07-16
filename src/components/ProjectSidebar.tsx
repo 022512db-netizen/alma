@@ -257,6 +257,30 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         return new Set();
     });
 
+    // Persisting to settings inside a setCollapsedProjects updater runs
+    // updateSettings' optimistic SWR mutate during the render phase (React:
+    // "Cannot update ConditionalPostHogProvider while rendering
+    // ProjectSidebar"), so updaters only mark this ref and the effect below
+    // saves after commit.
+    const collapsedProjectsDirtyRef = useRef(false);
+
+    useEffect(() => {
+        if (!collapsedProjectsDirtyRef.current) return;
+        if (!settings?.ui) return;
+        collapsedProjectsDirtyRef.current = false;
+        const sections: Record<string, boolean> = {};
+        collapsedProjects.forEach(id => {
+            sections[id] = true;
+        });
+        void updateSettings({
+            ui: {
+                ...settings.ui,
+                projectSidebarSections: sections,
+            },
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [collapsedProjects, settings?.ui]);
+
     // Platform detection for conditional styling
     const { isMac } = usePlatformContext();
 
@@ -671,29 +695,14 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     const collapseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const PROJECT_COLLAPSE_EXIT_MS = 260;
 
-    const applyCollapsedChange = useCallback(
-        (mutate: (next: Set<string>) => void) => {
-            setCollapsedProjects(prev => {
-                const next = new Set(prev);
-                mutate(next);
-                // Save to settings
-                const sections: Record<string, boolean> = {};
-                next.forEach(id => {
-                    sections[id] = true;
-                });
-                if (settings?.ui) {
-                    void updateSettings({
-                        ui: {
-                            ...settings.ui,
-                            projectSidebarSections: sections,
-                        },
-                    });
-                }
-                return next;
-            });
-        },
-        [settings?.ui, updateSettings]
-    );
+    const applyCollapsedChange = useCallback((mutate: (next: Set<string>) => void) => {
+        collapsedProjectsDirtyRef.current = true;
+        setCollapsedProjects(prev => {
+            const next = new Set(prev);
+            mutate(next);
+            return next;
+        });
+    }, []);
 
     const toggleProjectCollapse = useCallback(
         (workspaceId: string) => {
@@ -741,24 +750,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                 // Auto-expand the group if it's collapsed
                 const groupId = workspaceId ?? '__uncategorized__';
                 if (collapsedProjects.has(groupId)) {
-                    setCollapsedProjects(prev => {
-                        const next = new Set(prev);
-                        next.delete(groupId);
-                        // Save to settings
-                        const sections: Record<string, boolean> = {};
-                        next.forEach(id => {
-                            sections[id] = true;
-                        });
-                        if (settings?.ui) {
-                            void updateSettings({
-                                ui: {
-                                    ...settings.ui,
-                                    projectSidebarSections: sections,
-                                },
-                            });
-                        }
-                        return next;
-                    });
+                    applyCollapsedChange(next => next.delete(groupId));
                 }
 
                 const thread = await chatThreadManager.createThread();
@@ -791,7 +783,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                 console.error('Failed to create thread:', error);
             }
         },
-        [navigate, collapsedProjects, settings?.ui, updateSettings, mutate]
+        [navigate, collapsedProjects, applyCollapsedChange, mutate]
     );
 
     const workspaceById = useMemo(() => {
@@ -1420,24 +1412,12 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         // Auto-expand if collapsed
         setCollapsedProjects(prev => {
             if (!prev.has(groupId)) return prev;
+            collapsedProjectsDirtyRef.current = true;
             const next = new Set(prev);
             next.delete(groupId);
-            // Save to settings
-            const sections: Record<string, boolean> = {};
-            next.forEach(id => {
-                sections[id] = true;
-            });
-            if (settings?.ui) {
-                void updateSettings({
-                    ui: {
-                        ...settings.ui,
-                        projectSidebarSections: sections,
-                    },
-                });
-            }
             return next;
         });
-    }, [location.pathname, threads, workspaces, settings?.ui, updateSettings]);
+    }, [location.pathname, threads, workspaces]);
 
     return (
         <DiffStatsContext.Provider value={diffStatsMap}>
