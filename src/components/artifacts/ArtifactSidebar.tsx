@@ -1,8 +1,8 @@
-import { memo, useCallback, useRef, useEffect, useLayoutEffect, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useEffect, useLayoutEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { motion } from 'framer-motion';
-import { useSetAtom } from 'jotai';
+import { atom, useAtomValue, useSetAtom } from 'jotai';
 import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff, Wrench, PanelLeftOpen } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { browserTabsAtom, makeBlankTab } from '@/atoms/browserTabs';
@@ -88,6 +88,11 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
             setActiveTab('preview');
         });
     }, [workspaceId, setBrowserTabs, setIsOpen, setActiveTab]);
+
+    // Whether this workspace has any live browser tabs. Derived through a
+    // per-workspace selector atom so tab patches (title/loading churn while a
+    // page loads) don't re-render the whole sidebar — only the boolean flip does.
+    const hasBrowserTabs = useAtomValue(useMemo(() => atom(get => (get(browserTabsAtom)[workspaceId || '__none__']?.tabs.length ?? 0) > 0), [workspaceId]));
     const artifactPanelOccupiedWidth = artifactPanelOpen && artifacts.length > 0 ? artifactPanelWidth : 0;
 
     // Fetch git status to show badge on Commit tab
@@ -364,6 +369,41 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // flight), to avoid showing the previous workspace's file tree.
     const isThreadStale = !!urlThreadId && !!threadId && threadId !== urlThreadId;
     const effectiveIsOpen = isOpen && !isThreadStale && !!workspaceId;
+
+    // ---- Browser keep-alive host ----------------------------------------
+    // The in-app browser's <webview>s must survive the sidebar CLOSING, not
+    // just tab switches: while closed, the agent may still be browsing and the
+    // PIP mirror needs live screencast frames. A webview stops painting under
+    // display:none (and this whole container unmounts its content 300ms after
+    // close anyway), so the browser mounts in a fixed-position host OUTSIDE
+    // this width-0/opacity-0 container. Shown → the host is overlaid exactly
+    // on a placeholder slot in the content area (rect tracked below); hidden →
+    // it moves off-screen at its last real size and keeps painting.
+    const browserSlotRef = useRef<HTMLDivElement>(null);
+    const [browserRect, setBrowserRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+    const browserShown = effectiveIsOpen && isContentVisible && activeTab === 'preview';
+    useLayoutEffect(() => {
+        if (!browserShown) return;
+        const el = browserSlotRef.current;
+        if (!el) return;
+        const measure = () => {
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 && r.height === 0) return; // mid-unmount / hidden; keep the last real rect
+            setBrowserRect(prev =>
+                prev && prev.left === r.left && prev.top === r.top && prev.width === r.width && prev.height === r.height
+                    ? prev
+                    : { left: r.left, top: r.top, width: r.width, height: r.height }
+            );
+        };
+        measure();
+        const ro = new ResizeObserver(measure);
+        ro.observe(el);
+        window.addEventListener('resize', measure);
+        return () => {
+            ro.disconnect();
+            window.removeEventListener('resize', measure);
+        };
+    }, [browserShown]);
 
     // Clamp the rendered width to the available area so the close button at the
     // header's right edge can never be pushed off-screen by a stale/persisted width.
@@ -656,18 +696,54 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                 <TerminalContainer isVisible={activeTab === 'terminal'} />
                             </div>
 
-                            {/* Browser stays mounted across tab switches (like Terminal) so the
-                                page keeps its state, the agent's CDP binding survives, and the PIP
-                                mirror keeps running while the user looks at another tab. */}
-                            <div className={cn('flex-1 min-h-0', activeTab !== 'preview' && 'hidden')}>
-                                <PreviewContainer isVisible={activeTab === 'preview'} />
-                            </div>
+                            {/* Browser slot. The real browser lives in the fixed keep-alive host
+                                below (outside this container) so its webviews survive tab switches
+                                AND the sidebar closing; this placeholder only reserves the layout
+                                box the host overlays. */}
+                            <div ref={browserSlotRef} className={cn('flex-1 min-h-0', activeTab !== 'preview' && 'hidden')} />
 
                             {activeTab === 'tools' && <ToolRunsPanel />}
                         </div>
                     </div>
                 )}
             </div>
+
+            {/* Browser keep-alive host (see the comment at browserSlotRef). Mounted
+                whenever the Browser tab is shown OR the workspace has live browser
+                tabs — so closing the sidebar mid-browse keeps the webviews alive
+                (off-screen at real size, still painting → still feeding the PIP),
+                while workspaces that never opened a tab pay nothing. Sits after the
+                sidebar in the DOM so it paints above the empty slot; the sidebar's
+                z-10 resize handle still wins at the left edge. */}
+            {(browserShown || hasBrowserTabs) && (
+                <div
+                    aria-hidden={browserShown ? undefined : true}
+                    style={
+                        browserShown && browserRect
+                            ? { position: 'fixed', left: browserRect.left, top: browserRect.top, width: browserRect.width, height: browserRect.height }
+                            : {
+                                  position: 'fixed',
+                                  // Hidden ≠ off-screen: Chromium stops compositing webview guests
+                                  // whose element leaves the viewport (no BeginFrames → the PIP
+                                  // screencast starves), so park the host INSIDE the viewport at
+                                  // its real size and hide it with opacity:0. The embedder skips
+                                  // drawing the layer but the guest surface keeps producing frames
+                                  // (guest visibility tracks viewport intersection, not opacity) —
+                                  // verified live via /api/iab/pip/frame. z:-1 alone can't hide it:
+                                  // ancestor stacking contexts put this above the app UI.
+                                  left: 60,
+                                  top: 60,
+                                  width: browserRect?.width ?? 1024,
+                                  height: browserRect?.height ?? 768,
+                                  zIndex: -1,
+                                  opacity: 0,
+                                  pointerEvents: 'none',
+                              }
+                    }
+                >
+                    <PreviewContainer isVisible={browserShown} />
+                </div>
+            )}
         </>
     );
 });

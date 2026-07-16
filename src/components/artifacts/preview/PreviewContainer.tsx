@@ -18,6 +18,7 @@ import {
     KeyRound,
     UserRound,
     PictureInPicture2,
+    Bot,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSetAtom, useAtomValue, useAtom } from 'jotai';
@@ -594,10 +595,12 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                                 'group flex items-center gap-1.5 h-6 pl-2.5 pr-1 rounded-md cursor-default select-none shrink-0 max-w-[160px] transition-colors',
                                 isActive ? 'bg-background border border-border shadow-sm' : 'hover:bg-muted/60 border border-transparent'
                             )}
-                            title={tab.url || tabLabel(tab)}
+                            title={(tab.origin === 'agent' ? 'Opened by agent · ' : '') + (tab.url || tabLabel(tab))}
                         >
                             {tab.loading ? (
                                 <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" />
+                            ) : tab.origin === 'agent' ? (
+                                <Bot className={cn('size-3 shrink-0', isActive ? 'text-foreground/70' : 'text-muted-foreground')} />
                             ) : (
                                 <Globe className={cn('size-3 shrink-0', isActive ? 'text-foreground/70' : 'text-muted-foreground')} />
                             )}
