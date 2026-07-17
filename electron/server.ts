@@ -1988,6 +1988,14 @@ export class APIServer {
     // produced it (afterToolCallId). The streaming loop re-merges these every
     // iteration because the SDK hands us a fresh parts array each yield.
     private pendingMessagePartInjections = new Map<string, { afterToolCallId: string | null; part: UIPart }[]>();
+    // Steering: user messages sent while a generation is streaming. Persisted and
+    // broadcast at enqueue time (the bubble appears immediately); the running turn
+    // folds them in at the next step boundary and continues in a fresh assistant
+    // message, or — if the turn is already ending — the end-of-turn drain starts a
+    // follow-up generation from history. Keyed by threadId. The queued copy keeps
+    // the ORIGINAL parts (inline base64 images intact) for the model path, while
+    // the DB row stores the gallery-cache version.
+    private pendingSteeringMessages = new Map<string, UIMessage[]>();
     // Background-task → turn-resume state. Pending completions per thread (deduped by
     // registry id), debounce timers, deferral counters (while a thread is busy), and a
     // sliding window of recent resume timestamps for the runaway backstop.
@@ -12666,7 +12674,7 @@ export class APIServer {
                 ws.on('message', async data => {
                     try {
                         const payload = JSON.parse(data.toString());
-                        if (payload.type === 'generate_response') {
+                        if (payload.type === 'generate_response' || payload.type === 'steer_generation') {
                             const {
                                 threadId,
                                 userMessage,
@@ -12683,6 +12691,16 @@ export class APIServer {
                                 fromQuickChat,
                                 hummingbirdContext,
                             } = payload.data;
+
+                            // Steering: while this thread is generating, fold the message into
+                            // the running turn instead of racing a second generation against it.
+                            // When the turn just ended (or never existed) fall through to a
+                            // normal generation — that also closes the finish/steer race.
+                            if (payload.type === 'steer_generation' && userMessage) {
+                                const steered = this.steerActiveGeneration(threadId, userMessage, userMessageMetadata);
+                                if (steered) return;
+                                console.log(`[Steering] thread ${threadId} not generating — falling back to a normal turn`);
+                            }
 
                             // Resolve model: prefer payload, fallback to thread model, then default
                             let model = payload.data.model;
@@ -13101,6 +13119,46 @@ export class APIServer {
     }
 
     // Stop generation for a specific thread
+    /**
+     * Steer a thread whose generation is currently streaming: persist + broadcast the
+     * user message immediately and queue it for the running turn to fold in at the
+     * next step boundary. Returns false when the thread has no active generation —
+     * the caller should fall back to a normal generate_response turn.
+     */
+    steerActiveGeneration(
+        threadId: string,
+        userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] },
+        userMessageMetadata?: Record<string, unknown>
+    ): boolean {
+        if (!this.activeGenerations.has(threadId)) return false;
+
+        const messageId = `user-steer-${Date.now()}`;
+        // DB/broadcast copy: inline base64 images are rewritten to gallery-cache URLs.
+        const persistedMessage: UIMessage = this.persistUIMessageImages({
+            id: messageId,
+            role: userMessage.role,
+            parts: userMessage.parts,
+        });
+        const thread = databaseService.getThreadById(threadId);
+        const meta = (thread?.metadata || {}) as Record<string, unknown>;
+        const activePath: string[] = Array.isArray(meta.activePath) ? (meta.activePath as string[]) : [];
+        const [savedMessage] = databaseService.addMessage(threadId, persistedMessage, {
+            parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
+            slotId: null,
+            depth: activePath.length,
+            appendToActivePath: true,
+            ...(userMessageMetadata ? { metadata: userMessageMetadata as any } : {}),
+        });
+        this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedMessage));
+
+        // Model copy keeps the original parts so attachments stay inline.
+        const queued = this.pendingSteeringMessages.get(threadId) ?? [];
+        queued.push({ id: messageId, role: userMessage.role, parts: userMessage.parts });
+        this.pendingSteeringMessages.set(threadId, queued);
+        console.log(`[Steering] queued user message for in-flight generation on thread ${threadId} (${queued.length} pending)`);
+        return true;
+    }
+
     stopGeneration(threadId: string) {
         const abortController = this.activeGenerations.get(threadId);
         if (abortController) {
@@ -13109,6 +13167,9 @@ export class APIServer {
             this.generationTimerResetRefs.delete(threadId);
             this.acpPermissionDeniedThreads.delete(threadId);
             this.deniedAcpToolCallIds.delete(threadId);
+            // A user stop discards pending steering injections — the messages remain
+            // in the thread history, so the next turn still sees them as context.
+            this.pendingSteeringMessages.delete(threadId);
 
             // Kill any running foreground bash processes
             killAllForegroundProcesses();
@@ -17841,6 +17902,10 @@ Never:
                         const effectiveLimit = MAX_AUTONOMOUS_TOOL_STEPS + (allowOneExtraStepAfterCompaction ? 1 : 0);
                         return steps.length >= effectiveLimit;
                     };
+                    // Steering: a user message arrived mid-turn — stop after the current
+                    // step (tool results included) so the retry loop can fold it in and
+                    // continue in a fresh assistant bubble.
+                    const stopOnPendingSteering = () => (this.pendingSteeringMessages.get(threadId)?.length ?? 0) > 0;
 
                     // === INVARIANT GUARD (postmortem PM-011) ===
                     // We hand streamText the FULL tool catalog as `tools` (so ToolSearch can
@@ -17880,8 +17945,8 @@ Never:
                         ...(isAcpProvider
                             ? { maxSteps: 1 }
                             : isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools
-                              ? { stopWhen: [stopOnAutonomousStepLimit, hasToolCall('AttemptCompletion')] }
-                              : { stopWhen: stopOnAutonomousStepLimit }),
+                              ? { stopWhen: [stopOnAutonomousStepLimit, hasToolCall('AttemptCompletion'), stopOnPendingSteering] }
+                              : { stopWhen: [stopOnAutonomousStepLimit, stopOnPendingSteering] }),
                         // Add provider-specific options if any
                         ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
                         // Capture the original error which contains detailed info like responseBody
@@ -18801,6 +18866,54 @@ Never:
                         }
                     } catch (stepUsageError) {
                         console.warn('Failed to capture step usage metrics:', stepUsageError);
+                    }
+
+                    // === STEERING: FOLD IN USER MESSAGES SENT MID-TURN ===
+                    // The user interjected while this turn was streaming (message already
+                    // persisted + broadcast by steerActiveGeneration; stopOnPendingSteering
+                    // ended the current streamText after a full step). Append the model's
+                    // output so far plus the steering messages, retarget the in-flight
+                    // registry at a fresh assistant message so the continuation renders
+                    // BELOW the user's interjection, and keep the turn alive.
+                    // Checked before every other continuation trigger — a user interjection
+                    // outranks automated retries.
+                    const pendingSteers = this.pendingSteeringMessages.get(threadId);
+                    if (pendingSteers && pendingSteers.length > 0 && !abortController.signal.aborted) {
+                        try {
+                            const responseMessages = await withTimeout(result.response, USAGE_METRICS_TIMEOUT_MS);
+                            if (responseMessages?.messages) {
+                                const steers = this.pendingSteeringMessages.get(threadId) ?? [];
+                                this.pendingSteeringMessages.delete(threadId);
+                                const steerModelMessages = await convertToModelMessages(steers, selectedTools ? { tools: selectedTools } : undefined);
+
+                                // Finalize stream-tracking for the current assistant bubble and
+                                // start a new one (mirrors the ACP denial continuation above).
+                                streamingDeltaTracker.cleanup(uiMessageId);
+                                this.pendingMessagePartInjections.delete(messageStorageId);
+                                uiMessageId = databaseService.generateId();
+                                messageStorageId = `${threadId}--${uiMessageId}`;
+                                this.inflightAssistantMessages.set(threadId, { messageStorageId, uiMessageId });
+
+                                const steerThread = databaseService.getThreadById(threadId);
+                                const steerMeta = (steerThread?.metadata || {}) as Record<string, unknown>;
+                                const steerActivePath: string[] = Array.isArray(steerMeta.activePath) ? (steerMeta.activePath as string[]) : [];
+                                insertOptions = {
+                                    parentId: steerActivePath.length > 0 ? steerActivePath[steerActivePath.length - 1] : null,
+                                    slotId: null,
+                                    depth: steerActivePath.length,
+                                    appendToActivePath: true,
+                                };
+
+                                currentModelMessages = [...currentModelMessages, ...responseMessages.messages, ...steerModelMessages];
+                                capturedStreamError = null;
+                                console.log(`[Steering] folded ${steers.length} steering message(s) into thread ${threadId}; continuing turn`);
+                                continue;
+                            }
+                        } catch (steerError) {
+                            // Leave the queue intact — the end-of-turn drain starts a
+                            // follow-up turn from history instead.
+                            console.warn('[Steering] failed to fetch response messages mid-turn; steers will start a follow-up turn:', steerError);
+                        }
                     }
 
                     // === ATTEMPT COMPLETION RETRY LOGIC FOR GEMINI ===
@@ -19913,6 +20026,22 @@ Never:
         try {
             await executeWithRetry();
         } finally {
+            // Steering messages that arrived too late to fold into the finished turn
+            // (already persisted in the thread) start a follow-up turn from history.
+            // Skipped when the user stopped the turn (abort) or a newer generation
+            // owns the thread — its own loop/drain handles the queue then.
+            if (!abortController.signal.aborted && !this.threadTakenOverByAnotherGeneration(threadId, abortController)) {
+                const lateSteers = this.pendingSteeringMessages.get(threadId);
+                if (lateSteers && lateSteers.length > 0) {
+                    this.pendingSteeringMessages.delete(threadId);
+                    console.log(`[Steering] ${lateSteers.length} steering message(s) left at turn end; starting follow-up turn for thread ${threadId}`);
+                    setImmediate(() => {
+                        this.generateChatResponse(threadId, model, null, { source: 'steering-followup' }).catch(err => {
+                            console.error('[Steering] follow-up generation failed:', err);
+                        });
+                    });
+                }
+            }
             // Safety net: ensure isGenerating is always reset even if an unexpected error escapes
             // the inner retry/catch handlers. Without this, the thread stays stuck in "generating"
             // state forever if an unhandled error occurs. Skipped when a newer generation owns the

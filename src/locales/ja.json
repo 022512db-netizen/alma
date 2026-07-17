@@ -106,6 +106,8 @@
         "noModelsAvailable": "利用可能なモデルがありません",
         "generationError": "生成エラー",
         "stopGeneration": "生成を停止",
+        "steer": "介入",
+        "steerGeneration": "今すぐ送信 — 現在の応答に割り込みます",
         "compose": "作成",
         "aiAvatarLabel": "A",
         "aiThinking": "考え中...",

@@ -314,6 +314,28 @@ class NewChatThreadManager {
         }
     }
 
+    // Steering: send a user message into a running generation. The server folds it
+    // into the turn at the next step boundary (or starts a normal turn if the
+    // generation just finished).
+    async steerGeneration(
+        threadId: string,
+        model: string,
+        userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] },
+        options?: {
+            tools?: string[];
+            reasoningEffort?: ReasoningEffort;
+            enabledMCPServerIds?: string[];
+            userMessageMetadata?: Record<string, unknown>;
+        }
+    ): Promise<void> {
+        try {
+            await chatApiClient.steerGeneration(threadId, model, userMessage, options);
+        } catch (error) {
+            console.error('Failed to steer generation:', error);
+            throw error;
+        }
+    }
+
     async switchMessageVersion(messageId: string, direction: 'prev' | 'next'): Promise<void> {
         try {
             await chatApiClient.switchMessageVersion(messageId, direction);

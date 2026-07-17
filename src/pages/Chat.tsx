@@ -2111,38 +2111,10 @@ export function Chat({
 
         if ((!messageContent.trim() && effectiveAttachments.length === 0 && !fileQuote) || !selectedModel) return;
 
-        // If currently generating, queue the message instead of sending
-        if (localIsLoading && !editingTargetId) {
-            const queuedMessage: QueuedMessage = {
-                id: `queued-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-                content: messageContent.trim(),
-                attachedFiles: effectiveAttachments.map(f => ({
-                    file: f.file,
-                    dataUrl: f.dataUrl,
-                    mediaType: f.mediaType,
-                })),
-                timestamp: new Date().toISOString(),
-            };
-            setQueuedMessages(prev => [...prev, queuedMessage]);
-            handleInputChange('');
-            setAttachedFiles([]);
-            if (Object.keys(appshotHiddenContexts).length > 0) {
-                setAppshotHiddenContexts({});
-            }
-            if (Object.keys(elementPickHiddenContexts).length > 0) {
-                setElementPickHiddenContexts({});
-            }
-            if (threadId) {
-                saveThreadState(threadId, { attachedFiles: [] });
-            }
-            // Keep input focused
-            setTimeout(() => {
-                if (textAreaRef.current) {
-                    textAreaRef.current.focus();
-                }
-            }, 0);
-            return;
-        }
+        // Sending while the assistant is generating steers the running turn:
+        // the server persists the message immediately and folds it into the
+        // turn at the next step boundary (it used to be queued client-side).
+        const isSteering = localIsLoading && !editingTargetId;
 
         // Create content parts for text and images
         const contentParts: Array<TextUIPart | FileUIPart> = [];
@@ -2346,15 +2318,28 @@ export function Chat({
                 textAreaRef.current?.resetHeight?.();
             }
 
-            // Send user message and trigger response generation in a single WebSocket request
-            // Backend will save the message and broadcast message_added event
-            await chatThreadManager.generateResponse(currentThread.id, selectedModel, userMessage, {
-                replaceMessageId: editingTargetIdSnapshot ?? undefined,
-                tools: toolsForApi,
-                reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
-                enabledMCPServerIds: mcpServerIdsForApi,
-                ...(skillsSnapshot ? { userMessageMetadata: { slashSelectedSkills: skillsSnapshot } } : {}),
-            });
+            if (isSteering) {
+                // Steer the in-flight generation. The server saves + broadcasts the
+                // message (replacing the optimistic bubble) and the running turn picks
+                // it up at the next step boundary; if the turn just ended, the server
+                // falls back to a normal turn.
+                await chatThreadManager.steerGeneration(currentThread.id, selectedModel, userMessage, {
+                    tools: toolsForApi,
+                    reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
+                    enabledMCPServerIds: mcpServerIdsForApi,
+                    ...(skillsSnapshot ? { userMessageMetadata: { slashSelectedSkills: skillsSnapshot } } : {}),
+                });
+            } else {
+                // Send user message and trigger response generation in a single WebSocket request
+                // Backend will save the message and broadcast message_added event
+                await chatThreadManager.generateResponse(currentThread.id, selectedModel, userMessage, {
+                    replaceMessageId: editingTargetIdSnapshot ?? undefined,
+                    tools: toolsForApi,
+                    reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
+                    enabledMCPServerIds: mcpServerIdsForApi,
+                    ...(skillsSnapshot ? { userMessageMetadata: { slashSelectedSkills: skillsSnapshot } } : {}),
+                });
+            }
 
             shouldRollbackOptimistic = false;
 
@@ -2371,7 +2356,11 @@ export function Chat({
             if (shouldRollbackOptimistic) {
                 rollbackOptimistic();
             }
-            handleIsLoadingChange(false);
+            // A failed steer must not flip the loading state — the original
+            // generation is still streaming server-side.
+            if (!isSteering) {
+                handleIsLoadingChange(false);
+            }
         }
 
         // Ensure input is refocused after completion

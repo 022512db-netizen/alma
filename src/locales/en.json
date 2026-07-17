@@ -106,6 +106,8 @@
         "noModelsAvailable": "No models available",
         "generationError": "Generation error",
         "stopGeneration": "Stop Generation",
+        "steer": "Steer",
+        "steerGeneration": "Send now — steers the current response",
         "compose": "Compose",
         "aiAvatarLabel": "A",
         "aiThinking": "Thinking...",

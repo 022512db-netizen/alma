@@ -397,6 +397,41 @@ class ChatAPIClient {
         }
     }
 
+    // Steering: send a user message into a thread whose generation is streaming.
+    // The server folds it into the running turn at the next step boundary; when the
+    // turn already ended it falls back to a normal generate_response server-side.
+    async steerGeneration(
+        threadId: string,
+        model: string,
+        userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] },
+        options?: {
+            tools?: string[];
+            reasoningEffort?: ReasoningEffort;
+            enabledMCPServerIds?: string[];
+            userMessageMetadata?: Record<string, unknown>;
+        }
+    ) {
+        const ws = this.threadSyncWs;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(
+                JSON.stringify({
+                    type: 'steer_generation',
+                    data: {
+                        threadId,
+                        model,
+                        userMessage,
+                        tools: options?.tools,
+                        reasoningEffort: options?.reasoningEffort,
+                        enabledMCPServerIds: options?.enabledMCPServerIds,
+                        userMessageMetadata: options?.userMessageMetadata,
+                    },
+                })
+            );
+        } else {
+            throw new Error('WebSocket connection not available');
+        }
+    }
+
     async switchMessageVersion(messageId: string, direction: 'prev' | 'next'): Promise<{ activePath: string[] }> {
         return this.request<{ activePath: string[] }>(`/api/messages/${messageId}/switch-version`, {
             method: 'POST',

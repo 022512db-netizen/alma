@@ -387,7 +387,9 @@ function ChatComposerInner({
 
     const placeholder = textareaPlaceholder ?? t('chat.typing');
 
-    const canSubmit = (input.trim().length > 0 || attachments.length > 0) && !!selectedModel && !isSubmitting && !isStreaming;
+    // Submitting stays possible while streaming — it steers the running turn
+    // (the message is folded in at the next step boundary server-side).
+    const canSubmit = (input.trim().length > 0 || attachments.length > 0) && !!selectedModel && !isSubmitting;
 
     const handleFormSubmit = (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
@@ -488,14 +490,26 @@ function ChatComposerInner({
                             disabled={isStreaming || isSubmitting}
                         />
                         {isStreaming && onStop ? (
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <PromptInputSubmit className="prompt-submit-button" status="streaming" type="button" onClick={onStop} />
-                                </TooltipTrigger>
-                                <TooltipContent side="top">
-                                    <span>{t('chat.stopGeneration')}</span>
-                                </TooltipContent>
-                            </Tooltip>
+                            <>
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <PromptInputSubmit className="prompt-submit-button" status="streaming" type="button" onClick={onStop} />
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top">
+                                        <span>{t('chat.stopGeneration')}</span>
+                                    </TooltipContent>
+                                </Tooltip>
+                                {canSubmit && (
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <PromptInputSubmit className="prompt-submit-button" status="ready" disabled={false} aria-label={t('chat.steer')} />
+                                        </TooltipTrigger>
+                                        <TooltipContent side="top">
+                                            <span>{t('chat.steerGeneration')}</span>
+                                        </TooltipContent>
+                                    </Tooltip>
+                                )}
+                            </>
                         ) : (
                             <PromptInputSubmit className="prompt-submit-button" status={submitStatus} disabled={!canSubmit} aria-label={t('chat.send')} />
                         )}
