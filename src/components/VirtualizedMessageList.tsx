@@ -366,8 +366,6 @@ export const VirtualizedMessageList = memo(
             // already at the bottom — no clipped first frame, no jump.
             const contentHeightRef = useRef(0);
             const contentObserverRef = useRef<ResizeObserver | null>(null);
-            const isFollowingRef = useRef(isFollowingGeneratedContent);
-            isFollowingRef.current = isFollowingGeneratedContent;
             const pinScrollerToBottom = useCallback(() => {
                 const scroller = scrollerElRef.current;
                 if (!scroller || scroller instanceof Window) return;
@@ -394,9 +392,18 @@ export const VirtualizedMessageList = memo(
                         contentHeightRef.current = totalHeight();
                         const observer = new ResizeObserver(() => {
                             const height = totalHeight();
-                            const grew = height > contentHeightRef.current;
+                            const growth = height - contentHeightRef.current;
                             contentHeightRef.current = height;
-                            if (grew && isFollowingRef.current && isAtBottomRef.current) {
+                            if (growth <= 0) return;
+                            // Distance-based decision, computed synchronously right
+                            // here: was the view at/near the bottom BEFORE this
+                            // growth? Deliberately NOT isAtBottomRef — Virtuoso's
+                            // atBottom signal is async/debounced, reads false during
+                            // the mount dance, and flips false whenever the footer
+                            // stack alone exceeds the threshold — all of which
+                            // wedged the pin exactly when it was needed most.
+                            const gapBefore = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight - growth;
+                            if (gapBefore <= AT_BOTTOM_THRESHOLD_PX) {
                                 pinScrollerToBottom();
                             }
                         });
