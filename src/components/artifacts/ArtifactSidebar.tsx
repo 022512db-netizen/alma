@@ -609,12 +609,12 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                             <Icon className="size-3.5" />
                                             {tab.label}
                                             {hasUncommittedChanges && (
-                                                <span className="min-w-[16px] h-[16px] px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] font-medium">
+                                                <span className="min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] leading-none font-medium">
                                                     {uncommittedCount > 99 ? '99+' : uncommittedCount}
                                                 </span>
                                             )}
                                             {hasFileWrites && (
-                                                <span className="min-w-[16px] h-[16px] px-1 flex items-center justify-center rounded-full bg-muted-foreground/80 text-background text-[10px] font-medium">
+                                                <span className="min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-muted-foreground/80 text-background text-[10px] leading-none font-medium">
                                                     {fileWritesCount > 99 ? '99+' : fileWritesCount}
                                                 </span>
                                             )}
