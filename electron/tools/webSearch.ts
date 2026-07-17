@@ -944,23 +944,31 @@ const detectCaptcha = async (wc: WebContents): Promise<boolean> => {
 
 /**
  * Wait for a selector to appear in the page
- * If CAPTCHA is detected, brings window to front and waits indefinitely until user solves it
+ * If CAPTCHA is detected, brings window to front and waits indefinitely until user solves it.
+ * `onCaptcha` fires once on first detection so callers can extend their own deadlines
+ * (the tool-level hard timeout would otherwise kill the window mid-solve).
  */
-const waitForSelector = (window: BrowserWindow, selector: string, timeout: number = MAX_SERP_SELECTOR_TIMEOUT_MS): Promise<boolean> => {
+const waitForSelector = (
+    window: BrowserWindow,
+    selector: string,
+    timeout: number = MAX_SERP_SELECTOR_TIMEOUT_MS,
+    onCaptcha?: () => void
+): Promise<{ found: boolean; captchaDetected: boolean }> => {
     return new Promise(resolve => {
+        let captchaDetected = false;
+        const finish = (found: boolean) => resolve({ found, captchaDetected });
+
         let timeoutId: NodeJS.Timeout | null = setTimeout(() => {
             console.log(`[WebSearch] Timeout waiting for selector: ${selector}`);
-            resolve(false);
+            finish(false);
         }, timeout);
-
-        let captchaDetected = false;
 
         const checkInterval = setInterval(async () => {
             // Check if window is destroyed before accessing it
             if (window.isDestroyed()) {
                 clearInterval(checkInterval);
                 if (timeoutId) clearTimeout(timeoutId);
-                resolve(false);
+                finish(false);
                 return;
             }
 
@@ -971,7 +979,7 @@ const waitForSelector = (window: BrowserWindow, selector: string, timeout: numbe
                     clearInterval(checkInterval);
                     if (timeoutId) clearTimeout(timeoutId);
                     console.log(`[WebSearch] Found selector: ${selector}`);
-                    resolve(true);
+                    finish(true);
                     return;
                 }
 
@@ -983,6 +991,11 @@ const waitForSelector = (window: BrowserWindow, selector: string, timeout: numbe
                         if (timeoutId) {
                             clearTimeout(timeoutId);
                             timeoutId = null;
+                        }
+                        try {
+                            onCaptcha?.();
+                        } catch {
+                            // never let a callback break the poll loop
                         }
                         console.log('[WebSearch] CAPTCHA detected, bringing window to front...');
                         // Make window visible, interactive, and move to visible area for user to solve CAPTCHA
@@ -1009,7 +1022,7 @@ const waitForSelector = (window: BrowserWindow, selector: string, timeout: numbe
                 // Window might be destroyed, stop checking
                 clearInterval(checkInterval);
                 if (timeoutId) clearTimeout(timeoutId);
-                resolve(false);
+                finish(false);
             }
         }, 1000); // Check every second
 
@@ -1017,7 +1030,7 @@ const waitForSelector = (window: BrowserWindow, selector: string, timeout: numbe
         window.once('closed', () => {
             clearInterval(checkInterval);
             if (timeoutId) clearTimeout(timeoutId);
-            resolve(false);
+            finish(false);
         });
     });
 };
@@ -1093,7 +1106,13 @@ const simulateGoogleSearch = async (window: BrowserWindow, query: string): Promi
  * Collect search results from a search engine using Electron BrowserWindow
  * For Google: simulate typing in search box to avoid 403
  */
-const collectSerpResults = async (url: string, extractorSource: string, waitSelector?: string, abortSignal?: AbortSignal): Promise<BaseResult[]> => {
+const collectSerpResults = async (
+    url: string,
+    extractorSource: string,
+    waitSelector?: string,
+    abortSignal?: AbortSignal,
+    onCaptcha?: () => void
+): Promise<BaseResult[]> => {
     const searchWindow = await createSearchWindow(true); // Visible window for search (may need CAPTCHA solving)
 
     // If already aborted before we even start, clean up and bail out
@@ -1170,11 +1189,19 @@ const collectSerpResults = async (url: string, extractorSource: string, waitSele
         clearTimeout(loadTimeout);
 
         // Wait for search results to appear (long timeout to allow CAPTCHA solving)
-        if (waitSelector) {
-            await waitForSelector(searchWindow, waitSelector, MAX_SERP_SELECTOR_TIMEOUT_MS);
-        } else {
-            // Default: wait for h3 elements (common for search results)
-            await waitForSelector(searchWindow, 'h3', MAX_SERP_SELECTOR_TIMEOUT_MS);
+        const { captchaDetected } = await waitForSelector(searchWindow, waitSelector ?? 'h3', MAX_SERP_SELECTOR_TIMEOUT_MS, onCaptcha);
+
+        // The window can die while we waited: the tool-level hard timeout (or a user
+        // stop) aborts and destroys it, or the user closes a CAPTCHA window by hand.
+        // Every step below touches searchWindow.webContents, which would then throw a
+        // raw Electron "Object has been destroyed" — surface what actually happened
+        // instead.
+        if (abortSignal?.aborted || searchWindow.isDestroyed()) {
+            throw new Error(
+                captchaDetected
+                    ? 'Search aborted: the engine showed a CAPTCHA that was not solved in time. Retry and solve the CAPTCHA in the popup window, or switch the search engine in Settings.'
+                    : 'Search aborted: timed out before results loaded.'
+            );
         }
 
         // Simulate scrolling to load lazy content (like deepchat)
@@ -1244,7 +1271,8 @@ const collectSerpResultsInGuest = async (
 
 const performSearch = async (
     { query, allowed_domains, blocked_domains, max_results, include_markdown }: z.infer<typeof webSearchInputSchema>,
-    abortSignal?: AbortSignal
+    abortSignal?: AbortSignal,
+    onCaptcha?: () => void
 ): Promise<EnrichedResult[]> => {
     // If "visible agent browsing" is on and the sidebar browser is open for this
     // thread's workspace, run the SERP in that visible tab (with hidden-window
@@ -1260,7 +1288,7 @@ const performSearch = async (
                 console.warn('[WebSearch] Visible search failed; falling back to hidden window:', e);
             }
         }
-        return collectSerpResults(url, extractorSource, selector, abortSignal);
+        return collectSerpResults(url, extractorSource, selector, abortSignal, onCaptcha);
     };
 
     const normalizedAllowed = new Set((allowed_domains ?? []).map(normalizeDomain).filter(Boolean));
@@ -1415,6 +1443,11 @@ export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<
         // stopped), performSearch/collectSerpResults can immediately destroy the BrowserWindow
         // and stop all pending work instead of continuing in the background.
         const HARD_TIMEOUT_MS = 90_000;
+        // When a CAPTCHA pops up, the 90s budget is nowhere near enough for a human
+        // to notice the window and solve it — the timeout used to fire mid-solve,
+        // destroy the window, and fail the tool with a raw "Object has been
+        // destroyed". Give the user a bounded-but-generous solving window instead.
+        const CAPTCHA_SOLVE_TIMEOUT_MS = 300_000;
         const searchAbort = new AbortController();
 
         // Forward the parent abort signal (e.g. user stops generation)
@@ -1426,14 +1459,41 @@ export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<
             parentAbort?.addEventListener('abort', onParentAbort, { once: true });
         }
 
-        const hardTimer = setTimeout(() => {
+        let captchaSeen = false;
+        let hardTimer = setTimeout(() => {
             console.log(`[WebSearch] Hard timeout (${HARD_TIMEOUT_MS / 1000}s) — aborting search`);
             searchAbort.abort();
         }, HARD_TIMEOUT_MS);
+        const onCaptcha = () => {
+            if (captchaSeen) return;
+            captchaSeen = true;
+            clearTimeout(hardTimer);
+            console.log(`[WebSearch] CAPTCHA detected — extending timeout to ${CAPTCHA_SOLVE_TIMEOUT_MS / 1000}s for the user to solve it`);
+            hardTimer = setTimeout(() => {
+                console.log(`[WebSearch] CAPTCHA not solved within ${CAPTCHA_SOLVE_TIMEOUT_MS / 1000}s — aborting search`);
+                searchAbort.abort();
+            }, CAPTCHA_SOLVE_TIMEOUT_MS);
+        };
 
         let results: EnrichedResult[];
         try {
-            results = await performSearch({ query: normalizedQuery, allowed_domains, blocked_domains, max_results, include_markdown }, searchAbort.signal);
+            results = await performSearch(
+                { query: normalizedQuery, allowed_domains, blocked_domains, max_results, include_markdown },
+                searchAbort.signal,
+                onCaptcha
+            );
+        } catch (error) {
+            // After an abort, pending work can reject with Electron internals like
+            // "Object has been destroyed" (the abort handler tears the window down).
+            // Report the cause, not the wreckage.
+            if (searchAbort.signal.aborted && !parentAbort?.aborted) {
+                throw new Error(
+                    captchaSeen
+                        ? `Search timed out: a CAPTCHA appeared and was not solved within ${CAPTCHA_SOLVE_TIMEOUT_MS / 60000} minutes. Retry and solve it in the popup window, or switch the search engine in Settings.`
+                        : `Search timed out after ${HARD_TIMEOUT_MS / 1000}s.`
+                );
+            }
+            throw error;
         } finally {
             clearTimeout(hardTimer);
             parentAbort?.removeEventListener('abort', onParentAbort);
