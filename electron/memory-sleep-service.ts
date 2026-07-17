@@ -635,10 +635,8 @@ export class MemorySleepService {
         try {
             const result = await generateText({
                 model: aiModel,
-                messages: [
-                    { role: 'system', content: LAYER3_MERGE_SYSTEM_PROMPT },
-                    { role: 'user', content: userPrompt },
-                ],
+                instructions: LAYER3_MERGE_SYSTEM_PROMPT,
+                messages: [{ role: 'user', content: userPrompt }],
                 // Threaded into cancelCurrent() — without this, an in-flight
                 // call runs to completion even after the user hits Cancel.
                 abortSignal: this.abortController?.signal,

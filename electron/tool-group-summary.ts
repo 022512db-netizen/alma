@@ -127,10 +127,8 @@ export async function generateToolGroupSummary(tools: ToolGroupCall[], adjacentT
     try {
         const result = await generateText({
             model: aiModel,
-            messages: [
-                { role: 'system', content: SYSTEM_PROMPT },
-                { role: 'user', content: `Tool calls (in order):\n${list}${hint}` },
-            ],
+            instructions: SYSTEM_PROMPT,
+            messages: [{ role: 'user', content: `Tool calls (in order):\n${list}${hint}` }],
         });
 
         const obj = extractJsonObject(result.text);

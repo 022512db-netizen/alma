@@ -99,10 +99,8 @@ Please resolve this conflict and output the complete resolved file content.`;
 
     const result = await generateText({
         model: aiModel,
-        messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-        ],
+        instructions: systemPrompt,
+        messages: [{ role: 'user', content: userPrompt }],
         maxOutputTokens: 8000,
     });
 

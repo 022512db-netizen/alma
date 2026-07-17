@@ -9657,10 +9657,14 @@ export class APIServer {
                         }
                     }
 
-                    // Use AI SDK to generate streaming response
+                    // Use AI SDK to generate streaming response.
+                    // allowSystemInMessages: external OpenAI-compatible clients
+                    // legitimately put system messages in `messages`; AI SDK v7
+                    // rejects them by default.
                     const result = streamText({
                         model: aiModel,
                         messages: convertedMessages,
+                        allowSystemInMessages: true,
                         tools: selectedTools,
                         repairToolCall,
                     });
@@ -9765,6 +9769,9 @@ export class APIServer {
                     const result = await generateText({
                         model: aiModel,
                         messages: convertedMessages,
+                        // External clients may include system messages (see the
+                        // streaming twin above).
+                        allowSystemInMessages: true,
                         tools: selectedTools,
                     });
 
@@ -13402,10 +13409,7 @@ export class APIServer {
 
             const result = await generateText({
                 model: aiModel,
-                messages: [
-                    {
-                        role: 'system',
-                        content: `You are a helpful assistant that generates valid git branch names from user requests.
+                instructions: `You are a helpful assistant that generates valid git branch names from user requests.
 
 Analyze the user's message to understand what they want to do, then create a concise, descriptive branch name.
 
@@ -13426,7 +13430,7 @@ Examples:
 - "Please refactor the payment module to use Stripe API" → "refactor-payment-stripe-api"
 
 Output ONLY the branch name, nothing else.`,
-                    },
+                messages: [
                     {
                         role: 'user',
                         content: userMessage,
@@ -13483,10 +13487,7 @@ Output ONLY the branch name, nothing else.`,
             const result = await Promise.race([
                 generateText({
                     model: aiModel,
-                    messages: [
-                        {
-                            role: 'system',
-                            content: `You name folders. Given a user's chat message, produce a short, descriptive folder name that captures its topic or task.
+                    instructions: `You name folders. Given a user's chat message, produce a short, descriptive folder name that captures its topic or task.
 
 Rules:
 1. Use only lowercase letters (a-z), numbers (0-9), and hyphens (-)
@@ -13504,9 +13505,7 @@ Examples:
 - "写一封辞职信" → "resignation-letter"
 
 Output ONLY the folder name, nothing else.`,
-                        },
-                        { role: 'user', content: userMessage },
-                    ],
+                    messages: [{ role: 'user', content: userMessage }],
                 }),
                 new Promise<never>((_, reject) => setTimeout(() => reject(new Error('slug generation timed out')), 8000)),
             ]);
@@ -13626,10 +13625,7 @@ Output ONLY the folder name, nothing else.`,
 
             const result = await generateText({
                 model: aiModel,
-                messages: [
-                    {
-                        role: 'system',
-                        content: `You are a query optimizer for semantic memory search. Transform the user's message into English search terms.
+                instructions: `You are a query optimizer for semantic memory search. Transform the user's message into English search terms.
 
 ## Key Rules
 1. ALWAYS output in English, regardless of input language
@@ -13652,7 +13648,7 @@ Output ONLY the folder name, nothing else.`,
 
 ## Output
 English only. Match the storage format. No quotes around output.`,
-                    },
+                messages: [
                     {
                         role: 'user',
                         content: userMessage,
@@ -13861,16 +13857,13 @@ English only. Match the storage format. No quotes around output.`,
             console.log(`[TitleGen] Calling generateText with conversation text (${conversationText.length} chars)...`);
             const result = await generateText({
                 model: aiModel,
-                messages: [
-                    {
-                        role: 'system',
-                        content: `You are a helpful assistant that generates concise, descriptive titles for chat conversations.
+                instructions: `You are a helpful assistant that generates concise, descriptive titles for chat conversations.
 Generate a short title (3-8 words) that captures the main topic or purpose of the conversation.
 The title should be clear and informative, not generic.
 IMPORTANT: The title MUST be in the same language as the user's message. If the user writes in Chinese, respond with a Chinese title. If the user writes in Japanese, respond with a Japanese title. If the user writes in English, respond with an English title. And so on for any other language.
 Do NOT use quotes around the title.
 Do NOT include any explanation, just output the title directly.`,
-                    },
+                messages: [
                     {
                         role: 'user',
                         content: `Generate a concise title for this conversation:\n\n${conversationText}`,
@@ -14195,10 +14188,8 @@ Do NOT include any explanation, just output the title directly.`,
 
             const result = await generateText({
                 model: aiModel,
-                messages: [
-                    { role: 'system', content: MEMORY_SUMMARIZATION_PROMPT + ownerHint },
-                    { role: 'user', content: `Extract memories from this conversation:\n\n${conversationText}` },
-                ],
+                instructions: MEMORY_SUMMARIZATION_PROMPT + ownerHint,
+                messages: [{ role: 'user', content: `Extract memories from this conversation:\n\n${conversationText}` }],
             });
 
             const extractionDuration = ((performance.now() - startTime) / 1000).toFixed(2);
@@ -14471,10 +14462,8 @@ ${memoryList}`;
             console.log('[Memory] Requesting LLM to analyze temporary memories for cleanup');
             const result = await generateText({
                 model: aiModel,
-                messages: [
-                    { role: 'system', content: TEMPORARY_MEMORY_CLEANUP_PROMPT },
-                    { role: 'user', content: cleanupPrompt },
-                ],
+                instructions: TEMPORARY_MEMORY_CLEANUP_PROMPT,
+                messages: [{ role: 'user', content: cleanupPrompt }],
             });
 
             console.log(`[Memory] Cleanup LLM response: ${result.text}`);
@@ -17639,24 +17628,13 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         }
                     }
                     if (lastUserIdx >= 0) {
-                        // Some OpenAI-compatible backends (e.g. NVIDIA NIM + Qwen) enforce:
-                        // - "System message must be at the beginning"
-                        // So if we ever inject a system message, keep it strictly at the front.
-                        const modelIdLower = String(modelId || '').toLowerCase();
-                        const requiresSystemFirst = modelIdLower.includes('qwen3.5-397b-a17b');
-
-                        // No provider SDK supports system messages interleaved with user/assistant.
-                        // Anthropic: throws if system msgs separated by user/assistant
-                        // Google: throws "system messages are only supported at the beginning"
-                        // All others: unknown behavior, safer to merge.
-                        const supportsMultiSystem = requiresSystemFirst;
-
-                        if (supportsMultiSystem) {
-                            modelMessages.unshift({
-                                role: 'system' as const,
-                                content: dynamicContext,
-                            });
-                        } else {
+                        // AI SDK v7 rejects system-role entries inside `messages`
+                        // outright (InvalidPromptError — instructions is the only
+                        // system channel), so the old "unshift a system message for
+                        // backends that require system-first" branch is gone; the
+                        // context block is merged into the last user message for
+                        // every provider.
+                        {
                             // Prepend as context block to the last user message.
                             // Handle both string content and parts-array content
                             // (Vercel AI SDK ModelMessage.content can be either;
@@ -17930,6 +17908,10 @@ Never:
                         model: aiModel,
                         instructions: systemWithCache,
                         messages: currentModelMessages,
+                        // Defensive: v7 throws InvalidPromptError if any history
+                        // entry carries role:'system' (legacy threads can) — that
+                        // must degrade gracefully, not kill the whole turn.
+                        allowSystemInMessages: true,
                         abortSignal: abortController.signal,
                         tools: selectedTools,
                         // Self-heal malformed tool calls (wrong param names, stringified
@@ -24511,10 +24493,7 @@ Never:
 
             const result = await generateText({
                 model: aiModel,
-                messages: [
-                    {
-                        role: 'system',
-                        content: `You are a helpful assistant that generates concise git commit messages following the Conventional Commits specification.
+                instructions: `You are a helpful assistant that generates concise git commit messages following the Conventional Commits specification.
 
 Format: <type>(<optional scope>): <description>
 
@@ -24527,7 +24506,7 @@ Rules:
 - Do NOT include quotes around the message
 - Do NOT include any explanation, just output the commit message directly
 - If changes span multiple areas, focus on the most significant change`,
-                    },
+                messages: [
                     {
                         role: 'user',
                         content: `Generate a conventional commit message for these staged changes:\n\n${truncatedDiff}`,
