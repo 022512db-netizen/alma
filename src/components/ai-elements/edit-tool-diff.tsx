@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import { useTheme } from '@/hooks/useTheme';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { diffLines as computeDiffLines, type Change } from 'diff';
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import type { ComponentProps } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 
@@ -118,7 +118,49 @@ const LINE_HEIGHT = 18;
 const DEFAULT_MAX_VISIBLE_LINES = 20;
 const HIGHLIGHT_THROTTLE_MS = 300;
 
-export const EditToolDiff = ({
+/**
+ * Coalesce a rapidly-changing (oldString, newString) pair down to the display
+ * refresh rate. During tool-argument streaming, `new_string` grows one token at
+ * a time and the parent re-renders on every token — which can be far more often
+ * than 60fps. Feeding every intermediate value straight into the diff pipeline
+ * means recomputing the Myers diff and reconciling the virtualized rows once per
+ * token, which is what makes streaming feel janky.
+ *
+ * Instead we sample the latest pair at most once per animation frame. The
+ * component still re-renders per token (props change), but that render is cheap:
+ * the expensive `useMemo(diff)`, highlight, and auto-scroll all key off the
+ * coalesced values, so they run at frame rate. The trailing value always lands
+ * (a frame is scheduled whenever the displayed pair lags the latest), so the
+ * final, complete diff is never dropped.
+ */
+function useFrameCoalescedStrings(oldString: string, newString: string): [string, string] {
+    const [displayed, setDisplayed] = useState<[string, string]>(() => [oldString, newString]);
+    const latestRef = useRef<[string, string]>(displayed);
+    latestRef.current = [oldString, newString];
+    const rafRef = useRef<number | null>(null);
+
+    useEffect(() => {
+        // Already showing the freshest values — nothing to schedule.
+        if (displayed[0] === oldString && displayed[1] === newString) return;
+        // A frame is already pending; it will commit whatever is latest.
+        if (rafRef.current != null) return;
+        rafRef.current = requestAnimationFrame(() => {
+            rafRef.current = null;
+            setDisplayed(latestRef.current);
+        });
+    }, [oldString, newString, displayed]);
+
+    useEffect(
+        () => () => {
+            if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
+        },
+        []
+    );
+
+    return displayed;
+}
+
+const EditToolDiffImpl = ({
     className,
     oldString,
     newString,
@@ -127,6 +169,10 @@ export const EditToolDiff = ({
     maxVisibleLines = DEFAULT_MAX_VISIBLE_LINES,
     ...props
 }: EditToolDiffProps) => {
+    // Coalesce fast streaming updates to the frame rate so the diff/highlight
+    // pipeline below runs at ≤60fps instead of once per streamed token.
+    const [oldStr, newStr] = useFrameCoalescedStrings(oldString, newString);
+
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
     const language = useMemo(() => (filePath ? getLanguageFromPath(filePath) : 'text'), [filePath]);
@@ -140,11 +186,12 @@ export const EditToolDiff = ({
     const [highlightedContent, setHighlightedContent] = useState<string>('');
 
     const { lines, code, maxLineLength } = useMemo(() => {
-        const diffResult = computeDiffLines(oldString, newString);
+        const diffResult = computeDiffLines(oldStr, newStr);
         const resultLines: DiffLine[] = [];
 
         let oldLineNum = startLine;
         let newLineNum = startLine;
+        let maxLen = 0;
 
         diffResult.forEach((change: Change) => {
             const changeLines = change.value.split('\n');
@@ -153,6 +200,7 @@ export const EditToolDiff = ({
             }
 
             changeLines.forEach(line => {
+                if (line.length > maxLen) maxLen = line.length;
                 if (change.added) {
                     resultLines.push({ content: line, type: 'added', prefix: '+', lineNumber: newLineNum });
                     newLineNum++;
@@ -168,9 +216,8 @@ export const EditToolDiff = ({
         });
 
         const codeStr = resultLines.map(l => l.content).join('\n');
-        const maxLineLength = Math.max(...resultLines.map(l => l.content.length), 0);
-        return { lines: resultLines, code: codeStr, maxLineLength };
-    }, [oldString, newString, startLine]);
+        return { lines: resultLines, code: codeStr, maxLineLength: maxLen };
+    }, [oldStr, newStr, startLine]);
 
     const runHighlight = useCallback(
         (contentToHighlight: string) => {
@@ -380,3 +427,10 @@ export const EditToolDiff = ({
         </div>
     );
 };
+
+// Memoized so an unrelated parent re-render (e.g. another tool streaming in the
+// same message) doesn't re-run the diff pipeline when this tool's args are
+// unchanged. During streaming the string props change every token, so this
+// intentionally doesn't bail then — the frame coalescing above is what bounds
+// the per-token work.
+export const EditToolDiff = memo(EditToolDiffImpl);

@@ -10,6 +10,7 @@ import { CheckCircleIcon, ChevronDownIcon, ClockIcon, WrenchIcon, XCircleIcon, B
 import type { SubagentMessage } from '@/types/streaming';
 import { Response } from './response';
 import { ToolInput, ToolOutput, BashToolContent, ToolOpenContext } from './tool';
+import { WorkingDotGrid } from './working-dot-grid';
 
 // ACP coding agents (Claude Code) title their tools differently from Alma's internal
 // tool names ("Terminal" vs "Bash", "Read File" vs "Read"). Map them so the shared
@@ -54,11 +55,14 @@ type ToolState = ToolUIPart['state'];
 
 const getStatusBadge = (status: ToolState, isStreaming?: boolean, asyncRunning?: boolean) => {
     // Streaming subagent progress should take priority over the parent tool part state.
+    // A 3×3 dot grid pulsing in a diagonal wave signals live activity (Codex-style).
     if (isStreaming || asyncRunning || status === 'input-streaming' || status === 'input-available') {
         return (
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/70">
-                <span className="size-1.5 rounded-full bg-amber-500/80 animate-pulse" />
-                {asyncRunning && !isStreaming ? 'Running' : isStreaming ? 'Streaming' : status === 'input-streaming' ? 'Pending' : 'Running'}
+                <WorkingDotGrid />
+                <span className="whitespace-nowrap">
+                    {asyncRunning && !isStreaming ? 'Running' : isStreaming ? 'Streaming' : status === 'input-streaming' ? 'Pending' : 'Running'}
+                </span>
             </span>
         );
     }

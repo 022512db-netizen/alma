@@ -474,6 +474,14 @@ function groupPartsForRendering(originalParts: NonNullable<ChatMessage['message'
                 });
             }
         } else {
+            // Skip interior empty text parts. Multi-step turns emit blank text parts
+            // between reasoning/tool steps; each still renders a py-2 wrapper (a ~13px
+            // phantom block + its space-y gaps) that breaks the uniform vertical rhythm.
+            // Keep a trailing empty text part so the streaming cursor still has an anchor.
+            if (isTextPart(part) && !part.text.trim() && i !== parts.length - 1) {
+                i++;
+                continue;
+            }
             groups.push({ type: 'single', part, index: i });
             i++;
         }

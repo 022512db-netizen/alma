@@ -155,7 +155,7 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
     return (
         <CollapsibleTrigger
             className={cn(
-                'group flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground/70 text-sm transition-colors duration-150 hover:text-muted-foreground',
+                'group flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-muted-foreground/70 text-sm transition-colors duration-150 hover:text-muted-foreground',
                 className
             )}
             {...props}
