@@ -5,6 +5,15 @@ import { Layout } from '@/components/Layout';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage, workspaceApiClient, chatApiClient } from '@/services';
 import { deltaAccumulator } from '@/lib/deltaAccumulator';
+import {
+    addTombstone,
+    applyCacheMetadata,
+    findIllegitimatelyLostMessages,
+    markLiveWrite,
+    mergeMessageIntoThread,
+    reconcileSnapshot,
+    restoreLostMessages,
+} from '@/lib/threadStateLedger';
 import { subagentAccumulator } from '@/lib/subagentAccumulator';
 import { ptcLiveCalls } from '@/lib/ptcLiveCalls';
 import type { PtcInnerCall } from '@/components/ai-elements/tool';
@@ -19,10 +28,18 @@ import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 import { ThreadResourcesButton } from '@/components/ThreadResources/ThreadResourcesButton';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 
-// SWR fetcher for thread data
-const fetchThread = async (id: string): Promise<ChatThreadWithMessages | null> => {
+// SWR fetcher for thread data. The result is stamped with the fetch START
+// time so the ledger's recency fence can tell genuine server snapshots from
+// cache-originated objects (pre-warms / flag patches carry no stamp) and can
+// refuse to drop messages streamed in after the fetch was requested.
+type FetchStampedThread = ChatThreadWithMessages & { __fetchRequestedAt?: number };
+const fetchThread = async (id: string): Promise<FetchStampedThread | null> => {
     if (!id) return null;
-    const thread = await chatThreadManager.getThread(id);
+    const requestedAt = Date.now();
+    const thread = (await chatThreadManager.getThread(id)) as FetchStampedThread | null;
+    if (thread) {
+        thread.__fetchRequestedAt = requestedAt;
+    }
     return thread ?? null;
 };
 
@@ -31,68 +48,6 @@ const findLastMessageIndex = (messages: ChatMessage[], predicate: (message: Chat
         if (predicate(messages[i])) return i;
     }
     return -1;
-};
-
-const mergeMessageIntoThread = (thread: ChatThreadWithMessages, newMessage: ChatMessage): ChatThreadWithMessages => {
-    if (thread.id !== newMessage.threadId) return thread;
-
-    const existingIndex = thread.messages.findIndex(message => message.id === newMessage.id);
-    if (existingIndex !== -1) {
-        const existingSlotId = thread.messages[existingIndex].metadata?.slotId;
-        const messageWithSlotId =
-            existingSlotId && existingSlotId !== newMessage.metadata?.slotId
-                ? {
-                      ...newMessage,
-                      metadata: {
-                          ...newMessage.metadata,
-                          slotId: existingSlotId,
-                      },
-                  }
-                : newMessage;
-        const updatedMessages = [...thread.messages];
-        updatedMessages[existingIndex] = messageWithSlotId;
-        return { ...thread, messages: updatedMessages };
-    }
-
-    const newDepth = newMessage.metadata?.depth;
-    let optimisticIndex = thread.messages.findIndex(message => message.id.startsWith('optimistic-') && message.metadata?.depth === newDepth);
-
-    if (optimisticIndex === -1) {
-        optimisticIndex = findLastMessageIndex(
-            thread.messages,
-            message => message.id.startsWith('optimistic-') && message.message.role === newMessage.message.role
-        );
-    }
-
-    let messageWithSlotId = newMessage;
-    if (optimisticIndex !== -1) {
-        const optimisticSlotId = thread.messages[optimisticIndex].metadata?.slotId;
-        if (optimisticSlotId && optimisticSlotId !== newMessage.metadata?.slotId) {
-            messageWithSlotId = {
-                ...newMessage,
-                metadata: {
-                    ...newMessage.metadata,
-                    slotId: optimisticSlotId,
-                },
-            };
-        }
-
-        const updatedMessages = [...thread.messages];
-        updatedMessages[optimisticIndex] = messageWithSlotId;
-        return { ...thread, messages: updatedMessages };
-    }
-
-    const newSlotId = newMessage.metadata?.slotId;
-    if (newSlotId) {
-        const existingSlotIndex = thread.messages.findIndex(message => message.metadata?.slotId === newSlotId && message.id !== newMessage.id);
-        if (existingSlotIndex !== -1) {
-            const updatedMessages = thread.messages.slice(0, existingSlotIndex);
-            updatedMessages.push(messageWithSlotId);
-            return { ...thread, messages: updatedMessages };
-        }
-    }
-
-    return { ...thread, messages: [...thread.messages, messageWithSlotId] };
 };
 
 interface ChatLayoutProps {
@@ -119,6 +74,11 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         return cached && cached.id === threadId ? cached : null;
     });
     const currentThreadRef = useRef<ChatThreadWithMessages | null>(currentThread);
+    // Fence for the swrThread effect: remembers the last genuine server fetch
+    // (see fetchThread's __fetchRequestedAt stamp) that was reconciled into state.
+    const lastAppliedFetchStampRef = useRef<number>(0);
+    // Previous committed thread, for the vanish guard effect below.
+    const vanishGuardPrevRef = useRef<ChatThreadWithMessages | null>(null);
     const { models } = useModelsWithSync();
     // Hydrate the selected model synchronously from the pre-warmed thread cache
     // for the SAME reason currentThread is (above). Without this, selectedModel
@@ -254,6 +214,8 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
     const markMessageDeleting = useCallback(
         (messageId: string, targetThreadId?: string) => {
+            // Intentional removal — record it so snapshots/guards never resurrect it.
+            addTombstone(messageId);
             setCurrentThread(prev => {
                 if (!prev || (targetThreadId && prev.id !== targetThreadId)) return prev;
                 const idx = prev.messages.findIndex(m => m.id === messageId);
@@ -623,29 +585,28 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     deltaAccumulator.hydrateMessage(swrThread.messages[streamingIndex]);
                 }
             }
-            const nextThread = applyPendingDeletions(swrThread);
+            // Reconcile through the thread state ledger instead of wholesale
+            // replacement. The SWR object changes identity for two very different
+            // reasons and the historical vanish bugs (PM-120 family: streamed
+            // messages disappearing until reload) all came from treating them
+            // the same:
+            //  - a GENUINE server fetch (stamped with __fetchRequestedAt by
+            //    fetchThread): authoritative, applied with a recency fence so it
+            //    can never delete messages streamed in after it was requested;
+            //  - a CACHE patch (Main.tsx pre-warm, ThreadGenerationCacheSync
+            //    isGenerating flips, switch-away writebacks): its message array
+            //    is chronically stale — only thread metadata may be applied.
+            const fetchStamp = (swrThread as FetchStampedThread).__fetchRequestedAt;
+            const isGenuineFetch = typeof fetchStamp === 'number' && fetchStamp !== lastAppliedFetchStampRef.current;
             setCurrentThread(prev => {
-                // The SWR snapshot can be STALE relative to live-streamed state: the
-                // per-thread cache is only pre-warmed on the new-chat handshake and
-                // then patched by flag-only mutations (ThreadGenerationCacheSync's
-                // isGenerating updates), while streamed messages are merged into
-                // component state — never back into the cache. Wholesale-replacing
-                // state with such a snapshot erased the in-flight assistant message
-                // the moment generation ended (it "vanished until reload"), and the
-                // activePath overwrite below then blocked every later update for it.
-                // Keep any live messages the delta accumulator still knows about
-                // that the snapshot is missing.
-                let merged = nextThread;
-                if (prev && nextThread && prev.id === nextThread.id) {
-                    const known = new Set(nextThread.messages.map(m => m.id));
-                    const extras = prev.messages.filter(m => !known.has(m.id) && deltaAccumulator.hasMessage(m.id));
-                    // Re-merge through mergeMessageIntoThread so a live message whose
-                    // optimistic placeholder is still in the snapshot REPLACES it
-                    // instead of duplicating the bubble.
-                    for (const extra of extras) {
-                        merged = mergeMessageIntoThread(merged!, extra);
-                    }
+                let merged: ChatThreadWithMessages | null;
+                if (isGenuineFetch) {
+                    lastAppliedFetchStampRef.current = fetchStamp!;
+                    merged = reconcileSnapshot(prev, swrThread, fetchStamp!).thread;
+                } else {
+                    merged = applyCacheMetadata(prev, swrThread);
                 }
+                merged = applyPendingDeletions(merged);
                 setActivePath((merged?.messages ?? []).map(m => m.id));
                 rebuildMessageIndex(merged?.messages ?? []);
                 currentThreadRef.current = merged ?? null;
@@ -664,6 +625,39 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     useEffect(() => {
         currentThreadRef.current = currentThread ?? null;
     }, [currentThread]);
+
+    // === VANISH GUARD (last-resort self-healing fence) ===
+    // The recurring worst-case bug in this file's history is a code path that
+    // replaces currentThread with a stale snapshot and silently deletes
+    // messages the user just watched stream in ("gone until reload"). All known
+    // paths now go through the thread state ledger, but this guard makes the
+    // failure mode structurally impossible: any transition that drops a
+    // recently-live message without a tombstone / slot replacement / ledger
+    // drop-record is treated as a bug — the messages are restored immediately
+    // and the offending transition is reported loudly.
+    useEffect(() => {
+        const prev = vanishGuardPrevRef.current;
+        vanishGuardPrevRef.current = currentThread ?? null;
+        if (!prev || !currentThread || prev.id !== currentThread.id) return;
+
+        const lost = findIllegitimatelyLostMessages(prev, currentThread);
+        if (lost.length === 0) return;
+
+        console.error(
+            '[VanishGuard] messages disappeared from thread state without a legitimate cause — restoring:',
+            lost.map(m => `${m.message.role}:${m.id}`),
+            '(this is a bug in whatever produced the last state transition)'
+        );
+        setCurrentThread(cur => {
+            if (!cur || cur.id !== currentThread.id) return cur;
+            const restored = restoreLostMessages(cur, lost);
+            setActivePath(restored.messages.map(m => m.id));
+            rebuildMessageIndex(restored.messages);
+            currentThreadRef.current = restored;
+            vanishGuardPrevRef.current = restored;
+            return restored;
+        });
+    }, [currentThread, setActivePath, rebuildMessageIndex]);
 
     useEffect(() => {
         rebuildMessageIndex(currentThread?.messages ?? []);
@@ -745,6 +739,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // For 'files-and-messages' mode, remove all deleted messages immediately
                 if (data.mode === 'files-and-messages' && data.deletedMessageIds?.length > 0) {
                     const deletedSet = new Set(data.deletedMessageIds);
+                    for (const deletedId of deletedSet) {
+                        addTombstone(deletedId);
+                    }
                     // Update activePathRef
                     setActivePath(activePathRef.current.list.filter(id => !deletedSet.has(id)));
                     // Remove messages from UI immediately
@@ -764,6 +761,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
                 // Always initialize delta accumulator (keeps state when user switches away and back)
                 deltaAccumulator.initMessage(newMessage);
+                markLiveWrite(newMessage.id);
 
                 // Only update React state for current thread
                 if (newMessage.threadId !== threadId) {
@@ -807,44 +805,32 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 const threadData = message.data as ChatThread & { metadata?: { activePath?: string[] } };
                 if (threadData.id !== threadId) return;
 
-                // Immediately update activePathRef from the event data to filter streaming events
-                // This happens synchronously before the async getThread call
+                // Immediately update activePathRef from the event data to filter streaming
+                // events — but UNION it with ids currently in the live path. The event's
+                // activePath is a DB snapshot from broadcast time and can predate the
+                // in-flight assistant row; overwriting would make the gating guards drop
+                // its streaming updates. The authoritative fetch below settles the path.
                 const eventActivePath = threadData.metadata?.activePath;
                 if (Array.isArray(eventActivePath)) {
-                    setActivePath(eventActivePath);
+                    const eventSet = new Set(eventActivePath);
+                    const liveExtras = activePathRef.current.list.filter(id => !eventSet.has(id));
+                    setActivePath([...eventActivePath, ...liveExtras]);
                 }
 
+                // Stamp BEFORE the fetch: the reconciler may only drop messages
+                // whose last live write predates this instant (recency fence).
+                const refetchRequestedAt = Date.now();
                 chatThreadManager.getThread(threadId).then(thread => {
                     if (!thread || threadIdRef.current !== thread.id) return;
-                    // Update activePathRef with the fetched thread's message IDs
-                    setActivePath(thread.messages.map(m => m.id));
                     setCurrentThread(prevThread => {
-                        if (!prevThread) return applyPendingDeletions(thread);
-                        // Build id -> slotId map for existing messages
-                        const prevSlotIdsById = new Map<string, string>();
-                        for (const msg of prevThread.messages) {
-                            if (msg.metadata?.slotId) {
-                                prevSlotIdsById.set(msg.id, msg.metadata.slotId);
-                            }
-                        }
-                        // Preserve slotIds for messages that still exist
-                        const messagesWithPreservedSlotIds = thread.messages.map(msg => {
-                            const prevSlotId = prevSlotIdsById.get(msg.id);
-                            if (prevSlotId && prevSlotId !== msg.metadata?.slotId) {
-                                return {
-                                    ...msg,
-                                    metadata: {
-                                        ...msg.metadata,
-                                        slotId: prevSlotId,
-                                    },
-                                };
-                            }
-                            return msg;
-                        });
-                        return applyPendingDeletions({
-                            ...thread,
-                            messages: messagesWithPreservedSlotIds,
-                        });
+                        // Ledger reconcile: keeps live slotIds and the live copy of
+                        // messages streamed after the fetch started; drops messages
+                        // the server authoritatively excluded (version switch).
+                        const merged = applyPendingDeletions(reconcileSnapshot(prevThread, thread, refetchRequestedAt).thread);
+                        setActivePath((merged?.messages ?? []).map(m => m.id));
+                        rebuildMessageIndex(merged?.messages ?? []);
+                        currentThreadRef.current = merged ?? null;
+                        return merged;
                     });
                 });
                 return;
@@ -856,6 +842,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
                 // Always apply deltas to accumulator (keeps state current when user switches away and back)
                 const updatedMessage = deltaAccumulator.applyDeltas(deltaPayload);
+                markLiveWrite(deltaPayload.messageId);
 
                 // Only update React state for current thread
                 if (deltaPayload.threadId !== threadId) {
@@ -920,6 +907,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
                 // Always sync the accumulator (keeps state current when user switches away and back)
                 deltaAccumulator.syncMessage(messageData);
+                markLiveWrite(messageData.id);
 
                 // Only update React state for current thread
                 if (messageData.threadId !== threadId) {
@@ -949,6 +937,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             // Handle legacy full message streaming (backward compatibility) and message updates
             if (message.type === 'message_streaming' || message.type === 'message_updated') {
                 const messageData = message.data as ChatMessage;
+                markLiveWrite(messageData.id);
 
                 // For message_updated during active delta streaming: do NOT overwrite accumulated
                 // state with a stale DB snapshot. DB writes are throttled (~1s) so the DB version
@@ -1157,7 +1146,16 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         return () => {
             unsubscribeThreads();
         };
-    }, [threadId, applyPendingDeletions, markMessageDeleting, setActivePath, findMessageIndex, mergeMessageIntoThreadCache, mutateThreadCache]);
+    }, [
+        threadId,
+        applyPendingDeletions,
+        markMessageDeleting,
+        setActivePath,
+        findMessageIndex,
+        mergeMessageIntoThreadCache,
+        mutateThreadCache,
+        rebuildMessageIndex,
+    ]);
 
     const handleModelChange = useCallback(
         (modelId: string) => {
