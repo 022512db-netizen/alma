@@ -353,9 +353,72 @@ export const VirtualizedMessageList = memo(
 
             // Native scroll listener on Virtuoso's scroller — feeds Chat's shadow
             // (scrollTop) which atBottomStateChange (edge-triggered) doesn't cover.
-            const handleScrollerRef = useCallback((el: HTMLElement | Window | null) => {
-                scrollerElRef.current = el;
+            // Keep the bottom pinned when scrollable content grows while the user
+            // is following the stream. Virtuoso's followOutput only reacts to DATA
+            // changes; the footer (typing/status indicators, approval cards)
+            // mounting or growing — and Virtuoso's own ASYNC spacer-height updates
+            // that fold the footer into scrollHeight a frame or two later — never
+            // trigger it, so right after a submit the indicator row painted below
+            // the fold and then visibly "jumped" into view once something else
+            // re-pinned. Observing the scroller's CONTENT element catches every
+            // total-height change at ResizeObserver timing (after layout, BEFORE
+            // paint), so the pin lands in the same frame and the indicator appears
+            // already at the bottom — no clipped first frame, no jump.
+            const contentHeightRef = useRef(0);
+            const contentObserverRef = useRef<ResizeObserver | null>(null);
+            const isFollowingRef = useRef(isFollowingGeneratedContent);
+            isFollowingRef.current = isFollowingGeneratedContent;
+            const pinScrollerToBottom = useCallback(() => {
+                const scroller = scrollerElRef.current;
+                if (!scroller || scroller instanceof Window) return;
+                scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' });
             }, []);
+            const observeScrollerContent = useCallback(
+                (scroller: HTMLElement | null) => {
+                    contentObserverRef.current?.disconnect();
+                    contentObserverRef.current = null;
+                    contentHeightRef.current = 0;
+                    if (!scroller) return;
+                    // Virtuoso DOM: scroller > viewport (height:100%, NEVER resizes)
+                    // > [item-list, footer-container]. The scrollable height is the
+                    // sum of those two — observe both; the viewport/scroller
+                    // themselves are useless as resize targets.
+                    const attach = () => {
+                        const itemList = scroller.querySelector('[data-testid="virtuoso-item-list"]');
+                        if (!itemList) return false;
+                        const targets: Element[] = [itemList];
+                        for (const sibling of itemList.parentElement?.children ?? []) {
+                            if (sibling !== itemList) targets.push(sibling);
+                        }
+                        const totalHeight = () => targets.reduce((sum, el) => sum + (el as HTMLElement).offsetHeight, 0);
+                        contentHeightRef.current = totalHeight();
+                        const observer = new ResizeObserver(() => {
+                            const height = totalHeight();
+                            const grew = height > contentHeightRef.current;
+                            contentHeightRef.current = height;
+                            if (grew && isFollowingRef.current && isAtBottomRef.current) {
+                                pinScrollerToBottom();
+                            }
+                        });
+                        for (const el of targets) observer.observe(el);
+                        contentObserverRef.current = observer;
+                        return true;
+                    };
+                    // The inner nodes usually exist by ref time; if not, retry on
+                    // the next frame (still before anything user-visible streams).
+                    if (!attach()) requestAnimationFrame(() => void attach());
+                },
+                [pinScrollerToBottom]
+            );
+            useEffect(() => () => contentObserverRef.current?.disconnect(), []);
+
+            const handleScrollerRef = useCallback(
+                (el: HTMLElement | Window | null) => {
+                    scrollerElRef.current = el;
+                    observeScrollerContent(el instanceof Window ? null : el);
+                },
+                [observeScrollerContent]
+            );
             useEffect(() => {
                 const el = scrollerElRef.current;
                 if (!el || el instanceof Window) return;
@@ -542,59 +605,7 @@ export const VirtualizedMessageList = memo(
                 [isFollowingGeneratedContent]
             );
 
-            // Keep the bottom pinned when the FOOTER (typing/status indicators,
-            // approval cards) appears or grows. Footer height changes don't touch
-            // Virtuoso's data, so followOutput never reacts to them — right after a
-            // submit the freshly-mounted indicator row rendered below the fold,
-            // hidden behind the composer. Note: scrollToIndex(LAST) is not enough
-            // here — it aligns the last ITEM's bottom and the footer sits below
-            // it — so pin the scroller to its absolute bottom instead.
-            const footerHeightRef = useRef(0);
-            const footerObserverRef = useRef<ResizeObserver | null>(null);
-            const isFollowingRef = useRef(isFollowingGeneratedContent);
-            isFollowingRef.current = isFollowingGeneratedContent;
-            const pinScrollerToBottom = useCallback(() => {
-                const scroller = scrollerElRef.current;
-                if (!scroller || scroller instanceof Window) return;
-                scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' });
-            }, []);
-            const handleFooterRef = useCallback(
-                (node: HTMLDivElement | null) => {
-                    footerObserverRef.current?.disconnect();
-                    footerObserverRef.current = null;
-                    if (!node) {
-                        footerHeightRef.current = 0;
-                        return;
-                    }
-                    const pinIfFollowing = () => {
-                        if (isFollowingRef.current && isAtBottomRef.current) {
-                            pinScrollerToBottom();
-                        }
-                    };
-                    footerHeightRef.current = node.offsetHeight;
-                    // The footer just mounted with visible content — that alone can
-                    // push past the viewport, so pin immediately.
-                    if (footerHeightRef.current > 0) pinIfFollowing();
-                    const observer = new ResizeObserver(() => {
-                        const height = node.offsetHeight;
-                        const grew = height > footerHeightRef.current;
-                        footerHeightRef.current = height;
-                        if (grew) pinIfFollowing();
-                    });
-                    observer.observe(node);
-                    footerObserverRef.current = observer;
-                },
-                [pinScrollerToBottom]
-            );
-            const Footer = useCallback(
-                () =>
-                    footerContent ? (
-                        <div ref={handleFooterRef} className="pb-2 pr-[15px]">
-                            {footerContent}
-                        </div>
-                    ) : null,
-                [footerContent, handleFooterRef]
-            );
+            const Footer = useCallback(() => (footerContent ? <div className="pb-2 pr-[15px]">{footerContent}</div> : null), [footerContent]);
 
             if (messages.length === 0) {
                 return footerContent ? <div className={className}>{footerContent}</div> : null;
