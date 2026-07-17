@@ -412,7 +412,7 @@ export async function analyzeBashCommand(command: string, workspaceRoot?: string
         try {
             const result = await generateText({
                 model: aiModel,
-                system: getBashAnalysisPrompt(language),
+                instructions: getBashAnalysisPrompt(language),
                 prompt: `Analyze this bash command: ${command}`,
                 abortSignal: abortController.signal,
             });

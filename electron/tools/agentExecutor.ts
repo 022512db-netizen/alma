@@ -2,6 +2,7 @@ import {
     streamText,
     stepCountIs,
     readUIMessageStream,
+    toUIMessageStream,
     wrapLanguageModel,
     type LanguageModel,
     type LanguageModelMiddleware,
@@ -1308,7 +1309,7 @@ async function executeWithACPProvider(
             let firstMessage = true;
 
             const messageStream = readUIMessageStream({
-                stream: result.toUIMessageStream(),
+                stream: toUIMessageStream({ stream: result.stream, tools: acpProvider.tools as ToolSet }),
                 terminateOnError: true,
                 onError: error => {
                     console.error('[Subagent ACP] Stream error:', error);
@@ -1598,7 +1599,7 @@ export async function executeAgent(
         // Execute the agent using streamText.
         const result = streamText({
             model: executionModel,
-            system: systemPrompt,
+            instructions: systemPrompt,
             messages: [
                 {
                     role: 'user',
@@ -1608,12 +1609,12 @@ export async function executeAgent(
             tools,
             // Self-heal malformed tool calls (wrong param names, stringified
             // numbers) instead of bouncing the validation error back to the model.
-            experimental_repairToolCall: repairToolCall,
+            repairToolCall,
             stopWhen: stepCountIs(maxSteps),
             abortSignal,
-            onStepFinish: stepResult => agentTracingService.recordStep(traceMsgId, stepResult),
+            onStepEnd: stepResult => agentTracingService.recordStep(traceMsgId, stepResult),
             onError: ({ error }) => agentTracingService.recordError(traceMsgId, error),
-            onFinish: () => agentTracingService.finalize(traceMsgId, { status: 'completed' }),
+            onEnd: () => agentTracingService.finalize(traceMsgId, { status: 'completed' }),
             onAbort: () => agentTracingService.finalize(traceMsgId, { status: 'aborted', fallbackSource: 'abort' }),
         });
 
@@ -1622,7 +1623,7 @@ export async function executeAgent(
             let firstMessage = true;
 
             const messageStream = readUIMessageStream({
-                stream: result.toUIMessageStream(),
+                stream: toUIMessageStream({ stream: result.stream, tools }),
                 terminateOnError: true,
                 onError: error => {
                     console.error('[Subagent] Stream error:', error);

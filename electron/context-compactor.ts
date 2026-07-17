@@ -440,7 +440,7 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
         // Generate summary using AI
         const result = await generateText({
             model,
-            system: COMPACTION_SYSTEM_PROMPT,
+            instructions: COMPACTION_SYSTEM_PROMPT,
             prompt: `Here is the full conversation to compact. Produce the <analysis>, then the structured summary exactly as instructed. The conversation continues after your summary — do not conclude it.\n\n<conversation>\n${formattedMessages}\n</conversation>`,
         });
 
@@ -659,7 +659,7 @@ export async function compactModelMessages(
 
         const result = await generateText({
             model,
-            system: COMPACTION_SYSTEM_PROMPT,
+            instructions: COMPACTION_SYSTEM_PROMPT,
             prompt: `Here is the full conversation to compact. Produce the <analysis>, then the structured summary exactly as instructed. The conversation continues after your summary — do not conclude it.\n\n<conversation>\n${formattedMessages}\n</conversation>`,
         });
 

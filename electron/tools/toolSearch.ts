@@ -246,7 +246,7 @@ This tool uses AI to understand your query and find matching tools semantically.
             const systemPrompt = buildToolSearchPrompt(mcpTools, pluginTools, type);
             const result = await generateText({
                 model: aiModel,
-                system: systemPrompt,
+                instructions: systemPrompt,
                 prompt: `Search query: "${query}"\n\nFind all tools that match this query and return as JSON.`,
             });
 

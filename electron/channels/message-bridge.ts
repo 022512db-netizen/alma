@@ -241,7 +241,8 @@ export class MessageBridge {
 
             const result = await generateText({
                 model: aiModel,
-                system: "You pick a single emoji reaction that fits the context of what's happening. The AI assistant is about to use a tool to help the user. Pick an emoji that reflects the mood/action — e.g. 🔍 for searching, 🎨 for creating images, 💪 for tackling a hard task, 🫡 for following orders, 😏 for something cheeky, 🚀 for something exciting, 🧠 for thinking/analyzing, etc. Be creative and contextual — DON'T always pick the same emoji. Respond with ONLY a single emoji, nothing else.",
+                instructions:
+                    "You pick a single emoji reaction that fits the context of what's happening. The AI assistant is about to use a tool to help the user. Pick an emoji that reflects the mood/action — e.g. 🔍 for searching, 🎨 for creating images, 💪 for tackling a hard task, 🫡 for following orders, 😏 for something cheeky, 🚀 for something exciting, 🧠 for thinking/analyzing, etc. Be creative and contextual — DON'T always pick the same emoji. Respond with ONLY a single emoji, nothing else.",
                 prompt: context,
                 maxOutputTokens: 20,
             });
@@ -2506,7 +2507,8 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
 
             const result = await generateText({
                 model: aiModel,
-                system: 'You analyze the emotion/sentiment of a message and respond with ONLY a single emoji reaction, or "none" if no reaction is appropriate. Only react to messages with clear emotion (happiness, sadness, excitement, humor, love, anger, surprise). For neutral/factual messages, respond "none". Examples: "我好开心" → "❤️", "哈哈哈太搞笑了" → "😂", "今天天气怎样" → "none", "谢谢你" → "❤️", "卧槽" → "😮", "好难过" → "😢", "牛逼" → "🔥"',
+                instructions:
+                    'You analyze the emotion/sentiment of a message and respond with ONLY a single emoji reaction, or "none" if no reaction is appropriate. Only react to messages with clear emotion (happiness, sadness, excitement, humor, love, anger, surprise). For neutral/factual messages, respond "none". Examples: "我好开心" → "❤️", "哈哈哈太搞笑了" → "😂", "今天天气怎样" → "none", "谢谢你" → "❤️", "卧槽" → "😮", "好难过" → "😢", "牛逼" → "🔥"',
                 prompt: text,
                 maxOutputTokens: 20,
             });
@@ -2571,7 +2573,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
 
             const result = await generateText({
                 model: aiModel,
-                system:
+                instructions:
                     'You decide if an AI chat reply should be sent as a VOICE message or TEXT. Answer ONLY "VOICE" or "TEXT".\n\n' +
                     'Choose VOICE when:\n' +
                     '- The reply is short and emotional (greetings, reactions, exclamations)\n' +

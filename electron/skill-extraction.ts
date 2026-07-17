@@ -189,7 +189,7 @@ Respond with JSON only.`;
     try {
         const result = await generateText({
             model: aiModel,
-            system: systemPrompt,
+            instructions: systemPrompt,
             prompt: userPrompt,
         });
 
@@ -263,7 +263,7 @@ Generate the complete SKILL.md content.`;
     try {
         const result = await generateText({
             model: aiModel,
-            system: SKILL_GENERATION_PROMPT,
+            instructions: SKILL_GENERATION_PROMPT,
             prompt: userPrompt,
         });
 

@@ -178,7 +178,7 @@ Return strict JSON.`;
     try {
         const result = await generateText({
             model: aiModel,
-            system: systemPrompt,
+            instructions: systemPrompt,
             prompt: userPrompt,
         });
         rawText = result.text.trim();

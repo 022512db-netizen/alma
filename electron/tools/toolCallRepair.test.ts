@@ -208,7 +208,7 @@ describe('repairToolCall', () => {
             model,
             prompt: 'read the file',
             tools: { Read: fakeRead },
-            experimental_repairToolCall: repairToolCall,
+            repairToolCall,
         });
         await result.consumeStream();
 

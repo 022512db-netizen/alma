@@ -12,7 +12,7 @@ import { NoSuchToolError, type ToolCallRepairFunction, type ToolSet } from 'ai';
  * retry the same way — so instead repair the call deterministically against
  * the tool's JSON Schema.
  *
- * Wired into streamText via experimental_repairToolCall (chat + subagent
+ * Wired into streamText via repairToolCall (chat + subagent
  * paths) and into POST /api/tools/invoke (PTC sandbox / CLI / MCP bridge).
  */
 
@@ -326,7 +326,7 @@ export function getToolInputJsonSchema(tool: unknown): JsonSchemaLike | undefine
 }
 
 /**
- * streamText experimental_repairToolCall hook: heals NoSuchToolError (wrong
+ * streamText repairToolCall hook: heals NoSuchToolError (wrong
  * tool name) and InvalidToolInputError (wrong param names / types / missing
  * required with safe fallback). Returns null when nothing was repairable so
  * the original error flows back to the model unchanged.

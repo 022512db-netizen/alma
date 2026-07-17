@@ -166,7 +166,7 @@ Return JSON with suggestions array:`;
 
         const result = await generateText({
             model: aiModel,
-            system: systemPrompt,
+            instructions: systemPrompt,
             prompt,
         });
 

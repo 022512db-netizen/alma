@@ -99,7 +99,7 @@ async function describeImage(visionModel: LanguageModel, dataUrl: string, mediaT
     try {
         const result = await generateText({
             model: visionModel,
-            system: VISION_SYSTEM_PROMPT,
+            instructions: VISION_SYSTEM_PROMPT,
             messages: [
                 {
                     role: 'user',

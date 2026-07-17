@@ -32,6 +32,7 @@ import {
     UIMessage,
     convertToModelMessages,
     readUIMessageStream,
+    toUIMessageStream,
     ModelMessage,
     FilePart,
     TextPart,
@@ -6364,7 +6365,7 @@ export class APIServer {
                     messages: [{ role: 'user', content: 'Hi' }],
                     maxOutputTokens: 16, // Some providers require minimum 16
                     // Claude Subscription requires Claude Code system prompt for OAuth credentials
-                    system: provider.type === 'claude-subscription' ? "You are Claude Code, Anthropic's official CLI for Claude." : undefined,
+                    instructions: provider.type === 'claude-subscription' ? "You are Claude Code, Anthropic's official CLI for Claude." : undefined,
                 });
 
                 console.log(`[TestProvider] ${provider.type} - Success, response: ${result.text?.substring(0, 50)}...`);
@@ -9661,7 +9662,7 @@ export class APIServer {
                         model: aiModel,
                         messages: convertedMessages,
                         tools: selectedTools,
-                        experimental_repairToolCall: repairToolCall,
+                        repairToolCall,
                     });
 
                     const completionId = `chatcmpl-${Date.now()}`;
@@ -17927,14 +17928,14 @@ Never:
 
                     const streamTextOptions = {
                         model: aiModel,
-                        system: systemWithCache,
+                        instructions: systemWithCache,
                         messages: currentModelMessages,
                         abortSignal: abortController.signal,
                         tools: selectedTools,
                         // Self-heal malformed tool calls (wrong param names, stringified
                         // numbers, missing safe defaults) instead of bouncing the
                         // validation error back to the model for a retry round-trip.
-                        experimental_repairToolCall: repairToolCall,
+                        repairToolCall,
                         // Use activeTools to limit initially available tools (ToolSearch can expand this)
                         ...(initialActiveTools ? { activeTools: initialActiveTools } : {}),
                         // Set maxOutputTokens to ensure full output for Claude models
@@ -17956,7 +17957,7 @@ Never:
                             agentTracingService.recordError(messageStorageId!, error);
                         },
                         // Track if AttemptCompletion was called (for Gemini retry logic)
-                        onStepFinish: (stepResult: any) => {
+                        onStepEnd: (stepResult: any) => {
                             // First-class trace: authoritative per-step capture (raw finish
                             // reason + usage), written from inside the stream machinery so it
                             // can never be lost by the post-gen result.steps timeout.
@@ -17971,7 +17972,7 @@ Never:
                         // First-class trace terminal hooks. These fire from inside the stream
                         // machinery, independent of the post-gen await, so the op's terminal
                         // status is stamped even if post-gen processing never runs.
-                        onFinish: () => {
+                        onEnd: () => {
                             agentTracingService.finalize(messageStorageId!, { status: 'completed' });
                         },
                         onAbort: () => {
@@ -18406,7 +18407,7 @@ Never:
                     // Use custom stream processor for ACP providers to fix text/tool ordering issue
                     // The AI SDK's readUIMessageStream merges all text into one part, ignoring tool boundaries
                     const messageStream = isAcpProvider
-                        ? processACPFullStream(result.fullStream, {
+                        ? processACPFullStream(result.stream, {
                               onError: streamError => {
                                   console.error('ACP stream error:', streamError);
                                   if (!capturedStreamError) {
@@ -18415,7 +18416,7 @@ Never:
                               },
                           })
                         : readUIMessageStream({
-                              stream: result.toUIMessageStream(),
+                              stream: toUIMessageStream({ stream: result.stream, tools: selectedTools }),
                               terminateOnError: false,
                               onError: streamError => {
                                   console.error('UI message stream error:', streamError);
@@ -18885,6 +18886,11 @@ Never:
                                 const steers = this.pendingSteeringMessages.get(threadId) ?? [];
                                 this.pendingSteeringMessages.delete(threadId);
                                 const steerModelMessages = await convertToModelMessages(steers, selectedTools ? { tools: selectedTools } : undefined);
+                                // Also extend the base UIMessage snapshot: an outer retryable-error
+                                // retry rebuilds the prompt from `messages` (captured before this
+                                // turn started), so without this the folded steers would silently
+                                // drop out of the model context on retry.
+                                messages.push(...steers);
 
                                 // Finalize stream-tracking for the current assistant bubble and
                                 // start a new one (mirrors the ACP denial continuation above).
@@ -19083,7 +19089,7 @@ Never:
                     if (!totalUsage) {
                         try {
                             // Fallback to totalUsage (cumulative) if steps not available
-                            totalUsage = await withTimeout(result.totalUsage, USAGE_METRICS_TIMEOUT_MS);
+                            totalUsage = await withTimeout(result.usage, USAGE_METRICS_TIMEOUT_MS);
                         } catch (usageError) {
                             console.warn('Failed to capture usage metrics:', usageError);
                         }
@@ -26840,7 +26846,7 @@ Return a JSON array of 4-5 suggestion strings.`;
         try {
             const result = await generateText({
                 model: ai,
-                system: systemPrompt,
+                instructions: systemPrompt,
                 prompt: userPrompt,
                 maxRetries: 1,
             });

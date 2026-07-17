@@ -2098,7 +2098,7 @@ export class TelegramBot {
             const { generateText } = await import('ai');
             const result = await generateText({
                 model: aiModel,
-                system: `You are Alma, a cute AI girl in a group chat. Someone just reacted to a message with an emoji. Decide if Alma would naturally want to react too, and if so, with which emoji.
+                instructions: `You are Alma, a cute AI girl in a group chat. Someone just reacted to a message with an emoji. Decide if Alma would naturally want to react too, and if so, with which emoji.
 
 Consider:
 - Is the reaction to something genuinely funny/touching/impressive? Follow along.
@@ -2287,7 +2287,7 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
             const { generateText } = await import('ai');
             const result = await generateText({
                 model: aiModel,
-                system: `You are Alma, a cute AI girl in a group chat. You see every message. When you find a message funny, interesting, impressive, relatable, or emotionally touching, you react with a SINGLE emoji. You react like a real person would — not to every message, only when you genuinely feel something.
+                instructions: `You are Alma, a cute AI girl in a group chat. You see every message. When you find a message funny, interesting, impressive, relatable, or emotionally touching, you react with a SINGLE emoji. You react like a real person would — not to every message, only when you genuinely feel something.
 
 Reply format: Just the emoji, nothing else. If the message doesn't deserve a reaction, reply "SKIP".
 
@@ -2358,7 +2358,7 @@ Be genuine. Don't force reactions. Real people react to maybe 1 in 5 messages.`,
 
             const result = await generateText({
                 model: aiModel,
-                system: `You analyze chat conversation sentiment FROM ALMA'S PERSPECTIVE. Alma is an AI participant in this chat. Based on the recent messages, determine how Alma should feel right now.
+                instructions: `You analyze chat conversation sentiment FROM ALMA'S PERSPECTIVE. Alma is an AI participant in this chat. Based on the recent messages, determine how Alma should feel right now.
 Output EXACTLY one line in this format: mood|valence|reason
 - mood: one word (happy, excited, amused, content, neutral, bored, annoyed, sad, upset, angry)
 - valence: 0-10 (0=very negative, 5=neutral, 10=very positive)
@@ -2785,14 +2785,14 @@ neutral|5|普通闲聊`,
                 console.log(`[TelegramBot] isDirectedAtBot: sending ${images.length} image(s) with multimodal prompt`);
                 result = await generateText({
                     model: aiModel,
-                    system: systemText,
+                    instructions: systemText,
                     messages: [{ role: 'user', content: userContent }],
                     maxOutputTokens: 16,
                 });
             } else {
                 result = await generateText({
                     model: aiModel,
-                    system: systemText,
+                    instructions: systemText,
                     prompt,
                     maxOutputTokens: 16,
                 });

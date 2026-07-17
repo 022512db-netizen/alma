@@ -524,7 +524,7 @@ async function runNarrativePass(skeleton: string, model: string): Promise<{ text
     try {
         const r = await generateText({
             model: ai,
-            system: NARRATIVE_SYSTEM,
+            instructions: NARRATIVE_SYSTEM,
             prompt: `Here is the structured skeleton. Rewrite it into the final journal, following all rules.\n\n${skeleton}`,
             maxRetries: 1,
         });

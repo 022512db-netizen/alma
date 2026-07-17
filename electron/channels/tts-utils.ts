@@ -106,7 +106,7 @@ export async function shouldSendVoiceSmart(replyText: string, isVoiceInput: bool
         const result = await generateText({
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             model: aiModel as any,
-            system:
+            instructions:
                 'You decide if an AI chat reply should be sent as a VOICE message or TEXT. Answer ONLY "VOICE" or "TEXT".\n\n' +
                 'Choose VOICE when:\n' +
                 '- The reply is short and emotional (greetings, reactions, exclamations)\n' +

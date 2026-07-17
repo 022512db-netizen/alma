@@ -346,7 +346,7 @@ ${ocrBody || '(no OCR text)'}`;
         try {
             const result = await generateText({
                 model: ai,
-                system: systemPrompt,
+                instructions: systemPrompt,
                 prompt: userPrompt,
                 maxRetries: 1,
             });

@@ -285,7 +285,7 @@ Analyze this message and return the appropriate tools as JSON.`;
 
         const result = await generateText({
             model: aiModel,
-            system: systemPrompt,
+            instructions: systemPrompt,
             prompt,
         });
 

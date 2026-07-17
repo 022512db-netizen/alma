@@ -414,7 +414,7 @@ export class DiscordBridge {
 
             const result = await generateText({
                 model: aiModel,
-                system: `You are a classifier that determines if an AI assistant named "Alma" should respond to a group chat message. Alma is a friendly AI participant. She should respond when: someone is asking a question she can help with, someone mentions a topic she has expertise in, the conversation is stalling and she can add value, or the message is clearly seeking engagement. She should NOT respond to: casual banter between humans, messages that are part of an ongoing human-to-human conversation, trivial reactions. Reply with ONLY "yes" or "no".`,
+                instructions: `You are a classifier that determines if an AI assistant named "Alma" should respond to a group chat message. Alma is a friendly AI participant. She should respond when: someone is asking a question she can help with, someone mentions a topic she has expertise in, the conversation is stalling and she can add value, or the message is clearly seeking engagement. She should NOT respond to: casual banter between humans, messages that are part of an ongoing human-to-human conversation, trivial reactions. Reply with ONLY "yes" or "no".`,
                 prompt: `Recent chat history:\n${recentHistory}\n\nNew message from ${senderName}: ${text}\n\nShould Alma respond?`,
                 maxOutputTokens: 20,
             });
