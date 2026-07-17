@@ -886,6 +886,11 @@ export function QuickChat() {
     const sendMessage = async () => {
         if ((!input.trim() && attachedFiles.length === 0) || !selectedModel) return;
 
+        // Submitting while the assistant is streaming steers the running turn
+        // (server folds the message in at the next step boundary) instead of
+        // racing a second parallel generation on the same thread.
+        const isSteering = isLoading && !!currentThread;
+
         setGenerationError(null);
 
         // Create thread if it doesn't exist yet (lazy creation)
@@ -976,17 +981,25 @@ export function QuickChat() {
         const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
 
         try {
-            // Send user message and trigger response generation in a single WebSocket request
-            await chatThreadManager.generateResponse(threadToUse.id, selectedModel, userMessage, {
-                tools: toolsForApi,
-                fromQuickChat: true,
-                hummingbirdContext: includeContextRef.current
-                    ? {
-                          frontApp: frontAppContextRef.current,
-                          traversal: traversalResultRef.current,
-                      }
-                    : undefined,
-            });
+            if (isSteering) {
+                // Steer the in-flight generation; falls back to a normal turn
+                // server-side if it just finished.
+                await chatThreadManager.steerGeneration(threadToUse.id, selectedModel, userMessage, {
+                    tools: toolsForApi,
+                });
+            } else {
+                // Send user message and trigger response generation in a single WebSocket request
+                await chatThreadManager.generateResponse(threadToUse.id, selectedModel, userMessage, {
+                    tools: toolsForApi,
+                    fromQuickChat: true,
+                    hummingbirdContext: includeContextRef.current
+                        ? {
+                              frontApp: frontAppContextRef.current,
+                              traversal: traversalResultRef.current,
+                          }
+                        : undefined,
+                });
+            }
 
             // Keep focus on input for continued conversation
             setTimeout(() => {
@@ -996,7 +1009,11 @@ export function QuickChat() {
             }, 100);
         } catch (error) {
             console.error('Quick chat error:', error);
-            setIsLoading(false);
+            // A failed steer must not flip the loading state — the original
+            // generation is still streaming server-side.
+            if (!isSteering) {
+                setIsLoading(false);
+            }
         }
     };
 

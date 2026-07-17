@@ -187,7 +187,6 @@
     "zod": "^4.3.5"
   },
   "devDependencies": {
-    "@ai-sdk/react": "^3.0.107",
     "@anthropic-ai/sdk": "^0.71.2",
     "@capacitor/cli": "^6.1.0",
     "@electron/rebuild": "^4.0.4",
