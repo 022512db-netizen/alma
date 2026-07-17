@@ -281,6 +281,9 @@ export const VirtualizedMessageList = memo(
                     const track = scrollbarTrackRef.current;
                     const thumb = scrollbarThumbRef.current;
                     if (!scroller || scroller instanceof Window || !track || !thumb) return;
+                    // Grabbing the scrollbar is explicit navigation intent —
+                    // disengage pinning (re-engages at bottom, see onNativeScroll).
+                    pinDisengagedRef.current = true;
                     const scrollSize = scroller.scrollHeight;
                     const viewportSize = scroller.clientHeight;
                     if (scrollSize <= viewportSize + 1) return;
@@ -366,7 +369,17 @@ export const VirtualizedMessageList = memo(
             // already at the bottom — no clipped first frame, no jump.
             const contentHeightRef = useRef(0);
             const contentObserverRef = useRef<ResizeObserver | null>(null);
+            // USER INTENT gate for every pin mechanism below. Position alone
+            // cannot distinguish "content grew under me" from "I am scrolling
+            // up through the near-bottom zone": wheel ticks are 20–60px while
+            // the at-bottom threshold is 120px, so a position-only pin snaps
+            // the user back before they can ever escape the zone (reported as
+            // "scrolling up during thinking keeps getting dragged back down").
+            // Any upward gesture disengages pinning entirely; reaching the
+            // bottom again (scroll-to-bottom button or manual) re-engages it.
+            const pinDisengagedRef = useRef(false);
             const pinScrollerToBottom = useCallback(() => {
+                if (pinDisengagedRef.current) return;
                 const scroller = scrollerElRef.current;
                 if (!scroller || scroller instanceof Window) return;
                 scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' });
@@ -440,7 +453,7 @@ export const VirtualizedMessageList = memo(
                 let raf = 0;
                 const tick = () => {
                     const scroller = scrollerElRef.current;
-                    if (scroller && !(scroller instanceof Window)) {
+                    if (!pinDisengagedRef.current && scroller && !(scroller instanceof Window)) {
                         const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
                         if (gap > 4 && gap <= AT_BOTTOM_THRESHOLD_PX) {
                             scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' });
@@ -464,6 +477,11 @@ export const VirtualizedMessageList = memo(
                 if (!el || el instanceof Window) return;
                 let raf = 0;
                 const onNativeScroll = () => {
+                    // Re-engage pinning once the user is back at the bottom
+                    // (manual scroll or the scroll-to-bottom button).
+                    if (pinDisengagedRef.current && el.scrollHeight - el.scrollTop - el.clientHeight <= 4) {
+                        pinDisengagedRef.current = false;
+                    }
                     updateScrollbarGeometry();
                     showScrollbar();
                     // Snap the smoothed thumb to the exact position once scrolling
@@ -478,6 +496,12 @@ export const VirtualizedMessageList = memo(
                     });
                 };
                 el.addEventListener('scroll', onNativeScroll, { passive: true });
+                // Any upward wheel gesture is explicit "let me read back" intent —
+                // disengage every pin mechanism until the user returns to bottom.
+                const onWheelIntent = (e: WheelEvent) => {
+                    if (e.deltaY < 0) pinDisengagedRef.current = true;
+                };
+                el.addEventListener('wheel', onWheelIntent, { passive: true });
                 // Content growth (streaming) / width resize changes the geometry
                 // without a scroll — invalidate the cached track height and re-sync.
                 let ro: ResizeObserver | null = null;
@@ -490,6 +514,7 @@ export const VirtualizedMessageList = memo(
                 }
                 updateScrollbarGeometry();
                 return () => {
+                    el.removeEventListener('wheel', onWheelIntent);
                     el.removeEventListener('scroll', onNativeScroll);
                     if (raf) cancelAnimationFrame(raf);
                     ro?.disconnect();
