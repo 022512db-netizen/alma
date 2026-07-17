@@ -17,6 +17,33 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Be careful not to repeat the same mistakes. Learn from historical issues to write more robust code.
 
+## ⚠️ Thread Message State (P0 — MUST follow, see postmortem/011)
+
+The renderer's thread message list has ONE reconciliation rulebook:
+`src/lib/threadStateLedger.ts`. The recurring P0 bug family ("streamed
+messages vanish until reload", "a new message wipes previous turns") was
+caused by code paths replacing ChatLayout's live `currentThread` state with
+stale snapshots. These rules are NON-NEGOTIABLE:
+
+1. **NEVER call `setCurrentThread(<snapshot object>)` directly.** Server
+   fetches must go through `reconcileSnapshot(prev, snapshot, requestedAt)`
+   where `requestedAt` is captured BEFORE the fetch starts. Cache-originated
+   objects (SWR pre-warms, flag patches) must go through
+   `applyCacheMetadata()` — they may never touch the message array.
+2. **A snapshot may only remove a message with proof**: the id is tombstoned
+   (`addTombstone`) or the snapshot is a server fetch requested after the
+   message's last live write. Everything else is merge-only.
+3. Every live WebSocket write must call `markLiveWrite(messageId)`;
+   deletions/rollbacks must call `addTombstone(messageId)`.
+4. **Never overwrite `activePathRef` from an event/snapshot alone** — derive
+   it from the reconciled message list (or union with the live path).
+5. The VanishGuard effect in ChatLayout self-heals violations and fires the
+   `thread_messages_vanish_guard_triggered` PostHog event. If you EVER see
+   its console.error or that event, treat it as a new P0: find and fix the
+   offending state transition — do not silence the guard.
+6. Any change to this area must keep `src/lib/threadStateLedger.test.ts`
+   green and should extend it with the new scenario.
+
 ## Development Commands
 
 - `pnpm dev` or `npm run dev` - Start development server with hot reload

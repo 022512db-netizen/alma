@@ -1,0 +1,41 @@
+name: Tests
+
+# Regression fence: the unit suite includes threadStateLedger.test.ts, which
+# encodes every historical shape of the P0 "streamed messages vanish / prior
+# turns wiped" bug family (PM-011). This workflow exists so that class of
+# regression can never reach main unnoticed again.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit tests
+    runs-on: macos-14
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.14.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        # --ignore-scripts: skip electron-rebuild of native modules (not needed
+        # for unit tests, and alma-notifications only builds against a local
+        # Electron checkout).
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Run unit tests
+        run: pnpm exec vitest run

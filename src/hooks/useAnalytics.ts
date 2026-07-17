@@ -16,6 +16,10 @@ export const AnalyticsEvents = {
     // Message events
     MESSAGE_SENT: 'message_sent',
     GENERATION_COMPLETED: 'generation_completed',
+    // Fired by ChatLayout's VanishGuard when a state transition illegally
+    // dropped messages and had to be self-healed (see threadStateLedger).
+    // Any occurrence is a P0 bug in whatever produced the transition.
+    THREAD_MESSAGES_VANISH_GUARD_TRIGGERED: 'thread_messages_vanish_guard_triggered',
 
     // Memory events
     MEMORY_SETTINGS_VIEWED: 'memory_settings_viewed',

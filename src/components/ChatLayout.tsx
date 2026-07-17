@@ -15,6 +15,8 @@ import {
     restoreLostMessages,
 } from '@/lib/threadStateLedger';
 import { subagentAccumulator } from '@/lib/subagentAccumulator';
+import posthog from 'posthog-js';
+import { AnalyticsEvents } from '@/hooks/useAnalytics';
 import { ptcLiveCalls } from '@/lib/ptcLiveCalls';
 import type { PtcInnerCall } from '@/components/ai-elements/tool';
 import { parseTaskIdFromSubagentMessageId } from '@/lib/subagentMessageUtils';
@@ -648,6 +650,15 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             lost.map(m => `${m.message.role}:${m.id}`),
             '(this is a bug in whatever produced the last state transition)'
         );
+        try {
+            posthog.capture(AnalyticsEvents.THREAD_MESSAGES_VANISH_GUARD_TRIGGERED, {
+                thread_id: currentThread.id,
+                lost_count: lost.length,
+                lost_roles: lost.map(m => m.message.role).join(','),
+            });
+        } catch {
+            // Telemetry must never break the restore.
+        }
         setCurrentThread(cur => {
             if (!cur || cur.id !== currentThread.id) return cur;
             const restored = restoreLostMessages(cur, lost);

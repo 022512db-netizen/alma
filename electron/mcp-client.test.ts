@@ -79,7 +79,7 @@ describe('sanitizeMCPToolName', () => {
     });
 
     test('handles Unicode characters', () => {
-        expect(sanitizeMCPToolName('工具名')).toBe(''); // All replaced, all removed
+        expect(sanitizeMCPToolName('工具名')).toBe('unnamed_tool'); // all chars replaced → falls back to the placeholder name
         expect(sanitizeMCPToolName('tool_名前')).toBe('tool');
     });
 
