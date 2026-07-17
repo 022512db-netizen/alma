@@ -623,10 +623,34 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     deltaAccumulator.hydrateMessage(swrThread.messages[streamingIndex]);
                 }
             }
-            setActivePath(swrThread.messages.map(m => m.id));
             const nextThread = applyPendingDeletions(swrThread);
-            rebuildMessageIndex(nextThread?.messages ?? []);
-            setCurrentThread(nextThread);
+            setCurrentThread(prev => {
+                // The SWR snapshot can be STALE relative to live-streamed state: the
+                // per-thread cache is only pre-warmed on the new-chat handshake and
+                // then patched by flag-only mutations (ThreadGenerationCacheSync's
+                // isGenerating updates), while streamed messages are merged into
+                // component state — never back into the cache. Wholesale-replacing
+                // state with such a snapshot erased the in-flight assistant message
+                // the moment generation ended (it "vanished until reload"), and the
+                // activePath overwrite below then blocked every later update for it.
+                // Keep any live messages the delta accumulator still knows about
+                // that the snapshot is missing.
+                let merged = nextThread;
+                if (prev && nextThread && prev.id === nextThread.id) {
+                    const known = new Set(nextThread.messages.map(m => m.id));
+                    const extras = prev.messages.filter(m => !known.has(m.id) && deltaAccumulator.hasMessage(m.id));
+                    // Re-merge through mergeMessageIntoThread so a live message whose
+                    // optimistic placeholder is still in the snapshot REPLACES it
+                    // instead of duplicating the bubble.
+                    for (const extra of extras) {
+                        merged = mergeMessageIntoThread(merged!, extra);
+                    }
+                }
+                setActivePath((merged?.messages ?? []).map(m => m.id));
+                rebuildMessageIndex(merged?.messages ?? []);
+                currentThreadRef.current = merged ?? null;
+                return merged;
+            });
             if (swrThread.model) {
                 setSelectedModel(swrThread.model);
             }
@@ -746,7 +770,6 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     mergeMessageIntoThreadCache(newMessage.threadId, newMessage);
                     return;
                 }
-
                 // Immediately add the new message ID to activePathRef so streaming events for it are accepted
                 if (!activePathRef.current.set.has(newMessage.id)) {
                     setActivePath([...activePathRef.current.list, newMessage.id]);
@@ -755,7 +778,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // Use startTransition so replacing the optimistic message doesn't block the main thread
                 startTransition(() => {
                     setCurrentThread(prevThread => {
-                        if (!prevThread) return prevThread;
+                        if (!prevThread) {
+                            return prevThread;
+                        }
                         const nextThread = applyPendingDeletions(mergeMessageIntoThread(prevThread, newMessage));
                         currentThreadRef.current = nextThread;
                         return nextThread;

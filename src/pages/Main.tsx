@@ -442,7 +442,12 @@ export function Main() {
 
             try {
                 if (!prefersReducedMotion) {
-                    await Promise.all([animateComposerToBottom(trimmed), networkWork]);
+                    // Cap the spring wait: rAF stalls completely in a hidden/occluded
+                    // window, and an uncapped await left the submit wedged forever
+                    // (isSubmitting stuck true, message never sent) when the user
+                    // switched away right after hitting enter.
+                    const animationCap = new Promise<void>(resolve => setTimeout(resolve, 2000));
+                    await Promise.all([Promise.race([animateComposerToBottom(trimmed), animationCap]), networkWork]);
                 }
                 const finalThread = await networkWork;
 
