@@ -22,10 +22,11 @@ export async function invokePendingSendVoice(text: string): Promise<boolean> {
     return false;
 }
 
-export const sendVoiceTool = tool<z.infer<typeof sendVoiceInputSchema>, z.infer<typeof sendVoiceOutputSchema>>({
+export const sendVoiceTool = tool({
     description:
         'Send a voice message (TTS) to the user. Use this when the user sent you a voice message and you want to reply with voice too — but only when it feels natural. Short casual replies work great as voice. Long technical explanations are better as text. You decide.',
     inputSchema: zodSchema(sendVoiceInputSchema),
+    outputSchema: zodSchema(sendVoiceOutputSchema),
     execute: async ({ text }) => {
         if (pendingSendVoiceCallback) {
             const success = await pendingSendVoiceCallback(text);

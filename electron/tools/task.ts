@@ -1,5 +1,4 @@
 import { tool, zodSchema } from 'ai';
-import { z } from 'zod';
 import { taskInputSchema, taskOutputSchema } from './taskSchema';
 import { createTask, resumeTask, getTask, updateTaskMetadata, type SubagentType } from './taskManager';
 import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel } from './agentExecutor';
@@ -144,7 +143,7 @@ assistant: "I'm going to use the Task tool to launch the greeting-responder agen
 </example>
 `;
 
-export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof taskOutputSchema>>({
+export const taskTool = tool({
     description: taskDescription,
     inputSchema: zodSchema(taskInputSchema),
     outputSchema: zodSchema(taskOutputSchema),

@@ -127,6 +127,7 @@ describe('repairToolCall', () => {
 
     it('repairs wrong param names and string numbers', async () => {
         const repaired = await repairToolCall({
+            instructions: undefined,
             system: undefined,
             messages: [],
             toolCall: {
@@ -145,6 +146,7 @@ describe('repairToolCall', () => {
 
     it('returns null when nothing is repairable', async () => {
         const repaired = await repairToolCall({
+            instructions: undefined,
             system: undefined,
             messages: [],
             toolCall: {
@@ -191,7 +193,10 @@ describe('repairToolCall', () => {
                         controller.enqueue({
                             type: 'finish',
                             finishReason: { unified: 'tool-calls', raw: 'tool-calls' },
-                            usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+                            usage: {
+                                inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+                                outputTokens: { total: 1, text: 1, reasoning: undefined },
+                            },
                         });
                         controller.close();
                     },

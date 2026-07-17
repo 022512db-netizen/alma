@@ -13,7 +13,7 @@ const browserOpenOutput = z.object({
     title: z.string(),
 });
 
-export const browserOpenTool = tool<z.infer<typeof browserOpenInput>, z.infer<typeof browserOpenOutput>>({
+export const browserOpenTool = tool({
     description:
         'Open a visible browser window and navigate to a URL. The window persists across tool calls so you can interact with the page. Creates the window if not already open, or navigates the existing window to a new URL. Use for browsing the web visually, filling forms, or interacting with web applications.',
     inputSchema: zodSchema(browserOpenInput),
@@ -34,7 +34,7 @@ const browserClickOutput = z.object({
     error: z.string().optional(),
 });
 
-export const browserClickTool = tool<z.infer<typeof browserClickInput>, z.infer<typeof browserClickOutput>>({
+export const browserClickTool = tool({
     description:
         'Click an element in the browser by CSS selector. The element is scrolled into view before clicking. Use BrowserScreenshot or BrowserEval first to identify elements on the page.',
     inputSchema: zodSchema(browserClickInput),
@@ -57,7 +57,7 @@ const browserTypeOutput = z.object({
     error: z.string().optional(),
 });
 
-export const browserTypeTool = tool<z.infer<typeof browserTypeInput>, z.infer<typeof browserTypeOutput>>({
+export const browserTypeTool = tool({
     description:
         'Type text into an input field in the browser. Optionally press Enter after typing. Use BrowserScreenshot or BrowserEval first to identify input fields.',
     inputSchema: zodSchema(browserTypeInput),
@@ -69,8 +69,6 @@ export const browserTypeTool = tool<z.infer<typeof browserTypeInput>, z.infer<ty
 
 // ---- BrowserScreenshot ----
 
-const browserScreenshotInput = z.object({});
-
 const browserScreenshotOutput = z.object({
     success: z.boolean(),
     image_base64: z.string().optional(),
@@ -81,7 +79,7 @@ const browserScreenshotOutput = z.object({
     error: z.string().optional(),
 });
 
-export const browserScreenshotTool = tool<z.infer<typeof browserScreenshotInput>, z.infer<typeof browserScreenshotOutput>>({
+export const browserScreenshotTool = tool({
     description:
         'Take a screenshot of the browser window. Returns a resized image for visual analysis. Use this to see what the page looks like, verify actions worked, or identify interactive elements.',
     inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
@@ -89,23 +87,28 @@ export const browserScreenshotTool = tool<z.infer<typeof browserScreenshotInput>
     execute: async () => {
         return browserManager.screenshot();
     },
-    experimental_toToolResultContent: result => {
+    toModelOutput: ({ output: result }) => {
         if (result.success && result.image_base64) {
-            return [
-                {
-                    type: 'text' as const,
-                    text: `Browser screenshot (${result.width}x${result.height}) - ${result.title} (${result.url})`,
-                },
-                { type: 'image' as const, data: result.image_base64, mimeType: 'image/jpeg' as const },
-            ];
+            return {
+                type: 'content' as const,
+                value: [
+                    {
+                        type: 'text' as const,
+                        text: `Browser screenshot (${result.width}x${result.height}) - ${result.title} (${result.url})`,
+                    },
+                    {
+                        type: 'file' as const,
+                        data: { type: 'data' as const, data: result.image_base64 },
+                        mediaType: 'image/jpeg',
+                    },
+                ],
+            };
         }
-        return [{ type: 'text' as const, text: result.error || 'Screenshot failed' }];
+        return { type: 'text' as const, value: result.error || 'Screenshot failed' };
     },
 });
 
 // ---- BrowserRead ----
-
-const browserReadInput = z.object({});
 
 const browserReadOutput = z.object({
     url: z.string(),
@@ -114,7 +117,7 @@ const browserReadOutput = z.object({
     truncated: z.boolean(),
 });
 
-export const browserReadTool = tool<z.infer<typeof browserReadInput>, z.infer<typeof browserReadOutput>>({
+export const browserReadTool = tool({
     description:
         'Read the current browser page content as markdown. Uses Mozilla Readability for article extraction with fallbacks. Good for understanding page content textually.',
     inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
@@ -126,15 +129,13 @@ export const browserReadTool = tool<z.infer<typeof browserReadInput>, z.infer<ty
 
 // ---- BrowserBack ----
 
-const browserBackInput = z.object({});
-
 const browserBackOutput = z.object({
     success: z.boolean(),
     url: z.string(),
     title: z.string(),
 });
 
-export const browserBackTool = tool<z.infer<typeof browserBackInput>, z.infer<typeof browserBackOutput>>({
+export const browserBackTool = tool({
     description: 'Go back to the previous page in browser history. Returns success=false if there is no previous page.',
     inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserBackOutput),
@@ -145,15 +146,13 @@ export const browserBackTool = tool<z.infer<typeof browserBackInput>, z.infer<ty
 
 // ---- BrowserForward ----
 
-const browserForwardInput = z.object({});
-
 const browserForwardOutput = z.object({
     success: z.boolean(),
     url: z.string(),
     title: z.string(),
 });
 
-export const browserForwardTool = tool<z.infer<typeof browserForwardInput>, z.infer<typeof browserForwardOutput>>({
+export const browserForwardTool = tool({
     description: 'Go forward to the next page in browser history. Returns success=false if there is no next page.',
     inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserForwardOutput),
@@ -164,14 +163,12 @@ export const browserForwardTool = tool<z.infer<typeof browserForwardInput>, z.in
 
 // ---- BrowserReload ----
 
-const browserReloadInput = z.object({});
-
 const browserReloadOutput = z.object({
     url: z.string(),
     title: z.string(),
 });
 
-export const browserReloadTool = tool<z.infer<typeof browserReloadInput>, z.infer<typeof browserReloadOutput>>({
+export const browserReloadTool = tool({
     description: 'Reload the current browser page. Waits for the page to finish loading before returning.',
     inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserReloadOutput),
@@ -182,15 +179,13 @@ export const browserReloadTool = tool<z.infer<typeof browserReloadInput>, z.infe
 
 // ---- BrowserReadDom ----
 
-const browserReadDomInput = z.object({});
-
 const browserReadDomOutput = z.object({
     url: z.string(),
     title: z.string(),
     elements: z.string().describe('JSON array of interactive elements with tag, id, name, type, text, selector, etc.'),
 });
 
-export const browserReadDomTool = tool<z.infer<typeof browserReadDomInput>, z.infer<typeof browserReadDomOutput>>({
+export const browserReadDomTool = tool({
     description:
         "Read all interactive DOM elements on the current page (links, buttons, inputs, selects, textareas, etc.). Returns a JSON array with each element's tag, id, name, type, text, href, placeholder, aria-label, value, and a CSS selector hint. Use this to discover what you can click or type into before using BrowserClick or BrowserType.",
     inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
@@ -211,7 +206,7 @@ const browserEvalOutput = z.object({
     error: z.string().optional(),
 });
 
-export const browserEvalTool = tool<z.infer<typeof browserEvalInput>, z.infer<typeof browserEvalOutput>>({
+export const browserEvalTool = tool({
     description:
         'Execute JavaScript code in the browser page context. Returns the stringified result. Use for advanced interactions like scrolling, extracting specific data, selecting dropdown options, or querying DOM elements.',
     inputSchema: zodSchema(browserEvalInput),
@@ -223,13 +218,11 @@ export const browserEvalTool = tool<z.infer<typeof browserEvalInput>, z.infer<ty
 
 // ---- BrowserClose ----
 
-const browserCloseInput = z.object({});
-
 const browserCloseOutput = z.object({
     closed: z.boolean(),
 });
 
-export const browserCloseTool = tool<z.infer<typeof browserCloseInput>, z.infer<typeof browserCloseOutput>>({
+export const browserCloseTool = tool({
     description: 'Close the browser window. Call this when you are done browsing to clean up resources.',
     inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserCloseOutput),

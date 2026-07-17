@@ -49,7 +49,7 @@ const operateMemoryOutputSchema = z.object({
     error: z.string().optional(),
 });
 
-export const operateMemoryTool = tool<z.infer<typeof operateMemoryInputSchema>, z.infer<typeof operateMemoryOutputSchema>>({
+export const operateMemoryTool = tool({
     description: `Manage memories by adding new memories or deleting existing ones.
 
 IMPORTANT: Only use this tool when the user EXPLICITLY asks you to:

@@ -74,7 +74,7 @@ const handlers: Record<string, (args: string[]) => Promise<string> | string> = {
     todo: () => handleTodo(),
 };
 
-export const slashCommandTool = tool<z.infer<typeof slashCommandInputSchema>, z.infer<typeof slashCommandOutputSchema>>({
+export const slashCommandTool = tool({
     description: 'Execute lightweight slash commands (e.g., /pwd, /ls, /cat, /todo).',
     inputSchema: zodSchema(slashCommandInputSchema),
     outputSchema: zodSchema(slashCommandOutputSchema),

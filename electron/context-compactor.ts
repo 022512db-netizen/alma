@@ -244,7 +244,7 @@ function sanitizeModelMessagesForCompactionOutput(messages: ModelMessage[]): Mod
         return {
             ...message,
             content: sanitizedContent,
-        };
+        } as ModelMessage;
     });
 }
 

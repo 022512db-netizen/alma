@@ -25,10 +25,11 @@ const screenshotOutputSchema = z.object({
  */
 const MAX_MODEL_WIDTH = 1024;
 
-export const screenshotTool = tool<z.infer<typeof screenshotInputSchema>, z.infer<typeof screenshotOutputSchema>>({
+export const screenshotTool = tool({
     description:
         'Take a screenshot of the screen. Returns a resized preview for you to see, and saves the full resolution file. Use this to check UI state, read on-screen content, debug visual issues, or verify your actions.',
     inputSchema: zodSchema(screenshotInputSchema),
+    outputSchema: zodSchema(screenshotOutputSchema),
     execute: async ({ region }) => {
         try {
             const ts = Date.now();
@@ -105,7 +106,11 @@ export const screenshotTool = tool<z.infer<typeof screenshotInputSchema>, z.infe
                         type: 'text' as const,
                         text: `Screenshot captured (${output.width}x${output.height}, resized to ${MAX_MODEL_WIDTH}px wide for context). Full resolution saved at: ${output.full_image_path}`,
                     },
-                    { type: 'image-data' as const, data: output.image_base64, mediaType: 'image/jpeg' as const },
+                    {
+                        type: 'file' as const,
+                        data: { type: 'data' as const, data: output.image_base64 },
+                        mediaType: 'image/jpeg',
+                    },
                 ],
             };
         }

@@ -19,7 +19,7 @@ const todoWriteOutputSchema = z.object({
     savedAt: z.string(),
 });
 
-export const todoWriteTool = tool<z.infer<typeof todoWriteInputSchema>, z.infer<typeof todoWriteOutputSchema>>({
+export const todoWriteTool = tool({
     description: `Use this tool to create and manage a structured task list for your current coding session. This helps you track progress, organize complex tasks, and demonstrate thoroughness to the user.
 It also helps the user understand the progress of the task and overall progress of their requests.
 

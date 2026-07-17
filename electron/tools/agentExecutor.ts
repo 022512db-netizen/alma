@@ -1,4 +1,13 @@
-import { streamText, stepCountIs, readUIMessageStream, wrapLanguageModel, type LanguageModel, type LanguageModelMiddleware, type UIMessage } from 'ai';
+import {
+    streamText,
+    stepCountIs,
+    readUIMessageStream,
+    wrapLanguageModel,
+    type LanguageModel,
+    type LanguageModelMiddleware,
+    type ToolSet,
+    type UIMessage,
+} from 'ai';
 import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 
 // Must match the value in server.ts — duplicated here to avoid circular imports
@@ -1289,7 +1298,7 @@ async function executeWithACPProvider(
                     content: taskPrompt,
                 },
             ],
-            tools: acpProvider.tools,
+            tools: acpProvider.tools as ToolSet,
             stopWhen: stepCountIs(1),
             abortSignal,
         });
@@ -1672,7 +1681,7 @@ export async function executeAgent(
                         promptTokens: last.usage.inputTokens ?? 0,
                         completionTokens: last.usage.outputTokens ?? 0,
                         totalTokens: last.usage.totalTokens ?? 0,
-                        cachedInputTokens: last.usage.cachedInputTokens,
+                        cachedInputTokens: last.usage.inputTokenDetails.cacheReadTokens,
                     };
                 }
             }

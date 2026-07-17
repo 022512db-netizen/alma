@@ -181,7 +181,7 @@ Example responses:
 - Query "nothing related": {"tools": [], "reasoning": "No tools match this query"}`;
 }
 
-export const toolSearchTool = tool<z.infer<typeof toolSearchInputSchema>, z.infer<typeof toolSearchOutputSchema>>({
+export const toolSearchTool = tool({
     description: `Search and discover available tools using semantic search.
 Use this tool to find relevant tools when you need to:
 - Discover what tools are available for a specific task

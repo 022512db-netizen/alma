@@ -55,7 +55,7 @@ const widgetRendererOutputSchema = z.object({
     rendered: z.boolean().describe('Whether the widget was rendered'),
 });
 
-export const widgetRendererTool = tool<z.infer<typeof widgetRendererInputSchema>, z.infer<typeof widgetRendererOutputSchema>>({
+export const widgetRendererTool = tool({
     description:
         'Render an interactive HTML/SVG visualization in the chat. IMPORTANT: Call widgetReadme once before your first widgetRenderer call to load design guidelines. ' +
         'Use this tool when the user asks you to visualize, diagram, illustrate, or explain something visually. ' +
@@ -88,7 +88,7 @@ const pieChartOutputSchema = z.object({
     rendered: z.boolean().describe('Whether the chart was rendered'),
 });
 
-export const pieChartTool = tool<z.infer<typeof pieChartInputSchema>, z.infer<typeof pieChartOutputSchema>>({
+export const pieChartTool = tool({
     description:
         'Display data as an interactive pie chart in the chat. Use when showing proportions, ' +
         'percentages, or part-of-whole relationships. Provide a title, description, and data points ' +
@@ -118,7 +118,7 @@ const barChartOutputSchema = z.object({
     rendered: z.boolean().describe('Whether the chart was rendered'),
 });
 
-export const barChartTool = tool<z.infer<typeof barChartInputSchema>, z.infer<typeof barChartOutputSchema>>({
+export const barChartTool = tool({
     description:
         'Display data as an interactive bar chart in the chat. Use when comparing quantities ' +
         'across categories, showing rankings, or displaying discrete data points. ' +

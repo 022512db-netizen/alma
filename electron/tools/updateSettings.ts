@@ -18,7 +18,7 @@ export function setUpdateSettingsCallback(cb: typeof updateSettingsCallback) {
     updateSettingsCallback = cb;
 }
 
-export const updateSettingsTool = tool<z.infer<typeof updateSettingsInputSchema>, z.infer<typeof updateSettingsOutputSchema>>({
+export const updateSettingsTool = tool({
     description:
         'Update Alma app settings. Use this when the user asks you to change configuration like TTS mode, default model, etc. ' +
         'Common settings:\n' +
@@ -28,6 +28,7 @@ export const updateSettingsTool = tool<z.infer<typeof updateSettingsInputSchema>
         '- "telegram.enabled": Enable/disable Telegram bot\n' +
         '- "telegram.botToken": Telegram bot token',
     inputSchema: zodSchema(updateSettingsInputSchema),
+    outputSchema: zodSchema(updateSettingsOutputSchema),
     execute: async ({ path, value }) => {
         // Validate: reject image-only models as defaultModel
         if ((path === 'chat.defaultModel' || path === 'telegram.defaultModel') && typeof value === 'string') {

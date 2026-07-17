@@ -55,7 +55,7 @@ const parseContentOutput = (stdout: string, offset: number): z.infer<typeof matc
     return parsed.slice(offset);
 };
 
-export const grepTool = tool<z.infer<typeof grepInputSchema>, z.infer<typeof grepOutputSchema>>({
+export const grepTool = tool({
     description: 'Search file contents using ripgrep with optional glob/type filters.',
     inputSchema: zodSchema(grepInputSchema),
     outputSchema: zodSchema(grepOutputSchema),

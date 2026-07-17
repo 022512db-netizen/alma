@@ -139,7 +139,7 @@ export function getEmbeddingProvider(): EmbeddingProvider | null {
     return null;
 }
 
-export const recallTool = tool<z.infer<typeof recallInputSchema>, z.infer<typeof recallOutputSchema>>({
+export const recallTool = tool({
     description: `Search and retrieve relevant memories from the memory store using semantic similarity.
 Use this tool when you need to recall information from past conversations or stored knowledge that wasn't automatically retrieved.
 This is useful when:

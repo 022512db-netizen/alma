@@ -12,7 +12,7 @@ const killShellOutputSchema = z.object({
     signal: z.string().nullable(),
 });
 
-export const killShellTool = tool<z.infer<typeof killShellInputSchema>, z.infer<typeof killShellOutputSchema>>({
+export const killShellTool = tool({
     description: 'Terminate a running background bash shell.',
     inputSchema: zodSchema(killShellInputSchema),
     outputSchema: zodSchema(killShellOutputSchema),

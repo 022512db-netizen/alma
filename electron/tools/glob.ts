@@ -35,7 +35,7 @@ const getEntryType = (stat: Stats): EntryType => {
     return 'other';
 };
 
-export const globTool = tool<z.infer<typeof globInputSchema>, z.infer<typeof globOutputSchema>>({
+export const globTool = tool({
     description: 'Find files by glob pattern relative to a workspace directory.',
     inputSchema: zodSchema(globInputSchema),
     outputSchema: zodSchema(globOutputSchema),

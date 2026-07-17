@@ -28,10 +28,11 @@ export async function invokePendingReaction(emoji: string, messageId?: number): 
     return false;
 }
 
-export const setReactionTool = tool<z.infer<typeof setReactionInputSchema>, z.infer<typeof setReactionOutputSchema>>({
+export const setReactionTool = tool({
     description:
         'React to a message with an emoji. Use when a message evokes genuine emotion, or in group chats when you agree to a request (react 👌). Pass messageId to react to a specific message (from [msg:xxx] tags). Only works for Telegram.',
     inputSchema: zodSchema(setReactionInputSchema),
+    outputSchema: zodSchema(setReactionOutputSchema),
     execute: async ({ emoji, messageId }) => {
         if (pendingReactionCallback) {
             const success = await pendingReactionCallback(emoji, messageId);

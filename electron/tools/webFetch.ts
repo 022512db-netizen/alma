@@ -411,7 +411,7 @@ const extractHighlights = (markdown: string, prompt: string): string[] => {
     return highlights;
 };
 
-export const webFetchTool = tool<z.infer<typeof webFetchInputSchema>, z.infer<typeof webFetchOutputSchema>>({
+export const webFetchTool = tool({
     description: 'Fetch a URL using hidden browser window to capture JS-rendered content, convert HTML to markdown, and return prompt-aligned highlights.',
     inputSchema: zodSchema(webFetchInputSchema),
     outputSchema: zodSchema(webFetchOutputSchema),

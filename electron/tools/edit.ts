@@ -92,7 +92,7 @@ const strReplaceOutputSchema = z.object({
     start_line: z.number().optional(),
 });
 
-const strReplaceTool = tool<z.infer<typeof strReplaceInputSchema>, z.infer<typeof strReplaceOutputSchema>>({
+const strReplaceTool = tool({
     description: 'Perform search-and-replace operations inside a file. Always inspect the file with Read first.',
     inputSchema: zodSchema(strReplaceInputSchema),
     outputSchema: zodSchema(strReplaceOutputSchema),
@@ -216,7 +216,7 @@ const hashlineOutputSchema = z.object({
     firstChangedLine: z.number().optional(),
 });
 
-const hashlineEditTool = tool<z.infer<typeof hashlineInputSchema>, z.infer<typeof hashlineOutputSchema>>({
+const hashlineEditTool = tool({
     description: `Applies precise file edits by referencing LINE#ID tags from read output. Each tag uniquely identifies a line.
 
 WORKFLOW: Read file → get LINE#ID tags → submit edits referencing those tags.

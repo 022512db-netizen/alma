@@ -36,7 +36,7 @@ const applyFilter = (text: string, filter?: string): string => {
         .join('\n');
 };
 
-export const bashOutputTool = tool<z.infer<typeof bashOutputInputSchema>, z.infer<typeof bashOutputSchema>>({
+export const bashOutputTool = tool({
     description: 'Retrieve stdout/stderr from a running or completed background bash command.',
     inputSchema: zodSchema(bashOutputInputSchema),
     outputSchema: zodSchema(bashOutputSchema),

@@ -17104,7 +17104,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         if (part?.type === 'text' && typeof (part as any).text === 'string' && (part as any).text.trim().length > 0) {
                             return true;
                         }
-                        if (part?.type === 'output_text' && typeof (part as any).text === 'string' && (part as any).text.trim().length > 0) {
+                        if ((part?.type as string) === 'output_text' && typeof (part as any).text === 'string' && (part as any).text.trim().length > 0) {
                             return true;
                         }
                         return false;
@@ -18027,7 +18027,7 @@ Never:
                             const tokenUsage: TokenUsage = {
                                 inputTokens: stepUsage.inputTokens,
                                 outputTokens: stepUsage.outputTokens || 0,
-                                cacheReadTokens: stepUsage.cachedInputTokens || 0,
+                                cacheReadTokens: stepUsage.inputTokenDetails.cacheReadTokens || 0,
                             };
 
                             // Get model's output limit for proper overflow calculation
@@ -19047,8 +19047,8 @@ Never:
                         typeof totalUsage?.inputTokens === 'number' ||
                         typeof totalUsage?.outputTokens === 'number' ||
                         typeof totalUsage?.totalTokens === 'number' ||
-                        typeof totalUsage?.reasoningTokens === 'number' ||
-                        typeof totalUsage?.cachedInputTokens === 'number' ||
+                        typeof totalUsage?.outputTokenDetails.reasoningTokens === 'number' ||
+                        typeof totalUsage?.inputTokenDetails.cacheReadTokens === 'number' ||
                         typeof cacheWriteInputTokens === 'number';
 
                     if (
@@ -19061,8 +19061,8 @@ Never:
                             inputTokens: totalUsage?.inputTokens,
                             outputTokens: totalUsage?.outputTokens,
                             totalTokens: totalUsage?.totalTokens,
-                            reasoningTokens: totalUsage?.reasoningTokens,
-                            cachedInputTokens: totalUsage?.cachedInputTokens,
+                            reasoningTokens: totalUsage?.outputTokenDetails.reasoningTokens,
+                            cachedInputTokens: totalUsage?.inputTokenDetails.cacheReadTokens,
                             cacheWriteInputTokens,
                             timeToFirstTokenMs: typeof timeToFirstTokenMs === 'number' ? Math.max(0, Math.round(timeToFirstTokenMs)) : undefined,
                             streamingDurationMs: typeof streamingDurationMs === 'number' ? Math.max(0, Math.round(streamingDurationMs)) : undefined,
@@ -19146,9 +19146,9 @@ Never:
                                     usage: {
                                         inputTokens: totalUsage.inputTokens,
                                         outputTokens: totalUsage.outputTokens,
-                                        cachedInputTokens: totalUsage.cachedInputTokens,
+                                        cachedInputTokens: totalUsage.inputTokenDetails.cacheReadTokens,
                                         cacheWriteInputTokens,
-                                        reasoningTokens: totalUsage.reasoningTokens,
+                                        reasoningTokens: totalUsage.outputTokenDetails.reasoningTokens,
                                         totalTokens: totalUsage.totalTokens,
                                     },
                                     timestamp: usageTimestamp,
@@ -19169,8 +19169,8 @@ Never:
                                   inputTokens: totalUsage.inputTokens,
                                   outputTokens: totalUsage.outputTokens,
                                   totalTokens: totalUsage.totalTokens,
-                                  reasoningTokens: totalUsage.reasoningTokens,
-                                  cachedInputTokens: totalUsage.cachedInputTokens,
+                                  reasoningTokens: totalUsage.outputTokenDetails.reasoningTokens,
+                                  cachedInputTokens: totalUsage.inputTokenDetails.cacheReadTokens,
                                   cacheWriteInputTokens,
                               }
                             : undefined,
@@ -19233,7 +19233,7 @@ Never:
                                                     promptTokens: totalUsage.inputTokens ?? 0,
                                                     completionTokens: totalUsage.outputTokens ?? 0,
                                                     totalTokens: totalUsage.totalTokens ?? 0,
-                                                    cachedInputTokens: totalUsage.cachedInputTokens,
+                                                    cachedInputTokens: totalUsage.inputTokenDetails.cacheReadTokens,
                                                     cacheWriteInputTokens,
                                                 },
                                                 // Pass-through observability metadata (already captured above for
@@ -19305,7 +19305,7 @@ Never:
                                 contextTokens = computeTotalContextTokens(
                                     totalUsage.inputTokens,
                                     totalUsage.outputTokens ?? 0,
-                                    totalUsage.cachedInputTokens ?? 0
+                                    totalUsage.inputTokenDetails.cacheReadTokens ?? 0
                                 );
                             } else {
                                 // Fall back to estimation when no API usage data available
@@ -19328,7 +19328,7 @@ Never:
                                 const usage: TokenUsage = {
                                     inputTokens: totalUsage.inputTokens,
                                     outputTokens: totalUsage.outputTokens ?? 0,
-                                    cacheReadTokens: totalUsage.cachedInputTokens ?? 0,
+                                    cacheReadTokens: totalUsage.inputTokenDetails.cacheReadTokens ?? 0,
                                 };
                                 const outputLimit = caps.maxOutputTokens;
 

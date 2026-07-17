@@ -123,7 +123,7 @@ function toPersistedApprovalDecision(approval: { action: PersistedApprovalDecisi
 /** Auto-promote foreground commands to background after this many ms */
 const AUTO_PROMOTE_MS = 60_000;
 
-export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bashOutputSchema>>({
+export const bashTool = tool({
     description: 'Execute bash commands inside the workspace. Supports foreground execution and background shells retrievable via BashOutput.',
     inputSchema: zodSchema(bashInputSchema),
     outputSchema: zodSchema(bashOutputSchema),

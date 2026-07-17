@@ -16,7 +16,7 @@ const writeOutputSchema = z.object({
     updatedAt: z.string(),
 });
 
-export const writeTool = tool<z.infer<typeof writeInputSchema>, z.infer<typeof writeOutputSchema>>({
+export const writeTool = tool({
     description: 'Write (or overwrite) a file inside the workspace. Always inspect files before overwriting.',
     inputSchema: zodSchema(writeInputSchema),
     outputSchema: zodSchema(writeOutputSchema),

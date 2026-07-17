@@ -28,9 +28,6 @@ const askUserQuestionOutputSchema = z.object({
     message: z.string(),
 });
 
-type AskUserQuestionInput = z.infer<typeof askUserQuestionInputSchema>;
-type AskUserQuestionOutput = z.infer<typeof askUserQuestionOutputSchema>;
-
 /**
  * Ask the user a structured multiple-choice question and block until they answer.
  *
@@ -38,7 +35,7 @@ type AskUserQuestionOutput = z.infer<typeof askUserQuestionOutputSchema>;
  * the shared `requestUserQuestion` dispatcher. Native (non-ACP) agents get parity
  * with Claude Code / ACP agents that have AskUserQuestion built in.
  */
-export const askUserQuestionTool = tool<AskUserQuestionInput, AskUserQuestionOutput>({
+export const askUserQuestionTool = tool({
     description:
         'Ask the user one to four multiple-choice questions when you need a decision or input that only they can provide (e.g. choosing between approaches, confirming ambiguous requirements). Renders an interactive card and blocks until the user answers, skips, or dismisses it. Each option may carry a short description, and the user can always type a custom free-text answer. Do NOT use for questions you can answer yourself, for trivial confirmations with an obvious default, or in non-interactive contexts.',
     inputSchema: zodSchema(askUserQuestionInputSchema),

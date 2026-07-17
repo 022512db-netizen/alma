@@ -48,7 +48,7 @@ const findCellIndex = (cells: NotebookCell[], id?: string) => {
     return cells.findIndex(cell => cell.id === id);
 };
 
-export const notebookEditTool = tool<z.infer<typeof notebookEditInputSchema>, z.infer<typeof notebookEditOutputSchema>>({
+export const notebookEditTool = tool({
     description: 'Modify Jupyter notebook cells (insert, replace, delete).',
     inputSchema: zodSchema(notebookEditInputSchema),
     outputSchema: zodSchema(notebookEditOutputSchema),

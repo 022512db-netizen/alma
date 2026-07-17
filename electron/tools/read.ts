@@ -42,7 +42,7 @@ const readOutputSchema = z.object({
     height: z.number().optional(),
 });
 
-export const readTool = tool<z.infer<typeof readInputSchema>, z.infer<typeof readOutputSchema>>({
+export const readTool = tool({
     description: `Read a file. Text files: output is truncated to ${MAX_LINES} lines or ${MAX_BYTES / 1024}KB (whichever is hit first). Use offset/limit for large files. Image files (jpg/png/gif/webp/bmp/tiff/heic): returned as visual content for multimodal models — resized to fit ${MAX_IMAGE_LONGEST_SIDE}px on the longest side.`,
     inputSchema: zodSchema(readInputSchema),
     outputSchema: zodSchema(readOutputSchema),

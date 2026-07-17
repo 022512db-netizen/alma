@@ -28,7 +28,7 @@ const taskOutputDescription = `- Retrieves output from a running or completed ta
 - Task IDs can be found using the /tasks command
 - Works with all task types: background shells, async agents, and remote sessions`;
 
-export const taskOutputTool = tool<z.infer<typeof taskOutputInputSchema>, z.infer<typeof taskOutputResultSchema>>({
+export const taskOutputTool = tool({
     description: taskOutputDescription,
     inputSchema: zodSchema(taskOutputInputSchema),
     outputSchema: zodSchema(taskOutputResultSchema),

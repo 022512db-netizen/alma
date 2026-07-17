@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/ban-types, @typescript-eslint/no-this-alias */
-import { createProviderToolFactoryWithOutputSchema } from '@ai-sdk/provider-utils';
+import { createProviderDefinedToolFactoryWithOutputSchema } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 
 export const localShellInputSchema = z.object({
@@ -17,7 +17,7 @@ export const localShellOutputSchema = z.object({
     output: z.string(),
 });
 
-export const localShell = createProviderToolFactoryWithOutputSchema<
+export const localShell = createProviderDefinedToolFactoryWithOutputSchema<
     {
         /**
          * Execute a shell command on the server.

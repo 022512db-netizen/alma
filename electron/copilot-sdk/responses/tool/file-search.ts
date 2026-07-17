@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/ban-types, @typescript-eslint/no-this-alias */
-import { createProviderToolFactoryWithOutputSchema } from '@ai-sdk/provider-utils';
+import { createProviderDefinedToolFactoryWithOutputSchema } from '@ai-sdk/provider-utils';
 import type { OpenAIResponsesFileSearchToolComparisonFilter, OpenAIResponsesFileSearchToolCompoundFilter } from '../openai-responses-api-types';
 import { z } from 'zod/v4';
 
@@ -42,7 +42,7 @@ export const fileSearchOutputSchema = z.object({
         .nullable(),
 });
 
-export const fileSearch = createProviderToolFactoryWithOutputSchema<
+export const fileSearch = createProviderDefinedToolFactoryWithOutputSchema<
     Record<string, never>,
     {
         /**

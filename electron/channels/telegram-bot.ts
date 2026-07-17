@@ -1164,7 +1164,7 @@ export class TelegramBot {
                             const result = await generateText({
                                 model: ai,
                                 prompt: `Summarize this webpage in 1-2 concise sentences (in the same language as the content). Include what it is and key details.\n\nTitle: ${title}\nURL: ${url}\nContent:\n${plainText}`,
-                                maxTokens: 150,
+                                maxOutputTokens: 150,
                             });
                             const summary = `[Link: ${url}] ${title ? title + ' — ' : ''}${result.text}`.substring(0, 500);
                             this.addToGroupHistory(chatId, 'System', summary, false);
@@ -2774,7 +2774,7 @@ neutral|5|普通闲聊`,
             let result;
             if (images && images.length > 0) {
                 // Multimodal: include images in the prompt using data URLs (most compatible format)
-                const userContent: Array<Record<string, unknown>> = [];
+                const userContent: Array<{ type: 'image'; image: string } | { type: 'text'; text: string }> = [];
                 for (const img of images.slice(0, 2)) {
                     userContent.push({
                         type: 'image',
