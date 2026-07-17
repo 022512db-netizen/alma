@@ -6,6 +6,7 @@ import {
     useCallback,
     useEffect,
     useMemo,
+    useState,
     ReactNode,
     type PointerEvent as ReactPointerEvent,
     type WheelEvent as ReactWheelEvent,
@@ -323,6 +324,11 @@ export const VirtualizedMessageList = memo(
                     delete track.dataset.dragging;
                     if (track.hasPointerCapture(e.pointerId)) track.releasePointerCapture(e.pointerId);
                 }
+                // Releasing the thumb at the bottom is a deliberate return — re-engage.
+                const scroller = scrollerElRef.current;
+                if (scroller && !(scroller instanceof Window) && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 4) {
+                    pinDisengagedRef.current = false;
+                }
             }, []);
             // The track overlays the scroller, so wheel over it would dead-zone —
             // forward the delta to the scroller.
@@ -378,6 +384,11 @@ export const VirtualizedMessageList = memo(
             // Any upward gesture disengages pinning entirely; reaching the
             // bottom again (scroll-to-bottom button or manual) re-engages it.
             const pinDisengagedRef = useRef(false);
+            // Timestamp of the user's last downward gesture (wheel down / scrollbar
+            // drag) — reaching the bottom only re-engages pinning within a short
+            // window after one of these, so programmatic pull-backs never re-arm
+            // the machinery against the user.
+            const lastDownwardIntentAtRef = useRef(0);
             const pinScrollerToBottom = useCallback(() => {
                 if (pinDisengagedRef.current) return;
                 const scroller = scrollerElRef.current;
@@ -469,17 +480,34 @@ export const VirtualizedMessageList = memo(
                 (el: HTMLElement | Window | null) => {
                     scrollerElRef.current = el;
                     observeScrollerContent(el instanceof Window ? null : el);
+                    // Re-run the listener effect below for the NEW node. Without
+                    // this, a transient empty-messages render (thread switch)
+                    // made that effect fire while the ref was still null — it
+                    // bailed, its deps never changed again, and the wheel/scroll
+                    // listeners were never attached for the whole session: user
+                    // scroll intent went undetected while the (ref-reading) pin
+                    // machinery kept dragging the view to the bottom.
+                    setScrollerEpoch(e => e + 1);
                 },
                 [observeScrollerContent]
             );
+            const [scrollerEpoch, setScrollerEpoch] = useState(0);
             useEffect(() => {
                 const el = scrollerElRef.current;
                 if (!el || el instanceof Window) return;
                 let raf = 0;
                 const onNativeScroll = () => {
-                    // Re-engage pinning once the user is back at the bottom
-                    // (manual scroll or the scroll-to-bottom button).
-                    if (pinDisengagedRef.current && el.scrollHeight - el.scrollTop - el.clientHeight <= 4) {
+                    // Re-engage pinning only when the user DELIBERATELY returned to
+                    // the bottom (a recent downward wheel landing there). A bare
+                    // "gap ≤ 4" check also matched PROGRAMMATIC pull-backs, which
+                    // reset the gate and made the pin machinery self-sustaining:
+                    // wheel up → some writer pulls back → gate resets → repeat —
+                    // the user could never escape.
+                    if (
+                        pinDisengagedRef.current &&
+                        el.scrollHeight - el.scrollTop - el.clientHeight <= 4 &&
+                        performance.now() - lastDownwardIntentAtRef.current < 300
+                    ) {
                         pinDisengagedRef.current = false;
                     }
                     updateScrollbarGeometry();
@@ -498,8 +526,11 @@ export const VirtualizedMessageList = memo(
                 el.addEventListener('scroll', onNativeScroll, { passive: true });
                 // Any upward wheel gesture is explicit "let me read back" intent —
                 // disengage every pin mechanism until the user returns to bottom.
+                // Downward wheels stamp a timestamp so onNativeScroll can tell a
+                // user-driven return-to-bottom from a programmatic one.
                 const onWheelIntent = (e: WheelEvent) => {
                     if (e.deltaY < 0) pinDisengagedRef.current = true;
+                    else if (e.deltaY > 0) lastDownwardIntentAtRef.current = performance.now();
                 };
                 el.addEventListener('wheel', onWheelIntent, { passive: true });
                 // Content growth (streaming) / width resize changes the geometry
@@ -520,7 +551,7 @@ export const VirtualizedMessageList = memo(
                     ro?.disconnect();
                 };
                 // eslint-disable-next-line react-hooks/exhaustive-deps
-            }, [onScroll, scrollKey, updateScrollbarGeometry, showScrollbar]);
+            }, [onScroll, scrollKey, updateScrollbarGeometry, showScrollbar, scrollerEpoch]);
 
             useEffect(
                 () => () => {
@@ -543,8 +574,12 @@ export const VirtualizedMessageList = memo(
 
             // Keep the bottom pinned while the last message streams (height grows
             // without an item-count change, which followOutput reacts to).
+            // pinDisengagedRef gate: isAtBottomRef alone is debounced AND true
+            // anywhere within the 120px threshold, so during rapid reasoning
+            // deltas this effect re-fired faster than a gentle wheel-up could
+            // escape the zone — the user was dragged back on every delta.
             useEffect(() => {
-                if (!isFollowingGeneratedContent || !isAtBottomRef.current || messages.length === 0) return;
+                if (pinDisengagedRef.current || !isFollowingGeneratedContent || !isAtBottomRef.current || messages.length === 0) return;
                 virtuosoRef.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' });
             }, [isFollowingGeneratedContent, lastMessageContentLength, messages.length]);
 
@@ -561,6 +596,9 @@ export const VirtualizedMessageList = memo(
                 () => ({
                     scrollToBottom: (immediate = false) => {
                         if (messages.length === 0) return;
+                        // Explicit "take me to the bottom" (scroll-to-bottom button,
+                        // submit) — re-engage the pin machinery.
+                        pinDisengagedRef.current = false;
                         virtuosoRef.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: immediate ? 'auto' : 'smooth' });
                         isAtBottomRef.current = true;
                     },
@@ -666,7 +704,8 @@ export const VirtualizedMessageList = memo(
             // ('auto') scrolling while generating — a smooth animation can't keep up
             // with fast token streaming and falls behind, disengaging the follow.
             const followOutput = useCallback(
-                (atBottom: boolean) => (atBottom ? (isFollowingGeneratedContent ? ('auto' as const) : ('smooth' as const)) : false),
+                (atBottom: boolean) =>
+                    atBottom && !pinDisengagedRef.current ? (isFollowingGeneratedContent ? ('auto' as const) : ('smooth' as const)) : false,
                 [isFollowingGeneratedContent]
             );
 
