@@ -31,6 +31,15 @@ const liveWrites = new Map<string, number>();
 const tombstones = new Map<string, number>();
 /** Ids dropped by an authoritative reconcile (e.g. version switch) — exempt from the vanish guard. */
 const pathDropped = new Map<string, number>();
+/**
+ * Ids currently being regenerated (retry). Between "old version removed" and
+ * "new version's first broadcast" there is a multi-second window where slot
+ * continuity cannot prove the removal legitimate — the replacement doesn't
+ * exist yet. Retry initiators register the target here; resolution (success,
+ * error, replacement arrival) clears it.
+ */
+const pendingReplacements = new Map<string, number>();
+const PENDING_REPLACEMENT_TTL_MS = 5 * 60 * 1000;
 
 const MAX_ENTRIES = 1000;
 
@@ -70,11 +79,32 @@ export function isPathDropped(messageId: string): boolean {
     return pathDropped.has(messageId);
 }
 
+/** Register a message as being regenerated — its disappearance is expected. */
+export function markPendingReplacement(messageId: string): void {
+    pendingReplacements.set(messageId, Date.now());
+    bound(pendingReplacements);
+}
+
+export function clearPendingReplacement(messageId: string): void {
+    pendingReplacements.delete(messageId);
+}
+
+export function isPendingReplacement(messageId: string): boolean {
+    const at = pendingReplacements.get(messageId);
+    if (at === undefined) return false;
+    if (Date.now() - at > PENDING_REPLACEMENT_TTL_MS) {
+        pendingReplacements.delete(messageId);
+        return false;
+    }
+    return true;
+}
+
 /** Test-only reset. */
 export function __resetLedgerForTests(): void {
     liveWrites.clear();
     tombstones.clear();
     pathDropped.clear();
+    pendingReplacements.clear();
 }
 
 /**
@@ -127,6 +157,16 @@ export function mergeMessageIntoThread(thread: ChatThreadWithMessages, newMessag
     if (newSlotId) {
         const existingSlotIndex = thread.messages.findIndex(message => message.metadata?.slotId === newSlotId && message.id !== newMessage.id);
         if (existingSlotIndex !== -1) {
+            // The incoming message replaces this slot (new version / edit-resend):
+            // everything from the slot onward leaves the active path by server
+            // authority — record it so the vanish guard doesn't resurrect the
+            // replaced version or the truncated tail.
+            for (const droppedMessage of thread.messages.slice(existingSlotIndex)) {
+                if (droppedMessage.id !== newMessage.id) {
+                    pathDropped.set(droppedMessage.id, Date.now());
+                }
+            }
+            bound(pathDropped);
             const updatedMessages = thread.messages.slice(0, existingSlotIndex);
             updatedMessages.push(messageWithSlotId);
             return { ...thread, messages: updatedMessages };
@@ -257,6 +297,9 @@ export function findIllegitimatelyLostMessages(prev: ChatThreadWithMessages, nex
         if (m.metadata?.slotId && nextSlotIds.has(m.metadata.slotId)) return false;
         if (isTombstoned(m.id)) return false;
         if (isPathDropped(m.id)) return false;
+        // Being regenerated: the replacement hasn't broadcast yet, so slot
+        // continuity can't prove legitimacy — the retry initiator vouches.
+        if (isPendingReplacement(m.id)) return false;
         const liveTime = getLiveWriteTime(m.id);
         // Only guard messages we saw arrive over the wire recently; ancient
         // history is the server's business (pagination, compaction, ...).

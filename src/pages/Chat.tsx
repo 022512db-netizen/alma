@@ -6,6 +6,7 @@ import { useAtom } from 'jotai';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { ConversationTimeline } from '@/components/ConversationTimeline';
 import { setVisibleMessageId, useVisibleMessageId } from '@/lib/visibleMessageStore';
+import { markPendingReplacement, clearPendingReplacement } from '@/lib/threadStateLedger';
 import { VirtualizedMessageList, VirtualizedMessageListHandle } from '@/components/VirtualizedMessageList';
 import { apiClient, chatApiClient } from '@/services';
 import { BroadcastMessage } from '@/services';
@@ -1385,6 +1386,12 @@ export function Chat({
     // Handle retry start from message card
     const handleRetryStart = useCallback(
         (messageId: string) => {
+            // Tell the thread state ledger this message is being regenerated —
+            // its upcoming removal (before the replacement broadcasts) is
+            // expected, so the VanishGuard must not resurrect it mid-retry.
+            if (messageId) {
+                markPendingReplacement(messageId);
+            }
             setRetryingMessageId(messageId);
             handleIsLoadingChange(true);
         },
@@ -1490,7 +1497,10 @@ export function Chat({
                     // the retried message, triggering the useEffect clear. But for non-streaming
                     // flows (e.g., image generation), the message stays in the active path,
                     // so we must clear it here to avoid permanently hiding the new response.
-                    setRetryingMessageId(null);
+                    setRetryingMessageId(prev => {
+                        if (prev) clearPendingReplacement(prev);
+                        return null;
+                    });
                 }
             } else if (message.type === 'generation_error' || message.type === 'error') {
                 const errorData = message.data as { threadId?: string; error: string };
@@ -1510,7 +1520,11 @@ export function Chat({
                 setGenerationError(errorText);
                 handleIsLoadingChange(false);
                 // Clear retryingMessageId on error to avoid hiding all messages permanently
-                setRetryingMessageId(null);
+                // (and re-arm VanishGuard protection for the surviving old version).
+                setRetryingMessageId(prev => {
+                    if (prev) clearPendingReplacement(prev);
+                    return null;
+                });
                 // Clear tool analysis, skill analysis and memory retrieval state on error
                 setToolAnalysisStage(null);
                 setToolAnalysisMessage(null);
@@ -1648,6 +1662,11 @@ export function Chat({
         if (!retryingMessageId || !currentThread) return;
         const messageStillExists = currentThread.messages.some(m => m.id === retryingMessageId);
         if (!messageStillExists) {
+            // NOTE: deliberately NOT clearPendingReplacement here — this effect
+            // runs in the same commit as (and BEFORE, child-first) ChatLayout's
+            // VanishGuard; clearing now would strip the exemption exactly when
+            // the guard evaluates this removal. Completion/error handlers clear
+            // it once the turn settles, and the ledger entry self-expires.
             setRetryingMessageId(null);
         }
     }, [retryingMessageId, currentThread]);

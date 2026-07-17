@@ -646,9 +646,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         if (lost.length === 0) return;
 
         console.error(
-            '[VanishGuard] messages disappeared from thread state without a legitimate cause — restoring:',
-            lost.map(m => `${m.message.role}:${m.id}`),
-            '(this is a bug in whatever produced the last state transition)'
+            `[VanishGuard] messages disappeared from thread state without a legitimate cause — restoring: ${lost
+                .map(m => `${m.message.role}:${m.id}(slot=${m.metadata?.slotId ?? 'none'},vi=${m.metadata?.versionIndex ?? '-'})`)
+                .join(', ')} | prev=${prev.messages.length} next=${currentThread.messages.length} (bug in whatever produced this transition)`
         );
         try {
             posthog.capture(AnalyticsEvents.THREAD_MESSAGES_VANISH_GUARD_TRIGGERED, {

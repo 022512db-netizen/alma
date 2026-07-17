@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
     __resetLedgerForTests,
     addTombstone,
+    clearPendingReplacement,
+    markPendingReplacement,
     applyCacheMetadata,
     findIllegitimatelyLostMessages,
     markLiveWrite,
@@ -164,6 +166,38 @@ describe('findIllegitimatelyLostMessages (vanish guard)', () => {
         const next = thread([msg('v2', 'assistant', { metadata: { slotId: 'slot-a' } })]);
 
         expect(findIllegitimatelyLostMessages(prev, next)).toEqual([]);
+    });
+});
+
+describe('regeneration (pending replacement) exemption', () => {
+    it('does not resurrect a message that is being regenerated (removal precedes the replacement broadcast)', () => {
+        markLiveWrite('assistant1');
+        markPendingReplacement('assistant1');
+        const prev = thread([msg('user1', 'user'), msg('assistant1', 'assistant')]);
+        const next = thread([msg('user1', 'user')]);
+        expect(findIllegitimatelyLostMessages(prev, next)).toEqual([]);
+
+        // Once the retry resolves the guard protects the message again.
+        clearPendingReplacement('assistant1');
+        expect(findIllegitimatelyLostMessages(prev, next).map(m => m.id)).toEqual(['assistant1']);
+    });
+
+    it('does not resurrect the replaced version or the truncated tail after a slot replacement lands', () => {
+        markLiveWrite('assistant1');
+        markLiveWrite('user2');
+        markLiveWrite('assistant2');
+        const base = thread([
+            msg('user1', 'user'),
+            msg('assistant1', 'assistant', { metadata: { slotId: 'slot-1' } }),
+            msg('user2', 'user'),
+            msg('assistant2', 'assistant'),
+        ]);
+        // New version arrives for slot-1: replaces assistant1 and truncates the tail.
+        const v2 = msg('assistant1-v2', 'assistant', { metadata: { slotId: 'slot-1', versionIndex: 1 } });
+        const merged = mergeMessageIntoThread(base, v2);
+        expect(merged.messages.map(m => m.id)).toEqual(['user1', 'assistant1-v2']);
+        // The guard must treat the whole removal as server-authoritative.
+        expect(findIllegitimatelyLostMessages(base, merged)).toEqual([]);
     });
 });
 
