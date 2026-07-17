@@ -10,6 +10,7 @@ import { PermissionOverlay } from '@/pages/PermissionOverlay';
 import { MoreMenuWindow } from '@/pages/MoreMenuWindow';
 import { Layout } from '@/components/Layout';
 import { ChatLayout } from '@/components/ChatLayout';
+import { ThreadGenerationCacheSync } from '@/components/ThreadGenerationCacheSync';
 import { PersistentSidebar } from '@/components/PersistentSidebar';
 import { InAppMoreMenuHost } from '@/components/InAppMoreMenu';
 import { PostHogPageView } from '@/components/PostHogPageView';
@@ -372,6 +373,7 @@ function AppWithProviders() {
                                         <ArtifactWorkspaceProvider>
                                             <ChristmasProvider>
                                                 <ConditionalPostHogProvider>
+                                                    <ThreadGenerationCacheSync />
                                                     <AppContent />
                                                     <Toaster position="top-center" theme="system" />
                                                     <PluginInputBoxModal />

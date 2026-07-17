@@ -683,30 +683,12 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         prevThreadIdRef.current = threadId;
     }, [threadId]);
 
+    // NOTE: the SWR cache's `isGenerating` flag is kept in sync app-wide (including
+    // when no chat route is mounted) by <ThreadGenerationCacheSync /> in App.tsx.
     useEffect(() => {
         if (!threadId) return;
 
         const unsubscribeThreads = chatThreadManager.addListener((message: BroadcastMessage) => {
-            // Keep the SWR cache's `isGenerating` flag in sync for off-screen threads.
-            // Current-thread streaming still uses React state as the source of truth so a
-            // cached snapshot cannot overwrite freshly accumulated deltas.
-            if (message.type === 'thread_generating') {
-                const threadData = message.data as { id: string; isGenerating: boolean; model?: string };
-                if (threadData?.id && threadData.id !== threadId) {
-                    mutateThreadCache(
-                        `thread-${threadData.id}`,
-                        (current: ChatThreadWithMessages | undefined) => {
-                            if (!current) return current;
-                            if (current.isGenerating === threadData.isGenerating) return current;
-                            return { ...current, isGenerating: threadData.isGenerating };
-                        },
-                        { revalidate: false }
-                    );
-                }
-                // Fall through — don't return, so other downstream handlers (none today,
-                // but future-proof) still see the event.
-            }
-
             if (message.type === 'message_deleted') {
                 const data = message.data as { id: string; threadId?: string };
                 if (!data.threadId || data.threadId !== threadId) return;

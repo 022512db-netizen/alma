@@ -649,7 +649,7 @@ export function Chat({
 
     // Track previous threadId to detect actual thread switches
     const prevThreadIdForStateRef = useRef<string | undefined>(undefined);
-    const pendingServerLoadingSyncThreadRef = useRef<string | null>(null);
+    const pendingServerLoadingSyncThreadRef = useRef<{ threadId: string } | null>(null);
 
     // Load thread state when threadId changes
     useEffect(() => {
@@ -687,11 +687,20 @@ export function Chat({
                 // (persisted effort from currentThread will be applied by a separate ref-guarded effect)
                 setReasoningEffort(state.reasoningEffort ?? 'medium');
                 setInput(state.input);
-                // Use server-side isGenerating state only if currentThread matches the new threadId
-                // Otherwise use cached state (defaults to false for new threads)
+                // Loading-state priority: the SWR snapshot's isGenerating first. It is
+                // kept live app-wide — <ThreadGenerationCacheSync /> patches it on every
+                // thread_generating event and on the WS connect-time generating_snapshot —
+                // unlike threadStates.isLoading, which only updates while a Chat listener
+                // is mounted (a completion landing while the user is on the home screen
+                // never reaches it). Heal the session record from the snapshot so the two
+                // sources can't fight later. Session state is only the fallback when the
+                // snapshot hasn't arrived yet (pending sync parks until it does).
                 const serverIsGenerating = isCurrentThreadSynced ? currentThread?.isGenerating : undefined;
-                pendingServerLoadingSyncThreadRef.current = isCurrentThreadSynced ? null : threadId;
+                pendingServerLoadingSyncThreadRef.current = isCurrentThreadSynced ? null : { threadId };
                 setLocalIsLoading(serverIsGenerating ?? state.isLoading);
+                if (serverIsGenerating !== undefined && serverIsGenerating !== state.isLoading) {
+                    saveThreadState(threadId, { isLoading: serverIsGenerating });
+                }
                 setAttachedFiles(state.attachedFiles);
 
                 // Apply pending state from QuickChat if available, otherwise use saved/default
@@ -762,9 +771,14 @@ export function Chat({
 
     useEffect(() => {
         if (!threadId || currentThread?.id !== threadId) return;
-        if (pendingServerLoadingSyncThreadRef.current !== threadId) return;
+        const pending = pendingServerLoadingSyncThreadRef.current;
+        if (pending?.threadId !== threadId) return;
 
         pendingServerLoadingSyncThreadRef.current = null;
+        // Apply the snapshot that wasn't available at switch time. It's trustworthy:
+        // <ThreadGenerationCacheSync /> keeps the cached isGenerating flag patched from
+        // WS events app-wide, and any live thread_generating event for this thread
+        // clears the pending ref before we could overwrite fresher state.
         const serverIsGenerating = currentThread.isGenerating ?? false;
         setLocalIsLoading(serverIsGenerating);
         setIsLoading(serverIsGenerating);
@@ -1457,6 +1471,9 @@ export function Chat({
                 }
 
                 if (threadData.id !== threadId) return;
+                // Live WS truth supersedes any parked SWR-snapshot sync — without this,
+                // a stale snapshot arriving later could overwrite the fresh state.
+                pendingServerLoadingSyncThreadRef.current = null;
                 handleIsLoadingChange(threadData.isGenerating);
                 // Clear only stage/message indicators when generation ends
                 // Keep selectedTools/selectedSkills and retrievedMemories until metadata is updated
@@ -1504,6 +1521,20 @@ export function Chat({
                 setMemoryRetrievalStage(null);
                 setMemoryRetrievalMessage(null);
                 setRetrievedMemories([]);
+            } else if (message.type === 'generating_snapshot') {
+                // Authoritative reconcile pushed by the server on WS (re)connect —
+                // thread_generating events broadcast while disconnected (page reload,
+                // dropped socket) are lost forever, so trust the snapshot completely.
+                const ids = new Set((message.data as { ids?: string[] })?.ids ?? []);
+                threadStates.forEach((st, id) => {
+                    if (st.isLoading !== ids.has(id)) {
+                        saveThreadState(id, { isLoading: ids.has(id) });
+                    }
+                });
+                if (threadId) {
+                    pendingServerLoadingSyncThreadRef.current = null;
+                    handleIsLoadingChange(ids.has(threadId));
+                }
             } else if (message.type === 'image_generating') {
                 // Record which thread is generating regardless of the current view,
                 // so the placeholder follows the correct thread on switches

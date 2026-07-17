@@ -12649,6 +12649,20 @@ export class APIServer {
                 this.threadSyncClients.add(ws);
                 console.log('Thread sync client connected');
 
+                // Push a generation-state snapshot so a client that just (re)connected
+                // (page reload, WS drop) can reconcile — any thread_generating events
+                // broadcast while it was disconnected are gone forever otherwise.
+                try {
+                    ws.send(
+                        JSON.stringify({
+                            type: 'generating_snapshot',
+                            data: { ids: Array.from(this.activeGenerations.keys()) },
+                        })
+                    );
+                } catch (err) {
+                    console.error('Failed to send generating_snapshot:', err);
+                }
+
                 ws.on('message', async data => {
                     try {
                         const payload = JSON.parse(data.toString());
@@ -13143,6 +13157,17 @@ export class APIServer {
             }
 
             console.log(`Generation stopped for thread: ${threadId}`);
+        } else {
+            // No live generation owns this thread — the turn already finished (e.g. in
+            // the background) or died. A client can still be showing a stuck STOP button
+            // from stale state, so reset persisted state and broadcast unconditionally:
+            // pressing Stop must always unstick the composer.
+            const thread = databaseService.getThreadById(threadId);
+            if (thread?.isGenerating) {
+                databaseService.updateThread(threadId, { isGenerating: false });
+            }
+            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+            console.log(`[Stop] No active generation for thread ${threadId} — broadcast reset anyway`);
         }
     }
 
@@ -15006,6 +15031,15 @@ ${memoryList}`;
         let abortController = new AbortController();
         this.activeGenerations.set(threadId, abortController);
         if (opts?.source === 'background-resume') this.bgResumeControllers.add(abortController);
+
+        // Mark the thread generating NOW, not after pre-stream setup. Workspace/worktree
+        // prep, memory retrieval and tool/skill analysis below can take 10-25s, and until
+        // isGenerating flips true in the DB any renderer (re)mount or thread switch-back
+        // reads a stale false and renders a sendable composer mid-turn. Every exit path
+        // resets it: stopGeneration(), the completion/error/retry-exhausted paths, and the
+        // executeWithRetry finally safety net.
+        databaseService.updateThread(threadId, { isGenerating: true });
+        this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true, model });
 
         // Capture the original error from onError callback since readUIMessageStream
         // may throw a simplified error that loses important details like responseBody

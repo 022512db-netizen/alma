@@ -104,6 +104,7 @@ export interface BroadcastMessage {
         | 'thread_deleted'
         | 'thread_workspace_set'
         | 'thread_generating'
+        | 'generating_snapshot'
         | 'thread_focus'
         | 'title_generating'
         | 'title_generated'

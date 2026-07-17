@@ -128,6 +128,19 @@ export function useThreads(showExternal = false): UseThreadsReturn {
                 );
             }
 
+            // Reconcile spinners from the server's connect-time snapshot — events
+            // broadcast while the socket was down (reload/drop) never arrive.
+            if (message.type === 'generating_snapshot') {
+                const ids = new Set((message.data as { ids?: string[] })?.ids ?? []);
+                mutate(
+                    (currentThreads: ChatThread[] | undefined) => {
+                        if (!currentThreads) return currentThreads;
+                        return currentThreads.map(t => (t.isGenerating !== ids.has(t.id) ? { ...t, isGenerating: ids.has(t.id) } : t));
+                    },
+                    { revalidate: false }
+                );
+            }
+
             // Handle title generation status
             if (message.type === 'title_generating') {
                 const data = message.data as { id: string; isGeneratingTitle: boolean };
