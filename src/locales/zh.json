@@ -481,6 +481,9 @@
             "reviewInSidebar": "在 Artifact 侧边栏预览",
             "openInApp": "用默认应用打开"
         },
+        "previewLink": {
+            "open": "打开预览"
+        },
         "incognito": {
             "button": "隐身模式",
             "enabled": "隐身模式已开启 - 此对话的记忆功能已禁用",

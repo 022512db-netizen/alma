@@ -1,13 +1,16 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { type ComponentProps, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentProps, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Streamdown, defaultRemarkPlugins, defaultRehypePlugins } from 'streamdown';
 import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
 import remarkMath from 'remark-math';
 import { CitationPopover } from './citation-popover';
 import { AsyncCode } from './async-code-block';
+import { PreviewLinkChip } from './preview-link';
+import { parsePreviewUrl } from '@/lib/previewLink';
+import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import { StreamingContext } from './streaming-context';
 import type { WebSearchResultItem } from '@/types/chat';
 import { createCitationMap } from '@/lib/webSearchUtils';
@@ -25,6 +28,7 @@ type ResponseWithCitationsProps = ComponentProps<typeof Streamdown> & {
 
 // Custom link component that opens URLs in the default browser
 const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => {
+    const workspaceCtx = useContext(ArtifactWorkspaceContext);
     const handleClick = useCallback(
         (e: React.MouseEvent<HTMLAnchorElement>) => {
             if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
@@ -36,6 +40,12 @@ const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLA
         },
         [href]
     );
+
+    // A bare localhost preview URL → the one-click Preview chip (only in a workspace chat).
+    const preview = workspaceCtx && href ? parsePreviewUrl(href) : null;
+    if (preview) {
+        return <PreviewLinkChip url={preview.url} label={preview.label} className={className} />;
+    }
 
     const isIncomplete = href === 'streamdown:incomplete-link';
 

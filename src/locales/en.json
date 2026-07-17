@@ -481,6 +481,9 @@
             "reviewInSidebar": "Preview in sidebar",
             "openInApp": "Open in default app"
         },
+        "previewLink": {
+            "open": "Open preview"
+        },
         "incognito": {
             "button": "Incognito Mode",
             "enabled": "Incognito mode is ON - Memory features are disabled for this chat",

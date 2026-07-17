@@ -5,6 +5,7 @@ import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
 import { workspaceApiClient, type FileTreeNode, type PreviewServerInfo } from '@/services/workspaceApiClient';
 import { chatApiClient } from '@/services';
 import { publishWorkspaceFiles } from '@/lib/fileReference';
+import { publishPreviewOpener } from '@/lib/previewLink';
 
 // Module-level state to persist across component remounts (e.g., React StrictMode)
 let globalInitializedWorkspaceId: string | null = null;
@@ -106,6 +107,10 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
 
     // Preview server state
     const [previewServer, setPreviewServer] = useState<PreviewServerInfo | null>(null);
+    // Latest status, read by the published preview opener (a completed message's
+    // preview chip resolves the open action at click time, not at render).
+    const previewServerRef = useRef<PreviewServerInfo | null>(null);
+    previewServerRef.current = previewServer;
 
     // Terminal state (multi-tab support)
     const [terminalSessions, setTerminalSessions] = useState<TerminalSession[]>([]);
@@ -814,6 +819,22 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             selectFile(relPath);
         });
     }, [fileTree, workspacePath, setIsOpen, setActiveTab, setExplorerCollapsed, selectFile]);
+
+    // Publish the "open the Preview panel" action so a localhost preview URL in message
+    // text (rendered as a PreviewLinkChip) can open the sidebar's Preview tab and boot
+    // the workspace preview server on click — resolving against live state, not the
+    // (possibly stale) context a completed message captured when it rendered.
+    useEffect(() => {
+        publishPreviewOpener(() => {
+            setIsOpen(true);
+            setActiveTab('preview');
+            const status = previewServerRef.current?.status;
+            // One-click: if nothing is already serving, boot the managed preview.
+            if (status !== 'running' && status !== 'starting' && status !== 'installing') {
+                void startPreview();
+            }
+        });
+    }, [setIsOpen, setActiveTab, startPreview]);
 
     return (
         <ArtifactWorkspaceContext.Provider

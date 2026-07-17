@@ -13,6 +13,8 @@ import { Check, Copy } from 'lucide-react';
 import { useStreamingContext } from './streaming-context';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import { resolveFileReference, resolveFileReferenceLive, openWorkspaceFileLive, looksLikeFilePath } from '@/lib/fileReference';
+import { parsePreviewUrl } from '@/lib/previewLink';
+import { PreviewLinkChip } from './preview-link';
 
 // Flatten any Streamdown children shape (string, number, array, element) to text.
 // The word-fade streaming wrapper can hand us array/element children instead of a
@@ -47,7 +49,12 @@ const INLINE_CODE_BASE = 'rounded bg-muted px-1.5 py-0.5 font-mono text-sm';
 const InlineCode = memo(function InlineCode({ className, children, ...props }: { className?: string; children?: ReactNode }) {
     const { t } = useI18n();
     const workspaceCtx = useContext(ArtifactWorkspaceContext);
+    const hasWorkspace = !!workspaceCtx;
     const text = useMemo(() => extractText(children), [children]);
+
+    // A localhost preview URL (e.g. `http://localhost:3000`) → a one-click chip that
+    // opens the Preview panel. Only inside a workspace chat, where there is one to open.
+    const preview = useMemo(() => (hasWorkspace ? parsePreviewUrl(text) : null), [hasWorkspace, text]);
 
     // Resolve now if the tree already has it; otherwise fall back to the shape check
     // so the pill is still clickable during the tree-sync race.
@@ -67,6 +74,10 @@ const InlineCode = memo(function InlineCode({ className, children, ...props }: {
         if (!ref) return; // path-shaped but not a real file → do nothing
         openWorkspaceFileLive(ref.relPath);
     }, [text]);
+
+    if (preview) {
+        return <PreviewLinkChip url={preview.url} label={preview.label} className={className} />;
+    }
 
     if (!isFileRef) {
         return (

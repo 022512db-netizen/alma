@@ -451,6 +451,9 @@
             "reviewInSidebar": "サイドバーでプレビュー",
             "openInApp": "デフォルトアプリで開く"
         },
+        "previewLink": {
+            "open": "プレビューを開く"
+        },
         "incognito": {
             "button": "シークレットモード",
             "enabled": "シークレットモードがON - このチャットのメモリ機能は無効です",

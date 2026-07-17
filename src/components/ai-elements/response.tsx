@@ -18,6 +18,8 @@ import { updateStreamDebug } from '@/lib/streamDebugStore';
 import { fadeComponents } from './fadeText';
 import { AlmaLink } from '@/components/AlmaLink';
 import { isAlmaUri } from '@/lib/almaUri';
+import { parsePreviewUrl } from '@/lib/previewLink';
+import { PreviewLinkChip } from './preview-link';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import { Wand2 } from 'lucide-react';
 import { useI18n } from '@/hooks/useI18n';
@@ -335,6 +337,7 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
 // Custom link component that opens URLs in the default browser
 // Preserves streamdown's default link styles: "wrap-anywhere font-medium text-primary underline"
 const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => {
+    const workspaceCtx = useContext(ArtifactWorkspaceContext);
     const handleClick = useCallback(
         (e: React.MouseEvent<HTMLAnchorElement>) => {
             if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
@@ -346,6 +349,13 @@ const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLA
         },
         [href]
     );
+
+    // A bare localhost preview URL → the one-click Preview chip instead of an
+    // external-browser link (only inside a workspace chat, where there's one to open).
+    const preview = workspaceCtx && href ? parsePreviewUrl(href) : null;
+    if (preview) {
+        return <PreviewLinkChip url={preview.url} label={preview.label} className={className} />;
+    }
 
     // Internal alma:// deep links render as inline cards that route inside
     // the app instead of opening a new tab.
