@@ -390,11 +390,19 @@ export const VirtualizedMessageList = memo(
                         }
                         const totalHeight = () => targets.reduce((sum, el) => sum + (el as HTMLElement).offsetHeight, 0);
                         contentHeightRef.current = totalHeight();
+                        let prevClientHeight = scroller.clientHeight;
                         const observer = new ResizeObserver(() => {
                             const height = totalHeight();
-                            const growth = height - contentHeightRef.current;
+                            const contentGrowth = height - contentHeightRef.current;
                             contentHeightRef.current = height;
-                            if (growth <= 0) return;
+                            // A shrinking viewport (composer grew taller, window got
+                            // shorter) pushes the bottom of the content below the
+                            // fold exactly like content growth does — fold it into
+                            // the same decision.
+                            const clientShrink = prevClientHeight - scroller.clientHeight;
+                            prevClientHeight = scroller.clientHeight;
+                            const effectiveGrowth = Math.max(0, contentGrowth) + Math.max(0, clientShrink);
+                            if (effectiveGrowth <= 0) return;
                             // Distance-based decision, computed synchronously right
                             // here: was the view at/near the bottom BEFORE this
                             // growth? Deliberately NOT isAtBottomRef — Virtuoso's
@@ -402,12 +410,13 @@ export const VirtualizedMessageList = memo(
                             // the mount dance, and flips false whenever the footer
                             // stack alone exceeds the threshold — all of which
                             // wedged the pin exactly when it was needed most.
-                            const gapBefore = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight - growth;
+                            const gapBefore = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight - effectiveGrowth;
                             if (gapBefore <= AT_BOTTOM_THRESHOLD_PX) {
                                 pinScrollerToBottom();
                             }
                         });
                         for (const el of targets) observer.observe(el);
+                        observer.observe(scroller);
                         contentObserverRef.current = observer;
                         return true;
                     };
@@ -418,6 +427,30 @@ export const VirtualizedMessageList = memo(
                 [pinScrollerToBottom]
             );
             useEffect(() => () => contentObserverRef.current?.disconnect(), []);
+
+            // Belt-and-suspenders for the loading/streaming phase: whatever the
+            // cause (paths the observers can't see — style/transform reflows,
+            // late Virtuoso spacer settles, ...), if the view has drifted a small
+            // distance off the bottom while a turn is in flight, snap it back on
+            // the next frame. Bounded by the at-bottom threshold so a user who
+            // deliberately scrolled up is never fought, and a 4px deadband avoids
+            // pin churn.
+            useEffect(() => {
+                if (!isFollowingGeneratedContent) return;
+                let raf = 0;
+                const tick = () => {
+                    const scroller = scrollerElRef.current;
+                    if (scroller && !(scroller instanceof Window)) {
+                        const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+                        if (gap > 4 && gap <= AT_BOTTOM_THRESHOLD_PX) {
+                            scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' });
+                        }
+                    }
+                    raf = requestAnimationFrame(tick);
+                };
+                raf = requestAnimationFrame(tick);
+                return () => cancelAnimationFrame(raf);
+            }, [isFollowingGeneratedContent]);
 
             const handleScrollerRef = useCallback(
                 (el: HTMLElement | Window | null) => {
