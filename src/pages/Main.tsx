@@ -313,24 +313,37 @@ export function Main() {
                     // exchange: user's typed text "lifts" out of the composer
                     // and into the chat as the composer settles to its slot.
                     if (previewText) {
-                        // ~20px offset matches Chat.tsx's first-user-message
-                        // top edge: the wrapper around AgentCrewPanel renders
-                        // (because messages.length > 0 with our optimistic
-                        // message), but the AgentCrewPanel itself returns null
-                        // until missions exist — so the wrapper contributes
-                        // only its pt-3 + pb-2 = 20px of vertical padding.
-                        // messagesContainer has no top padding, and the user
-                        // message bubble sits at the very top of the messages
-                        // list. Anchoring the preview here means the preview→
-                        // real handoff doesn't jump vertically.
-                        const previewFinalTop = pageRect.top + 20;
+                        // The vertical anchor matches Chat.tsx's first-user-message
+                        // top edge: the top spacer above the message list renders
+                        // (because messages.length > 0 with our optimistic message)
+                        // and contributes pt-3 + pb-2 = 1.25rem of padding.
+                        // messagesContainer has no top padding, and the user message
+                        // bubble sits at the very top of the messages list. rem-scale
+                        // the spacer from the live root font size — the old hardcoded
+                        // 20px is only correct at a 16px root; at the app's 13px
+                        // default the real spacer is 16.25px, so the real message
+                        // rendered ~4px above the preview and the bubble visibly
+                        // hopped UP at the handoff (right as the floating artifact
+                        // rail appeared, which made the hop read as rail-related).
+                        const previewFinalTop = pageRect.top + 1.25 * rootFontPx;
                         const previewSlideUpDistance = composerRect.top - previewFinalTop;
                         // Match Chat.tsx's content constraints, not the full viewport.
                         // The persistent sidebar lives outside pageRect; sizing the
                         // preview as `80vw` lets long prompts cover the sidebar for a
                         // frame before Chat.tsx renders the real constrained bubble.
-                        const chatLeftPadding = 12;
-                        const chatRightPadding = 64;
+                        //
+                        // Horizontal insets mirror the real layout exactly: left is
+                        // the outer pl-3 (rem-scaled, computed above); right is the
+                        // messagesContainer's 51px floating-rail clearance, plus the
+                        // rows' pr-[15px], plus 1px for the closed artifact dock —
+                        // its width-0 container keeps a border-l, and border-box
+                        // can't shrink below the border, so it narrows the chat
+                        // column by 1px relative to Main's pageRect (measured live).
+                        // All fixed pixel values, 67px total. The old hardcoded 64
+                        // landed the preview right of the real bubble, adding a
+                        // small leftward hop to the handoff.
+                        const chatLeftPadding = leftPad;
+                        const chatRightPadding = 51 + 15 + 1;
                         const previewRightOffset = Math.max(0, window.innerWidth - pageRect.right) + chatRightPadding;
                         const previewMaxWidth = Math.max(0, (pageRect.width - chatLeftPadding - chatRightPadding) * 0.8);
                         setSubmittedPreview({
