@@ -434,6 +434,18 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     useEffect(() => {
         if (!threadId) return;
         if (window.__pendingNewChatSubmit?.threadId === threadId) return;
+        // The flag check above is dead on arrival for the new-chat handshake:
+        // Chat.tsx's auto-submit effect lives in a CHILD component, and React
+        // flushes child effects first — it consumes and deletes the flag before
+        // this effect ever reads it. Detect the handshake the way Chat.tsx's
+        // isNewChatArrival does instead: a not-yet-persisted optimistic user
+        // message sitting in the cache. Refreshing in that window would
+        // overwrite the cache with the DB's pre-persistence snapshot
+        // (messages: [] but workspaceId already set), which made the freshly
+        // animated user message vanish in the same frame the floating artifact
+        // rail appeared, then re-render when message_added restored it.
+        const cachedThread = (cache.get(`thread-${threadId}`) as { data?: ChatThreadWithMessages } | undefined)?.data;
+        if (cachedThread?.messages?.some(m => String(m.id).startsWith('optimistic-') && m.metadata?.fromNewChatPreview)) return;
         let cancelled = false;
         (async () => {
             try {
@@ -448,7 +460,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         return () => {
             cancelled = true;
         };
-    }, [threadId, mutateThreadCache]);
+    }, [threadId, mutateThreadCache, cache]);
 
     // Fetch workspace info when thread changes
     // Prioritize artifact workspace when artifacts are enabled

@@ -565,7 +565,18 @@ export const VirtualizedMessageList = memo(
                         atBottomStateChange={handleAtBottomStateChange}
                         rangeChanged={handleRangeChanged}
                         scrollerRef={handleScrollerRef}
-                        initialTopMostItemIndex={{ index: messages.length - 1, align: 'end' }}
+                        // Single-message mounts (the new-chat handshake) skip the
+                        // initial-location scroll and render the row synchronously
+                        // (SSR path). Virtuoso's normal mount otherwise runs a
+                        // measure dance that unmounts and remounts the rows a few
+                        // frames later — invisible behind the thread-switch fade,
+                        // but the handshake keeps content visible to show the
+                        // composer→thread slide, so the just-landed user message
+                        // visibly blinked out and back (PM: new-chat message
+                        // flicker). Scrolling to the end is a no-op for one message,
+                        // so nothing is lost by skipping it.
+                        initialTopMostItemIndex={messages.length === 1 ? undefined : { index: messages.length - 1, align: 'end' }}
+                        initialItemCount={messages.length === 1 ? 1 : undefined}
                         increaseViewportBy={OVERSCAN_PX}
                         components={{ Footer }}
                     />
