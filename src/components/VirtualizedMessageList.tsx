@@ -542,7 +542,59 @@ export const VirtualizedMessageList = memo(
                 [isFollowingGeneratedContent]
             );
 
-            const Footer = useCallback(() => (footerContent ? <div className="pb-2 pr-[15px]">{footerContent}</div> : null), [footerContent]);
+            // Keep the bottom pinned when the FOOTER (typing/status indicators,
+            // approval cards) appears or grows. Footer height changes don't touch
+            // Virtuoso's data, so followOutput never reacts to them — right after a
+            // submit the freshly-mounted indicator row rendered below the fold,
+            // hidden behind the composer. Note: scrollToIndex(LAST) is not enough
+            // here — it aligns the last ITEM's bottom and the footer sits below
+            // it — so pin the scroller to its absolute bottom instead.
+            const footerHeightRef = useRef(0);
+            const footerObserverRef = useRef<ResizeObserver | null>(null);
+            const isFollowingRef = useRef(isFollowingGeneratedContent);
+            isFollowingRef.current = isFollowingGeneratedContent;
+            const pinScrollerToBottom = useCallback(() => {
+                const scroller = scrollerElRef.current;
+                if (!scroller || scroller instanceof Window) return;
+                scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' });
+            }, []);
+            const handleFooterRef = useCallback(
+                (node: HTMLDivElement | null) => {
+                    footerObserverRef.current?.disconnect();
+                    footerObserverRef.current = null;
+                    if (!node) {
+                        footerHeightRef.current = 0;
+                        return;
+                    }
+                    const pinIfFollowing = () => {
+                        if (isFollowingRef.current && isAtBottomRef.current) {
+                            pinScrollerToBottom();
+                        }
+                    };
+                    footerHeightRef.current = node.offsetHeight;
+                    // The footer just mounted with visible content — that alone can
+                    // push past the viewport, so pin immediately.
+                    if (footerHeightRef.current > 0) pinIfFollowing();
+                    const observer = new ResizeObserver(() => {
+                        const height = node.offsetHeight;
+                        const grew = height > footerHeightRef.current;
+                        footerHeightRef.current = height;
+                        if (grew) pinIfFollowing();
+                    });
+                    observer.observe(node);
+                    footerObserverRef.current = observer;
+                },
+                [pinScrollerToBottom]
+            );
+            const Footer = useCallback(
+                () =>
+                    footerContent ? (
+                        <div ref={handleFooterRef} className="pb-2 pr-[15px]">
+                            {footerContent}
+                        </div>
+                    ) : null,
+                [footerContent, handleFooterRef]
+            );
 
             if (messages.length === 0) {
                 return footerContent ? <div className={className}>{footerContent}</div> : null;
