@@ -221,7 +221,10 @@ export const PromptInput = ({ className, onFileDrop, accept = '*/*', maxSizeInMB
     return (
         <form
             className={cn(
-                'relative w-full overflow-hidden rounded-xl border bg-background shadow-sm transition-colors',
+                // Concentric with the round 2rem submit button: 1rem button radius
+                // + 0.375rem gap to the border (toolbar p-1 + submit cluster pr-0.5
+                // horizontally; p-1 + centering inside the h-9 row vertically) + 1px border.
+                'relative w-full overflow-hidden rounded-[calc(1.375rem+1px)] border bg-background shadow-sm transition-colors',
                 isDragging && 'border-primary border-dashed bg-primary/5',
                 className
             )}
@@ -1054,7 +1057,7 @@ export const PromptInputToolbar = ({ className, ...props }: PromptInputToolbarPr
 export type PromptInputToolsProps = HTMLAttributes<HTMLDivElement>;
 
 export const PromptInputTools = ({ className, ...props }: PromptInputToolsProps) => (
-    <div className={cn('flex items-center gap-1 min-w-0 p-1 -m-1 overflow-hidden', '[&_button:first-child]:rounded-bl-xl', className)} {...props} />
+    <div className={cn('flex items-center gap-1 min-w-0 p-1 -m-1 overflow-hidden', '[&_button:first-child]:rounded-bl-[1rem]', className)} {...props} />
 );
 
 export type PromptInputButtonProps = ComponentProps<typeof Button>;
