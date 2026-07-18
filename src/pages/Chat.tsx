@@ -1449,14 +1449,19 @@ export function Chat({
 
         const unsubscribeThreads = chatThreadManager.addListener((message: BroadcastMessage) => {
             if (message.type === 'thread_generating') {
-                const threadData = message.data as ChatThread;
+                const threadData = message.data as ChatThread & { reason?: string };
+                // reason:'reset' = a state-sync broadcast (e.g. Stop pressed on an
+                // idle thread to unstick a stale button), NOT a turn ending.
+                // Completion-type side effects below must skip it — a bare false
+                // once cleared the regenerate UI ~50ms after retry start.
+                const isTurnTransition = threadData.reason !== 'reset';
                 // Always update threadStates for any thread's generation status
                 // This ensures we have accurate state when switching back to that thread
                 saveThreadState(threadData.id, { isLoading: threadData.isGenerating });
                 // Clear the image placeholder for whichever thread finished generating,
                 // even if it's not the currently viewed one — otherwise switching away
                 // during image generation leaves the placeholder stuck forever.
-                if (!threadData.isGenerating) {
+                if (!threadData.isGenerating && isTurnTransition) {
                     setImageGeneratingThreadId(prev => (prev === threadData.id ? null : prev));
                 }
 
@@ -1466,7 +1471,7 @@ export function Chat({
                 // for every subsequent message. Runs for any finished thread (not
                 // just the visible one) so a pin set on a backgrounded thread also
                 // releases.
-                if (!threadData.isGenerating && pendingSkillReleaseRef.current.has(threadData.id)) {
+                if (!threadData.isGenerating && isTurnTransition && pendingSkillReleaseRef.current.has(threadData.id)) {
                     pendingSkillReleaseRef.current.delete(threadData.id);
                     const releasedSkillSelection = getDefaultSkillSelectionRef.current();
                     void chatThreadManager.updateThread(threadData.id, { skillIds: releasedSkillSelection });
@@ -1485,7 +1490,7 @@ export function Chat({
                 // Clear only stage/message indicators when generation ends
                 // Keep selectedTools/selectedSkills and retrievedMemories until metadata is updated
                 // (they will be reset when next generation starts via progress events)
-                if (!threadData.isGenerating) {
+                if (!threadData.isGenerating && isTurnTransition) {
                     setToolAnalysisStage(null);
                     setToolAnalysisMessage(null);
                     setSkillAnalysisStage(null);

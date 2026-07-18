@@ -13235,7 +13235,11 @@ export class APIServer {
             if (thread?.isGenerating) {
                 databaseService.updateThread(threadId, { isGenerating: false });
             }
-            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+            // reason:'reset' — this is a STATE SYNC, not a turn ending. Clients
+            // must not run completion-type side effects (clearing retry state,
+            // releasing skill pins, ...) on it; a bare false here once wiped the
+            // regenerate UI ~50ms after retry start (see postmortem/012).
+            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false, reason: 'reset' });
             console.log(`[Stop] No active generation for thread ${threadId} — broadcast reset anyway`);
         }
     }

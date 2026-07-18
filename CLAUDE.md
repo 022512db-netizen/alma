@@ -43,6 +43,11 @@ stale snapshots. These rules are NON-NEGOTIABLE:
    offending state transition — do not silence the guard.
 6. Any change to this area must keep `src/lib/threadStateLedger.test.ts`
    green and should extend it with the new scenario.
+7. **Broadcast events must not overload semantics** (see postmortem/012).
+   A "state reset/sync" broadcast must carry `reason: 'reset'` and clients
+   must gate completion-type side effects on `reason !== 'reset'`
+   (`isTurnTransition` in Chat.tsx). Never hang a "turn finished" side
+   effect on a bare `thread_generating:false`.
 
 ## Development Commands
 
