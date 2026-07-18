@@ -766,7 +766,10 @@ export function getClaudeCodePath(): string | null {
  * Uses --output-format stream-json to parse real-time events and emit
  * subagent streaming updates via SubagentDeltaTracker.
  */
-async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecutionOptions): Promise<{ success: boolean; result: string; error?: string }> {
+async function executeWithClaudeCode(
+    task: TaskRecord,
+    options?: SubagentExecutionOptions
+): Promise<{ success: boolean; result: string; error?: string; crashed?: boolean }> {
     const claudePath = getClaudeCodePath();
     if (!claudePath) {
         throw new Error('Claude Code CLI not found');
@@ -1182,6 +1185,10 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
             }
 
             const success = code === 0;
+            // A crash is an unexpected death: non-zero exit without a result event and
+            // without a user abort. Graceful failures (the CLI reported a result) and
+            // user stops must NOT be retried by the caller.
+            const crashed = !success && !resultText && !abortSignal?.aborted;
 
             if (!resultText) {
                 resultText = success ? 'Task completed successfully.' : stderr || `Claude Code exited with code ${code}`;
@@ -1231,6 +1238,7 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
                 success,
                 result: resultText,
                 error: success ? undefined : stderr || `Exit code: ${code}`,
+                crashed,
             });
         });
 
@@ -1484,7 +1492,17 @@ export async function executeAgent(
             const acpxAvailable = !!getAcpxPath();
             console.log(`[Agent] Using Claude Code CLI for coder task: ${task.id} (acpx: ${acpxAvailable})`);
             try {
-                return await executeWithClaudeCode(task, options);
+                // A subprocess crash (unexpected death, no result, not user-aborted) is
+                // retried a bounded number of times instead of failing the task outright
+                // (issue alma-releases#35 — "子 agent 挂了应自动重试").
+                const MAX_CRASH_RETRIES = 2;
+                let result = await executeWithClaudeCode(task, options);
+                for (let attempt = 1; result.crashed && !options?.abortSignal?.aborted && attempt <= MAX_CRASH_RETRIES; attempt++) {
+                    console.warn(`[Agent] Subagent process crashed (retry ${attempt}/${MAX_CRASH_RETRIES}): ${result.error?.substring(0, 200)}`);
+                    appendTaskMessage(task.id, 'system', `⚠️ Subagent process crashed — automatic retry ${attempt}/${MAX_CRASH_RETRIES}`);
+                    result = await executeWithClaudeCode(task, options);
+                }
+                return result;
             } catch (err) {
                 console.warn(`[Agent] Claude Code CLI failed, falling back to built-in agent:`, err);
             }
