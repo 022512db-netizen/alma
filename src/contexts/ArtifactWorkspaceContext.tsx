@@ -687,10 +687,13 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                     wsRef.current = ws;
 
                     // Restore saved sidebar state for this workspace if any. Never auto-open by default —
-                    // opening the sidebar is always a user action.
+                    // opening the sidebar is always a user action. Restore can only OPEN, never close:
+                    // the sidebar's self-serve bind path opens the shell first and binds after, so a
+                    // saved `isOpen: false` arriving here would slam shut a sidebar the user just
+                    // explicitly opened (the click must always win).
                     const savedState = getSidebarState(newWorkspaceId);
                     if (savedState) {
-                        setIsOpenState(savedState.isOpen);
+                        setIsOpenState(prev => prev || savedState.isOpen);
                         setActiveTabState(savedState.activeTab);
                     }
 

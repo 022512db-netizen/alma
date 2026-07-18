@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { motion } from 'framer-motion';
 import { atom, useAtomValue, useSetAtom } from 'jotai';
-import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff, Wrench, PanelLeftOpen } from 'lucide-react';
+import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff, Wrench, PanelLeftOpen, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { browserTabsAtom, makeBlankTab } from '@/atoms/browserTabs';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
@@ -61,6 +61,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         threadId,
         explorerCollapsed,
         setExplorerCollapsed,
+        initWorkspace,
     } = useArtifactWorkspaceContext();
     const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts } = useArtifactPanelContext();
     const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
@@ -363,12 +364,58 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // a workspace, eliminating the horizontal width shifts that came from
     // gating its render on workspaceId.
     //
-    // The open sidebar still requires a workspace to show meaningful content,
-    // and is suppressed during the brief gap when the URL threadId has
-    // updated but context.threadId hasn't (initWorkspace's async fetch in
-    // flight), to avoid showing the previous workspace's file tree.
+    // Opening the sidebar must NEVER depend on the workspace binding being
+    // healthy: `isOpen && !!workspaceId` was the recurring "clicking the rail
+    // does nothing until a full reload" wedge — every binding race funneled
+    // into a dead click. The user's open intent always wins: the shell opens
+    // unconditionally, and while the binding is missing (or still pointing at
+    // the previous thread's workspace — the stale window below) the content
+    // area shows a loading placeholder instead of the wrong file tree, while
+    // the self-serve bind effect below converges the binding.
     const isThreadStale = !!urlThreadId && !!threadId && threadId !== urlThreadId;
-    const effectiveIsOpen = isOpen && !isThreadStale && !!workspaceId;
+    const workspaceReady = !!workspaceId && !isThreadStale;
+    const effectiveIsOpen = isOpen;
+
+    // Self-serve workspace binding. ChatLayout owns the normal init path (plus a
+    // 600ms self-heal), but the sidebar must not depend on those effects having
+    // succeeded — any dropped/raced init used to leave the rail dead. Whenever
+    // the sidebar is open without a ready binding, resolve the thread's target
+    // workspace ourselves and re-init, retrying until the binding converges
+    // (initWorkspace's fast paths are idempotent, so repeated calls are free).
+    const bindInFlightRef = useRef(false);
+    const ensureWorkspaceBound = useCallback(async () => {
+        if (!urlThreadId || bindInFlightRef.current) return;
+        bindInFlightRef.current = true;
+        try {
+            const thread = await chatApiClient.getThread(urlThreadId);
+            const targetWorkspaceId = thread?.enableArtifacts && thread.artifactWorkspaceId ? thread.artifactWorkspaceId : thread?.workspaceId;
+            if (!targetWorkspaceId) return;
+            const workspace = await workspaceApiClient.getWorkspace(targetWorkspaceId);
+            if (!workspace) return;
+            console.warn('[ArtifactSidebar] Open without a ready workspace binding — self-binding', {
+                threadId: urlThreadId,
+                targetWorkspaceId,
+                boundWorkspaceId: workspaceId,
+                boundThreadId: threadId,
+            });
+            await initWorkspace(targetWorkspaceId, workspace.path, thread.enableArtifacts ?? false, thread.metadata?.showHiddenFiles, urlThreadId);
+        } catch (error) {
+            console.error('[ArtifactSidebar] Self-serve workspace bind failed:', error);
+        } finally {
+            bindInFlightRef.current = false;
+        }
+    }, [urlThreadId, workspaceId, threadId, initWorkspace]);
+
+    useEffect(() => {
+        if (!isOpen || workspaceReady || !urlThreadId) return;
+        void ensureWorkspaceBound();
+        // Keep retrying while open-but-unbound: covers a lost race on the first
+        // attempt and threads whose (lazy) workspace only appears after the
+        // first message. Stops as soon as workspaceReady flips or the user
+        // closes the sidebar.
+        const interval = setInterval(() => void ensureWorkspaceBound(), 1500);
+        return () => clearInterval(interval);
+    }, [isOpen, workspaceReady, urlThreadId, ensureWorkspaceBound]);
 
     // ---- Browser keep-alive host ----------------------------------------
     // The in-app browser's <webview>s must survive the sidebar CLOSING, not
@@ -381,7 +428,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // it moves off-screen at its last real size and keeps painting.
     const browserSlotRef = useRef<HTMLDivElement>(null);
     const [browserRect, setBrowserRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
-    const browserShown = effectiveIsOpen && isContentVisible && activeTab === 'preview';
+    const browserShown = effectiveIsOpen && workspaceReady && isContentVisible && activeTab === 'preview';
     useLayoutEffect(() => {
         if (!browserShown) return;
         const el = browserSlotRef.current;
@@ -631,79 +678,90 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                             </button>
                         </div>
 
-                        {/* Content area */}
-                        <div className="flex-1 flex flex-col overflow-hidden min-h-0 min-w-0">
-                            {activeTab === 'files' && (
-                                <div className={cn('h-full w-full flex', isExplorerResizing && 'select-none')}>
-                                    {/* File explorer panel — fully hidden when collapsed (no leftover rail);
+                        {/* Content area. Until the workspace binding is ready, show a
+                            loading placeholder instead of tab content — the bound context
+                            may still belong to the previous thread (stale window) or be
+                            empty, and rendering it would show the wrong file tree. The
+                            self-serve bind effect above is converging this state. */}
+                        {!workspaceReady ? (
+                            <div className="flex-1 flex flex-col items-center justify-center gap-3 text-muted-foreground">
+                                <Loader2 className="size-5 animate-spin" />
+                                <div className="text-xs">Preparing workspace…</div>
+                            </div>
+                        ) : (
+                            <div className="flex-1 flex flex-col overflow-hidden min-h-0 min-w-0">
+                                {activeTab === 'files' && (
+                                    <div className={cn('h-full w-full flex', isExplorerResizing && 'select-none')}>
+                                        {/* File explorer panel — fully hidden when collapsed (no leftover rail);
                                         the expand control lives in the preview toolbar instead. */}
-                                    {!explorerCollapsed && (
-                                        <div
-                                            ref={explorerRef}
-                                            className="flex-shrink-0 border-r border-border overflow-auto relative"
-                                            style={{ width: explorerWidth }}
-                                        >
-                                            <FileExplorer onCollapse={() => setExplorerCollapsed(true)} />
-                                            {/* Resize handle */}
+                                        {!explorerCollapsed && (
                                             <div
-                                                className={cn(
-                                                    'absolute right-0 top-0 bottom-0 w-1 cursor-col-resize z-10',
-                                                    'hover:bg-primary/20',
-                                                    isExplorerResizing && 'bg-primary/30'
-                                                )}
-                                                onMouseDown={handleExplorerResizeStart}
-                                            />
-                                        </div>
-                                    )}
-                                    {/* File preview panel */}
-                                    <div className="flex-1 overflow-hidden min-w-0 h-full">
-                                        {selectedFilePath ? (
-                                            <FilePreview explorerCollapsed={explorerCollapsed} onExpandExplorer={() => setExplorerCollapsed(false)} />
-                                        ) : (
-                                            <div className="flex h-full w-full flex-col">
-                                                {explorerCollapsed && (
-                                                    <div className="flex items-center border-b border-border px-2 py-1">
-                                                        <Tooltip>
-                                                            <TooltipTrigger asChild>
-                                                                <button
-                                                                    className="flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                                                    onClick={() => setExplorerCollapsed(false)}
-                                                                >
-                                                                    <PanelLeftOpen className="size-4" />
-                                                                </button>
-                                                            </TooltipTrigger>
-                                                            <TooltipContent side="right">Show explorer</TooltipContent>
-                                                        </Tooltip>
-                                                    </div>
-                                                )}
-                                                <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-                                                    Select a file to preview
-                                                </div>
+                                                ref={explorerRef}
+                                                className="flex-shrink-0 border-r border-border overflow-auto relative"
+                                                style={{ width: explorerWidth }}
+                                            >
+                                                <FileExplorer onCollapse={() => setExplorerCollapsed(true)} />
+                                                {/* Resize handle */}
+                                                <div
+                                                    className={cn(
+                                                        'absolute right-0 top-0 bottom-0 w-1 cursor-col-resize z-10',
+                                                        'hover:bg-primary/20',
+                                                        isExplorerResizing && 'bg-primary/30'
+                                                    )}
+                                                    onMouseDown={handleExplorerResizeStart}
+                                                />
                                             </div>
                                         )}
+                                        {/* File preview panel */}
+                                        <div className="flex-1 overflow-hidden min-w-0 h-full">
+                                            {selectedFilePath ? (
+                                                <FilePreview explorerCollapsed={explorerCollapsed} onExpandExplorer={() => setExplorerCollapsed(false)} />
+                                            ) : (
+                                                <div className="flex h-full w-full flex-col">
+                                                    {explorerCollapsed && (
+                                                        <div className="flex items-center border-b border-border px-2 py-1">
+                                                            <Tooltip>
+                                                                <TooltipTrigger asChild>
+                                                                    <button
+                                                                        className="flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                                                        onClick={() => setExplorerCollapsed(false)}
+                                                                    >
+                                                                        <PanelLeftOpen className="size-4" />
+                                                                    </button>
+                                                                </TooltipTrigger>
+                                                                <TooltipContent side="right">Show explorer</TooltipContent>
+                                                            </Tooltip>
+                                                        </div>
+                                                    )}
+                                                    <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+                                                        Select a file to preview
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
                                     </div>
-                                </div>
-                            )}
+                                )}
 
-                            {activeTab === 'diff' && <WorkspaceDiffViewer />}
+                                {activeTab === 'diff' && <WorkspaceDiffViewer />}
 
-                            {activeTab === 'commit' && <GitPanel />}
+                                {activeTab === 'commit' && <GitPanel />}
 
-                            {/* Terminal is always mounted to preserve state across tab switches.
+                                {/* Terminal is always mounted to preserve state across tab switches.
                                 The pty runs on the alma backend; on iOS that's the user's remote Mac,
                                 so the terminal works as a remote shell via /ws/terminal/:id. */}
-                            <div className={cn('flex-1 min-h-0', activeTab !== 'terminal' && 'hidden')}>
-                                <TerminalContainer isVisible={activeTab === 'terminal'} />
-                            </div>
+                                <div className={cn('flex-1 min-h-0', activeTab !== 'terminal' && 'hidden')}>
+                                    <TerminalContainer isVisible={activeTab === 'terminal'} />
+                                </div>
 
-                            {/* Browser slot. The real browser lives in the fixed keep-alive host
+                                {/* Browser slot. The real browser lives in the fixed keep-alive host
                                 below (outside this container) so its webviews survive tab switches
                                 AND the sidebar closing; this placeholder only reserves the layout
                                 box the host overlays. */}
-                            <div ref={browserSlotRef} className={cn('flex-1 min-h-0', activeTab !== 'preview' && 'hidden')} />
+                                <div ref={browserSlotRef} className={cn('flex-1 min-h-0', activeTab !== 'preview' && 'hidden')} />
 
-                            {activeTab === 'tools' && <ToolRunsPanel />}
-                        </div>
+                                {activeTab === 'tools' && <ToolRunsPanel />}
+                            </div>
+                        )}
                     </div>
                 )}
             </div>
