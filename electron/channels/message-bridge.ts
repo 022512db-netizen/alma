@@ -265,6 +265,15 @@ export class MessageBridge {
     private port: number;
     private activeGenerations = new Map<string, ActiveGeneration>(); // threadId -> generation
     private recentlySentThreads = new Set<string>(); // threadIds that were sent recently (dedup guard)
+    // Threads with an in-flight steer (message folded into a running turn). If the steer
+    // races the end of the turn, the server falls back to a fresh generation whose
+    // completion arrives with no activeGenerations entry — this marker lets
+    // handleGenerationCompleted deliver it instead of swallowing it as a duplicate.
+    private steeredThreads = new Map<string, number>(); // threadId -> steer timestamp
+    // Last assistant message id delivered per thread — precise dedup for the fallback
+    // delivery path (a duplicate generation_completed re-reads the same assistant
+    // message from DB; a steered follow-up turn produces a new one).
+    private lastDeliveredAssistantMsgId = new Map<string, string>();
     private recentlySentMessages = new Map<string, number>(); // "chatId:hash" -> timestamp, prevents same content sent twice to same chat
     private staleIdRetryCount = new Map<string, number>(); // threadId -> retry count, prevents infinite stale ID recovery loops
     private reconnectTimer: NodeJS.Timeout | null = null;
@@ -507,6 +516,27 @@ export class MessageBridge {
         this.reconnectTimer = setTimeout(() => this.connectWebSocket(), 3000);
     }
 
+    private async buildImageParts(imagePaths: string[]): Promise<Array<Record<string, unknown>>> {
+        const parts: Array<Record<string, unknown>> = [];
+        const fs = await import('fs');
+        for (const imgPath of imagePaths) {
+            try {
+                const imgBuffer = fs.readFileSync(imgPath);
+                const base64 = imgBuffer.toString('base64');
+                const ext = imgPath.split('.').pop()?.toLowerCase() || 'jpg';
+                const mimeType = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+                parts.push({
+                    type: 'file',
+                    url: `data:${mimeType};base64,${base64}`,
+                    mediaType: mimeType,
+                });
+            } catch (err) {
+                debugLog(`[MessageBridge] Failed to read image ${imgPath}:`, err);
+            }
+        }
+        return parts;
+    }
+
     private async handleMessage(
         chatId: number,
         userId: number,
@@ -577,53 +607,53 @@ export class MessageBridge {
                 }
             }
 
-            // If already generating, create a new thread and let AI use ReadThread tool for context
-            if (this.activeGenerations.has(threadId)) {
-                const busyThreadId = threadId;
-                debugLog('[MessageBridge] Thread busy, creating new thread. Busy thread:', busyThreadId);
-
-                // Collect ALL busy thread IDs for context
-                const allBusyThreadIds = [...this.activeGenerations.keys()];
-                debugLog('[MessageBridge] All busy threads:', allBusyThreadIds);
-
-                const newThread = databaseService.createThread(
-                    username ? `Telegram: ${username}` : 'Telegram Chat',
-                    defaultModel,
-                    channelWorkspaceId,
-                    undefined,
-                    busyThreadId
-                );
-                channelMappingService.setActiveThread('telegram', String(chatId), mappingUserId, newThread.id);
-                threadId = newThread.id;
-
-                // Tell the AI about ALL busy threads with task details
-                const busyDetails: string[] = [];
-                for (const btid of allBusyThreadIds) {
-                    const bGen = this.activeGenerations.get(btid);
-                    const toolInfo = bGen?.toolStatus?.length ? ` | Tools: ${bGen.toolStatus.slice(-3).join(', ')}` : '';
-                    const elapsed = bGen?.startTime ? `${Math.round((Date.now() - bGen.startTime) / 1000)}s` : '?';
-                    // Get last user message from this thread for task context
-                    let taskHint = '';
-                    try {
-                        const msgs = databaseService.getMessagesByThreadId(btid);
-                        const lastUser = [...msgs].reverse().find((m: Record<string, unknown>) => {
-                            const parsed = typeof m.message === 'string' ? JSON.parse(m.message as string) : m.message;
-                            return (parsed as Record<string, unknown>).role === 'user';
-                        });
-                        if (lastUser) {
-                            const parsed = typeof lastUser.message === 'string' ? JSON.parse(lastUser.message as string) : lastUser.message;
-                            const rawContent = (parsed as Record<string, unknown>).content;
-                            const content = typeof rawContent === 'string' ? rawContent : JSON.stringify(rawContent);
-                            taskHint = ` | Task: "${content.substring(0, 120)}"`;
-                        }
-                    } catch {
-                        /* ignore */
-                    }
-                    busyDetails.push(`  - Thread ${btid} (running ${elapsed}${toolInfo}${taskHint})`);
+            // If already generating, fold the message into the running turn (steering)
+            // instead of forking a new thread per message — the old behavior fragmented
+            // one conversation into 120+ threads (alma-releases#35). The server folds
+            // the steer at the next step boundary; if it races the end of the turn it
+            // falls back to a normal generation on this same thread.
+            const runningGen = this.activeGenerations.get(threadId);
+            if (runningGen && !runningGen.completed) {
+                debugLog('[MessageBridge] Thread busy — steering the running generation:', threadId);
+                if (this.ws?.readyState !== WebSocket.OPEN) {
+                    if (chatId > 0) await this.bot?.sendMessage(chatId, '❌ 内部连接错误，请重试', undefined, undefined, topicId).catch(() => {});
+                    return;
                 }
-                const busyInfo = `${allBusyThreadIds.length} thread(s) still processing:\n${busyDetails.join('\n')}`;
-                text = `[System: ${busyInfo}\nUse ReadThread tool to check progress/results. When a busy thread finishes, its result will be sent to the chat automatically.]\n\n${text}`;
-                debugLog('[MessageBridge] New thread created:', threadId);
+                let steerText = text;
+                if (imagePaths && imagePaths.length > 0) {
+                    const pathsInfo = imagePaths.map(p => `\`${p}\``).join(', ');
+                    steerText += `\n\n[Attached image files saved at: ${pathsInfo}. You can use these paths for image editing/processing.]`;
+                }
+                const steerParts: Array<Record<string, unknown>> = [{ type: 'text', text: steerText }];
+                if (imagePaths && imagePaths.length > 0) {
+                    steerParts.push(...(await this.buildImageParts(imagePaths)));
+                }
+                runningGen.lastActivity = Date.now();
+                runningGen.userMessageText = text;
+                if (isVoiceInput) runningGen.isVoiceInput = true;
+                this.recentlySentThreads.delete(threadId);
+                this.steeredThreads.set(threadId, Date.now());
+                try {
+                    this.ws.send(
+                        JSON.stringify({
+                            type: 'steer_generation',
+                            data: {
+                                threadId,
+                                model: telegramDefaultModel || databaseService.getThreadById(threadId)?.model || defaultModel,
+                                userMessage: {
+                                    role: 'user',
+                                    parts: steerParts,
+                                },
+                                source: isGroupChat ? 'telegram-group' : 'telegram',
+                            },
+                        })
+                    );
+                } catch (err) {
+                    debugLog('[MessageBridge] Steer WS send error:', err);
+                    this.steeredThreads.delete(threadId);
+                    if (chatId > 0) await this.bot?.sendMessage(chatId, '❌ 发送消息失败，请重试', undefined, undefined, topicId).catch(() => {});
+                }
+                return;
             }
 
             // Set up thread switch callback so AI can switch threads via CreateThread tool
@@ -682,6 +712,7 @@ export class MessageBridge {
 
             // Clear dedup guard for this thread so generation_completed won't be skipped
             this.recentlySentThreads.delete(threadId);
+            this.steeredThreads.delete(threadId);
 
             // Register generation tracking IMMEDIATELY after typing starts,
             // so generation_error can clean up typing even if server crashes during prompt building.
@@ -1543,8 +1574,14 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 /* ignore cleanup errors */
             }
 
-            // Check dedup guard: if we just sent for this thread, skip fallback
-            if (this.recentlySentThreads.has(data.threadId)) {
+            // Check dedup guard: if we just sent for this thread, skip fallback.
+            // Exception: a pending steer means the server may have fallen back to a
+            // fresh generation on this thread (steer raced the end of the turn) —
+            // its completion must be delivered, not swallowed as a duplicate.
+            // Precise dedup below (lastDeliveredAssistantMsgId) prevents re-sends.
+            const steeredAt = this.steeredThreads.get(data.threadId);
+            const steerPending = steeredAt !== undefined && Date.now() - steeredAt < 30 * 60 * 1000;
+            if (this.recentlySentThreads.has(data.threadId) && !steerPending) {
                 debugLog('[MessageBridge] Skipping fallback — thread was recently handled:', data.threadId);
                 return;
             }
@@ -1568,6 +1605,12 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     return msg.role === 'assistant';
                 });
                 if (lastAssistant) {
+                    // Same assistant message we already delivered → duplicate completion event, skip.
+                    const lastAssistantId = String((lastAssistant as Record<string, unknown>).id ?? '');
+                    if (lastAssistantId && this.lastDeliveredAssistantMsgId.get(data.threadId) === lastAssistantId) {
+                        debugLog('[MessageBridge] Fallback: assistant message already delivered, skipping:', lastAssistantId);
+                        return;
+                    }
                     const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
                     const textParts = (msg.parts || [])
                         .filter((p: unknown) => {
@@ -1594,6 +1637,8 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                         // Mark as recently sent to prevent any further duplicate sends
                         this.recentlySentThreads.add(data.threadId);
                         setTimeout(() => this.recentlySentThreads.delete(data.threadId), 30_000);
+                        if (lastAssistantId) this.lastDeliveredAssistantMsgId.set(data.threadId, lastAssistantId);
+                        this.steeredThreads.delete(data.threadId);
                     }
                 }
             } catch (err) {
@@ -1698,6 +1743,20 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             }
         } finally {
             this.activeGenerations.delete(data.threadId);
+            // Remember which assistant message this delivery covered, so the fallback
+            // path can tell a duplicate completion event apart from a steered
+            // follow-up turn (which produces a NEW assistant message).
+            try {
+                const deliveredMsgs = databaseService.getMessagesByThreadId(data.threadId);
+                const deliveredAssistant = [...deliveredMsgs].reverse().find((m: Record<string, unknown>) => {
+                    const parsed = typeof m.message === 'string' ? JSON.parse(m.message as string) : m.message;
+                    return (parsed as Record<string, unknown>).role === 'assistant';
+                });
+                const deliveredId = String((deliveredAssistant as Record<string, unknown> | undefined)?.id ?? '');
+                if (deliveredId) this.lastDeliveredAssistantMsgId.set(data.threadId, deliveredId);
+            } catch {
+                /* ignore */
+            }
             // Dedup guard: remember this threadId was just handled for 30s
             if (!hasCommitment) {
                 this.recentlySentThreads.add(data.threadId);
