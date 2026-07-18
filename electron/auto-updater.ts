@@ -1,10 +1,11 @@
 import { app, BrowserWindow } from 'electron';
-import { existsSync, statSync, createWriteStream, mkdirSync, unlinkSync, renameSync } from 'fs';
-import { join, dirname } from 'path';
+import { existsSync, statSync, createWriteStream, createReadStream, mkdirSync, unlinkSync, renameSync, writeFileSync } from 'fs';
+import { join, dirname, basename } from 'path';
 import { homedir } from 'os';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'node:module';
 import * as https from 'node:https';
+import { createHash } from 'node:crypto';
 import type { AppUpdater, UpdateInfo } from 'electron-updater';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult } from '../src/types/auto-update';
 import { applyProxyToSession, getNetworkSettings, getProxyNodeAgent, onNetworkSettingsChanged } from './network';
@@ -278,11 +279,29 @@ export function initializeAutoUpdater() {
 // Update cache pre-warming (Mac differential bootstrap)
 // ---------------------------------------------------------------------------
 
-function getMacUpdateZipCachePath(): string {
+function getMacUpdaterCacheDir(): string {
     // electron-updater's `downloadedUpdateHelper.cacheDir` on Mac maps to
-    // `~/Library/Caches/{appName}-updater`, and the diff base is always
-    // `update.zip` within that dir (see MacUpdater.CURRENT_MAC_APP_ZIP_FILE_NAME).
-    return join(homedir(), 'Library', 'Caches', `${app.getName()}-updater`, 'update.zip');
+    // `~/Library/Caches/{updaterCacheDirName}`. Prefer the exact dir name from
+    // app-update.yml (electron-builder writes the lowercased package name there);
+    // the app.getName() fallback only matches on case-insensitive filesystems.
+    let dirName = `${app.getName()}-updater`;
+    try {
+        const yamlPath = app.isPackaged ? join(process.resourcesPath, 'app-update.yml') : DEV_UPDATE_CONFIG_PATH;
+        if (existsSync(yamlPath)) {
+            const text = require('fs').readFileSync(yamlPath, 'utf-8');
+            const match = text.match(/^\s*updaterCacheDirName:\s*(\S+)/m);
+            if (match?.[1]) dirName = match[1];
+        }
+    } catch {
+        /* fall back to app name */
+    }
+    return join(homedir(), 'Library', 'Caches', dirName);
+}
+
+function getMacUpdateZipCachePath(): string {
+    // The diff base is always `update.zip` within the updater cache dir
+    // (see MacUpdater.CURRENT_MAC_APP_ZIP_FILE_NAME).
+    return join(getMacUpdaterCacheDir(), 'update.zip');
 }
 
 function getUpdatesBaseUrl(): string | undefined {
@@ -299,57 +318,135 @@ function getUpdatesBaseUrl(): string | undefined {
     }
 }
 
-function downloadFile(url: string, dest: string, redirectsLeft = 5): Promise<void> {
+// One HTTP attempt of a resumable download: appends to `partPath` from `offset`
+// via a Range request (or restarts from zero when the server ignores Range).
+// Resolves with the total file size when the server reports one.
+function downloadAttempt(
+    url: string,
+    partPath: string,
+    offset: number,
+    onProgress?: (transferred: number, total?: number) => void,
+    redirectsLeft = 5
+): Promise<number | undefined> {
     return new Promise((resolve, reject) => {
-        const file = createWriteStream(dest);
-        let settled = false;
-        const fail = (err: Error) => {
-            if (settled) return;
-            settled = true;
-            file.close(() => {
-                try {
-                    unlinkSync(dest);
-                } catch {
-                    /* ignore */
-                }
-                reject(err);
-            });
-        };
+        const headers: Record<string, string> = offset > 0 ? { Range: `bytes=${offset}-` } : {};
         // Honor the configured proxy — this is a bare node:https request that
         // neither the global fetch dispatcher nor any Electron session covers.
-        const req = https.get(url, { agent: getProxyNodeAgent() }, response => {
+        const req = https.get(url, { agent: getProxyNodeAgent(), headers }, response => {
             const status = response.statusCode ?? 0;
             if ((status === 301 || status === 302 || status === 307 || status === 308) && response.headers.location) {
-                file.close(() => {
-                    try {
-                        unlinkSync(dest);
-                    } catch {
-                        /* ignore */
-                    }
-                });
+                response.resume();
                 if (redirectsLeft <= 0) {
                     reject(new Error(`Too many redirects fetching ${url}`));
                     return;
                 }
-                downloadFile(response.headers.location, dest, redirectsLeft - 1).then(resolve, reject);
+                downloadAttempt(response.headers.location, partPath, offset, onProgress, redirectsLeft - 1).then(resolve, reject);
                 return;
             }
-            if (status !== 200) {
-                fail(new Error(`HTTP ${status} fetching ${url}`));
+            if (status === 416) {
+                // Requested range beyond EOF — the part file already covers the
+                // whole object. Let the caller verify its size.
                 response.resume();
+                resolve(undefined);
                 return;
             }
+            if (status !== 200 && status !== 206) {
+                response.resume();
+                reject(new Error(`HTTP ${status} fetching ${url}`));
+                return;
+            }
+            const append = status === 206 && offset > 0;
+            let total: number | undefined;
+            if (status === 206) {
+                const match = /\/(\d+)\s*$/.exec(String(response.headers['content-range'] ?? ''));
+                if (match) total = Number(match[1]);
+            } else {
+                const len = Number(response.headers['content-length'] ?? 0);
+                if (len > 0) total = len;
+            }
+            const file = createWriteStream(partPath, { flags: append ? 'a' : 'w' });
+            let transferred = append ? offset : 0;
+            let settled = false;
+            const fail = (err: Error) => {
+                if (settled) return;
+                settled = true;
+                file.close(() => reject(err));
+            };
+            response.on('data', (chunk: Buffer) => {
+                transferred += chunk.length;
+                onProgress?.(transferred, total);
+            });
             response.pipe(file);
             file.on('finish', () => {
-                file.close(err => (err ? fail(err) : ((settled = true), resolve())));
+                file.close(err => (err ? fail(err) : ((settled = true), resolve(total))));
             });
             response.on('error', fail);
+            file.on('error', fail);
         });
-        req.on('error', fail);
-        req.setTimeout(15 * 60 * 1000, () => {
-            req.destroy(new Error(`Timed out fetching ${url}`));
+        req.on('error', reject);
+        // Idle timeout (socket inactivity), NOT a total-duration cap — a slow
+        // proxy must be allowed to take as long as it needs while progressing.
+        req.setTimeout(90_000, () => {
+            req.destroy(new Error(`Idle timeout fetching ${url}`));
         });
     });
+}
+
+function partFileSize(path: string): number {
+    try {
+        return statSync(path).size;
+    } catch {
+        return 0;
+    }
+}
+
+/**
+ * Resumable download with breakpoint-resume (断点续传): progress persists in a
+ * `.part` file that survives retries AND app restarts. Only consecutive
+ * attempts that make no progress count against the retry budget, so a flaky
+ * proxy that keeps dropping mid-stream can still finish a large file.
+ */
+async function resumableDownload(
+    url: string,
+    dest: string,
+    opts: { expectedSize?: number; onProgress?: (transferred: number, total?: number) => void; maxStalledAttempts?: number } = {}
+): Promise<void> {
+    const partPath = `${dest}.part`;
+    const maxStalled = opts.maxStalledAttempts ?? 6;
+    let stalled = 0;
+    for (;;) {
+        const before = partFileSize(partPath);
+        try {
+            const reportedTotal = await downloadAttempt(url, partPath, before, opts.onProgress);
+            const size = partFileSize(partPath);
+            const expected = opts.expectedSize ?? reportedTotal;
+            if (expected !== undefined && size !== expected) {
+                if (size > expected) {
+                    // Corrupt/oversized part (e.g. feed changed mid-download) — start over.
+                    try {
+                        unlinkSync(partPath);
+                    } catch {
+                        /* ignore */
+                    }
+                    throw new Error(`Part file larger than expected (${size} > ${expected}), restarting`);
+                }
+                throw new Error(`Incomplete download: ${size}/${expected} bytes`);
+            }
+            renameSync(partPath, dest);
+            return;
+        } catch (err) {
+            const after = partFileSize(partPath);
+            if (after > before) {
+                stalled = 0; // made progress — reset the budget
+            } else {
+                stalled++;
+            }
+            if (stalled >= maxStalled) throw err;
+            const backoffMs = Math.min(1000 * 2 ** stalled, 30_000);
+            AUTO_UPDATE_LOGGER.warn(`Download interrupted at ${after} bytes (${err instanceof Error ? err.message : String(err)}); resuming in ${backoffMs}ms`);
+            await new Promise(r => setTimeout(r, backoffMs));
+        }
+    }
 }
 
 async function prewarmUpdateCache(): Promise<void> {
@@ -386,14 +483,9 @@ async function prewarmUpdateCache(): Promise<void> {
     AUTO_UPDATE_LOGGER.info(`Pre-warming update cache from ${url}`);
     try {
         mkdirSync(dirname(cachePath), { recursive: true });
-        const tmpPath = `${cachePath}.downloading`;
-        try {
-            unlinkSync(tmpPath);
-        } catch {
-            /* ignore */
-        }
-        await downloadFile(url, tmpPath);
-        renameSync(tmpPath, cachePath);
+        // Resumable: interrupted pre-warms (proxy drops, app quits) leave a
+        // .part file and continue from where they stopped next time.
+        await resumableDownload(url, cachePath);
         const finalSize = statSync(cachePath).size;
         AUTO_UPDATE_LOGGER.info(`Update cache pre-warmed (${finalSize} bytes) — next update will be differential`);
     } catch (error) {
@@ -489,6 +581,99 @@ export function getUpdateInfo(): UpdateInfoPayload | null {
     };
 }
 
+function hashFileSha512Base64(filePath: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const hash = createHash('sha512');
+        const stream = createReadStream(filePath);
+        stream.on('data', chunk => hash.update(chunk));
+        stream.on('end', () => resolve(hash.digest('base64')));
+        stream.on('error', reject);
+    });
+}
+
+/**
+ * Rescue path when electron-updater's own download fails on an unstable
+ * connection (issue alma-releases#35 item 9): download the full update zip
+ * ourselves with breakpoint-resume into electron-updater's pending cache
+ * (`{cacheDir}/pending/` + `update-info.json`), then re-run downloadUpdate()
+ * — its DownloadedUpdateHelper validates the cached file's sha512 and skips
+ * the network entirely. The .part file survives app restarts, so even a
+ * repeatedly-dropped 100MB+ download eventually completes.
+ */
+async function rescueDownloadWithResume(): Promise<boolean> {
+    if (process.platform !== 'darwin' || !app.isPackaged) return false;
+    const info = lastUpdateInfo;
+    if (!info?.files?.length) return false;
+    const baseUrl = getUpdatesBaseUrl();
+    if (!baseUrl) return false;
+
+    try {
+        // Pick the zip for our arch — MacUpdater installs from the zip.
+        const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
+        const zips = info.files.filter(f => f.url.endsWith('.zip'));
+        const fileEntry = zips.find(f => f.url.includes(`-${arch}`)) ?? zips[0];
+        if (!fileEntry?.sha512) return false;
+
+        const fileName = decodeURIComponent(basename(fileEntry.url));
+        const url = new URL(fileEntry.url, baseUrl).toString();
+        const cacheDir = getMacUpdaterCacheDir();
+        const stagingDir = join(cacheDir, 'resume-staging');
+        mkdirSync(stagingDir, { recursive: true });
+        const stagedPath = join(stagingDir, fileName);
+
+        AUTO_UPDATE_LOGGER.info(`Resumable rescue: downloading ${url}`);
+        let lastBroadcastAt = 0;
+        let lastSample: { at: number; bytes: number } | null = null;
+        await resumableDownload(url, stagedPath, {
+            expectedSize: fileEntry.size,
+            onProgress: (transferred, total) => {
+                const now = Date.now();
+                if (now - lastBroadcastAt < 500) return;
+                const bytesPerSecond = lastSample && now > lastSample.at ? Math.max(0, ((transferred - lastSample.bytes) / (now - lastSample.at)) * 1000) : 0;
+                lastBroadcastAt = now;
+                lastSample = { at: now, bytes: transferred };
+                const effectiveTotal = total ?? fileEntry.size ?? cachedTotalSize;
+                broadcastStatus({
+                    status: 'downloading',
+                    percent: effectiveTotal ? (transferred / effectiveTotal) * 100 : 0,
+                    transferred,
+                    total: effectiveTotal,
+                    bytesPerSecond,
+                    totalSize: cachedTotalSize,
+                    incremental: false,
+                    triggeredByUser: false,
+                });
+            },
+        });
+
+        // Integrity check against the feed's sha512 before handing the file
+        // to electron-updater (which will verify it again).
+        const sha512 = await hashFileSha512Base64(stagedPath);
+        if (sha512 !== fileEntry.sha512) {
+            AUTO_UPDATE_LOGGER.warn(`Resumable rescue: checksum mismatch (got ${sha512.substring(0, 12)}…), discarding`);
+            try {
+                unlinkSync(stagedPath);
+            } catch {
+                /* ignore */
+            }
+            return false;
+        }
+
+        const pendingDir = join(cacheDir, 'pending');
+        mkdirSync(pendingDir, { recursive: true });
+        renameSync(stagedPath, join(pendingDir, fileName));
+        writeFileSync(join(pendingDir, 'update-info.json'), JSON.stringify({ fileName, sha512 }));
+        AUTO_UPDATE_LOGGER.info(`Resumable rescue: ${fileName} staged into pending cache, re-running downloadUpdate`);
+
+        // Validates the cached file (sha512) and completes without network.
+        await getAutoUpdater().downloadUpdate();
+        return true;
+    } catch (error) {
+        AUTO_UPDATE_LOGGER.warn(`Resumable rescue failed: ${error instanceof Error ? error.message : String(error)}`);
+        return false;
+    }
+}
+
 export async function downloadUpdate(): Promise<{ success: boolean; error?: string }> {
     if (!isAutoUpdateSupported()) {
         return { success: false, error: UNSUPPORTED_MESSAGE };
@@ -522,6 +707,13 @@ export async function downloadUpdate(): Promise<{ success: boolean; error?: stri
                 AUTO_UPDATE_LOGGER.error(`Retry after cache clear also failed: ${retryMessage}`);
                 return { success: false, error: `Checksum mismatch persists after cache clear: ${retryMessage}` };
             }
+        }
+
+        // Transient network failure (proxy drop, reset connection): try the
+        // resumable rescue — full zip with Range-resume into the pending cache.
+        AUTO_UPDATE_LOGGER.warn(`electron-updater download failed (${message}); attempting resumable rescue`);
+        if (await rescueDownloadWithResume()) {
+            return { success: true };
         }
 
         AUTO_UPDATE_LOGGER.error(`Failed to download update: ${message}`);
