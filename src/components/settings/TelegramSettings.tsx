@@ -6,9 +6,9 @@ import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { AppSettings } from '@/types';
 import { useProviders } from '@/hooks';
-import { apiClient, settingsApiService, ModelWithCapabilities } from '@/services';
+import { apiClient, chatApiClient, settingsApiService, ModelWithCapabilities } from '@/services';
 import { type ProviderType } from '@/components/ui/provider-logo';
-import { Eye, EyeOff, Bot, Cpu, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
+import { Eye, EyeOff, Bot, Cpu, CheckCircle2, XCircle, Loader2, Trash2 } from 'lucide-react';
 import { SafePromptInputModelCombobox, type ModelOption } from '@/components/ai-elements/prompt-input';
 import { ChannelWorkspaceBindings } from './ChannelWorkspaceBindings';
 
@@ -25,6 +25,56 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
     const [detectStatus, setDetectStatus] = useState<'idle' | 'detecting'>('idle');
     const [detectMessage, setDetectMessage] = useState('');
     const [detectedUsers, setDetectedUsers] = useState<Array<{ id: string; firstName: string; username?: string }>>([]);
+    // Session cleanup state (clear-inactive is two-step: scan → confirm)
+    const [inactiveScan, setInactiveScan] = useState<{ status: 'idle' | 'scanning' | 'confirm' | 'clearing'; count: number }>({ status: 'idle', count: 0 });
+    const [cleanupMessage, setCleanupMessage] = useState('');
+    const [titlePattern, setTitlePattern] = useState('');
+    const [patternDeleting, setPatternDeleting] = useState(false);
+
+    const scanInactiveSessions = async () => {
+        setCleanupMessage('');
+        setInactiveScan({ status: 'scanning', count: 0 });
+        try {
+            const result = await chatApiClient.clearInactiveTelegramSessions(true);
+            const count = result.count ?? 0;
+            if (count === 0) {
+                setInactiveScan({ status: 'idle', count: 0 });
+                setCleanupMessage('No inactive Telegram sessions found.');
+            } else {
+                setInactiveScan({ status: 'confirm', count });
+            }
+        } catch (e: unknown) {
+            setInactiveScan({ status: 'idle', count: 0 });
+            setCleanupMessage(e instanceof Error ? e.message : 'Scan failed');
+        }
+    };
+
+    const clearInactiveSessions = async () => {
+        setInactiveScan(prev => ({ ...prev, status: 'clearing' }));
+        try {
+            const result = await chatApiClient.clearInactiveTelegramSessions();
+            setCleanupMessage(`Deleted ${result.deletedCount ?? 0} inactive session(s).`);
+        } catch (e: unknown) {
+            setCleanupMessage(e instanceof Error ? e.message : 'Cleanup failed');
+        }
+        setInactiveScan({ status: 'idle', count: 0 });
+    };
+
+    const deleteByTitlePattern = async () => {
+        const pattern = titlePattern.trim();
+        if (!pattern) return;
+        if (!confirm(`Delete ALL threads whose title contains "${pattern}"? This cannot be undone.`)) return;
+        setPatternDeleting(true);
+        setCleanupMessage('');
+        try {
+            const result = await chatApiClient.batchDeleteThreads({ titlePattern: pattern });
+            setCleanupMessage(`Deleted ${result.deletedCount} thread(s)${result.skipped.length ? `, skipped ${result.skipped.length} (busy)` : ''}.`);
+            setTitlePattern('');
+        } catch (e: unknown) {
+            setCleanupMessage(e instanceof Error ? e.message : 'Batch delete failed');
+        }
+        setPatternDeleting(false);
+    };
 
     const rawTelegram = settings.telegram || { enabled: false, botToken: '', allowedUserIds: [], defaultModel: '' };
     const telegram = {
@@ -319,6 +369,78 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                     channelLabel="Chat ID"
                     channelPlaceholder="e.g. 123456789"
                 />
+            )}
+
+            {telegram.enabled && (
+                <Card className="p-6">
+                    <div className="space-y-4">
+                        <div className="flex items-center gap-2">
+                            <Trash2 size={16} className="text-muted-foreground" />
+                            <Label className="text-sm font-medium">Session Cleanup</Label>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                            Remove leftover Telegram threads. Inactive sessions are threads that were superseded and are no longer bound to any chat.
+                        </p>
+
+                        {/* One-click clear inactive sessions */}
+                        <div className="flex items-center gap-2">
+                            {inactiveScan.status === 'confirm' ? (
+                                <>
+                                    <span className="text-sm">
+                                        Found <span className="font-medium">{inactiveScan.count}</span> inactive session(s). Delete them?
+                                    </span>
+                                    <Button
+                                        size="sm"
+                                        className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                                        onClick={clearInactiveSessions}
+                                    >
+                                        Delete
+                                    </Button>
+                                    <Button size="sm" variant="ghost" onClick={() => setInactiveScan({ status: 'idle', count: 0 })}>
+                                        Cancel
+                                    </Button>
+                                </>
+                            ) : (
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={inactiveScan.status === 'scanning' || inactiveScan.status === 'clearing'}
+                                    onClick={scanInactiveSessions}
+                                >
+                                    {(inactiveScan.status === 'scanning' || inactiveScan.status === 'clearing') && (
+                                        <Loader2 size={14} className="mr-1 animate-spin" />
+                                    )}
+                                    {inactiveScan.status === 'clearing' ? 'Clearing…' : 'Clear Inactive Sessions'}
+                                </Button>
+                            )}
+                        </div>
+
+                        {/* Batch delete by title match */}
+                        <div className="space-y-2">
+                            <Label className="text-sm font-medium">Batch Delete by Title</Label>
+                            <p className="text-xs text-muted-foreground">Delete all threads whose title contains the text below (e.g. "Telegram:").</p>
+                            <div className="flex items-center gap-2">
+                                <Input
+                                    value={titlePattern}
+                                    onChange={e => setTitlePattern(e.target.value)}
+                                    placeholder="e.g. Telegram:"
+                                    className="h-9 max-w-xs"
+                                />
+                                <Button
+                                    size="sm"
+                                    disabled={!titlePattern.trim() || patternDeleting}
+                                    className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                                    onClick={deleteByTitlePattern}
+                                >
+                                    {patternDeleting && <Loader2 size={14} className="mr-1 animate-spin" />}
+                                    Delete Matching
+                                </Button>
+                            </div>
+                        </div>
+
+                        {cleanupMessage && <p className="text-xs text-muted-foreground">{cleanupMessage}</p>}
+                    </div>
+                </Card>
             )}
         </div>
     );

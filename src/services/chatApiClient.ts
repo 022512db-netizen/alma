@@ -206,6 +206,19 @@ class ChatAPIClient {
         });
     }
 
+    async batchDeleteThreads(params: { threadIds?: string[]; titlePattern?: string }): Promise<{ deletedCount: number; deleted: string[]; skipped: string[] }> {
+        return this.request(`/api/threads/batch-delete`, {
+            method: 'POST',
+            body: JSON.stringify(params),
+        });
+    }
+
+    async clearInactiveTelegramSessions(dryRun?: boolean): Promise<{ count?: number; deletedCount?: number; threadIds?: string[]; deleted?: string[] }> {
+        return this.request(`/api/channels/telegram/clear-inactive${dryRun ? '?dryRun=1' : ''}`, {
+            method: 'POST',
+        });
+    }
+
     async branchThread(sourceThreadId: string, targetMessageId: string, title?: string): Promise<ChatThreadWithMessages> {
         return this.request<ChatThreadWithMessages>(`/api/threads/${sourceThreadId}/branch`, {
             method: 'POST',

@@ -2925,6 +2925,8 @@ export class APIServer {
         this.app.post('/api/tool-group-summary', this.handleToolGroupSummary.bind(this));
         this.app.put('/api/threads/:id', this.updateThread.bind(this));
         this.app.delete('/api/threads/:id', this.deleteThread.bind(this));
+        this.app.post('/api/threads/batch-delete', this.batchDeleteThreads.bind(this));
+        this.app.post('/api/channels/telegram/clear-inactive', this.clearInactiveTelegramSessions.bind(this));
         this.app.post('/api/threads/archive', (_req: Request, res: Response) => {
             if (this.threadArchiver) {
                 this.threadArchiver.archiveAllThreads();
@@ -10474,43 +10476,124 @@ export class APIServer {
         }
     }
 
+    // Shared single-thread deletion core: abort in-flight generation, delete the row,
+    // clean caches/sessions, broadcast. Used by the single DELETE route, batch delete,
+    // and the Telegram inactive-session cleanup.
+    private deleteThreadCore(id: string): boolean {
+        // Abort any in-flight generation for this thread BEFORE deleting the row.
+        // Otherwise its deferred streaming DB writes (setTimeout-scheduled addMessage)
+        // fire against a now-missing thread and throw "FOREIGN KEY constraint failed",
+        // which is uncaught in the main process and crashes the whole app.
+        const activeGen = this.activeGenerations.get(id);
+        if (activeGen) {
+            activeGen.abort();
+            this.activeGenerations.delete(id);
+        }
+
+        const success = databaseService.deleteThread(id);
+        if (!success) return false;
+
+        // Clean up diff stats cache from database
+        databaseService.deleteThreadDiffStatsCache(id);
+
+        // Clean up any ACP sessions associated with this thread
+        acpSessionManager.cleanupSession(id).catch(error => {
+            console.error('[ACP] Error cleaning up sessions for deleted thread:', error);
+        });
+
+        // Kill terminal sessions associated with this thread
+        terminalManager.killSessionsByThread(id);
+
+        // Notify thread sync clients
+        this.broadcastThreadSync('thread_deleted', { id });
+        return true;
+    }
+
     private deleteThread(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-
-            // Abort any in-flight generation for this thread BEFORE deleting the row.
-            // Otherwise its deferred streaming DB writes (setTimeout-scheduled addMessage)
-            // fire against a now-missing thread and throw "FOREIGN KEY constraint failed",
-            // which is uncaught in the main process and crashes the whole app.
-            const activeGen = this.activeGenerations.get(id);
-            if (activeGen) {
-                activeGen.abort();
-                this.activeGenerations.delete(id);
-            }
-
-            const success = databaseService.deleteThread(id);
-            if (!success) {
+            if (!this.deleteThreadCore(id)) {
                 return res.status(404).json({ error: 'Thread not found' });
             }
-
-            // Clean up diff stats cache from database
-            databaseService.deleteThreadDiffStatsCache(id);
-
-            // Clean up any ACP sessions associated with this thread
-            acpSessionManager.cleanupSession(id).catch(error => {
-                console.error('[ACP] Error cleaning up sessions for deleted thread:', error);
-            });
-
-            // Kill terminal sessions associated with this thread
-            terminalManager.killSessionsByThread(id);
-
-            // Notify thread sync clients
-            this.broadcastThreadSync('thread_deleted', { id });
-
             res.status(204).send();
         } catch (error) {
             console.error('Error deleting thread:', error);
             res.status(500).json({ error: `Failed to delete thread: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    // Batch delete threads by explicit ids and/or title substring match (issue alma-releases#35).
+    private batchDeleteThreads(req: express.Request, res: express.Response) {
+        try {
+            const {
+                threadIds,
+                titlePattern,
+                skipGenerating = true,
+            } = (req.body ?? {}) as { threadIds?: string[]; titlePattern?: string; skipGenerating?: boolean };
+
+            const ids = new Set<string>(Array.isArray(threadIds) ? threadIds.filter((x): x is string => typeof x === 'string') : []);
+            if (typeof titlePattern === 'string' && titlePattern.trim()) {
+                const sqlite = databaseService.getSqlite();
+                if (!sqlite) return res.status(500).json({ error: 'Database not available' });
+                const escaped = titlePattern.trim().replace(/[\\%_]/g, ch => '\\' + ch);
+                const rows = sqlite.prepare(`SELECT id FROM chat_threads WHERE title LIKE ? ESCAPE '\\'`).all(`%${escaped}%`) as Array<{ id: string }>;
+                for (const r of rows) ids.add(r.id);
+            }
+            if (ids.size === 0) {
+                return res.status(400).json({ error: 'threadIds or titlePattern is required' });
+            }
+
+            const deleted: string[] = [];
+            const skipped: string[] = [];
+            for (const id of ids) {
+                if (skipGenerating && this.activeGenerations.has(id)) {
+                    skipped.push(id);
+                    continue;
+                }
+                if (this.deleteThreadCore(id)) deleted.push(id);
+                else skipped.push(id);
+            }
+            res.json({ deletedCount: deleted.length, deleted, skipped });
+        } catch (error) {
+            console.error('Error batch deleting threads:', error);
+            res.status(500).json({ error: `Failed to batch delete threads: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    // One-click cleanup of inactive Telegram sessions: threads that have a Telegram
+    // channel mapping but are no longer any chat's active thread (superseded fragments).
+    private clearInactiveTelegramSessions(req: express.Request, res: express.Response) {
+        try {
+            const dryRun = req.query.dryRun === '1' || (req.body as { dryRun?: boolean } | undefined)?.dryRun === true;
+            const sqlite = databaseService.getSqlite();
+            if (!sqlite) return res.status(500).json({ error: 'Database not available' });
+            const rows = sqlite
+                .prepare(
+                    `SELECT DISTINCT cm.thread_id AS threadId FROM channel_mappings cm
+                     WHERE cm.platform = 'telegram'
+                       AND cm.thread_id NOT IN (
+                           SELECT thread_id FROM channel_mappings WHERE platform = 'telegram' AND is_active = 1
+                       )`
+                )
+                .all() as Array<{ threadId: string }>;
+            const candidates = rows.map(r => r.threadId).filter(id => !this.activeGenerations.has(id) && !!databaseService.getThreadById(id));
+
+            if (dryRun) {
+                return res.json({ count: candidates.length, threadIds: candidates });
+            }
+
+            const deleted: string[] = [];
+            for (const id of candidates) {
+                if (this.deleteThreadCore(id)) {
+                    // Drop the stale mapping rows too, so repeated cleanups stay accurate.
+                    sqlite.prepare('DELETE FROM channel_mappings WHERE thread_id = ?').run(id);
+                    deleted.push(id);
+                }
+            }
+            res.json({ deletedCount: deleted.length, deleted });
+        } catch (error) {
+            console.error('Error clearing inactive Telegram sessions:', error);
+            res.status(500).json({ error: `Failed to clear inactive Telegram sessions: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
