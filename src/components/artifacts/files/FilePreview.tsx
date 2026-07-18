@@ -777,7 +777,7 @@ const ShikiHighlighter = memo(
                     <div
                         className={cn(
                             'absolute z-50 animate-in fade-in zoom-in-95 duration-150',
-                            'flex items-center gap-1.5 px-1.5 py-1 rounded-lg',
+                            'flex items-center gap-1.5 p-1 rounded-lg',
                             'bg-popover border border-border shadow-lg'
                         )}
                         style={{
@@ -797,7 +797,7 @@ const ShikiHighlighter = memo(
                             <Quote className="size-3.5" />
                             <span>Quote</span>
                         </button>
-                        <span className="text-[10px] text-muted-foreground font-mono">
+                        <span className="pr-1 text-[10px] text-muted-foreground font-mono">
                             L{selectionPopup.startLine}
                             {selectionPopup.endLine !== selectionPopup.startLine && `-${selectionPopup.endLine}`}
                         </span>
