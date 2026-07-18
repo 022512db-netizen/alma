@@ -2759,7 +2759,15 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             // Convert ToolSelectionMode to array for API
             const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
 
-            await chatThreadManager.stopGeneration(threadId).catch(() => {});
+            // Only stop when something is actually generating. On an idle thread
+            // the server's stop handler still broadcasts thread_generating:false
+            // (deliberately, to unstick stale STOP buttons) — and that broadcast
+            // hit Chat's completion handler, clearing retryingMessageId ~50ms
+            // after retry start: the hidden messages flashed back until the new
+            // version finally landed.
+            if (isLoading) {
+                await chatThreadManager.stopGeneration(threadId).catch(() => {});
+            }
             // Retry mode: pass null for userMessage, backend will read messages from DB up to retryOfMessageId
             await chatThreadManager.generateResponse(threadId, modelForGeneration, null, {
                 retryOfMessageId: targetMessage.id,
@@ -2768,7 +2776,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                 enabledMCPServerIds: selectedMCPServers,
             });
         },
-        [threadId, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]
+        [threadId, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart, isLoading]
     );
 
     const retryFromConversationEnd = useCallback(async () => {
@@ -2777,7 +2785,11 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         onRetryStart?.('');
         // Convert ToolSelectionMode to array for API
         const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
-        await chatThreadManager.stopGeneration(threadId).catch(() => {});
+        // See retryAssistantMessage: stopping an idle thread broadcasts a
+        // spurious thread_generating:false that resets the retry UI state.
+        if (isLoading) {
+            await chatThreadManager.stopGeneration(threadId).catch(() => {});
+        }
         // Generate new response from conversation end - no retryOfMessageId needed
         // Backend will read all messages from activePath and generate a new response
         await chatThreadManager.generateResponse(threadId, modelForGeneration, null, {
@@ -2785,7 +2797,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             reasoningEffort,
             enabledMCPServerIds: selectedMCPServers,
         });
-    }, [threadId, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]);
+    }, [threadId, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart, isLoading]);
 
     const handleResumeInterruptedTask = useCallback(async (taskId: string) => {
         await chatApiClient.resumeAgentTask(taskId);
