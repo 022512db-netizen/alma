@@ -29,7 +29,8 @@ import { PromptsPicker, type BuiltInCommand, type PickerSelectResult } from '@/c
 import type { ACPAvailableCommand } from '@/types/acp';
 import { cn } from '@/lib/utils';
 
-const DEFAULT_ACCEPT = 'image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv';
+const DEFAULT_ACCEPT =
+    'image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv,.tex,.bib,.log,.xml,.yaml,.yml,.toml,.ini,.html,.css,.js,.jsx,.ts,.tsx,.py,.rb,.go,.rs,.java,.c,.cc,.cpp,.h,.hpp,.sh,.zsh,.sql,.ipynb,.rtf';
 const DEFAULT_MAX_SIZE_MB = 10;
 
 function escapeRegExp(value: string): string {

@@ -146,7 +146,13 @@ export const PromptInput = ({ className, onFileDrop, accept = '*/*', maxSizeInMB
                     onFileDrop?.(file, undefined, mediaType, filePath);
                 } else {
                     // Fallback for web context without file path: read the content
-                    if (file.type.startsWith('text/') || file.type === 'application/json' || file.name.match(/\.(md|txt|csv|json)$/i)) {
+                    if (
+                        file.type.startsWith('text/') ||
+                        file.type === 'application/json' ||
+                        file.name.match(
+                            /\.(md|txt|csv|json|tex|bib|log|xml|yaml|yml|toml|ini|html|css|js|jsx|ts|tsx|py|rb|go|rs|java|c|cc|cpp|h|hpp|sh|zsh|sql)$/i
+                        )
+                    ) {
                         // For text files, read as text
                         const text = await new Promise<string>((resolve, reject) => {
                             const reader = new FileReader();
