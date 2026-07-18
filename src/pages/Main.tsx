@@ -843,7 +843,11 @@ export function Main() {
                         textareaAutoFocus
                         textareaRef={textAreaRef}
                         className={cn(
-                            'rounded-2xl transition-colors duration-300 ease-out',
+                            // Radius must match PromptInput's rounded-[calc(1.375rem+1px)]
+                            // exactly — the form is bg-transparent, so this wrapper's
+                            // fill is the visible composer background; a smaller radius
+                            // here pokes out past the form's border at the corners.
+                            'rounded-[calc(1.375rem+1px)] transition-colors duration-300 ease-out',
                             // Fade the hero-only muted wrapper to transparent
                             // during the slide so the landing styling matches
                             // Chat.tsx's composer (no muted backdrop). Without
