@@ -478,6 +478,12 @@ export const VirtualizedMessageList = memo(
 
             const handleScrollerRef = useCallback(
                 (el: HTMLElement | Window | null) => {
+                    // Guard: only react when the node actually changed. Virtuoso may
+                    // invoke scrollerRef repeatedly with the same element; bumping
+                    // state unconditionally here would form a render loop
+                    // (setState → render → scrollerRef → setState …) that starves
+                    // the list of ever rendering its rows.
+                    if (scrollerElRef.current === el) return;
                     scrollerElRef.current = el;
                     observeScrollerContent(el instanceof Window ? null : el);
                     // Re-run the listener effect below for the NEW node. Without
