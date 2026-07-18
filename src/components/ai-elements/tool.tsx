@@ -30,6 +30,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import type { ComponentProps } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { usePtcLiveCalls } from '@/lib/ptcLiveCalls';
+import { useSettings } from '@/hooks/useSettings';
 
 // Context to track if tool collapsible is open (for lazy rendering)
 export const ToolOpenContext = createContext<boolean>(false);
@@ -766,6 +767,10 @@ const ToolArgumentsView = ({ input }: { input: Record<string, unknown> }) => {
 export const ToolInput = ({ className, input: rawInput, output, toolName, ...props }: ToolInputProps) => {
     const isToolOpen = useContext(ToolOpenContext);
     const [hasBeenOpened, setHasBeenOpened] = useState(false);
+    const { settings } = useSettings();
+    // Full diff rendering can jank on low-end hardware — a settings toggle swaps it
+    // for a lightweight summary (issue alma-releases#35).
+    const showEditDiffPreview = settings?.ui?.showEditDiffPreview ?? true;
 
     // Unwrap ACP input format if needed
     const input = useMemo(() => unwrapACPInput(rawInput), [rawInput]);
@@ -799,6 +804,28 @@ export const ToolInput = ({ className, input: rawInput, output, toolName, ...pro
                 <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Arguments</h4>
                 <div className="rounded-md border border-dashed border-border/60 bg-muted/40 p-4 text-sm text-muted-foreground">
                     <span className="italic">Expand to view arguments</span>
+                </div>
+            </div>
+        );
+    }
+
+    // Diff preview disabled → lightweight summary instead of the full virtualized diff
+    if (isDiffTool && !showEditDiffPreview) {
+        const filePath = isEditTool ? (input as EditToolInput).file_path : (input as WriteToolInput).file_path;
+        const newText = isEditTool ? (input as EditToolInput).new_string : (input as WriteToolInput).content;
+        const oldText = isEditTool ? (input as EditToolInput).old_string : '';
+        const addedLines = newText ? newText.split('\n').length : 0;
+        const removedLines = oldText ? oldText.split('\n').length : 0;
+        return (
+            <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{isEditTool ? 'Changes' : 'Content'}</h4>
+                <div className="rounded-md border border-border/60 bg-muted/40 p-3 text-sm text-muted-foreground">
+                    <div className="truncate text-left font-mono text-xs">{filePath}</div>
+                    <div className="mt-1 text-xs">
+                        <span className="text-emerald-600 dark:text-emerald-400">+{addedLines}</span>
+                        {removedLines > 0 && <span className="ml-1 text-red-600 dark:text-red-400">−{removedLines}</span>}
+                        <span className="ml-1">lines — diff preview disabled in Settings</span>
+                    </div>
                 </div>
             </div>
         );

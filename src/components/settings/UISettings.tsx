@@ -436,6 +436,15 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                     </label>
                     <p className="text-xs text-muted-foreground ml-7">{t('settings.ui.useSystemCaretDesc')}</p>
 
+                    <label className="flex items-center gap-3">
+                        <Checkbox
+                            checked={settings.ui.showEditDiffPreview ?? true}
+                            onCheckedChange={checked => handleUIUpdate('showEditDiffPreview', checked)}
+                        />
+                        <span className="text-sm font-medium">{t('settings.ui.showEditDiffPreview')}</span>
+                    </label>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.ui.showEditDiffPreviewDesc')}</p>
+
                     <div className="pt-2">
                         <label className="block text-sm font-medium mb-2">{t('settings.ui.toolCardDefaultExpand')}</label>
                         <div className="grid grid-cols-3 gap-3">

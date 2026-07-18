@@ -90,6 +90,9 @@ export interface AppSettings {
         projectSidebarOrder?: string[];
         // Tool card default expand behavior: 'auto' = Edit/Write/Bash expanded, others collapsed; 'always' = all expanded; 'never' = all collapsed (SubAgent always auto-expands regardless)
         toolCardDefaultExpand?: 'auto' | 'always' | 'never';
+        // Render Edit/Write tool calls as full syntax-highlighted diff views (default true);
+        // disable on low-end hardware to avoid streaming jank — a lightweight summary is shown instead
+        showEditDiffPreview?: boolean;
     };
 
     // Network settings
