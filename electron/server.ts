@@ -8882,6 +8882,41 @@ export class APIServer {
         const isTextLike = (mt?: string) => !!mt && (mt === 'application/json' || mt.startsWith('text/') || /\+json$/.test(mt));
         const isDocx = (mt?: string) => mt === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
+        // AI SDK 7 changed a ModelMessage file part's `data` from a plain
+        // string / URL into a tagged union: `{ type: 'url', url }` |
+        // `{ type: 'data', data }` | `{ type: 'reference', ... }` |
+        // `{ type: 'text', ... }`. convertToModelMessages now emits
+        // `{ type: 'url', url: URL }` for EVERY UI file attachment — including
+        // our localhost gallery-cache images. The inlining/decoding logic below
+        // was written against the AI SDK 6 string shape, so without this
+        // normalization every branch silently no-ops and the raw localhost URL
+        // reaches the provider, where AI SDK 7's validateDownloadUrl rejects it
+        // ("URL with hostname localhost is not allowed"). Collapse the known
+        // shapes back to a string; return undefined for shapes we can't
+        // stringify (e.g. provider references) so the caller leaves them intact.
+        const normalizeFilePartData = (data: any, mediaType?: string): string | undefined => {
+            if (data == null) return undefined;
+            if (typeof data === 'string') return data;
+            if (data instanceof URL) return data.href;
+            if (data instanceof Uint8Array) {
+                return `data:${mediaType || 'application/octet-stream'};base64,${Buffer.from(data).toString('base64')}`;
+            }
+            if (typeof data === 'object') {
+                if (data.type === 'url' && data.url != null) {
+                    return data.url instanceof URL ? data.url.href : String(data.url);
+                }
+                if (data.type === 'data' && data.data != null) {
+                    try {
+                        const buf = typeof data.data === 'string' ? Buffer.from(data.data, 'base64') : Buffer.from(data.data);
+                        return `data:${mediaType || 'application/octet-stream'};base64,${buf.toString('base64')}`;
+                    } catch {
+                        return undefined;
+                    }
+                }
+            }
+            return undefined;
+        };
+
         const processedMessages: ModelMessage[] = [];
 
         for (const mm of modelMessages) {
@@ -8904,10 +8939,14 @@ export class APIServer {
 
                 const filePart = part as FilePart & { filename?: string };
                 const filename = filePart.filename;
+                // Canonical string view of the part's data across AI SDK 6/7
+                // shapes (see normalizeFilePartData). All branches below key off
+                // this instead of filePart.data directly.
+                const dataStr = normalizeFilePartData(filePart.data, filePart.mediaType);
 
                 // Handle text-like files
-                if (isTextLike(filePart.mediaType) && typeof filePart.data === 'string' && filePart.data.startsWith('data:')) {
-                    const decoded = decodeDataUrl(filePart.data);
+                if (isTextLike(filePart.mediaType) && dataStr?.startsWith('data:')) {
+                    const decoded = decodeDataUrl(dataStr);
                     if (decoded) {
                         const text = decoded.data.toString('utf-8');
                         const prefix = filename ? `[File: ${filename}]\n` : '';
@@ -8917,8 +8956,8 @@ export class APIServer {
                 }
 
                 // Handle DOCX files
-                if (isDocx(filePart.mediaType) && typeof filePart.data === 'string' && filePart.data.startsWith('data:')) {
-                    const decoded = decodeDataUrl(filePart.data);
+                if (isDocx(filePart.mediaType) && dataStr?.startsWith('data:')) {
+                    const decoded = decodeDataUrl(dataStr);
                     if (decoded) {
                         try {
                             const result = await mammoth.extractRawText({ buffer: decoded.data });
@@ -8937,7 +8976,7 @@ export class APIServer {
                 // to text via Whisper/STT before reaching the AI model.
                 const isAudioPart =
                     (filePart.mediaType && filePart.mediaType.startsWith('audio/')) ||
-                    (typeof filePart.data === 'string' && filePart.data.startsWith('data:audio/'));
+                    (dataStr?.startsWith('data:audio/') ?? false);
                 if (isAudioPart) {
                     console.log(`[processFilePartsToText] Skipping audio file part: ${filePart.mediaType || 'unknown'}`);
                     continue;
@@ -8966,9 +9005,8 @@ export class APIServer {
                 // fetching over loopback, otherwise Anthropic (whose `supportedUrls`
                 // matches every http(s) URL) sends the unreachable localhost URL
                 // straight through and the request fails. See PM: image-base64-inline.
-                const fileData = filePart.data;
-                const fileUrl = typeof fileData === 'string' ? fileData : fileData instanceof URL ? fileData.href : undefined;
-                if (fileUrl && !fileUrl.startsWith('data:')) {
+                const fileUrl = dataStr && !dataStr.startsWith('data:') ? dataStr : undefined;
+                if (fileUrl) {
                     const inlined = await this.inlineLocalFileUrl(fileUrl, filePart.mediaType);
                     if (inlined) {
                         // inlineLocalFileUrl may correct the media type from the
@@ -8988,11 +9026,11 @@ export class APIServer {
                 // file extension, so a JPEG can arrive declared as image/png.
                 // Anthropic sniffs the bytes and rejects the mismatch, so rewrite
                 // both the part's mediaType and the data-URL header to the truth.
-                if (typeof filePart.data === 'string' && filePart.data.startsWith('data:image/') && filePart.mediaType?.startsWith('image/')) {
-                    const comma = filePart.data.indexOf(',');
-                    const header = comma >= 0 ? filePart.data.slice(0, comma) : '';
+                if (dataStr?.startsWith('data:image/') && filePart.mediaType?.startsWith('image/')) {
+                    const comma = dataStr.indexOf(',');
+                    const header = comma >= 0 ? dataStr.slice(0, comma) : '';
                     if (comma >= 0 && /;base64/i.test(header)) {
-                        const b64 = filePart.data.slice(comma + 1);
+                        const b64 = dataStr.slice(comma + 1);
                         const sniffed = sniffImageMediaTypeFromBase64(b64);
                         if (sniffed && sniffed !== filePart.mediaType) {
                             newContent.push({
