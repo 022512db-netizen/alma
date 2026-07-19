@@ -1527,7 +1527,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     {/* Project groups list (virtualized) */}
                     <div className="relative flex-1 min-h-0">
                         {stickyHeader && (
-                            <div className="absolute top-0 left-0 right-0 z-30 px-0.5 pointer-events-none">
+                            <div className="absolute top-0 left-0 right-0.5 z-30 pointer-events-none">
                                 <div className="pb-1 pointer-events-auto">
                                     {renderProjectGroupHeader(stickyHeader.workspaceId, stickyHeader.workspace, true)}
                                 </div>
