@@ -234,6 +234,19 @@ function ensureConfirmDialogHandler() {
     });
 }
 
+// Tracks in-flight OAuth callback servers by port so a new flow can reclaim a
+// port leaked by a prior flow. When a user starts an OAuth flow and abandons
+// the browser, that flow's promise stays pending for the full timeout (5 min)
+// and its callback server keeps LISTENing — but the server handle is trapped
+// in the pending promise's closure, so a re-click can't reach it. Without this
+// map, the re-click's server.listen() hits EADDRINUSE, its 'error' handler
+// resolves null, and — critically — the listen() success callback that opens
+// the browser never runs, leaving the user stuck at "Connecting..." with no
+// browser. The map value force-closes the stale server (destroy sockets +
+// close) so the port frees up. Keyed by port; module-scoped because each flow
+// gets a fresh per-plugin `startOAuthFlow` closure.
+const activeOAuthCallbackServers = new Map<number, () => void>();
+
 // Register plugin commands IPC handlers (called once on module load)
 let pluginCommandsHandlerRegistered = false;
 
@@ -1359,6 +1372,11 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                         if (server) {
                             const serverToClose = server;
                             server = null;
+                            // Stop tracking this server as reclaimable (only if
+                            // we're still the registered owner of the port).
+                            if (activeOAuthCallbackServers.get(callbackPort) === forceClose) {
+                                activeOAuthCallbackServers.delete(callbackPort);
+                            }
                             // Destroy all active connections first
                             for (const socket of sockets) {
                                 socket.destroy();
@@ -1366,6 +1384,24 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                             sockets.clear();
                             // Close the server (async but we don't need to wait)
                             serverToClose.close();
+                        }
+                    };
+
+                    // Force-closes this flow's callback server so a later flow
+                    // can reclaim the port even while this promise is still
+                    // pending. Registered in activeOAuthCallbackServers below.
+                    const forceClose = () => {
+                        for (const socket of sockets) {
+                            socket.destroy();
+                        }
+                        sockets.clear();
+                        if (server) {
+                            try {
+                                server.close();
+                            } catch {
+                                // already closing
+                            }
+                            server = null;
                         }
                     };
 
@@ -1461,7 +1497,35 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                         safeResolve({ code, state: state || undefined });
                     });
 
-                    server.on('error', err => {
+                    const openBrowser = () => {
+                        logger.info(`OAuth callback server listening on port ${callbackPort}`);
+                        // Open browser to auth URL
+                        shell.openExternal(authUrl).catch(err => {
+                            logger.error('Failed to open browser:', err);
+                            safeResolve(null);
+                        });
+                    };
+
+                    // Retry once on EADDRINUSE: a stale server from a prior flow
+                    // (see activeOAuthCallbackServers) may still be releasing the
+                    // port after we force-closed it below. Any other error, or a
+                    // second collision, is terminal.
+                    let retriedListen = false;
+                    server.on('error', (err: NodeJS.ErrnoException) => {
+                        // The stale prior-flow server was already force-closed
+                        // before we called listen(); a lingering EADDRINUSE just
+                        // means the OS hasn't released the socket yet, so wait a
+                        // beat and re-listen on this same server once.
+                        if (err.code === 'EADDRINUSE' && !retriedListen && server) {
+                            retriedListen = true;
+                            const serverToRetry = server;
+                            logger.warn(`OAuth port ${callbackPort} busy, retrying listen once`);
+                            setTimeout(() => {
+                                if (isResolved) return;
+                                serverToRetry.listen(callbackPort, '127.0.0.1', openBrowser);
+                            }, 250);
+                            return;
+                        }
                         logger.error('OAuth server error:', err);
                         safeResolve(null);
                     });
@@ -1474,15 +1538,13 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                         });
                     });
 
-                    server.listen(callbackPort, '127.0.0.1', () => {
-                        logger.info(`OAuth callback server listening on port ${callbackPort}`);
+                    // Reclaim the port from a leaked prior flow in THIS process
+                    // before binding (its promise is still pending, so it never
+                    // ran cleanup). Then register ourselves as the owner.
+                    activeOAuthCallbackServers.get(callbackPort)?.();
+                    activeOAuthCallbackServers.set(callbackPort, forceClose);
 
-                        // Open browser to auth URL
-                        shell.openExternal(authUrl).catch(err => {
-                            logger.error('Failed to open browser:', err);
-                            safeResolve(null);
-                        });
-                    });
+                    server.listen(callbackPort, '127.0.0.1', openBrowser);
                 });
             },
             theme: {
