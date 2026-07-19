@@ -1156,13 +1156,11 @@
 @keyframes memoryPopoverIn {
     0% {
         opacity: 0;
-        transform: translateY(-50%) scale(0.92);
-        filter: blur(4px);
+        transform: translateY(-50%) scale(0.98);
     }
     100% {
         opacity: 1;
         transform: translateY(-50%) scale(1);
-        filter: blur(0);
     }
 }
 
@@ -1170,18 +1168,17 @@
     0% {
         opacity: 1;
         transform: translateY(-50%) scale(1);
-        filter: blur(0);
     }
     100% {
         opacity: 0;
-        transform: translateY(-50%) scale(0.92);
-        filter: blur(4px);
+        transform: translateY(-50%) scale(0.98);
     }
 }
 
 .memory-popover {
-    animation: memoryPopoverIn 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
-    will-change: transform, opacity, filter;
+    animation: memoryPopoverIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+    transform-origin: center left;
+    will-change: transform, opacity;
 }
 
 .memory-popover.closing {
@@ -1194,6 +1191,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .memory-popover,
+    .memory-popover.closing {
+        animation: none !important;
+        transform: translateY(-50%);
+    }
+
     .message-user-entry {
         animation: none !important;
     }

@@ -2916,8 +2916,8 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             return;
         }
         const rect = memoryButtonRef.current.getBoundingClientRect();
-        const gap = 10;
-        const width = 280;
+        const gap = 12;
+        const width = Math.min(292, window.innerWidth - gap * 2);
         const preferRight = !isUser;
         const canPlaceRight = rect.right + gap + width <= window.innerWidth - gap;
         const canPlaceLeft = rect.left - gap - width >= gap;
@@ -3132,69 +3132,70 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             ? createPortal(
                   <div
                       ref={memoryPopoverRef}
-                      role="status"
+                      id={`memory-popover-${message.id}`}
+                      role="tooltip"
                       className={cn(
-                          'memory-popover fixed z-[2100] w-[280px] max-h-[320px] overflow-y-auto rounded-xl border bg-popover text-popover-foreground shadow-md text-xs',
+                          'memory-popover fixed z-[2100] w-[292px] max-w-[calc(100vw-24px)] max-h-[320px] overflow-y-auto rounded-xl border border-border/80 bg-popover text-popover-foreground shadow-lg',
                           memoryPopoverClosing && 'closing'
                       )}
                       style={{ top: memoryPopoverPosition.top, left: memoryPopoverPosition.left }}
                       onMouseEnter={handleMemoryDetailMouseEnter}
                       onMouseLeave={handleMemoryDetailMouseLeave}
                   >
-                      <div className="px-4 py-3 flex flex-col gap-3">
+                      <div className="divide-y divide-border/70">
                           {usedMemories.length > 0 && (
-                              <div>
-                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-violet-500/70 dark:text-violet-400/60 flex items-center gap-1.5">
+                              <section className="px-3.5 py-3">
+                                  <div className="flex items-center gap-1.5 text-muted-foreground">
                                       <Brain className="size-3" />
-                                      {t('chat.messageMenu.usedMemories')}
+                                      <h3 className="text-[10px] font-semibold uppercase tracking-[0.08em]">{t('chat.messageMenu.usedMemories')}</h3>
                                   </div>
-                                  <div className="mt-2 flex flex-col gap-2">
+                                  <div className="mt-2 space-y-2">
                                       {usedMemories.map((memory, index) => (
                                           <div
                                               key={memory.id || index}
-                                              className="text-sm text-foreground/80 leading-relaxed border-l-2 border-violet-400/30 dark:border-violet-500/30 pl-2"
+                                              className="relative pl-2.5 text-xs leading-[1.5] text-foreground/75 before:absolute before:left-0 before:top-[0.45rem] before:size-[3px] before:rounded-full before:bg-muted-foreground/40"
                                           >
                                               {memory.content}
                                           </div>
                                       ))}
                                   </div>
-                              </div>
+                              </section>
                           )}
                           {createdMemories.length > 0 && (
-                              <div>
-                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-600/70 dark:text-emerald-400/60 flex items-center gap-1.5">
-                                      <Brain className="size-3" />
-                                      {t('chat.messageMenu.createdMemories')}
+                              <section className="px-3.5 py-3">
+                                  <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                                      <Wand2 className="size-3" />
+                                      <h3 className="text-[10px] font-semibold uppercase tracking-[0.08em]">{t('chat.messageMenu.createdMemories')}</h3>
                                   </div>
-                                  <div className="mt-2 flex flex-col gap-2">
+                                  <div className="mt-2 space-y-2">
                                       {createdMemories.map((memory, index) => (
                                           <div
                                               key={memory.id || index}
-                                              className="text-sm text-foreground/80 leading-relaxed border-l-2 border-emerald-400/30 dark:border-emerald-500/30 pl-2"
+                                              className="relative pl-2.5 text-xs leading-[1.5] text-foreground/75 before:absolute before:left-0 before:top-[0.45rem] before:size-[3px] before:rounded-full before:bg-emerald-500/50"
                                           >
                                               {memory.content}
                                           </div>
                                       ))}
                                   </div>
-                              </div>
+                              </section>
                           )}
                           {deletedMemories.length > 0 && (
-                              <div>
-                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-red-500 dark:text-red-400 flex items-center gap-1.5">
-                                      <Brain className="size-3" />
-                                      {t('chat.messageMenu.deletedMemories')}
+                              <section className="px-3.5 py-3">
+                                  <div className="flex items-center gap-1.5 text-red-600 dark:text-red-400">
+                                      <Trash2 className="size-3" />
+                                      <h3 className="text-[10px] font-semibold uppercase tracking-[0.08em]">{t('chat.messageMenu.deletedMemories')}</h3>
                                   </div>
-                                  <div className="mt-2 flex flex-col gap-2">
+                                  <div className="mt-2 space-y-2">
                                       {deletedMemories.map((memory, index) => (
                                           <div
                                               key={memory.id || index}
-                                              className="text-sm text-foreground/80 leading-relaxed border-l-2 border-red-300 dark:border-red-600 pl-2 line-through opacity-70"
+                                              className="relative pl-2.5 text-xs leading-[1.5] text-muted-foreground line-through decoration-red-500/30 before:absolute before:left-0 before:top-[0.45rem] before:size-[3px] before:rounded-full before:bg-red-500/50"
                                           >
                                               {memory.content}
                                           </div>
                                       ))}
                                   </div>
-                              </div>
+                              </section>
                           )}
                       </div>
                   </div>,
@@ -3306,9 +3307,14 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                             ref={memoryButtonRef}
                             size="icon"
                             variant="ghost"
-                            className="text-muted-foreground"
+                            className="text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground"
+                            aria-label={t('chat.messageMenu.memory')}
+                            aria-expanded={memoryPopoverVisible}
+                            aria-controls={`memory-popover-${message.id}`}
                             onMouseEnter={handleMemoryMouseEnter}
                             onMouseLeave={handleMemoryMouseLeave}
+                            onFocus={handleMemoryMouseEnter}
+                            onBlur={handleMemoryMouseLeave}
                             onClick={e => {
                                 e.stopPropagation();
                             }}
