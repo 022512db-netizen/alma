@@ -603,27 +603,19 @@ function setupContextMenu(targetWindow: BrowserWindow) {
 }
 
 function createTray() {
-    let trayIcon: Electron.NativeImage;
-    let iconPath: string;
-
-    if (process.platform === 'darwin') {
-        // macOS menu bar convention: monochrome template glyph (18pt + @2x rep,
-        // auto-adapts to light/dark menu bar) instead of the full-color app icon.
-        iconPath = getAppIconPath('darwin', 'trayIconTemplate');
-        trayIcon = nativeImage.createFromPath(iconPath);
-        trayIcon.setTemplateImage(true);
-    } else {
-        iconPath = getAppIconPath();
-        // Windows system tray = 24x24
-        trayIcon = nativeImage.createFromPath(iconPath).resize({ width: 24, height: 24 });
-    }
+    const iconPath = getAppIconPath();
+    const trayIcon = nativeImage.createFromPath(iconPath);
 
     if (trayIcon.isEmpty()) {
         console.error('[Tray] Failed to load tray icon from:', iconPath);
         return;
     }
 
-    tray = new Tray(trayIcon);
+    // Tray icon sizes: macOS menu bar = 22x22, Windows system tray = 24x24
+    const traySize = process.platform === 'darwin' ? 22 : 24;
+    const resizedIcon = trayIcon.resize({ width: traySize, height: traySize });
+
+    tray = new Tray(resizedIcon);
     tray.setToolTip('Alma');
 
     // Build tray menu — rebuilt when activity recorder state changes so the labels
@@ -3211,9 +3203,10 @@ ipcMain.handle('set-app-icon', (_, iconKey: string) => {
             app.dock.setIcon(iconPath);
         }
 
-        // Update tray icon (macOS keeps the fixed monochrome template glyph)
-        if (process.platform !== 'darwin' && tray && !tray.isDestroyed()) {
-            const resizedIcon = image.resize({ width: 24, height: 24 });
+        // Update tray icon
+        if (tray && !tray.isDestroyed()) {
+            const traySize = process.platform === 'darwin' ? 22 : 24;
+            const resizedIcon = image.resize({ width: traySize, height: traySize });
             tray.setImage(resizedIcon);
         }
 
