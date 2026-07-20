@@ -65,20 +65,36 @@ export interface AgentOpTraceResult {
     steps: AgentOpTraceStep[];
 }
 
-class ChatAPIClient {
+export class ChatAPIClient {
     private baseURL: string | null = null;
     private threadSyncWs: WebSocket | null = null;
     private threadListeners = new Set<(message: BroadcastMessage) => void>();
+    private initializePromise: Promise<void> | null = null;
+    private reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
+    private intentionallyDisconnected = false;
+    private lowPriorityMessages: string[] = [];
+    private lowPriorityDrainScheduled = false;
+
+    private static readonly MAX_LOW_PRIORITY_MESSAGES = 32;
 
     async initialize(): Promise<void> {
-        if (typeof window !== 'undefined' && window.apiServer) {
+        this.intentionallyDisconnected = false;
+        if (this.baseURL) {
+            this.connectThreadSync();
+            return;
+        }
+        if (this.initializePromise) return this.initializePromise;
+
+        this.initializePromise = (async () => {
+            if (typeof window === 'undefined' || !window.apiServer) return;
             const info: APIServerInfo = await window.apiServer.getInfo();
             this.baseURL = info.baseURL;
+            if (this.baseURL) this.connectThreadSync();
+        })().finally(() => {
+            this.initializePromise = null;
+        });
 
-            if (this.baseURL) {
-                this.connectThreadSync();
-            }
-        }
+        return this.initializePromise;
     }
 
     private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -109,16 +125,24 @@ class ChatAPIClient {
 
     // Thread sync WebSocket
     private connectThreadSync() {
-        if (!this.baseURL) return;
+        if (!this.baseURL || this.intentionallyDisconnected) return;
+        if (this.threadSyncWs && (this.threadSyncWs.readyState === WebSocket.CONNECTING || this.threadSyncWs.readyState === WebSocket.OPEN)) return;
 
         const wsURL = this.baseURL.replace('http://', 'ws://').replace('https://', 'wss://');
-        this.threadSyncWs = new WebSocket(`${wsURL}/ws/threads`);
+        const socket = new WebSocket(`${wsURL}/ws/threads`);
+        this.threadSyncWs = socket;
 
-        this.threadSyncWs.onopen = () => {
+        socket.onopen = () => {
+            if (this.threadSyncWs !== socket) return;
+            if (this.reconnectTimeout) {
+                clearTimeout(this.reconnectTimeout);
+                this.reconnectTimeout = null;
+            }
             console.log('Thread sync WebSocket connected');
         };
 
-        this.threadSyncWs.onmessage = event => {
+        socket.onmessage = event => {
+            if (this.threadSyncWs !== socket) return;
             // Try to quickly peek at message type to determine priority
             // High priority messages need immediate handling for UI state updates
             const rawData = event.data;
@@ -134,35 +158,73 @@ class ChatAPIClient {
                     rawData.includes('"type":"message_rollback"') ||
                     rawData.includes('"type":"message_delta"'));
 
-            const processMessage = () => {
-                try {
-                    const message = JSON.parse(rawData);
-                    this.handleThreadSyncMessage(message);
-                } catch (error) {
-                    console.error('Thread sync message error:', error);
-                }
-            };
-
             if (isHighPriority) {
                 // Process high-priority messages immediately for responsive UI
-                processMessage();
+                this.processThreadSyncRawMessage(rawData);
             } else {
-                // Use requestIdleCallback for low-priority messages to avoid UI blocking
-                // For large messages (like Write tool with big content), JSON.parse can be slow
-                const scheduleCallback = window.requestIdleCallback || ((cb: () => void) => setTimeout(cb, 0));
-                scheduleCallback(processMessage);
+                this.enqueueLowPriorityMessage(rawData);
             }
         };
 
-        this.threadSyncWs.onclose = () => {
+        socket.onclose = () => {
+            if (this.threadSyncWs !== socket) return;
+            this.threadSyncWs = null;
             console.log('Thread sync WebSocket disconnected');
-            // Reconnect after 3 seconds
-            setTimeout(() => this.connectThreadSync(), 3000);
+            this.scheduleReconnect();
         };
 
-        this.threadSyncWs.onerror = error => {
+        socket.onerror = error => {
+            if (this.threadSyncWs !== socket) return;
             console.error('Thread sync WebSocket error:', error);
         };
+    }
+
+    private scheduleReconnect(): void {
+        if (this.intentionallyDisconnected || this.reconnectTimeout) return;
+        this.reconnectTimeout = setTimeout(() => {
+            this.reconnectTimeout = null;
+            this.connectThreadSync();
+        }, 3000);
+    }
+
+    private enqueueLowPriorityMessage(rawData: string): void {
+        // Never retain an unbounded number of closures and multi-MB payloads
+        // while Chromium is too busy to grant an idle callback. If saturated,
+        // synchronously drain the oldest item to preserve message ordering.
+        if (this.lowPriorityMessages.length >= ChatAPIClient.MAX_LOW_PRIORITY_MESSAGES) {
+            const oldest = this.lowPriorityMessages.shift();
+            if (oldest !== undefined) this.processThreadSyncRawMessage(oldest);
+        }
+        this.lowPriorityMessages.push(rawData);
+        this.scheduleLowPriorityDrain();
+    }
+
+    private scheduleLowPriorityDrain(): void {
+        if (this.lowPriorityDrainScheduled || this.lowPriorityMessages.length === 0) return;
+        this.lowPriorityDrainScheduled = true;
+        const drain = (deadline: { didTimeout: boolean; timeRemaining: () => number }) => {
+            this.lowPriorityDrainScheduled = false;
+            let processed = 0;
+            while (this.lowPriorityMessages.length > 0 && processed < 8 && (deadline.didTimeout || deadline.timeRemaining() > 2)) {
+                const rawData = this.lowPriorityMessages.shift();
+                if (rawData !== undefined) this.processThreadSyncRawMessage(rawData);
+                processed += 1;
+            }
+            this.scheduleLowPriorityDrain();
+        };
+        if (window.requestIdleCallback) {
+            window.requestIdleCallback(drain, { timeout: 500 });
+        } else {
+            setTimeout(() => drain({ didTimeout: true, timeRemaining: () => 0 }), 0);
+        }
+    }
+
+    private processThreadSyncRawMessage(rawData: string): void {
+        try {
+            this.handleThreadSyncMessage(JSON.parse(rawData) as BroadcastMessage);
+        } catch (error) {
+            console.error('Thread sync message error:', error);
+        }
     }
 
     private handleThreadSyncMessage(message: BroadcastMessage) {
@@ -500,10 +562,18 @@ class ChatAPIClient {
 
     // Cleanup
     disconnect() {
+        this.intentionallyDisconnected = true;
+        if (this.reconnectTimeout) {
+            clearTimeout(this.reconnectTimeout);
+            this.reconnectTimeout = null;
+        }
+        this.lowPriorityMessages = [];
+
         // Close thread sync WebSocket
-        if (this.threadSyncWs) {
-            this.threadSyncWs.close();
-            this.threadSyncWs = null;
+        const socket = this.threadSyncWs;
+        this.threadSyncWs = null;
+        if (socket) {
+            socket.close();
         }
 
         // Clear listeners

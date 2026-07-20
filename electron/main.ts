@@ -103,7 +103,12 @@ function logStartup(msg: string) {
 // boot. Auto-snapshots at 2GB will catch the OOM-precursor state.
 // 250ms ticks + 500MB snapshot threshold so we catch a fast spike
 // BEFORE it explodes into a multi-GB allocation we can't recover from.
-startHeapWatcher({ pollMs: 250, snapshotThresholdBytes: 500 * 1024 * 1024 });
+startHeapWatcher({
+    pollMs: 250,
+    snapshotThresholdBytes: 500 * 1024 * 1024,
+    maxSnapshots: 1,
+    snapshotCooldownMs: 30 * 60 * 1000,
+});
 logStartup('Heap watcher armed');
 
 // Initialize Sentry as early as possible

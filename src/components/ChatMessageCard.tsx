@@ -123,9 +123,10 @@ function getTaskToolTaskId(output: unknown): string | undefined {
 // Instead, we keep recently-used blob URLs alive even after unmount and only
 // revoke when the cache exceeds BLOB_URL_LRU_CAPACITY. Refcounts still track
 // active mounts so we never revoke a URL that's currently rendered.
-const BLOB_URL_LRU_CAPACITY = 64;
+const BLOB_URL_LRU_CAPACITY = 16;
 const blobUrlCache = new Map<string, string>(); // insertion order = LRU order
 const blobUrlRefCounts = new Map<string, number>();
+const blobUrlConversions = new Map<string, Promise<string | null>>();
 
 function getDataUrlCacheKey(dataUrl: string): string {
     // Include length plus head and tail slices so different images with
@@ -167,18 +168,31 @@ async function dataUrlToBlobUrlAsync(dataUrl: string): Promise<string | null> {
     const cached = acquireBlobUrlFromCache(cacheKey);
     if (cached) return cached;
 
-    try {
-        // Use fetch() - more efficient than manual atob() + loop
-        const response = await fetch(dataUrl);
-        const blob = await response.blob();
-        const blobUrl = URL.createObjectURL(blob);
-        blobUrlCache.set(cacheKey, blobUrl);
-        blobUrlRefCounts.set(cacheKey, 1);
-        evictLruIfNeeded();
-        return blobUrl;
-    } catch {
-        return null;
+    let conversion = blobUrlConversions.get(cacheKey);
+    if (!conversion) {
+        conversion = (async () => {
+            try {
+                // Use fetch() - more efficient than manual atob() + loop
+                const response = await fetch(dataUrl);
+                const blob = await response.blob();
+                const blobUrl = URL.createObjectURL(blob);
+                blobUrlCache.set(cacheKey, blobUrl);
+                blobUrlRefCounts.set(cacheKey, 0);
+                return blobUrl;
+            } catch {
+                return null;
+            } finally {
+                blobUrlConversions.delete(cacheKey);
+            }
+        })();
+        blobUrlConversions.set(cacheKey, conversion);
     }
+
+    const blobUrl = await conversion;
+    if (!blobUrl) return null;
+    const acquired = acquireBlobUrlFromCache(cacheKey);
+    evictLruIfNeeded();
+    return acquired;
 }
 
 function releaseBlobUrl(dataUrl: string): void {
@@ -209,40 +223,32 @@ const OptimizedImage = ({
     onContextMenu?: (event: React.MouseEvent<HTMLImageElement>) => void;
 }) => {
     const isDataUrl = src.startsWith('data:');
-    const cacheKey = isDataUrl ? getDataUrlCacheKey(src) : '';
-    const cachedUrl = isDataUrl ? blobUrlCache.get(cacheKey) : null;
-    const [blobUrl, setBlobUrl] = useState<string | null>(cachedUrl || null);
-    const srcRef = useRef<string>(src);
+    const [blobUrl, setBlobUrl] = useState<string | null>(null);
 
     // Convert data URL to blob URL to avoid blocking the main thread
     useEffect(() => {
-        if (!isDataUrl) return;
-        if (srcRef.current === src && blobUrl) return;
-        srcRef.current = src;
-
-        const cached = acquireBlobUrlFromCache(cacheKey);
-        if (cached) {
-            setBlobUrl(cached);
+        if (!isDataUrl) {
+            setBlobUrl(null);
             return;
         }
 
         let cancelled = false;
+        let acquired = false;
+        setBlobUrl(null);
         dataUrlToBlobUrlAsync(src).then(url => {
-            if (!cancelled && url) setBlobUrl(url);
+            if (!url) return;
+            if (cancelled) {
+                releaseBlobUrl(src);
+                return;
+            }
+            acquired = true;
+            setBlobUrl(url);
         });
         return () => {
             cancelled = true;
+            if (acquired) releaseBlobUrl(src);
         };
-    }, [src, isDataUrl, cacheKey, blobUrl]);
-
-    // Release blob URL on unmount
-    useEffect(() => {
-        return () => {
-            if (srcRef.current?.startsWith('data:')) {
-                releaseBlobUrl(srcRef.current);
-            }
-        };
-    }, []);
+    }, [src, isDataUrl]);
 
     // For data URLs, don't render <img> until blob URL is ready to avoid
     // blocking the main thread with inline base64 decoding (causes spinning wait cursor)

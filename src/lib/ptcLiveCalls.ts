@@ -12,6 +12,7 @@ type Listener = () => void;
 const callsByParent = new Map<string, PtcInnerCall[]>();
 const listeners = new Set<Listener>();
 const EMPTY: PtcInnerCall[] = [];
+const MAX_LIVE_PARENTS = 64;
 
 function notify() {
     for (const l of listeners) l();
@@ -24,7 +25,13 @@ export const ptcLiveCalls = {
         const list = callsByParent.get(parentToolCallId) ?? [];
         const idx = list.findIndex(c => c.id === call.id);
         const next = idx >= 0 ? list.map((c, i) => (i === idx ? { ...c, ...call } : c)) : [...list, call];
+        callsByParent.delete(parentToolCallId);
         callsByParent.set(parentToolCallId, next);
+        while (callsByParent.size > MAX_LIVE_PARENTS) {
+            const oldest = callsByParent.keys().next().value;
+            if (oldest === undefined) break;
+            callsByParent.delete(oldest);
+        }
         notify();
     },
     get(parentToolCallId: string): PtcInnerCall[] {

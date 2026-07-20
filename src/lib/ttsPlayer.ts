@@ -103,13 +103,16 @@ export function stopSpeaking(): void {
     }
 }
 
-const prewarmedTexts = new Set<string>();
+const prewarmingTexts = new Set<string>();
 export function prewarmTtsForText(text: string): void {
-    if (!text || prewarmedTexts.has(text)) return;
-    prewarmedTexts.add(text);
-    ttsSpeechApiClient.prewarm(text).catch(() => {
-        prewarmedTexts.delete(text);
-    });
+    if (!text || prewarmingTexts.has(text)) return;
+    prewarmingTexts.add(text);
+    ttsSpeechApiClient
+        .prewarm(text)
+        .catch(() => {})
+        .finally(() => {
+            prewarmingTexts.delete(text);
+        });
 }
 
 function base64ToArrayBuffer(b64: string): ArrayBuffer {

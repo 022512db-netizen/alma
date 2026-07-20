@@ -1078,6 +1078,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 }
                 if (completedData.threadId) {
                     deltaAccumulator.cleanupThread(completedData.threadId);
+                    subagentAccumulator.cleanupByThread(completedData.threadId);
                 }
                 return;
             }

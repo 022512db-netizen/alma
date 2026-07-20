@@ -51,4 +51,13 @@ describe('ptcLiveCalls store', () => {
         expect(ptcLiveCalls.get(PARENT).map(c => c.id)).toEqual(['a']);
         expect(ptcLiveCalls.get('other').map(c => c.id)).toEqual(['x']);
     });
+
+    it('evicts old parents instead of growing without bound', () => {
+        for (let i = 0; i < 65; i++) {
+            ptcLiveCalls.push(`parent-${i}`, { id: `call-${i}`, name: 'Read', status: 'completed' });
+        }
+
+        expect(ptcLiveCalls.get('parent-0')).toEqual([]);
+        expect(ptcLiveCalls.get('parent-64')).toHaveLength(1);
+    });
 });

@@ -2,6 +2,7 @@ import { app, BrowserWindow } from 'electron';
 import * as v8 from 'node:v8';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { HeapSnapshotGuard, type HeapSnapshotTarget } from './heapSnapshotGuard';
 
 /**
  * Diagnostic-only watcher for the main-process V8 heap. Reasons we want
@@ -29,6 +30,8 @@ interface HeapWatcherOpts {
     snapshotThresholdBytes?: number;
     /** Hard cap on snapshots per session — don't pile up gigabyte-sized files. */
     maxSnapshots?: number;
+    /** Minimum time between completed snapshot attempts. Default 30 minutes. */
+    snapshotCooldownMs?: number;
 }
 
 let started = false;
@@ -42,11 +45,13 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
     started = true;
     const pollMs = opts.pollMs ?? 2000;
     const threshold = opts.snapshotThresholdBytes ?? 2 * 1024 * 1024 * 1024; // 2 GB
-    const maxSnapshots = opts.maxSnapshots ?? 3;
+    const maxSnapshots = opts.maxSnapshots ?? 1;
+    const snapshotCooldownMs = opts.snapshotCooldownMs ?? 30 * 60 * 1000;
 
-    let snapshotsTaken = 0;
+    const snapshotGuard = new HeapSnapshotGuard({ maxSnapshots, cooldownMs: snapshotCooldownMs });
     let prevUsed = 0;
     let prevLogged = Date.now();
+    let mainThresholdTriggered = false;
 
     const snapDir = path.join(app.getPath('userData'), 'heap-snapshots');
     try {
@@ -55,7 +60,9 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
         /* tolerate */
     }
 
-    const rendererThresholdsTriggered = new Set<number>(); // pids that already snapshotted
+    const rendererThresholdsTriggered = new Set<number>(); // pids that already requested a snapshot
+
+    const acquireSnapshot = (target: HeapSnapshotTarget) => snapshotGuard.acquire(target);
 
     const tick = () => {
         try {
@@ -82,7 +89,8 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
             // (renderer / GPU / utility). Lets us see which process is
             // actually doing the growing — the previous version only
             // tracked main and missed the OOM entirely.
-            for (const proc of app.getAppMetrics()) {
+            const appMetrics = app.getAppMetrics();
+            for (const proc of appMetrics) {
                 const ws = proc.memory.workingSetSize * 1024; // returns KB on macOS
                 const peak = proc.memory.peakWorkingSetSize * 1024;
                 if (proc.pid === process.pid) continue; // main covered above
@@ -90,15 +98,26 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
             }
 
             // Main-process snapshot when used > threshold.
-            if (used > threshold && snapshotsTaken < maxSnapshots) {
-                snapshotsTaken += 1;
-                const fp = path.join(snapDir, `main-${new Date().toISOString().replace(/[:.]/g, '-')}-${fmt(used).replace(' ', '')}.heapsnapshot`);
-                process.stderr.write(`[heap:main] !!! threshold crossed — writing snapshot to ${fp} ...\n`);
-                try {
-                    v8.writeHeapSnapshot(fp);
-                    process.stderr.write(`[heap:main] ✓ snapshot ${snapshotsTaken}/${maxSnapshots} written\n`);
-                } catch (err) {
-                    process.stderr.write(`[heap:main] snapshot failed: ${String(err)}\n`);
+            if (used <= threshold) {
+                mainThresholdTriggered = false;
+            } else if (!mainThresholdTriggered) {
+                mainThresholdTriggered = true;
+                const admission = acquireSnapshot('main');
+                if (!admission.acquired) {
+                    // A busy/cooldown guard is temporary. Permit a later tick to
+                    // try this threshold event again; the hard limit remains final.
+                    if (admission.reason !== 'limit') mainThresholdTriggered = false;
+                } else {
+                    const fp = path.join(snapDir, `main-${new Date().toISOString().replace(/[:.]/g, '-')}-${fmt(used).replace(' ', '')}.heapsnapshot`);
+                    process.stderr.write(`[heap:main] !!! threshold crossed — writing snapshot to ${fp} ...\n`);
+                    try {
+                        v8.writeHeapSnapshot(fp);
+                        process.stderr.write(`[heap:main] ✓ snapshot written\n`);
+                    } catch (err) {
+                        process.stderr.write(`[heap:main] snapshot failed: ${String(err)}\n`);
+                    } finally {
+                        admission.release();
+                    }
                 }
             }
 
@@ -111,11 +130,18 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
                 const wc = win.webContents;
                 const pid = wc.getOSProcessId();
                 if (!pid || rendererThresholdsTriggered.has(pid)) continue;
-                const procMetric = app.getAppMetrics().find(p => p.pid === pid);
+                const procMetric = appMetrics.find(p => p.pid === pid);
                 if (!procMetric) continue;
                 const wsBytes = procMetric.memory.workingSetSize * 1024;
                 if (wsBytes > threshold) {
                     rendererThresholdsTriggered.add(pid);
+                    const admission = acquireSnapshot(`renderer:${pid}`);
+                    if (!admission.acquired) {
+                        // Retry only when a global snapshot currently owns the
+                        // lock or is cooling down. Never retry after the cap.
+                        if (admission.reason !== 'limit') rendererThresholdsTriggered.delete(pid);
+                        continue;
+                    }
                     const fp = path.join(
                         snapDir,
                         `renderer-${pid}-${new Date().toISOString().replace(/[:.]/g, '-')}-${fmt(wsBytes).replace(' ', '')}.heapsnapshot`
@@ -127,6 +153,9 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
                         })
                         .catch(err => {
                             process.stderr.write(`[heap:renderer pid=${pid}] snapshot failed: ${String(err)}\n`);
+                        })
+                        .finally(() => {
+                            admission.release();
                         });
                 }
             }
