@@ -258,6 +258,25 @@ function getAppIconPath(targetPlatform: NodeJS.Platform = process.platform, icon
     return app.isPackaged ? path.join(process.resourcesPath, 'AppIcons', `${name}.png`) : path.join(__dirname, `../../public/AppIcons/${name}.png`);
 }
 
+function getTrayIconPath(): string {
+    const fileName = 'almaTray.png';
+    const iconDir = app.isPackaged ? path.join(process.resourcesPath, 'AppIcons') : path.join(__dirname, '../../public/AppIcons');
+    return path.join(iconDir, fileName);
+}
+
+function loadTrayIcon() {
+    const trayIconPath = getTrayIconPath();
+    const trayIcon = nativeImage.createFromPath(trayIconPath);
+
+    if (!trayIcon.isEmpty()) return trayIcon;
+
+    // Keep startup resilient for development checkouts or incomplete packages.
+    console.error('[Tray] Failed to load dedicated tray icon from:', trayIconPath);
+    const fallbackIcon = nativeImage.createFromPath(getAppIconPath());
+    const fallbackSize = 20;
+    return fallbackIcon.isEmpty() ? fallbackIcon : fallbackIcon.resize({ width: fallbackSize, height: fallbackSize });
+}
+
 let win: BrowserWindow | null;
 let settingsWin: BrowserWindow | null = null;
 let quickChatWin: BrowserWindow | null = null;
@@ -603,19 +622,16 @@ function setupContextMenu(targetWindow: BrowserWindow) {
 }
 
 function createTray() {
-    const iconPath = getAppIconPath();
-    const trayIcon = nativeImage.createFromPath(iconPath);
+    const trayIcon = loadTrayIcon();
 
     if (trayIcon.isEmpty()) {
-        console.error('[Tray] Failed to load tray icon from:', iconPath);
+        console.error('[Tray] Failed to load tray icon');
         return;
     }
 
-    // Tray icon sizes: macOS menu bar = 22x22, Windows system tray = 24x24
-    const traySize = process.platform === 'darwin' ? 22 : 24;
-    const resizedIcon = trayIcon.resize({ width: traySize, height: traySize });
-
-    tray = new Tray(resizedIcon);
+    // The generated two-tone mark preserves Alma's normal facial contrast on
+    // both light and dark menu bars without relying on template-image inversion.
+    tray = new Tray(trayIcon);
     tray.setToolTip('Alma');
 
     // Build tray menu — rebuilt when activity recorder state changes so the labels
@@ -3203,11 +3219,10 @@ ipcMain.handle('set-app-icon', (_, iconKey: string) => {
             app.dock.setIcon(iconPath);
         }
 
-        // Update tray icon
+        // Keep the tray on Alma's canonical logo even when the optional Dock or
+        // taskbar portrait is changed in Settings.
         if (tray && !tray.isDestroyed()) {
-            const traySize = process.platform === 'darwin' ? 22 : 24;
-            const resizedIcon = image.resize({ width: traySize, height: traySize });
-            tray.setImage(resizedIcon);
+            tray.setImage(loadTrayIcon());
         }
 
         console.log(`[AppIcon] Icon changed to: ${iconName}`);
