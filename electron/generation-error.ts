@@ -26,13 +26,22 @@ function redactSecrets(value: string): string {
         .slice(0, 2000);
 }
 
-function parseProviderError(value: unknown): { message?: string; type?: string; code?: string } {
+function parseProviderError(value: unknown, depth = 0): { message?: string; type?: string; code?: string } {
     const root = asRecord(value);
     const error = asRecord(root?.error) ?? root;
+    const metadata = asRecord(error?.metadata);
+    let nested: { message?: string; type?: string; code?: string } = {};
+    if (depth < 2 && typeof metadata?.raw === 'string') {
+        try {
+            nested = parseProviderError(JSON.parse(metadata.raw), depth + 1);
+        } catch {
+            // Keep the outer provider fields when metadata.raw is not JSON.
+        }
+    }
     return {
-        message: optionalString(error?.message),
-        type: optionalString(error?.type),
-        code: optionalString(error?.code),
+        message: nested.message ?? optionalString(error?.message),
+        type: nested.type ?? optionalString(error?.type),
+        code: nested.code ?? optionalString(error?.code),
     };
 }
 
@@ -89,6 +98,17 @@ export function toPublicGenerationError(error: unknown, fallback = 'Generation f
         providerMessage ??= bodyError.message;
         type ??= bodyError.type;
         code ??= bodyError.code;
+
+        // SSE failures arrive as the error object itself instead of `data` or
+        // `responseBody`. Read the root last so a parsed HTTP body wins when it
+        // contains a more specific upstream diagnostic.
+        const hasDirectProviderPayload = 'error' in record || 'type' in record || 'code' in record || 'metadata' in record;
+        if (hasDirectProviderPayload) {
+            const directError = parseProviderError(record);
+            providerMessage ??= directError.message;
+            type ??= directError.type;
+            code ??= directError.code;
+        }
 
         if (record.lastError) queue.push(record.lastError);
         if (record.originalError) queue.push(record.originalError);

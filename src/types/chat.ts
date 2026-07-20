@@ -144,6 +144,7 @@ export interface BroadcastMessage {
         | {
               threadId: string;
               model?: string;
+              providerId?: string;
               error: string;
               details?: {
                   message: string;

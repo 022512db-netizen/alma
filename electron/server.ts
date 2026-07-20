@@ -19927,6 +19927,7 @@ Never:
                     {
                         threadId,
                         model,
+                        providerId,
                         error: publicError.message,
                         details: publicError,
                     },

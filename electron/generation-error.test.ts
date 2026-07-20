@@ -43,6 +43,30 @@ describe('toPublicGenerationError', () => {
         });
     });
 
+    it('extracts flat SSE errors and the nested provider response in metadata.raw', () => {
+        expect(
+            toPublicGenerationError({
+                name: 'AI_APICallError',
+                message: 'Error from provider (Console Go): Upstream request failed',
+                type: 'upstream_error',
+                code: 'upstream_request_failed',
+                metadata: {
+                    raw: JSON.stringify({
+                        error: {
+                            message: 'Kimi service is temporarily overloaded',
+                            type: 'provider_error',
+                            code: 'provider_overloaded',
+                        },
+                    }),
+                },
+            })
+        ).toEqual({
+            message: 'Kimi service is temporarily overloaded',
+            type: 'provider_error',
+            code: 'provider_overloaded',
+        });
+    });
+
     it('never exposes request data and redacts secrets in raw responses', () => {
         const result = toPublicGenerationError({
             message: 'Bad gateway',

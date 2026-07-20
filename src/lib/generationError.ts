@@ -10,6 +10,7 @@ export interface GenerationErrorDetails {
 export interface GenerationErrorData extends GenerationErrorDetails {
     threadId?: string;
     model?: string;
+    providerId?: string;
     error?: string;
     details?: GenerationErrorDetails;
 }
@@ -65,10 +66,24 @@ export function formatGenerationErrorForDisplay(data: GenerationErrorData | stri
 
     const details = data.details ?? data;
     const message = details.message?.trim() || sanitizeLegacyError(data.error ?? '', fallback);
-    const metadata = [details.statusCode !== undefined ? `HTTP ${details.statusCode}` : undefined, details.type, details.code].filter(Boolean).join(' · ');
+    const provider = data.providerId?.trim();
+    const model = data.model?.includes(':') ? data.model.slice(data.model.indexOf(':') + 1) : data.model?.trim();
+    const metadata = [
+        provider ? `Provider ${provider}` : undefined,
+        model ? `Model ${model}` : undefined,
+        details.statusCode !== undefined ? `HTTP ${details.statusCode}` : undefined,
+        details.type,
+        details.code,
+    ]
+        .filter(Boolean)
+        .join(' · ');
 
     const lines = [message];
     if (metadata && !message.includes(metadata)) lines.push(metadata);
+
+    if (data.details && details.statusCode === undefined && !details.type && !details.code) {
+        lines.push('The upstream stream did not provide an HTTP status, error type, or error code.');
+    }
 
     if (details.responseBody) {
         const parsed = extractResponseBodyError(details.responseBody);

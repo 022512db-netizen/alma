@@ -7,6 +7,8 @@ describe('formatGenerationErrorForDisplay', () => {
             formatGenerationErrorForDisplay(
                 {
                     error: 'Upstream request failed',
+                    providerId: 'opencode-go',
+                    model: 'opencode-go:kimi-k3',
                     details: {
                         message: 'Error from provider (Console Go): Provider rate limit exceeded',
                         statusCode: 429,
@@ -16,7 +18,23 @@ describe('formatGenerationErrorForDisplay', () => {
                 },
                 'Generation failed'
             )
-        ).toBe('Error from provider (Console Go): Provider rate limit exceeded\nHTTP 429 · rate_limit_error · provider_rate_limit_exceeded');
+        ).toBe(
+            'Error from provider (Console Go): Provider rate limit exceeded\nProvider opencode-go · Model kimi-k3 · HTTP 429 · rate_limit_error · provider_rate_limit_exceeded'
+        );
+    });
+
+    it('states when an SSE failure contains no hidden diagnostics', () => {
+        expect(
+            formatGenerationErrorForDisplay(
+                {
+                    error: 'Upstream request failed',
+                    providerId: 'opencode-go',
+                    model: 'opencode-go:kimi-k3',
+                    details: { message: 'Upstream request failed' },
+                },
+                'Generation failed'
+            )
+        ).toBe('Upstream request failed\nProvider opencode-go · Model kimi-k3\nThe upstream stream did not provide an HTTP status, error type, or error code.');
     });
 
     it('keeps legacy flattened errors compatible without exposing request bodies', () => {
