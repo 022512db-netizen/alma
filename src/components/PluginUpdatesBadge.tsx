@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
  * the plugin counterpart of the app-update badge. Clicking it opens
  * Settings → Plugins where the per-plugin Update buttons live.
  */
-export function PluginUpdatesBadge({ className }: { className?: string }) {
+export function PluginUpdatesBadge({ className, compact = false }: { className?: string; compact?: boolean }) {
     const { t } = useTranslation();
     const updates = usePluginUpdates();
 
@@ -19,8 +19,9 @@ export function PluginUpdatesBadge({ className }: { className?: string }) {
             onClick={() => {
                 window.settingsWindow?.open('plugins').catch(() => {});
             }}
+            aria-label={t('settings.plugins.updatesAvailable', { count: updates.length })}
             className={cn(
-                'flex items-center gap-1.5 px-2 py-1 rounded-md text-xs',
+                'flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2 py-1 rounded-md text-xs',
                 'bg-primary/15 hover:bg-primary/25',
                 'text-primary hover:text-primary',
                 'transition-colors duration-150',
@@ -28,8 +29,8 @@ export function PluginUpdatesBadge({ className }: { className?: string }) {
             )}
             title={t('settings.plugins.updatesAvailable', { count: updates.length })}
         >
-            <Puzzle size={12} />
-            <span>{t('settings.plugins.updatesBadge', { count: updates.length })}</span>
+            <Puzzle size={12} className="shrink-0" />
+            <span aria-hidden="true">{compact ? updates.length : t('settings.plugins.updatesBadge', { count: updates.length })}</span>
         </button>
     );
 }

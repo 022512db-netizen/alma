@@ -1565,7 +1565,7 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
                         <button
                             onClick={() => setIsUpdaterOpen(true)}
                             className={cn(
-                                'flex items-center gap-1.5 px-2 py-1 rounded-md text-xs',
+                                'flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2 py-1 rounded-md text-xs',
                                 'bg-primary/15 hover:bg-primary/25',
                                 'text-primary hover:text-primary',
                                 'transition-colors duration-150'
@@ -1578,7 +1578,7 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
                     )}
 
                     {/* Plugin Updates Badge */}
-                    <PluginUpdatesBadge />
+                    <PluginUpdatesBadge compact={hasUpdate && actualWidth < 300} />
                 </div>
             )}
 

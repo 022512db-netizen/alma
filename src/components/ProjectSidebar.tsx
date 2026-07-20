@@ -1896,7 +1896,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                             <button
                                 onClick={() => setIsUpdaterOpen(true)}
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[0.01em]',
+                                    'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[0.01em]',
                                     'bg-foreground/[0.05] hover:bg-foreground/[0.08]',
                                     'text-muted-foreground/80 hover:text-foreground',
                                     'transition-all duration-200'
@@ -1909,7 +1909,10 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                         )}
 
                         {/* Plugin Updates Badge */}
-                        <PluginUpdatesBadge className="rounded-full px-2.5 text-[11px] font-medium tracking-[0.01em] bg-foreground/[0.05] hover:bg-foreground/[0.08] text-muted-foreground/80 hover:text-foreground" />
+                        <PluginUpdatesBadge
+                            compact={hasUpdate && actualWidth < 300}
+                            className="rounded-full px-2.5 text-[11px] font-medium tracking-[0.01em] bg-foreground/[0.05] hover:bg-foreground/[0.08] text-muted-foreground/80 hover:text-foreground"
+                        />
                     </div>
                 )}
 
