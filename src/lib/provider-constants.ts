@@ -21,6 +21,7 @@ export const DATABASE_PROVIDER_TYPES = [
     'claude-subscription',
     'zai-coding-plan',
     'kimi-coding-plan',
+    'opencode-go',
     'cloudflare-ai-gateway',
     'ollama',
     'volcengine',

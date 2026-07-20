@@ -31,7 +31,8 @@ export interface ModelWithProvider {
         | 'acp'
         | 'claude-subscription'
         | 'zai-coding-plan'
-        | 'kimi-coding-plan';
+        | 'kimi-coding-plan'
+        | 'opencode-go';
     /** Custom provider icon: an @lobehub/icons brand id; only set for custom providers */
     providerIcon?: string | null;
     id: string;
@@ -46,6 +47,8 @@ export interface ProviderModel {
     name: string;
     capabilities?: ModelCapabilities;
     isManual?: boolean;
+    /** Per-model wire protocol for mixed-protocol providers such as OpenCode Go. */
+    apiFormat?: 'openai-chat' | 'anthropic';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     providerOptions?: Record<string, any>; // AI SDK provider-specific options
 }
@@ -57,6 +60,7 @@ export interface ModelWithCapabilities {
     /** Auto-detected capabilities from models.dev (without user overrides) */
     autoDetectedCapabilities?: ModelCapabilities;
     isManual?: boolean;
+    apiFormat?: 'openai-chat' | 'anthropic';
 }
 
 /** Model quota information */
@@ -108,6 +112,7 @@ export interface ProviderConfig {
         | 'claude-subscription'
         | 'zai-coding-plan'
         | 'kimi-coding-plan'
+        | 'opencode-go'
         | 'cloudflare-ai-gateway'
         | 'ollama'
         | 'volcengine'

@@ -136,6 +136,13 @@ import { generateToolGroupSummary, type ToolGroupCall } from './tool-group-summa
 import { parseModelString, extractModelId } from './model-utils';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
+import {
+    createOpenCodeGoLanguageModel,
+    getOpenCodeGoModelApiFormat,
+    parseOpenCodeGoModels,
+    resolveOpenCodeGoBaseURL,
+    type OpenCodeGoApiFormat,
+} from './opencode-go-provider';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import {
@@ -633,6 +640,8 @@ interface ModelWithCapabilities {
     /** Optional description/subtitle (e.g. ACP agents expose one per model). */
     description?: string;
     capabilities: ModelCapabilities;
+    /** Per-model wire protocol for mixed-protocol providers such as OpenCode Go. */
+    apiFormat?: OpenCodeGoApiFormat;
 }
 
 type ToolCallTimingTracker = {
@@ -6121,9 +6130,10 @@ export class APIServer {
             // Normalize common provider type aliases
             const TYPE_ALIASES: Record<string, string> = { gemini: 'google', 'google-gemini': 'google', gpt: 'openai', claude: 'anthropic', llama: 'ollama' };
             const normalizedType = TYPE_ALIASES[type.toLowerCase()] || type;
+            const normalizedBaseURL = normalizedType === 'opencode-go' ? resolveOpenCodeGoBaseURL(baseURL) : baseURL;
 
             // Create base provider
-            let newProvider = databaseService.createProvider(name, normalizedType, apiKey || '', baseURL, id);
+            let newProvider = databaseService.createProvider(name, normalizedType, apiKey || '', normalizedBaseURL, id);
 
             // Apply additional fields if provided (especially for ACP providers)
             const additionalUpdates: Record<string, unknown> = {};
@@ -6159,7 +6169,7 @@ export class APIServer {
     private async updateProvider(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const updates = req.body;
+            const updates = { ...req.body };
 
             // Plugin providers aren't stored in the DB. The only mutable field exposed via this
             // route is the user-picked icon, which lives in app settings.
@@ -6173,6 +6183,9 @@ export class APIServer {
 
             // Check if baseURL is changing - if so, we need to clear the models cache
             const oldProvider = databaseService.getProviderByIdFromDatabaseOnly(id);
+            if (oldProvider?.type === 'opencode-go' && 'baseURL' in updates) {
+                updates.baseURL = resolveOpenCodeGoBaseURL(updates.baseURL);
+            }
             const baseURLChanging = oldProvider && 'baseURL' in updates && oldProvider.baseURL !== updates.baseURL;
 
             const updatedProvider = databaseService.updateProvider(id, updates);
@@ -6621,13 +6634,14 @@ export class APIServer {
             // Use sync versions to avoid blocking main thread with O(n) extractKnownModelId
             // per model. The cache is already loaded at startup via initializeCapabilitiesCache().
             const modelsWithCapabilities = validModels.map(m => {
+                const capabilityProviderType = provider.type === 'opencode-go' ? (m.apiFormat === 'anthropic' ? 'anthropic' : 'custom') : provider.type;
                 // Prefer capabilities persisted at fetch time (e.g. Kimi Coding Plan returns
                 // authoritative supports_reasoning/supports_image_in directly) over models.dev lookup.
                 const storedCaps = m.capabilities;
                 const hasStoredCaps = storedCaps && Object.keys(storedCaps).length > 0;
-                const autoDetectedCapabilities = hasStoredCaps ? storedCaps : getModelCapabilitiesForApiSync(m.id, provider.type);
+                const autoDetectedCapabilities = hasStoredCaps ? storedCaps : getModelCapabilitiesForApiSync(m.id, capabilityProviderType);
                 // Get merged capabilities (auto-detected + user overrides from capabilityOverrides)
-                const mergedCapabilities = getModelCapabilitiesWithOverridesSync(m.id, provider.type, {
+                const mergedCapabilities = getModelCapabilitiesWithOverridesSync(m.id, capabilityProviderType, {
                     userCapabilities: m.capabilityOverrides,
                     forApiResponse: true,
                     autoCapabilities: autoDetectedCapabilities,
@@ -6639,6 +6653,7 @@ export class APIServer {
                     capabilities: mergedCapabilities,
                     autoDetectedCapabilities,
                     isManual: m.isManual,
+                    apiFormat: m.apiFormat,
                 };
             });
 
@@ -7364,6 +7379,50 @@ export class APIServer {
                     }
                     break;
                 }
+                case 'opencode-go': {
+                    const baseURL = resolveOpenCodeGoBaseURL(provider.baseURL);
+                    const response = await networkFetch(`${baseURL.replace(/\/$/, '')}/models`, {
+                        headers: {
+                            Authorization: `Bearer ${provider.apiKey}`,
+                            'Content-Type': 'application/json',
+                        },
+                    });
+
+                    if (!response.ok) {
+                        const details = await response.text().catch(() => response.statusText);
+                        return res.status(response.status).json({
+                            error: `Failed to fetch OpenCode Go models: ${response.status} ${response.statusText}`,
+                            details,
+                        });
+                    }
+
+                    const catalog = parseOpenCodeGoModels(await response.json());
+                    if (catalog.length === 0) {
+                        return res.status(502).json({ error: 'OpenCode Go returned an empty or unsupported model catalog' });
+                    }
+
+                    modelsWithCapabilities = await Promise.all(
+                        catalog.map(async catalogModel => {
+                            const detected = await getModelCapabilitiesForApi(catalogModel.id, catalogModel.apiFormat === 'anthropic' ? 'anthropic' : 'custom');
+                            return {
+                                id: catalogModel.id,
+                                name: catalogModel.name,
+                                ...(catalogModel.description ? { description: catalogModel.description } : {}),
+                                apiFormat: catalogModel.apiFormat,
+                                capabilities: {
+                                    ...detected,
+                                    streaming: true,
+                                    ...(catalogModel.contextWindow !== undefined && { contextWindow: catalogModel.contextWindow }),
+                                    ...(catalogModel.maxOutputTokens !== undefined && { maxOutputTokens: catalogModel.maxOutputTokens }),
+                                    ...(catalogModel.vision !== undefined && { vision: catalogModel.vision }),
+                                    ...(catalogModel.reasoning !== undefined && { reasoning: catalogModel.reasoning }),
+                                    ...(catalogModel.functionCalling !== undefined && { functionCalling: catalogModel.functionCalling }),
+                                },
+                            };
+                        })
+                    );
+                    break;
+                }
                 case 'copilot': {
                     // GitHub Copilot - the Fetch button must always pull fresh data, bypassing the 5-min cache
                     const copilotModels = await copilotService.fetchModels(provider.copilotAccountId ?? undefined);
@@ -8035,6 +8094,7 @@ export class APIServer {
                         ...(m.description ? { description: m.description } : {}),
                         // Store auto-detected capabilities from fetch (e.g., imageOutput for seedream models)
                         capabilities: m.capabilities,
+                        apiFormat: m.apiFormat,
                         // Preserve user-customized capability overrides (e.g., embedding: true)
                         capabilityOverrides: existing?.capabilityOverrides,
                         // Preserve providerOptions if set by user
@@ -8048,6 +8108,7 @@ export class APIServer {
                         id: m.id,
                         name: m.name,
                         isManual: m.isManual,
+                        apiFormat: m.apiFormat,
                         capabilityOverrides: m.capabilityOverrides,
                         providerOptions: m.providerOptions,
                     })),
@@ -8072,11 +8133,12 @@ export class APIServer {
                 data: modelsToStore.map(m => m.id),
                 models: await Promise.all(
                     modelsToStore.map(async m => {
+                        const capabilityProviderType = provider.type === 'opencode-go' ? (m.apiFormat === 'anthropic' ? 'anthropic' : 'custom') : provider.type;
                         // Get auto-detected capabilities from fetch result, or dynamically fetch for manual models
-                        const autoDetectedCaps = autoDetectedCapsMap.get(m.id) || (await getModelCapabilitiesForApi(m.id, provider.type));
+                        const autoDetectedCaps = autoDetectedCapsMap.get(m.id) || (await getModelCapabilitiesForApi(m.id, capabilityProviderType));
                         // Merge with user overrides, using the freshly-fetched capabilities as the base
                         // so providers that return authoritative info (e.g. Kimi Coding Plan) win over models.dev
-                        const mergedCaps = await getModelCapabilitiesWithOverrides(m.id, provider.type, {
+                        const mergedCaps = await getModelCapabilitiesWithOverrides(m.id, capabilityProviderType, {
                             userCapabilities: m.capabilityOverrides,
                             forApiResponse: true,
                             autoCapabilities: autoDetectedCaps,
@@ -8088,6 +8150,7 @@ export class APIServer {
                             capabilities: mergedCaps,
                             autoDetectedCapabilities: autoDetectedCaps,
                             isManual: m.isManual,
+                            apiFormat: m.apiFormat,
                         };
                     })
                 ),
@@ -8165,6 +8228,7 @@ export class APIServer {
                         id: m.id,
                         name: m.name,
                         isManual: m.isManual,
+                        apiFormat: m.apiFormat ?? existing?.apiFormat,
                         providerOptions: m.providerOptions,
                         // If frontend explicitly set capabilityOverrides:
                         // - null means "reset to default" (clear overrides) -> store undefined
@@ -8458,6 +8522,16 @@ export class APIServer {
                     },
                 });
                 model = kimi(modelId);
+                break;
+            }
+            case 'opencode-go': {
+                model = createOpenCodeGoLanguageModel({
+                    apiKey: provider.apiKey,
+                    baseURL: provider.baseURL,
+                    modelId,
+                    availableModels: provider.availableModels,
+                    fetch: openaiNetworkFetch,
+                });
                 break;
             }
             case 'cloudflare-ai-gateway': {
@@ -8974,9 +9048,7 @@ export class APIServer {
                 // Skip audio file parts — they are not supported by most LLM providers
                 // (e.g. Anthropic rejects audio/wav). Audio should already be transcribed
                 // to text via Whisper/STT before reaching the AI model.
-                const isAudioPart =
-                    (filePart.mediaType && filePart.mediaType.startsWith('audio/')) ||
-                    (dataStr?.startsWith('data:audio/') ?? false);
+                const isAudioPart = (filePart.mediaType && filePart.mediaType.startsWith('audio/')) || (dataStr?.startsWith('data:audio/') ?? false);
                 if (isAudioPart) {
                     console.log(`[processFilePartsToText] Skipping audio file part: ${filePart.mediaType || 'unknown'}`);
                     continue;
@@ -9641,6 +9713,13 @@ export class APIServer {
                 providerAvailableModels = (provider as any).availableModels;
             }
 
+            const apiDatabaseProviderType =
+                providerType === 'opencode-go'
+                    ? getOpenCodeGoModelApiFormat(modelId, providerAvailableModels) === 'anthropic'
+                        ? 'anthropic'
+                        : 'custom'
+                    : providerType;
+
             // Auto-inject AttemptCompletion tool for Gemini text models to prevent premature stopping
             // Gemini models have a tendency to stop generation before fully completing tasks.
             // This tool provides a structured way for the model to signal task completion.
@@ -9676,7 +9755,8 @@ export class APIServer {
 
                     // Apply prompt caching markers for supported providers
                     // For plugin providers, try to get SDK type; otherwise use providerType directly
-                    const apiEffectiveProviderType = providerType === 'plugin' ? providerRegistry.getSDKType(providerId) || 'plugin' : providerType || '';
+                    const apiEffectiveProviderType =
+                        providerType === 'plugin' ? providerRegistry.getSDKType(providerId) || 'plugin' : apiDatabaseProviderType || '';
 
                     // Vision fallback for non-vision main models (see vision-model.ts).
                     convertedMessages = await preprocessImagesWithVisionModel(convertedMessages, {
@@ -9783,7 +9863,8 @@ export class APIServer {
                     convertedMessages = await this.processFilePartsToText(convertedMessages);
 
                     // Apply prompt caching markers for supported providers
-                    const nonStreamEffectiveProviderType = providerType === 'plugin' ? providerRegistry.getSDKType(providerId) || 'plugin' : providerType || '';
+                    const nonStreamEffectiveProviderType =
+                        providerType === 'plugin' ? providerRegistry.getSDKType(providerId) || 'plugin' : apiDatabaseProviderType || '';
 
                     // Vision fallback for non-vision main models (see vision-model.ts).
                     convertedMessages = await preprocessImagesWithVisionModel(convertedMessages, {
@@ -15511,6 +15592,15 @@ ${memoryList}`;
                     enabledModel = availableModels.find(m => m.id === modelId) ?? null;
                 }
 
+                const pluginSdkType = isPluginProvider ? providerRegistry.getSDKType(providerId) : null;
+                let databaseProviderModelType = provider?.type || '';
+                if (provider?.type === 'opencode-go') {
+                    databaseProviderModelType = getOpenCodeGoModelApiFormat(modelId, provider.availableModels) === 'anthropic' ? 'anthropic' : 'custom';
+                } else if (provider?.type === 'kimi-coding-plan') {
+                    databaseProviderModelType = 'anthropic';
+                }
+                const effectiveProviderType = pluginSdkType || databaseProviderModelType;
+
                 // === PARALLEL ANALYSIS SETUP: Extract common data for tool/memory/skill analysis ===
                 // Get user message text for analysis (shared by all three operations)
                 const analysisLastUserMsgIndex = [...messages].reverse().findIndex(m => m.role === 'user');
@@ -17204,7 +17294,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 // configured a dedicated vision model, describe the images with it
                 // and pass the text to the main model. No-ops when not applicable.
                 {
-                    const visionProviderType = isPluginProvider ? providerRegistry.getSDKType(providerId) || 'plugin' : provider?.type || '';
+                    const visionProviderType = effectiveProviderType || 'plugin';
                     modelMessages = await preprocessImagesWithVisionModel(modelMessages, {
                         mainModelId: modelId,
                         mainProviderType: visionProviderType,
@@ -17409,9 +17499,6 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 // Build provider options based on provider type
                 const providerOptions: Record<string, any> = {};
 
-                // Get SDK type for plugin providers (used for provider options)
-                const pluginSdkType = isPluginProvider ? providerRegistry.getSDKType(providerId) : null;
-
                 // Google provider options (for both database providers and plugin providers with google SDK type)
                 if (provider?.type === 'google' || pluginSdkType === 'google') {
                     const googleOptions: Record<string, any> = {
@@ -17456,7 +17543,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 }
 
                 // Anthropic provider options (extended thinking) - skip for plugin providers
-                if ((provider?.type === 'anthropic' || provider?.type === 'kimi-coding-plan') && modelSupportsReasoning && reasoningEnabled) {
+                if (!isPluginProvider && effectiveProviderType === 'anthropic' && modelSupportsReasoning && reasoningEnabled) {
                     providerOptions.anthropic = {
                         thinking: {
                             type: 'enabled',
@@ -17590,6 +17677,19 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     }
                 }
 
+                // OpenCode Go's OpenAI-compatible SDK is registered under the
+                // `opencode-go` options key, while its Anthropic models use the
+                // standard Anthropic options assembled above.
+                if (provider?.type === 'opencode-go' && effectiveProviderType === 'custom' && modelSupportsReasoning) {
+                    const compatibleReasoningEffort = getOpenAIReasoningEffort(effectiveReasoningEffort);
+                    if (compatibleReasoningEffort) {
+                        providerOptions['opencode-go'] = {
+                            ...(providerOptions['opencode-go'] || {}),
+                            reasoningEffort: compatibleReasoningEffort,
+                        };
+                    }
+                }
+
                 // Additional options for custom providers using Responses API (api_format=openai-responses)
                 if (provider?.type === 'custom' && (provider?.apiFormat === 'openai-responses' || provider?.isResponseAPI)) {
                     providerOptions.openai = {
@@ -17652,8 +17752,6 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 // Apply prompt caching markers for supported providers
                 // This enables ephemeral caching on the first 2 system messages and the last 2 non-system messages
                 // Reference: opencode's applyCaching function in transform.ts
-                const effectiveProviderType = pluginSdkType || provider?.type || '';
-
                 // Activity Recorder context injection.
                 //
                 // Two paths, mutually exclusive per turn:
@@ -17927,7 +18025,7 @@ Never:
                 const runtimeStoredCaps = enabledModel?.capabilities;
                 const runtimeHasStoredCaps = runtimeStoredCaps && Object.keys(runtimeStoredCaps).length > 0;
                 const mergedModelCapabilities = provider
-                    ? await getModelCapabilitiesWithOverrides(modelId, provider.type, {
+                    ? await getModelCapabilitiesWithOverrides(modelId, effectiveProviderType || provider.type, {
                           userCapabilities: enabledModel?.capabilityOverrides,
                           forApiResponse: false,
                           autoCapabilities: runtimeHasStoredCaps ? runtimeStoredCaps : undefined,
@@ -17942,7 +18040,7 @@ Never:
                 // Only pass maxOutputTokens if it's a provider that strictly requires it,
                 // OR if the user has explicitly set an override in the model settings (transparent pass-through switch)
                 const shouldSetMaxOutputTokens =
-                    (provider && PROVIDERS_NEEDING_EXPLICIT_MAX_TOKENS.includes(provider.type)) ||
+                    (provider && PROVIDERS_NEEDING_EXPLICIT_MAX_TOKENS.includes(effectiveProviderType)) ||
                     enabledModel?.capabilityOverrides?.maxOutputTokens !== undefined;
                 let maxOutputTokens = shouldSetMaxOutputTokens ? mergedModelCapabilities?.maxOutputTokens : undefined;
 

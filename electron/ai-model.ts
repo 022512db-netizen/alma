@@ -16,6 +16,7 @@ import { networkFetch, wrapFetchWithProxy, wrapFetchWithOpenAIStreamFix } from '
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { providerRegistry } from './plugins/providerRegistry';
+import { createOpenCodeGoLanguageModel } from './opencode-go-provider';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 
@@ -204,6 +205,15 @@ export async function getAIModel(provider: Provider, modelId: string) {
                 },
             });
             return kimi(modelId);
+        }
+        case 'opencode-go': {
+            return createOpenCodeGoLanguageModel({
+                apiKey: provider.apiKey,
+                baseURL: provider.baseURL,
+                modelId,
+                availableModels: provider.availableModels,
+                fetch: openaiNetworkFetch,
+            });
         }
         case 'ollama': {
             const ollamaBaseURL = provider.baseURL || 'http://localhost:11434/v1';

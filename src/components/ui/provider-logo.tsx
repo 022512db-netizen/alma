@@ -33,6 +33,18 @@ function ZAICodingPlanIcon({ className }: { className?: string }) {
     );
 }
 
+// Official OpenCode square mark from https://opencode.ai/brand.
+function OpenCodeIcon({ className }: { className?: string }) {
+    return (
+        <svg className={className} fill="none" viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg">
+            <g transform="translate(30)">
+                <path d="M180 240H60V120H180V240Z" fill="currentColor" opacity="0.35" />
+                <path d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" fill="currentColor" />
+            </g>
+        </svg>
+    );
+}
+
 type ProviderType = ProviderConfig['type'];
 
 interface ProviderLogoProps {
@@ -94,6 +106,8 @@ export function ProviderLogo({ providerType, className, icon }: ProviderLogoProp
             return <ZAICodingPlanIcon className={iconClassName} />;
         case 'kimi-coding-plan':
             return <KimiCodingPlanIcon className={iconClassName} />;
+        case 'opencode-go':
+            return <OpenCodeIcon className={iconClassName} />;
         default:
             return <Blocks className={iconClassName} />;
     }

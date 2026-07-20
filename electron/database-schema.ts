@@ -38,6 +38,7 @@ export const DATABASE_PROVIDER_TYPES = [
     'claude-subscription',
     'zai-coding-plan',
     'kimi-coding-plan',
+    'opencode-go',
     'cloudflare-ai-gateway',
     'ollama',
 ] as const;
@@ -495,10 +496,12 @@ export interface StoredProviderModel {
     /** Human-readable description/subtitle (e.g. ACP agents expose one per model). */
     description?: string;
     /** Auto-detected capabilities from models.dev or provider API (preserved from fetch) */
-    capabilities?: ModelCapabilities;
+    capabilities?: StoredModelCapabilities;
     /** User-customized capability overrides (only stores fields explicitly set by user) */
     capabilityOverrides?: StoredModelCapabilities;
     isManual?: boolean; // true if manually added by user, won't be overwritten by fetch
+    /** Per-model wire protocol for mixed-protocol providers such as OpenCode Go. */
+    apiFormat?: 'openai-chat' | 'anthropic';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     providerOptions?: Record<string, any>; // AI SDK provider-specific options (e.g., { thinking: { type: 'disabled' } })
 }
@@ -522,6 +525,7 @@ export const providers = sqliteTable('providers', {
             'claude-subscription',
             'zai-coding-plan',
             'kimi-coding-plan',
+            'opencode-go',
             'cloudflare-ai-gateway',
             'ollama',
             'volcengine',

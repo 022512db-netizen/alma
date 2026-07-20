@@ -1,0 +1,160 @@
+import { createAnthropic } from '@ai-sdk/anthropic';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import type { LanguageModel } from 'ai';
+
+export const OPENCODE_GO_BASE_URL = 'https://opencode.ai/zen/go/v1';
+const OPENCODE_ZEN_BASE_URL = 'https://opencode.ai/zen/v1';
+
+export type OpenCodeGoApiFormat = 'openai-chat' | 'anthropic';
+
+export interface OpenCodeGoStoredModel {
+    id: string;
+    apiFormat?: OpenCodeGoApiFormat;
+}
+
+export interface OpenCodeGoCatalogModel {
+    id: string;
+    name: string;
+    description?: string;
+    apiFormat: OpenCodeGoApiFormat;
+    contextWindow?: number;
+    maxOutputTokens?: number;
+    vision?: boolean;
+    reasoning?: boolean;
+    functionCalling?: boolean;
+}
+
+type UnknownRecord = Record<string, unknown>;
+
+const ANTHROPIC_MODEL_FAMILIES = [/^minimax-/i, /^qwen/i];
+
+function asRecord(value: unknown): UnknownRecord | undefined {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as UnknownRecord) : undefined;
+}
+
+function optionalString(value: unknown): string | undefined {
+    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function optionalNumber(value: unknown): number | undefined {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+function optionalBoolean(value: unknown): boolean | undefined {
+    return typeof value === 'boolean' ? value : undefined;
+}
+
+function transportHint(model: UnknownRecord): string {
+    const provider = asRecord(model.provider);
+    const api = asRecord(model.api);
+    return [model.apiFormat, model.api_format, model.endpoint, model.npm, model.api, provider?.npm, provider?.api, api?.npm, api?.url]
+        .filter(value => typeof value === 'string')
+        .join(' ')
+        .toLowerCase();
+}
+
+/**
+ * Keep OpenCode Go traffic on the subscription endpoint.
+ *
+ * The regular Zen endpoint accepts the same API key and exposes a larger model
+ * catalog, but bills against the workspace balance instead of the Go plan. Map
+ * that common misconfiguration back to the dedicated Go endpoint while still
+ * allowing intentional custom gateways.
+ */
+export function resolveOpenCodeGoBaseURL(baseURL?: string | null): string {
+    const normalized = baseURL?.trim().replace(/\/+$/, '');
+    if (!normalized || normalized === OPENCODE_ZEN_BASE_URL) return OPENCODE_GO_BASE_URL;
+    return normalized;
+}
+
+/**
+ * Resolve the protocol used by an OpenCode Go model.
+ *
+ * The live catalog is authoritative when it exposes an SDK or endpoint hint.
+ * The family fallback keeps older cached catalogs working: OpenCode Go currently
+ * serves MiniMax and Qwen models through its Anthropic Messages endpoint and the
+ * remaining model families through OpenAI-compatible Chat Completions.
+ */
+export function resolveOpenCodeGoApiFormat(modelId: string, metadata?: unknown): OpenCodeGoApiFormat {
+    const model = asRecord(metadata);
+    if (model) {
+        const hint = transportHint(model);
+        if (hint.includes('anthropic') || hint.includes('/messages')) return 'anthropic';
+        if (hint.includes('openai-compatible') || hint.includes('chat/completions')) return 'openai-chat';
+    }
+
+    return ANTHROPIC_MODEL_FAMILIES.some(pattern => pattern.test(modelId)) ? 'anthropic' : 'openai-chat';
+}
+
+/** Parse both OpenAI-style `{ data: [...] }` and direct catalog arrays. */
+export function parseOpenCodeGoModels(payload: unknown): OpenCodeGoCatalogModel[] {
+    const root = asRecord(payload);
+    const rawModels = Array.isArray(payload) ? payload : Array.isArray(root?.data) ? root.data : Array.isArray(root?.models) ? root.models : [];
+
+    const parsed: OpenCodeGoCatalogModel[] = [];
+    const seen = new Set<string>();
+
+    for (const rawModel of rawModels) {
+        const model = asRecord(rawModel);
+        if (!model) continue;
+
+        const id = optionalString(model.id) ?? optionalString(model.model_id) ?? optionalString(model.modelId);
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+
+        const limit = asRecord(model.limit);
+        const capabilities = asRecord(model.capabilities);
+        const modalities = asRecord(model.modalities);
+        const inputModalities = Array.isArray(modalities?.input) ? modalities.input : [];
+
+        parsed.push({
+            id,
+            name: optionalString(model.name) ?? optionalString(model.display_name) ?? optionalString(model.displayName) ?? id,
+            description: optionalString(model.description),
+            apiFormat: resolveOpenCodeGoApiFormat(id, model),
+            contextWindow: optionalNumber(limit?.context) ?? optionalNumber(model.context_length) ?? optionalNumber(model.contextWindow),
+            maxOutputTokens: optionalNumber(limit?.output) ?? optionalNumber(model.max_output_tokens) ?? optionalNumber(model.maxOutputTokens),
+            vision:
+                optionalBoolean(model.attachment) ??
+                optionalBoolean(capabilities?.vision) ??
+                (inputModalities.some(modality => modality === 'image') ? true : undefined),
+            reasoning: optionalBoolean(model.reasoning) ?? optionalBoolean(capabilities?.reasoning),
+            functionCalling: optionalBoolean(model.tool_call) ?? optionalBoolean(model.toolCall) ?? optionalBoolean(capabilities?.functionCalling),
+        });
+    }
+
+    return parsed;
+}
+
+export function getOpenCodeGoModelApiFormat(modelId: string, availableModels?: OpenCodeGoStoredModel[]): OpenCodeGoApiFormat {
+    const stored = availableModels?.find(model => model.id === modelId)?.apiFormat;
+    return stored === 'anthropic' || stored === 'openai-chat' ? stored : resolveOpenCodeGoApiFormat(modelId);
+}
+
+export function createOpenCodeGoLanguageModel(options: {
+    apiKey: string;
+    baseURL?: string | null;
+    modelId: string;
+    availableModels?: OpenCodeGoStoredModel[];
+    fetch: typeof globalThis.fetch;
+}): LanguageModel {
+    const baseURL = resolveOpenCodeGoBaseURL(options.baseURL);
+    const apiFormat = getOpenCodeGoModelApiFormat(options.modelId, options.availableModels);
+
+    if (apiFormat === 'anthropic') {
+        const anthropic = createAnthropic({
+            apiKey: options.apiKey,
+            baseURL,
+            fetch: options.fetch,
+        });
+        return anthropic(options.modelId);
+    }
+
+    const openCodeGo = createOpenAICompatible({
+        name: 'opencode-go',
+        apiKey: options.apiKey,
+        baseURL,
+        fetch: options.fetch,
+    });
+    return openCodeGo(options.modelId);
+}

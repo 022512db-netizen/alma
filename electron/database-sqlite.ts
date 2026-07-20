@@ -42,6 +42,7 @@ import {
     type NewAgentHandoff,
     type Provider,
     type NewProvider,
+    type DatabaseProviderType,
     type ModelCapabilitiesCache,
     type NewModelCapabilitiesCache,
     type ProviderModelsCache,
@@ -3952,13 +3953,7 @@ export class DatabaseService {
         return this.db.select().from(providers).where(eq(providers.enabled, true)).orderBy(desc(providers.createdAt)).all();
     }
 
-    createProvider(
-        name: string,
-        type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'custom',
-        apiKey: string,
-        baseURL?: string,
-        customId?: string
-    ): Provider {
+    createProvider(name: string, type: DatabaseProviderType, apiKey: string, baseURL?: string, customId?: string): Provider {
         if (!this.db) {
             throw new Error('Database not initialized');
         }

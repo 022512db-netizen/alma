@@ -392,6 +392,14 @@ const PREDEFINED_PROVIDERS = [
         models: ['kimi-for-coding'],
     },
     {
+        id: 'opencode-go',
+        name: 'OpenCode Go',
+        type: 'opencode-go' as const,
+        description: 'OpenCode Go subscription models with automatic OpenAI/Anthropic protocol routing',
+        baseURL: 'https://opencode.ai/zen/go/v1',
+        models: [],
+    },
+    {
         id: 'openrouter',
         name: 'OpenRouter',
         type: 'openrouter' as const,
@@ -504,6 +512,7 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
     azure: { url: 'https://portal.azure.com/#view/Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/OpenAI', label: 'Azure OpenAI Portal' },
     'zai-coding-plan': { url: 'https://z.ai/manage-apikey/apikey-list', label: 'Z.AI API Keys' },
     'kimi-coding-plan': { url: 'https://www.kimi.com/code/console', label: 'Kimi Coding Plan Console' },
+    'opencode-go': { url: 'https://opencode.ai/auth', label: 'OpenCode Go' },
     'cloudflare-ai-gateway': { url: 'https://dash.cloudflare.com/?to=/:account/ai/ai-gateway/general', label: 'Cloudflare AI Gateway' },
     volcengine: { url: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey', label: 'Volcengine Ark Console' },
 };
@@ -699,6 +708,7 @@ const OPENAI_COMPATIBLE_PROVIDER_TYPES = [
     'moonshot',
     'volcengine',
     'zai-coding-plan',
+    'opencode-go',
     'custom',
     'cloudflare-ai-gateway',
     'plugin',
@@ -1723,6 +1733,7 @@ export function NewProvidersSettings() {
             | 'claude-subscription'
             | 'zai-coding-plan'
             | 'kimi-coding-plan'
+            | 'opencode-go'
             | 'cloudflare-ai-gateway'
             | 'ollama';
         baseURL: string;
@@ -1738,7 +1749,7 @@ export function NewProvidersSettings() {
                 apiKey: predefinedProvider.type === 'acp' ? 'acp-provider' : predefinedProvider.type === 'ollama' ? 'ollama' : '', // ACP/Ollama providers don't need API keys
                 baseURL: predefinedProvider.baseURL || undefined,
                 models: [],
-                enabled: predefinedProvider.type === 'acp' || predefinedProvider.type === 'ollama' ? true : false, // ACP/Ollama providers can start enabled
+                enabled: true,
                 // ACP-specific fields
                 ...(predefinedProvider.type === 'acp' && {
                     acpCommand: predefinedProvider.acpCommand || undefined,
@@ -2746,6 +2757,20 @@ export function NewProvidersSettings() {
                                                             />
                                                             <p className="text-xs text-muted-foreground mt-1">
                                                                 Kimi Coding Plan endpoint (default: https://api.kimi.com/coding/v1)
+                                                            </p>
+                                                        </div>
+                                                    )}
+
+                                                    {predefinedProvider.type === 'opencode-go' && (
+                                                        <div>
+                                                            <label className="block text-sm font-medium mb-2">Base URL</label>
+                                                            <DebouncedInput
+                                                                value={provider.baseURL || ''}
+                                                                onChange={value => handleBaseURLChange(provider.id, value)}
+                                                                placeholder="https://opencode.ai/zen/go/v1"
+                                                            />
+                                                            <p className="text-xs text-muted-foreground mt-1">
+                                                                OpenCode Go subscription endpoint; model protocols are selected automatically.
                                                             </p>
                                                         </div>
                                                     )}
