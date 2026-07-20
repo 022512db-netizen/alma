@@ -1,0 +1,80 @@
+export interface GenerationErrorDetails {
+    message?: string;
+    statusCode?: number;
+    type?: string;
+    code?: string;
+    retryable?: boolean;
+    responseBody?: string;
+}
+
+export interface GenerationErrorData extends GenerationErrorDetails {
+    threadId?: string;
+    model?: string;
+    error?: string;
+    details?: GenerationErrorDetails;
+}
+
+function extractResponseBodyError(responseBodyJson: string): GenerationErrorDetails | null {
+    const fixedJson = responseBodyJson.replace(/\\([^"\\/bfnrtu])/g, '$1');
+
+    try {
+        const parsed = JSON.parse(fixedJson);
+        const error = parsed?.error;
+        if (error && typeof error === 'object') {
+            return {
+                message: typeof error.message === 'string' ? error.message : undefined,
+                type: typeof error.type === 'string' ? error.type : undefined,
+                code: typeof error.code === 'string' || typeof error.code === 'number' ? String(error.code) : undefined,
+            };
+        }
+        if (typeof error === 'string') return { message: error };
+        if (typeof parsed?.message === 'string') return { message: parsed.message };
+    } catch {
+        // Raw non-JSON response bodies are still exposed below.
+    }
+    return null;
+}
+
+function sanitizeLegacyError(rawError: string, fallback: string): string {
+    if (!rawError) return fallback;
+
+    const responseBodyMatch = rawError.match(/responseBody:\s*'([^']+)'/) ?? rawError.match(/responseBody:\s*"([^"]+)"/);
+    if (responseBodyMatch) {
+        const extracted = extractResponseBodyError(responseBodyMatch[1].replace(/\\"/g, '"'));
+        if (extracted?.message) return extracted.message;
+    }
+
+    const lines = rawError.split('\n');
+    const sanitized: string[] = [];
+    const seen = new Set<string>();
+
+    for (const line of lines) {
+        const compact = line.trim();
+        if (/^(at\s|file:\/\/|node:|requestBody:|url:)/.test(compact)) break;
+        if (!compact || seen.has(compact.toLowerCase())) continue;
+        seen.add(compact.toLowerCase());
+        sanitized.push(compact);
+    }
+
+    return sanitized.join('\n').trim() || fallback;
+}
+
+export function formatGenerationErrorForDisplay(data: GenerationErrorData | string | null | undefined, fallback: string): string {
+    if (!data) return fallback;
+    if (typeof data === 'string') return sanitizeLegacyError(data, fallback);
+
+    const details = data.details ?? data;
+    const message = details.message?.trim() || sanitizeLegacyError(data.error ?? '', fallback);
+    const metadata = [details.statusCode !== undefined ? `HTTP ${details.statusCode}` : undefined, details.type, details.code].filter(Boolean).join(' · ');
+
+    const lines = [message];
+    if (metadata && !message.includes(metadata)) lines.push(metadata);
+
+    if (details.responseBody) {
+        const parsed = extractResponseBodyError(details.responseBody);
+        const responseText = parsed?.message ?? details.responseBody.trim();
+        if (responseText && responseText !== message && !message.includes(responseText)) lines.push(responseText);
+    }
+
+    return lines.join('\n');
+}

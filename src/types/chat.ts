@@ -141,7 +141,19 @@ export interface BroadcastMessage {
         | ChatThread
         | ChatMessage
         | { id: string; threadId?: string }
-        | { threadId: string; error: string }
+        | {
+              threadId: string;
+              model?: string;
+              error: string;
+              details?: {
+                  message: string;
+                  statusCode?: number;
+                  type?: string;
+                  code?: string;
+                  retryable?: boolean;
+                  responseBody?: string;
+              };
+          }
         | GenerationCompletedData
         | ToolAnalysisProgressData
         | MemoryRetrievalProgressData

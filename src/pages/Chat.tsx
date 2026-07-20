@@ -64,96 +64,7 @@ import { useACPCommands } from '@/hooks';
 import { PluginStatusBarInline } from '@/components/PluginStatusBar';
 import { settingsSyncClient } from '@/lib/settingsSync';
 import { pluginsApiClient } from '@/services/pluginsApiClient';
-
-const extractResponseBodyError = (responseBodyJson: string): string | null => {
-    // Fix invalid JSON escape sequences (e.g., \` which is not valid in JSON)
-    // JSON only allows: \", \\, \/, \b, \f, \n, \r, \t, \uXXXX
-    const fixedJson = responseBodyJson.replace(/\\([^"\\/bfnrtu])/g, '$1');
-
-    try {
-        const parsed = JSON.parse(fixedJson);
-        if (parsed?.error?.message) {
-            const msg = parsed.error.message;
-            const metadata = parsed.error.metadata;
-            if (metadata?.raw) {
-                // Try to parse the nested raw JSON as well
-                try {
-                    const rawParsed = JSON.parse(metadata.raw.replace(/\\([^"\\/bfnrtu])/g, '$1'));
-                    if (rawParsed?.error?.message) {
-                        return `${msg}\n${rawParsed.error.message}`;
-                    }
-                } catch {
-                    // If nested parse fails, just return the raw string
-                    return `${msg}\n${metadata.raw}`;
-                }
-                return `${msg}\n${metadata.raw}`;
-            }
-            return msg;
-        }
-        if (parsed?.error && typeof parsed.error === 'string') {
-            return parsed.error;
-        }
-        if (parsed?.message) {
-            return parsed.message;
-        }
-    } catch {
-        // Not valid JSON, return null
-    }
-    return null;
-};
-
-const sanitizeGenerationError = (rawError: string, fallback: string): string => {
-    if (!rawError) return fallback;
-
-    // Try to extract meaningful error from responseBody first
-    const responseBodyMatch = rawError.match(/responseBody:\s*'([^']+)'/);
-    if (responseBodyMatch) {
-        const extracted = extractResponseBodyError(responseBodyMatch[1]);
-        if (extracted) {
-            return extracted;
-        }
-    }
-
-    // Also try responseBody with double quotes or as raw JSON
-    const responseBodyMatch2 = rawError.match(/responseBody:\s*"([^"]+)"/);
-    if (responseBodyMatch2) {
-        const extracted = extractResponseBodyError(responseBodyMatch2[1].replace(/\\"/g, '"'));
-        if (extracted) {
-            return extracted;
-        }
-    }
-
-    const lines = rawError.split('\n');
-    const sanitized: string[] = [];
-    const seen = new Set<string>();
-
-    for (const line of lines) {
-        const trimmed = line.trimEnd();
-        const compact = trimmed.trim();
-        if (/^(at\s|file:\/\/|node:)/.test(compact)) {
-            break;
-        }
-
-        if (!compact) {
-            if (sanitized.length > 0 && sanitized[sanitized.length - 1].trim() === '') {
-                continue;
-            }
-            sanitized.push('');
-            continue;
-        }
-
-        const normalized = compact.toLowerCase();
-        if (seen.has(normalized)) {
-            continue;
-        }
-
-        seen.add(normalized);
-        sanitized.push(compact);
-    }
-
-    const joined = sanitized.join('\n').trim();
-    return joined.length > 0 ? joined : fallback;
-};
+import { formatGenerationErrorForDisplay, type GenerationErrorData } from '@/lib/generationError';
 
 interface ChatProps {
     currentThread?: ChatThreadWithMessages | null;
@@ -236,7 +147,7 @@ export function Chat({
     currentThreadRef.current = currentThread;
     const [input, setInput] = useState('');
     const [localIsLoading, setLocalIsLoading] = useState(false);
-    const [generationError, setGenerationError] = useState<string | null>(null);
+    const [generationError, setGenerationError] = useState<GenerationErrorData | null>(null);
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
     const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>([]);
     const [toolsCompactView, setToolsCompactView] = useState(false);
@@ -514,7 +425,7 @@ export function Chat({
     const { enableChristmasForThread, setCurrentThread } = useChristmas();
     const sanitizedGenerationError = useMemo(() => {
         if (!generationError) return null;
-        return sanitizeGenerationError(generationError, t('errors.generationError'));
+        return formatGenerationErrorForDisplay(generationError, t('errors.generationError'));
     }, [generationError, t]);
 
     // Check if current model supports reasoning
@@ -1508,7 +1419,7 @@ export function Chat({
                     });
                 }
             } else if (message.type === 'generation_error' || message.type === 'error') {
-                const errorData = message.data as { threadId?: string; error: string };
+                const errorData = message.data as GenerationErrorData;
                 // Always update threadStates for any thread's generation error
                 if (errorData.threadId) {
                     // Generation failed → the skill wasn't used, so cancel the
@@ -1522,7 +1433,7 @@ export function Chat({
                 if (errorData.threadId && errorData.threadId !== threadId) return;
                 const errorText = errorData.error?.trim() ? errorData.error : t('errors.generationError');
                 console.error('Generation error:', errorText);
-                setGenerationError(errorText);
+                setGenerationError({ ...errorData, error: errorText });
                 handleIsLoadingChange(false);
                 // Clear retryingMessageId on error to avoid hiding all messages permanently
                 // (and re-arm VanishGuard protection for the surviving old version).

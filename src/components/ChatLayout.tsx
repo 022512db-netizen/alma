@@ -15,6 +15,7 @@ import {
     reconcileSnapshot,
     restoreLostMessages,
 } from '@/lib/threadStateLedger';
+import { shouldSyncThreadModelSelection } from '@/lib/threadModelSelection';
 import { subagentAccumulator } from '@/lib/subagentAccumulator';
 import posthog from 'posthog-js';
 import { AnalyticsEvents } from '@/hooks/useAnalytics';
@@ -121,6 +122,15 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         const cached = (entry as { data?: ChatThreadWithMessages } | undefined)?.data;
         return cached && cached.id === threadId ? cached.model || undefined : undefined;
     });
+    // Keep the user's explicit Composer choice separate from the persisted
+    // thread model. Metadata-only SWR patches carry the latter and must not
+    // replay it over a newer local choice (notably when regenerate flips only
+    // `isGenerating`). Refs are updated synchronously so a cache event in the
+    // same click turn cannot race the React state commit.
+    const selectedModelRef = useRef(selectedModel);
+    const selectedModelThreadIdRef = useRef(threadId);
+    const userModelOverrideThreadIdRef = useRef<string>();
+    selectedModelRef.current = selectedModel;
     const [isLoading, setIsLoading] = useState(false);
     const [showBottomShadow, setShowBottomShadow] = useState(false);
     const [deletingMessageIds, setDeletingMessageIds] = useState<Set<string>>(new Set());
@@ -644,7 +654,19 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 currentThreadRef.current = merged ?? null;
                 return merged;
             });
-            if (swrThread.model) {
+            if (
+                shouldSyncThreadModelSelection({
+                    activeThreadId: threadId,
+                    selectionThreadId: selectedModelThreadIdRef.current,
+                    currentSelection: selectedModelRef.current,
+                    incomingModel: swrThread.model,
+                    isAuthoritativeSnapshot: isGenuineFetch,
+                    hasUserOverride: userModelOverrideThreadIdRef.current === threadId,
+                })
+            ) {
+                selectedModelRef.current = swrThread.model;
+                selectedModelThreadIdRef.current = threadId;
+                userModelOverrideThreadIdRef.current = undefined;
                 setSelectedModel(swrThread.model);
             }
         } else if (swrThread === null) {
@@ -1202,12 +1224,15 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const handleModelChange = useCallback(
         (modelId: string) => {
             if (modelId) {
+                selectedModelRef.current = modelId;
+                selectedModelThreadIdRef.current = threadId;
+                userModelOverrideThreadIdRef.current = threadId;
                 setSelectedModel(modelId);
                 // Record model usage when user selects it
                 recordModelUsage(modelId);
             }
         },
-        [recordModelUsage]
+        [recordModelUsage, threadId]
     );
 
     const handleSetIsLoading = useCallback((loading: boolean) => {

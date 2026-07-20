@@ -143,6 +143,7 @@ import {
     resolveOpenCodeGoBaseURL,
     type OpenCodeGoApiFormat,
 } from './opencode-go-provider';
+import { toPublicGenerationError } from './generation-error';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import {
@@ -19905,6 +19906,7 @@ Never:
                 // important details from the original API error
                 const errorToFormat = capturedStreamError ?? error;
                 const errorText = this.formatGenerationError(errorToFormat);
+                const publicError = toPublicGenerationError(errorToFormat);
                 // Finalize the trace as a terminal error. Reached only after the
                 // retryable/token-limit re-throws above, so this is a true end state.
                 if (messageStorageId) {
@@ -19925,7 +19927,8 @@ Never:
                     {
                         threadId,
                         model,
-                        error: errorText,
+                        error: publicError.message,
+                        details: publicError,
                     },
                     opts?.sourceClient
                         ? {

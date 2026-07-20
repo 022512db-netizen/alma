@@ -27,6 +27,7 @@ import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
 import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
 import { deltaAccumulator } from '@/lib/deltaAccumulator';
 import type { MessageDeltaPayload } from '@/types/streaming';
+import { formatGenerationErrorForDisplay, type GenerationErrorData } from '@/lib/generationError';
 
 // Hummingbird-style context captured by the Electron main process the
 // moment QuickChat is summoned. Mirror of `FrontAppContext` /
@@ -53,40 +54,6 @@ interface HummingbirdTraversalResult {
     source: 'ax' | 'empty';
     durationMs: number;
 }
-
-const sanitizeGenerationError = (rawError: string, fallback: string): string => {
-    if (!rawError) return fallback;
-    const lines = rawError.split('\n');
-    const sanitized: string[] = [];
-    const seen = new Set<string>();
-
-    for (const line of lines) {
-        const trimmed = line.trimEnd();
-        const compact = trimmed.trim();
-        if (/^(at\s|file:\/\/|node:)/.test(compact)) {
-            break;
-        }
-
-        if (!compact) {
-            if (sanitized.length > 0 && sanitized[sanitized.length - 1].trim() === '') {
-                continue;
-            }
-            sanitized.push('');
-            continue;
-        }
-
-        const normalized = compact.toLowerCase();
-        if (seen.has(normalized)) {
-            continue;
-        }
-
-        seen.add(normalized);
-        sanitized.push(compact);
-    }
-
-    const joined = sanitized.join('\n').trim();
-    return joined.length > 0 ? joined : fallback;
-};
 
 /**
  * Safely extract model display name as a string.
@@ -186,7 +153,7 @@ export function QuickChat() {
     const { track } = useAnalytics();
     const [input, setInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
-    const [generationError, setGenerationError] = useState<string | null>(null);
+    const [generationError, setGenerationError] = useState<GenerationErrorData | null>(null);
     const { isMac } = usePlatformContext();
     const { recordModelUsage } = useModelUsage();
     const { models } = useModelsWithSync();
@@ -254,7 +221,7 @@ export function QuickChat() {
     const lastThreadIdRef = useRef<string | null>(null);
     const sanitizedGenerationError = useMemo(() => {
         if (!generationError) return null;
-        return sanitizeGenerationError(generationError, t('errors.generationError'));
+        return formatGenerationErrorForDisplay(generationError, t('errors.generationError'));
     }, [generationError, t]);
 
     // Memoize model options for the combobox to prevent re-renders during streaming
@@ -526,13 +493,13 @@ export function QuickChat() {
             }
 
             if (message.type === 'generation_error' || message.type === 'error') {
-                const errorData = message.data as { threadId?: string; error: string };
+                const errorData = message.data as GenerationErrorData;
                 if (errorData.threadId && errorData.threadId !== threadId) {
                     return;
                 }
                 const errorText = errorData.error?.trim() ? errorData.error : t('errors.generationError');
                 console.error('Generation error:', errorText);
-                setGenerationError(errorText);
+                setGenerationError({ ...errorData, error: errorText });
                 setIsLoading(false);
                 setRetryingMessageId(null);
                 return;
