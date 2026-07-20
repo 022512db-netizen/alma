@@ -108,6 +108,21 @@ export function __resetLedgerForTests(): void {
 }
 
 /**
+ * A route-entry cache may seed an empty live state only when the snapshot was
+ * requested after that navigation began. Old SWR entries retain their original
+ * fetch stamp, so they fail this fence even if a metadata-only patch gives the
+ * cached object a new identity later.
+ */
+export function isFreshThreadEntrySnapshot(
+    snapshotThreadId: string,
+    expectedThreadId: string | undefined,
+    fetchRequestedAt: number | undefined,
+    entryFence: number
+): boolean {
+    return snapshotThreadId === expectedThreadId && typeof fetchRequestedAt === 'number' && fetchRequestedAt > entryFence;
+}
+
+/**
  * Merge a single live message into a thread (used by message_added and by
  * snapshot reconciliation). Replaces the optimistic placeholder occupying the
  * same depth/role slot instead of duplicating it, preserves slotIds so version
@@ -116,13 +131,6 @@ export function __resetLedgerForTests(): void {
  */
 export function mergeMessageIntoThread(thread: ChatThreadWithMessages, newMessage: ChatMessage): ChatThreadWithMessages {
     if (thread.id !== newMessage.threadId) return thread;
-
-    const findLastIndex = (messages: ChatMessage[], predicate: (message: ChatMessage) => boolean): number => {
-        for (let i = messages.length - 1; i >= 0; i--) {
-            if (predicate(messages[i])) return i;
-        }
-        return -1;
-    };
 
     const existingIndex = thread.messages.findIndex(message => message.id === newMessage.id);
     if (existingIndex !== -1) {
@@ -137,10 +145,7 @@ export function mergeMessageIntoThread(thread: ChatThreadWithMessages, newMessag
     }
 
     const newDepth = newMessage.metadata?.depth;
-    let optimisticIndex = thread.messages.findIndex(message => message.id.startsWith('optimistic-') && message.metadata?.depth === newDepth);
-    if (optimisticIndex === -1) {
-        optimisticIndex = findLastIndex(thread.messages, message => message.id.startsWith('optimistic-') && message.message.role === newMessage.message.role);
-    }
+    const optimisticIndex = thread.messages.findIndex(message => message.id.startsWith('optimistic-') && message.metadata?.depth === newDepth);
 
     let messageWithSlotId = newMessage;
     if (optimisticIndex !== -1) {

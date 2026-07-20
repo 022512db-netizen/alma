@@ -2636,10 +2636,16 @@ export class DatabaseService {
             this.updateThread(thread.id, { metadata: newMeta }, { skipUpdatedAt: true });
         }
 
-        // One-time migration: rebuild activePath from message tree to fix corruption
-        // caused by a removed integrity check that re-added retry siblings and old
-        // branch tails. Uses metadata flag to run only once per thread.
-        if (!metadata._activePathRebuilt) {
+        // Rebuild activePath from the message tree to fix corruption caused by a
+        // removed integrity check that re-added retry siblings and old branch
+        // tails. Settled threads are also audited after the one-time migration:
+        // the 2026-07-20 P0 proved a retry could persist a valid-but-truncated
+        // prefix after `_activePathRebuilt` was already set. Continuous repair is
+        // deliberately extension-only, so it can restore a missing suffix but
+        // can never change the user's selected branch/version.
+        const isOneTimeActivePathMigration = !metadata._activePathRebuilt;
+        const shouldAuditSettledPrefix = !isOneTimeActivePathMigration && !thread.isGenerating && activePath.length > 0;
+        if (isOneTimeActivePathMigration || shouldAuditSettledPrefix) {
             const topLevel = this.db
                 .select({
                     id: chatMessages.id,
@@ -2715,16 +2721,21 @@ export class DatabaseService {
                 }
 
                 const changed = rebuilt.length !== activePath.length || rebuilt.some((mid, i) => mid !== activePath[i]);
-                if (changed) {
+                const isStrictExtension = rebuilt.length > activePath.length && activePath.every((mid, i) => rebuilt[i] === mid);
+                if (changed && (isOneTimeActivePathMigration || isStrictExtension)) {
                     console.warn(`[getThreadWithMessages] Rebuilt corrupted activePath for thread ${id}: ${activePath.length} → ${rebuilt.length} messages`);
                     activePath = rebuilt;
                 }
             }
 
-            // skipUpdatedAt: same reasoning as above — this is a one-time
-            // internal migration, not a user-driven change.
-            const migratedMeta = { ...metadata, activePath, _activePathRebuilt: true } as any;
-            this.updateThread(thread.id, { metadata: migratedMeta }, { skipUpdatedAt: true });
+            const activePathChanged =
+                activePath.length !== (Array.isArray(metadata.activePath) ? metadata.activePath.length : 0) ||
+                activePath.some((mid, i) => mid !== metadata.activePath?.[i]);
+            if (isOneTimeActivePathMigration || activePathChanged) {
+                // Internal normalization, not a user-driven change.
+                const migratedMeta = { ...metadata, activePath, _activePathRebuilt: true } as any;
+                this.updateThread(thread.id, { metadata: migratedMeta }, { skipUpdatedAt: true });
+            }
         }
 
         // First, fetch lightweight version info for ALL messages (only id, slotId, createdAt - no content)
@@ -3605,12 +3616,16 @@ export class DatabaseService {
             slotId?: string | null;
             depth?: number | null;
             appendToActivePath?: boolean;
+            replaceAtMessageId?: string;
             metadata?: ChatMessageMetadata;
             parentToolCallId?: string | null;
         }
     ): [ChatMessage, boolean] {
         if (!this.db) {
             throw new Error('Database not initialized');
+        }
+        if (!this.sqlite) {
+            throw new Error('SQLite database not initialized');
         }
 
         const messageId = `${threadId}--${uiMesssage.id}`;
@@ -3641,26 +3656,41 @@ export class DatabaseService {
             parentToolCallId: options?.parentToolCallId ?? null,
         };
 
-        const result = this.db.insert(chatMessages).values(newMessage).returning().get();
+        // Retrying/editing used to truncate activePath at generation START and
+        // insert the replacement only on the first stream chunk (or, for image
+        // models, after a minutes-long request). Entering the thread during that
+        // window made the DB itself return only the prefix. Make truncation + row
+        // insert + path append one SQLite transaction so no reader can observe a
+        // destructive intermediate state and a crash cannot strand the path.
+        const persist = this.sqlite.transaction(() => {
+            if (options?.replaceAtMessageId) {
+                this.beginReplaceAtSlot(threadId, options.replaceAtMessageId);
+            }
 
-        // Update thread's updated_at timestamp
-        this.db.update(chatThreads).set({ updatedAt: new Date().toISOString() }).where(eq(chatThreads.id, threadId)).run();
+            const inserted = this.db!.insert(chatMessages).values(newMessage).returning().get();
+
+            // Update thread's updated_at timestamp
+            this.db!.update(chatThreads).set({ updatedAt: new Date().toISOString() }).where(eq(chatThreads.id, threadId)).run();
+
+            // Append to active path if requested (used for normal sends and retries)
+            if (options?.appendToActivePath) {
+                const thread = this.getThreadById(threadId)!;
+                const meta = (thread.metadata || {}) as any;
+                const activePath: string[] = Array.isArray(meta.activePath) ? [...meta.activePath] : [];
+                activePath.push(inserted.id);
+                const newMeta = { ...meta, activePath };
+                this.updateThread(threadId, { metadata: newMeta });
+            }
+
+            return inserted;
+        });
+        const result = persist();
 
         // Keep gallery cache in sync (only assistant images will be stored)
         this.syncGalleryImagesForMessage(result);
 
         // Update FTS index
         this.updateFtsForMessage(messageId, threadId, uiMesssage);
-
-        // Append to active path if requested (used for normal sends and retries)
-        if (options?.appendToActivePath) {
-            const thread = this.getThreadById(threadId)!;
-            const meta = (thread.metadata || {}) as any;
-            const activePath: string[] = Array.isArray(meta.activePath) ? [...meta.activePath] : [];
-            activePath.push(result.id);
-            const newMeta = { ...meta, activePath };
-            this.updateThread(threadId, { metadata: newMeta });
-        }
 
         return [result, false];
     }

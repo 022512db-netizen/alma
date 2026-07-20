@@ -6,6 +6,7 @@ import {
     markPendingReplacement,
     applyCacheMetadata,
     findIllegitimatelyLostMessages,
+    isFreshThreadEntrySnapshot,
     markLiveWrite,
     mergeMessageIntoThread,
     reconcileSnapshot,
@@ -69,6 +70,17 @@ describe('applyCacheMetadata (cache patches must never touch the live message li
         const cached = thread([msg('user1', 'user')]);
         const result = applyCacheMetadata(null, cached);
         expect(result.messages.map(m => m.id)).toEqual(['user1']);
+    });
+});
+
+describe('thread-entry snapshot fence', () => {
+    it('rejects a cached fetch from before navigation and accepts the entry refresh', () => {
+        const entryFence = 200;
+
+        expect(isFreshThreadEntrySnapshot('t1', 't1', 199, entryFence)).toBe(false);
+        expect(isFreshThreadEntrySnapshot('t1', 't1', 201, entryFence)).toBe(true);
+        expect(isFreshThreadEntrySnapshot('other', 't1', 201, entryFence)).toBe(false);
+        expect(isFreshThreadEntrySnapshot('t1', 't1', undefined, entryFence)).toBe(false);
     });
 });
 
@@ -208,5 +220,21 @@ describe('mergeMessageIntoThread', () => {
         const merged = mergeMessageIntoThread(base, real);
         expect(merged.messages.map(m => m.id)).toEqual(['user1']);
         expect(merged.messages[0].metadata?.slotId).toBe('optimistic-1');
+    });
+
+    it('never replaces an unrelated stale optimistic user at a different depth', () => {
+        // A stale route cache can contain an ancient optimistic user at depth 0.
+        // A later real user at depth 2 must append; role-only fallback matching
+        // used to replace the old user and produce the reported "new user wipes
+        // the first user" half of the P0.
+        const stale = thread([
+            msg('optimistic-old', 'user', { metadata: { depth: 0, slotId: 'optimistic-old' } }),
+            msg('assistant1', 'assistant', { metadata: { depth: 1, slotId: 'assistant1' } }),
+        ]);
+        const realUser2 = msg('user2', 'user', { metadata: { depth: 2, slotId: 'user2' } });
+
+        const merged = mergeMessageIntoThread(stale, realUser2);
+
+        expect(merged.messages.map(m => m.id)).toEqual(['optimistic-old', 'assistant1', 'user2']);
     });
 });

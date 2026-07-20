@@ -7,9 +7,9 @@
 | **事故 ID** | PM-155 |
 | **严重级别** | P0 - 严重（数据完整性：用户消息/助手回复凭空消失） |
 | **影响范围** | 所有使用主窗口发送消息的用户；任何新聊天线程的首轮回复，以及同一线程的后续轮次 |
-| **发生时间** | 2025-12-19（初次埋雷）~ 2026-07-17（集中修复） |
-| **持续时间** | 潜伏约 8 个月；2026-07-17 当天约 2.5 小时完成三种修复 |
-| **修复 Commits** | 3 个 |
+| **发生时间** | 2025-12-19（初次埋雷）~ 2026-07-20（第二次 P0 收口） |
+| **持续时间** | 潜伏约 8 个月；2026-07-17 集中修复，2026-07-20 发现 thread-entry / retry 状态缺口 |
+| **修复 Commits** | 4 个 |
 
 ## 事故描述
 
@@ -30,6 +30,23 @@
 | 2026-07-17 20:28 | 针对首轮消息消失的紧急个案修复 | `348ac084` |
 | 2026-07-17 20:46 | 引入线程状态账本（Thread State Ledger）作为唯一合并规则，从根本上终结消失消息 bug 家族 | `e867fe43` |
 | 2026-07-17 22:48 | 添加永久防护：CI 强制运行测试、VanishGuard 遥测、开发规范文档，杜绝同类回归 | `1136cf0f` |
+| 2026-07-20 | 生产环境再次偶发：切换 thread 后只剩首条 User，继续提交时新 User 替换旧 User；确认旧修复没有覆盖 `prev=null` 的 route-entry cache，也没有覆盖服务端 Retry 的持久化中间态 | `v0.0.882` |
+
+## 2026-07-20 复发：为什么“根治”后仍然出现
+
+上一次修复保护的是**同一已挂载 thread 的 live state 迁移**。本次复发来自两个不在该模型内的状态缺口：
+
+1. **Route entry 绕过账本**：切换 thread 时 `currentThread` 会先变成 `null`。旧 SWR cache 随后进入 `applyCacheMetadata(prev=null, cached)`，该函数只能整包采用缓存；因此只含首条 User 的历史 cache 仍可短暂变成可提交状态。VanishGuard 也无法比较前后消息，因为这是一次 `null -> thread` 初始化，不是同 thread 的消息删除。
+2. **Retry 提前持久化截断**：服务端在 Retry 开始时调用 `beginReplaceAtSlot()`，立即把 `activePath` 截成目标消息之前的前缀，却要等首个流式片段才插入替换 Assistant；图像模型甚至可能等待 60–180 秒。此时切换回来，数据库本身就只返回前缀。原注释中的 “new message will be added shortly” 是错误时序假设。
+3. **Role-only optimistic 匹配扩大损害**：`mergeMessageIntoThread` 在找不到相同 depth 的 optimistic 消息时，会回退到“同 role 的最后一个 optimistic”。旧 cache 中复活的 `optimistic user1` 因而可能被真实 `user2` 替换，形成用户看到的“新 User 把旧 User 吞掉”。
+
+### 第二次修复的不变量
+
+- 每次 route entry 建立新鲜度 fence；普通历史必须等待一次在 fence 之后发起的 fetch，旧 cache 只能同步元数据。唯一例外是带 `fromNewChatPreview` 的显式新聊天握手。
+- 删除 role-only optimistic 回退；真实消息只能替换相同 depth 的 optimistic 占位。
+- `activePath` 截断、替换消息插入、activePath append 合并到同一个 SQLite transaction；Retry 运行期间不再暴露持久化的半状态。
+- 对已停止生成的旧 thread 做 extension-only 路径审计：只有消息树证明现有 activePath 是完整路径的严格前缀时才接回后缀，不改变既有分支选择。
+- 新增回归测试覆盖 entry fence 和跨 depth optimistic 误替换。
 
 ## 根因分析
 
@@ -245,7 +262,8 @@ VanishGuard 作为最后一道防线，能在未来的新回归发生时自动�
 
 ### 长期
 - [ ] 将 `threadStateLedger` 模式推广至应用中其他多来源状态（如文件树、插件状态）
-- [ ] 实现线程切换时的状态快照和恢复机制，完全消除直接替换的路径
+- [x] 实现 thread-entry 新鲜度 fence，旧缓存不能创建可提交的消息状态
+- [x] 将 Retry/Edit 的 path replacement 收口为原子数据库事务
 - [ ] 建立自动化的 E2E 流式消息回归测试，覆盖新聊天、多轮对话、窗口隐藏等场景
 - [ ] 引入类型系统约束，要求快照必须携带 `requestedAt` 或 `version`，否则无法通过编译
 

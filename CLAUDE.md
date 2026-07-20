@@ -48,6 +48,15 @@ stale snapshots. These rules are NON-NEGOTIABLE:
    must gate completion-type side effects on `reason !== 'reset'`
    (`isTurnTransition` in Chat.tsx). Never hang a "turn finished" side
    effect on a bare `thread_generating:false`.
+8. **A route-entry cache is never submit-capable history.** When entering a
+   thread, an old SWR object may supply metadata or the explicit new-chat
+   handshake only; normal history must wait for a fetch requested after that
+   navigation's entry fence. Otherwise `prev=null` bypasses the live-message
+   ledger and revives partial message arrays.
+9. **Path replacement must be atomic.** Never persist `beginReplaceAtSlot()`
+   at retry/edit start and insert the replacement later. The path truncation,
+   replacement row insert, and activePath append must share one SQLite
+   transaction so thread switching cannot observe the destructive midpoint.
 
 ## Development Commands
 

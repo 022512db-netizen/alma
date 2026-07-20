@@ -9,6 +9,7 @@ import {
     addTombstone,
     applyCacheMetadata,
     findIllegitimatelyLostMessages,
+    isFreshThreadEntrySnapshot,
     markLiveWrite,
     mergeMessageIntoThread,
     reconcileSnapshot,
@@ -35,9 +36,20 @@ import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceCont
 // cache-originated objects (pre-warms / flag patches carry no stamp) and can
 // refuse to drop messages streamed in after the fetch was requested.
 type FetchStampedThread = ChatThreadWithMessages & { __fetchRequestedAt?: number };
+let threadSnapshotClock = 0;
+
+// Date.now() can return the same value for several operations in one millisecond.
+// A strictly increasing epoch-compatible stamp lets a route-entry fence prove
+// that a snapshot was requested AFTER this particular thread navigation, while
+// remaining comparable with the ledger's Date.now()-based live-write times.
+const nextThreadSnapshotStamp = (): number => {
+    threadSnapshotClock = Math.max(Date.now(), threadSnapshotClock + 1);
+    return threadSnapshotClock;
+};
+
 const fetchThread = async (id: string): Promise<FetchStampedThread | null> => {
     if (!id) return null;
-    const requestedAt = Date.now();
+    const requestedAt = nextThreadSnapshotStamp();
     const thread = (await chatThreadManager.getThread(id)) as FetchStampedThread | null;
     if (thread) {
         thread.__fetchRequestedAt = requestedAt;
@@ -64,6 +76,15 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const { clearArtifacts } = useArtifactPanelContext();
     const { initWorkspace, cleanup: cleanupWorkspace, workspaceId: artifactBoundWorkspaceId, threadId: artifactBoundThreadId } = useArtifactWorkspaceContext();
     const { cache, mutate: mutateThreadCache } = useSWRConfig();
+    // A cached thread object is not proof that its message list is current. On
+    // every route entry, require a fetch stamped after this fence before a cache
+    // snapshot may seed an otherwise-empty live state. This closes the remaining
+    // A -> B switch race where an old one-message cache briefly became B's source
+    // of truth and the composer could submit against it.
+    const threadEntryFenceRef = useRef<{ threadId: string | undefined; stamp: number } | null>(null);
+    if (!threadEntryFenceRef.current || threadEntryFenceRef.current.threadId !== threadId) {
+        threadEntryFenceRef.current = { threadId, stamp: nextThreadSnapshotStamp() };
+    }
     // Initialize currentThread from the SWR cache when available so the very
     // first render after navigation (e.g. from new-chat in src/pages/Main.tsx,
     // which pre-warms the cache before navigate) already has thread data and
@@ -73,12 +94,13 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         if (!threadId) return null;
         const entry = cache.get(`thread-${threadId}`);
         const cached = (entry as { data?: ChatThreadWithMessages } | undefined)?.data;
-        return cached && cached.id === threadId ? cached : null;
+        const isNewChatHandshake = cached?.messages?.some(m => String(m.id).startsWith('optimistic-') && m.metadata?.fromNewChatPreview);
+        return cached && cached.id === threadId && isNewChatHandshake ? cached : null;
     });
     const currentThreadRef = useRef<ChatThreadWithMessages | null>(currentThread);
     // Fence for the swrThread effect: remembers the last genuine server fetch
     // (see fetchThread's __fetchRequestedAt stamp) that was reconciled into state.
-    const lastAppliedFetchStampRef = useRef<number>(0);
+    const lastAppliedFetchStampRef = useRef<Map<string, number>>(new Map());
     // Previous committed thread, for the vanish guard effect below.
     const vanishGuardPrevRef = useRef<ChatThreadWithMessages | null>(null);
     const { models } = useModelsWithSync();
@@ -599,12 +621,20 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             //    isGenerating flips, switch-away writebacks): its message array
             //    is chronically stale — only thread metadata may be applied.
             const fetchStamp = (swrThread as FetchStampedThread).__fetchRequestedAt;
-            const isGenuineFetch = typeof fetchStamp === 'number' && fetchStamp !== lastAppliedFetchStampRef.current;
+            const entryFence = threadEntryFenceRef.current!;
+            const isCurrentEntryFetch = isFreshThreadEntrySnapshot(swrThread.id, threadId, fetchStamp, entryFence.stamp);
+            const isGenuineFetch = isCurrentEntryFetch && fetchStamp !== lastAppliedFetchStampRef.current.get(threadId!);
+            const isNewChatHandshake = swrThread.messages.some(m => String(m.id).startsWith('optimistic-') && m.metadata?.fromNewChatPreview);
             setCurrentThread(prev => {
                 let merged: ChatThreadWithMessages | null;
                 if (isGenuineFetch) {
-                    lastAppliedFetchStampRef.current = fetchStamp!;
+                    lastAppliedFetchStampRef.current.set(threadId!, fetchStamp!);
                     merged = reconcileSnapshot(prev, swrThread, fetchStamp!).thread;
+                } else if (!prev && !isNewChatHandshake) {
+                    // Never let an old cache snapshot create submit-capable state
+                    // for a newly-entered route. The entry refresh below will
+                    // provide a stamped snapshot; until then Chat stays loading.
+                    merged = prev;
                 } else {
                     merged = applyCacheMetadata(prev, swrThread);
                 }

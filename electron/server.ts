@@ -14988,7 +14988,13 @@ ${memoryList}`;
                 parts: userMessage.parts,
             });
 
-            let userInsertOptions: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean } = {
+            let userInsertOptions: {
+                parentId?: string | null;
+                slotId?: string | null;
+                depth?: number | null;
+                appendToActivePath?: boolean;
+                replaceAtMessageId?: string;
+            } = {
                 appendToActivePath: true,
             };
 
@@ -14997,13 +15003,12 @@ ${memoryList}`;
                 if (!target) {
                     throw new Error('Target message for replace not found');
                 }
-                databaseService.beginReplaceAtSlot(threadId, opts.replaceMessageId);
-                this.broadcastThreadSync('thread_updated', databaseService.getThreadById(threadId));
                 userInsertOptions = {
                     parentId: target.parentId ?? null,
                     slotId: target.slotId ?? target.id,
                     depth: typeof target.depth === 'number' ? target.depth : null,
                     appendToActivePath: true,
+                    replaceAtMessageId: target.id,
                 };
             } else {
                 const threadForPath = databaseService.getThreadById(threadId);
@@ -17332,23 +17337,24 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true, model });
 
                 // Compute insertion options for the assistant message (parent/slot/depth)
-                let insertOptions: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean } = {
+                let insertOptions: {
+                    parentId?: string | null;
+                    slotId?: string | null;
+                    depth?: number | null;
+                    appendToActivePath?: boolean;
+                    replaceAtMessageId?: string;
+                } = {
                     appendToActivePath: true,
                 };
                 if (opts?.retryOfMessageId) {
                     const target = databaseService.getMessageById(opts.retryOfMessageId);
                     if (!target) throw new Error('Target message for retry not found');
-                    databaseService.beginReplaceAtSlot(threadId, target.id);
-                    // Note: We don't broadcast thread_updated here because:
-                    // 1. The activePath has been truncated, but the new message will be added shortly
-                    // 2. Broadcasting now would cause the frontend to refetch with truncated activePath,
-                    //    making all messages after the retry target disappear temporarily
-                    // 3. The message_added event will trigger a proper refetch with the new message included
                     insertOptions = {
                         parentId: target.parentId ?? null,
                         slotId: target.slotId ?? target.id,
                         depth: typeof target.depth === 'number' ? target.depth : null,
                         appendToActivePath: true,
+                        replaceAtMessageId: target.id,
                     };
                 } else {
                     const thread = databaseService.getThreadById(threadId);
@@ -20282,7 +20288,13 @@ Never:
         modelId: string,
         provider: Provider,
         messages: UIMessage[],
-        insertOptions: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean },
+        insertOptions: {
+            parentId?: string | null;
+            slotId?: string | null;
+            depth?: number | null;
+            appendToActivePath?: boolean;
+            replaceAtMessageId?: string;
+        },
         _opts?: {
             sourceClient?: WebSocket;
         }
