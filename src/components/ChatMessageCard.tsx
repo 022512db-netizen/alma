@@ -91,6 +91,7 @@ import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 import { isGenerativeUITool } from '@/components/generative-ui';
 import { GenerativeUIBlock } from '@/components/generative-ui/generative-ui-block';
 import { collectTaskSubagentMessages } from '@/lib/subagentMessageUtils';
+import { areToolPartsRenderEqual, shallowEqualObjectValues } from '@/lib/toolPartRenderEquality';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
@@ -741,7 +742,10 @@ function useLiveToolDuration(part: ToolUIPart | DynamicToolUIPart): number | und
         };
 
         updateDuration(); // Update immediately
-        intervalRef.current = window.setInterval(updateDuration, 120);
+        // The label only displays tenths of a second below 10s and whole
+        // seconds afterwards. Updating the entire tool card 8x/sec creates
+        // needless work while its output is already streaming.
+        intervalRef.current = window.setInterval(updateDuration, 1000);
 
         return () => {
             if (intervalRef.current !== null) {
@@ -1039,6 +1043,14 @@ interface ToolCallBlockProps {
     optimisticApprovalDecision?: PersistedApprovalDecision;
 }
 
+function areToolCallBlockPropsEqual(left: ToolCallBlockProps, right: ToolCallBlockProps): boolean {
+    return (
+        areToolPartsRenderEqual(left.part as unknown as Record<string, unknown>, right.part as unknown as Record<string, unknown>) &&
+        shallowEqualObjectValues(left.approval, right.approval) &&
+        shallowEqualObjectValues(left.optimisticApprovalDecision, right.optimisticApprovalDecision)
+    );
+}
+
 const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticApprovalDecision }: ToolCallBlockProps) {
     const rawToolName = extractRawToolName(part);
     const toolName = formatToolNameWithRelativePath(rawToolName);
@@ -1282,7 +1294,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
             )}
         </div>
     );
-});
+}, areToolCallBlockPropsEqual);
 
 // Memoized text part renderer
 interface TextPartProps {

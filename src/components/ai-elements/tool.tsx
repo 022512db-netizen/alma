@@ -26,13 +26,15 @@ import { SkillSparkIcon, ScriptRunIcon } from '@/components/icons/ToolIcons';
 import { CodeBlock, CodeBlockCopyButton } from '@/components/ai-elements/code-block';
 import { Response } from '@/components/ai-elements/response';
 import { EditToolDiff } from '@/components/ai-elements/edit-tool-diff';
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { WebSearchSources } from '@/components/ai-elements/web-search-sources';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ComponentProps } from 'react';
-import { useReducedMotion } from 'framer-motion';
 import { usePtcLiveCalls } from '@/lib/ptcLiveCalls';
+import { parseWebSearchOutput } from '@/lib/webSearchUtils';
 import { useSettings } from '@/hooks/useSettings';
 
 // Context to track if tool collapsible is open (for lazy rendering)
+// eslint-disable-next-line react-refresh/only-export-components
 export const ToolOpenContext = createContext<boolean>(false);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => Object.prototype.toString.call(value) === '[object Object]';
@@ -401,113 +403,15 @@ export const ToolHeader = ({ className, type, state, durationLabel, toolName, in
 
 export type ToolContentProps = ComponentProps<typeof CollapsibleContent>;
 
-const TOOL_CONTENT_RESIZE_DURATION_MS = 260;
-const TOOL_CONTENT_RESIZE_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
-const TOOL_CONTENT_RESIZE_CLEANUP_DELAY_MS = TOOL_CONTENT_RESIZE_DURATION_MS + 40;
-
-export const ToolContent = ({ className, children, ...props }: ToolContentProps) => {
-    const isToolOpen = useContext(ToolOpenContext);
-    const prefersReducedMotion = useReducedMotion();
-    const heightWrapperRef = useRef<HTMLDivElement>(null);
-    const measuredContentRef = useRef<HTMLDivElement>(null);
-    const lastContentHeightRef = useRef<number | null>(null);
-    const animationFrameRef = useRef<number | null>(null);
-    const cleanupTimerRef = useRef<number | null>(null);
-
-    const clearHeightAnimation = useCallback(() => {
-        if (animationFrameRef.current !== null) {
-            window.cancelAnimationFrame(animationFrameRef.current);
-            animationFrameRef.current = null;
-        }
-        if (cleanupTimerRef.current !== null) {
-            window.clearTimeout(cleanupTimerRef.current);
-            cleanupTimerRef.current = null;
-        }
-
-        const heightWrapper = heightWrapperRef.current;
-        if (!heightWrapper) return;
-        heightWrapper.style.height = '';
-        heightWrapper.style.transition = '';
-        heightWrapper.style.overflow = '';
-    }, []);
-
-    useLayoutEffect(() => {
-        const heightWrapper = heightWrapperRef.current;
-        const measuredContent = measuredContentRef.current;
-        if (!heightWrapper || !measuredContent) return;
-
-        // Keep an explicit previous height so streaming growth can animate from old -> new.
-        lastContentHeightRef.current = Math.round(measuredContent.getBoundingClientRect().height);
-
-        if (!isToolOpen || prefersReducedMotion) {
-            clearHeightAnimation();
-            return;
-        }
-
-        const observer = new ResizeObserver(entries => {
-            const entry = entries[0];
-            if (!entry) return;
-
-            const nextHeight = Math.round(entry.contentRect.height);
-            const previousHeight = lastContentHeightRef.current ?? nextHeight;
-            lastContentHeightRef.current = nextHeight;
-
-            if (Math.abs(nextHeight - previousHeight) < 2) {
-                return;
-            }
-
-            const fromHeight = heightWrapper.style.height ? Math.round(heightWrapper.getBoundingClientRect().height) : previousHeight;
-            if (Math.abs(nextHeight - fromHeight) < 2) {
-                return;
-            }
-
-            if (cleanupTimerRef.current !== null) {
-                window.clearTimeout(cleanupTimerRef.current);
-                cleanupTimerRef.current = null;
-            }
-            if (animationFrameRef.current !== null) {
-                window.cancelAnimationFrame(animationFrameRef.current);
-                animationFrameRef.current = null;
-            }
-
-            heightWrapper.style.transition = 'none';
-            heightWrapper.style.height = `${fromHeight}px`;
-            heightWrapper.style.overflow = 'hidden';
-            heightWrapper.getBoundingClientRect();
-
-            animationFrameRef.current = window.requestAnimationFrame(() => {
-                heightWrapper.style.transition = `height ${TOOL_CONTENT_RESIZE_DURATION_MS}ms ${TOOL_CONTENT_RESIZE_EASING}`;
-                heightWrapper.style.height = `${nextHeight}px`;
-                animationFrameRef.current = null;
-            });
-
-            cleanupTimerRef.current = window.setTimeout(() => {
-                clearHeightAnimation();
-            }, TOOL_CONTENT_RESIZE_CLEANUP_DELAY_MS);
-        });
-
-        observer.observe(measuredContent);
-
-        return () => {
-            observer.disconnect();
-            clearHeightAnimation();
-        };
-    }, [clearHeightAnimation, isToolOpen, prefersReducedMotion]);
-
-    return (
-        <div ref={heightWrapperRef}>
-            <CollapsibleContent
-                className={cn(
-                    'data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-popover-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in',
-                    className
-                )}
-                {...props}
-            >
-                <div ref={measuredContentRef}>{children}</div>
-            </CollapsibleContent>
-        </div>
-    );
-};
+export const ToolContent = ({ className, ...props }: ToolContentProps) => (
+    <CollapsibleContent
+        className={cn(
+            'data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-popover-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in',
+            className
+        )}
+        {...props}
+    />
+);
 
 // Bash tool content - shows command and output only
 export type BashToolContentProps = {
@@ -712,9 +616,21 @@ const inferArgLanguage = (key: string, langHint: string | undefined): string => 
 };
 
 // Decide whether a value should render as a full code/JSON block vs. an inline scalar
-const isBlockValue = (key: string, value: unknown): boolean => {
+const isWebSearchToolName = (toolName: string | undefined): boolean => {
+    const normalizedToolName = toolName?.replace(/[-_]/g, '').toLowerCase();
+    return normalizedToolName === 'websearch';
+};
+
+const isWebSearchQuery = (toolName: string | undefined, key: string): boolean => {
+    return isWebSearchToolName(toolName) && key.toLowerCase() === 'query';
+};
+
+const isBlockValue = (toolName: string | undefined, key: string, value: unknown): boolean => {
     if (Array.isArray(value) || isPlainObject(value)) return true;
     if (typeof value === 'string') {
+        // A search query is prose, not SQL. Running it through Shiki on every
+        // expansion adds a language load and a large HTML parse for no benefit.
+        if (isWebSearchQuery(toolName, key)) return false;
         return CODE_LIKE_KEY.test(key) || value.includes('\n') || value.length > 120;
     }
     return false;
@@ -725,15 +641,15 @@ const formatScalar = (value: unknown): string => {
     return formatPrimitive(value);
 };
 
-const ToolArgumentsView = ({ input }: { input: Record<string, unknown> }) => {
+const ToolArgumentsView = ({ input, toolName }: { input: Record<string, unknown>; toolName?: string }) => {
     const entries = Object.entries(input);
     if (entries.length === 0) {
         return <span className="text-sm text-muted-foreground italic">No arguments</span>;
     }
 
     const langHint = typeof input.language === 'string' ? (input.language as string) : undefined;
-    const scalars = entries.filter(([key, value]) => !isBlockValue(key, value));
-    const blocks = entries.filter(([key, value]) => isBlockValue(key, value));
+    const scalars = entries.filter(([key, value]) => !isBlockValue(toolName, key, value));
+    const blocks = entries.filter(([key, value]) => isBlockValue(toolName, key, value));
 
     return (
         <div className="space-y-3">
@@ -858,7 +774,7 @@ export const ToolInput = ({ className, input: rawInput, output, toolName, ...pro
         <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
             <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Arguments</h4>
             {isObjectInput ? (
-                <ToolArgumentsView input={input as Record<string, unknown>} />
+                <ToolArgumentsView input={input as Record<string, unknown>} toolName={toolName} />
             ) : (
                 <div className="rounded-md border border-dashed border-border/60 bg-muted/40 p-4 text-sm">
                     <code className="block whitespace-pre-wrap font-mono text-sm text-foreground">{formatted}</code>
@@ -1172,6 +1088,11 @@ export const ToolOutput = ({
     const diffContents = useMemo(() => extractDiffContents(output), [output]);
     const hasDiffContent = diffContents.length > 0;
 
+    // Web search results have a compact purpose-built renderer. Avoid
+    // serializing the full result payload and sending it through syntax
+    // highlighting just because the user expanded the tool card.
+    const webSearchResult = useMemo(() => (isWebSearchToolName(toolName) ? parseWebSearchOutput(output) : null), [output, toolName]);
+
     // Detect image output so we can render thumbnails instead of dumping the
     // base64 string as JSON. Two shapes:
     //   (1) Alma's built-in Read / Screenshot: flat { image_base64, mime_type }
@@ -1211,7 +1132,7 @@ export const ToolOutput = ({
 
     // Only compute formatted output when tool has been opened (lazy)
     const formattedOutput = useMemo(() => {
-        if (!hasOutput) return '';
+        if (!hasOutput || !hasBeenOpened || webSearchResult) return '';
         // For very large outputs, delay full formatting until explicitly requested
         if (typeof output === 'string') {
             return output;
@@ -1221,7 +1142,7 @@ export const ToolOutput = ({
         } catch {
             return String(output);
         }
-    }, [hasOutput, output]);
+    }, [hasBeenOpened, hasOutput, output, webSearchResult]);
 
     const outputLength = formattedOutput.length;
     const isLargeOutput = outputLength > LARGE_OUTPUT_CHAR_THRESHOLD;
@@ -1247,6 +1168,18 @@ export const ToolOutput = ({
     // Show streaming output while command is running
     if (isStreaming && hasStreamingOutput && !hasOutput) {
         return <StreamingOutputDisplay className={className} streamingOutput={streamingOutput} {...props} />;
+    }
+
+    if (webSearchResult && !errorText) {
+        return (
+            <div className={cn('space-y-2 p-4', className)} {...props}>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+                <div className="space-y-2 rounded-md border border-muted bg-muted/40 px-4 py-3 text-sm">
+                    <p className="break-words text-sm text-foreground">{webSearchResult.query}</p>
+                    <WebSearchSources results={webSearchResult.results} />
+                </div>
+            </div>
+        );
     }
 
     // Lazy rendering: don't render content until tool has been opened at least once
