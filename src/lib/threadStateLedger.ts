@@ -105,6 +105,7 @@ export function __resetLedgerForTests(): void {
     tombstones.clear();
     pathDropped.clear();
     pendingReplacements.clear();
+    newChatHandshakeEntryStamps.clear();
 }
 
 /**
@@ -120,6 +121,46 @@ export function isFreshThreadEntrySnapshot(
     entryFence: number
 ): boolean {
     return snapshotThreadId === expectedThreadId && typeof fetchRequestedAt === 'number' && fetchRequestedAt > entryFence;
+}
+
+/** Which route entry (by fence stamp) claimed a thread's new-chat handshake. */
+const newChatHandshakeEntryStamps = new Map<string, number>();
+
+/**
+ * A new-chat handshake is the ONE exemption from the route-entry fence above:
+ * src/pages/Main.tsx pre-warms `thread-<id>` with a single optimistic user
+ * message flagged `fromNewChatPreview` and navigates, and that one entry is
+ * allowed to seed live state from the cache (and to skip the entry refresh)
+ * so the animated user bubble isn't clobbered by the DB's pre-persistence
+ * snapshot.
+ *
+ * The exemption belongs to that NAVIGATION, not to the cached object. The
+ * per-thread SWR cache uses revalidateIfStale:false, so nothing ever replaces
+ * the pre-warm object — sniffing it alone made the exemption permanent, and
+ * every later entry into a thread created from the home composer would adopt
+ * its stale 1-message array while ALSO skipping the refresh that would heal
+ * it. Older turns then vanish and the running turn's assistant reply renders
+ * in the previous assistant's slot until reload.
+ *
+ * So: the first entry to see a handshake claims it, and only that entry's
+ * fence stamp is honoured. Any later navigation gets a fresh stamp and treats
+ * the object as the ordinary stale cache it is.
+ */
+export function isActiveNewChatHandshake(threadId: string | undefined, entryFence: number, cached: ChatThreadWithMessages | null | undefined): boolean {
+    if (!threadId) return false;
+    const hasPreview = !!cached?.messages?.some(m => String(m.id).startsWith('optimistic-') && m.metadata?.fromNewChatPreview);
+    if (!hasPreview) {
+        // Superseded by real data — drop the claim so the map can't grow
+        // unbounded and a re-created handshake for this id can claim afresh.
+        newChatHandshakeEntryStamps.delete(threadId);
+        return false;
+    }
+    const claimedBy = newChatHandshakeEntryStamps.get(threadId);
+    if (claimedBy === undefined) {
+        newChatHandshakeEntryStamps.set(threadId, entryFence);
+        return true;
+    }
+    return claimedBy === entryFence;
 }
 
 /**

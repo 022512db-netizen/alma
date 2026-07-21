@@ -6,6 +6,7 @@ import {
     markPendingReplacement,
     applyCacheMetadata,
     findIllegitimatelyLostMessages,
+    isActiveNewChatHandshake,
     isFreshThreadEntrySnapshot,
     markLiveWrite,
     mergeMessageIntoThread,
@@ -81,6 +82,55 @@ describe('thread-entry snapshot fence', () => {
         expect(isFreshThreadEntrySnapshot('t1', 't1', 201, entryFence)).toBe(true);
         expect(isFreshThreadEntrySnapshot('other', 't1', 201, entryFence)).toBe(false);
         expect(isFreshThreadEntrySnapshot('t1', 't1', undefined, entryFence)).toBe(false);
+    });
+});
+
+describe('new-chat handshake exemption is one-shot per navigation', () => {
+    // Main.tsx's pre-warm: one optimistic user message flagged fromNewChatPreview.
+    const prewarm = () => thread([msg('optimistic-1', 'user', { metadata: { depth: 0, fromNewChatPreview: true } } as Partial<ChatMessage>)]);
+
+    it('honours the handshake for the entry that claims it, across re-renders', () => {
+        const entry = 1000;
+        expect(isActiveNewChatHandshake('t1', entry, prewarm())).toBe(true);
+        // Same navigation re-evaluates many times (every swrThread identity change).
+        expect(isActiveNewChatHandshake('t1', entry, prewarm())).toBe(true);
+        expect(isActiveNewChatHandshake('t1', entry, prewarm())).toBe(true);
+    });
+
+    it('refuses the SAME pre-warm object on a later navigation (the switch-back clobber)', () => {
+        expect(isActiveNewChatHandshake('t1', 1000, prewarm())).toBe(true);
+        // User navigates away and comes back: new entry fence, same immortal cache
+        // object (revalidateIfStale:false means SWR never replaced it). If this
+        // returned true, ChatLayout would adopt the 1-message array wholesale AND
+        // skip the entry refresh that heals it — older turns vanish and the running
+        // turn's reply lands in the previous assistant's slot until reload.
+        expect(isActiveNewChatHandshake('t1', 2000, prewarm())).toBe(false);
+        expect(isActiveNewChatHandshake('t1', 3000, prewarm())).toBe(false);
+    });
+
+    it('is per-thread: one thread claiming a handshake does not exempt another', () => {
+        expect(isActiveNewChatHandshake('t1', 1000, prewarm())).toBe(true);
+        expect(
+            isActiveNewChatHandshake(
+                't2',
+                2000,
+                thread([msg('optimistic-9', 'user', { metadata: { fromNewChatPreview: true } } as Partial<ChatMessage>)], { id: 't2' })
+            )
+        ).toBe(true);
+        // t1's claim is untouched by t2's.
+        expect(isActiveNewChatHandshake('t1', 1000, prewarm())).toBe(true);
+    });
+
+    it('is false for ordinary cached threads and releases the claim once real data lands', () => {
+        expect(isActiveNewChatHandshake('t1', 1000, thread([msg('user1', 'user')]))).toBe(false);
+        expect(isActiveNewChatHandshake('t1', 1000, null)).toBe(false);
+        expect(isActiveNewChatHandshake(undefined, 1000, prewarm())).toBe(false);
+
+        // Claim, then the pre-warm is superseded by a real fetch → claim released,
+        // so a genuinely new handshake for this id can claim again later.
+        expect(isActiveNewChatHandshake('t1', 1000, prewarm())).toBe(true);
+        expect(isActiveNewChatHandshake('t1', 1000, thread([msg('user1', 'user'), msg('assistant1', 'assistant')]))).toBe(false);
+        expect(isActiveNewChatHandshake('t1', 4000, prewarm())).toBe(true);
     });
 });
 

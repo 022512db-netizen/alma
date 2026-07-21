@@ -9,6 +9,7 @@ import {
     addTombstone,
     applyCacheMetadata,
     findIllegitimatelyLostMessages,
+    isActiveNewChatHandshake,
     isFreshThreadEntrySnapshot,
     markLiveWrite,
     mergeMessageIntoThread,
@@ -95,7 +96,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         if (!threadId) return null;
         const entry = cache.get(`thread-${threadId}`);
         const cached = (entry as { data?: ChatThreadWithMessages } | undefined)?.data;
-        const isNewChatHandshake = cached?.messages?.some(m => String(m.id).startsWith('optimistic-') && m.metadata?.fromNewChatPreview);
+        const isNewChatHandshake = isActiveNewChatHandshake(threadId, threadEntryFenceRef.current!.stamp, cached);
         return cached && cached.id === threadId && isNewChatHandshake ? cached : null;
     });
     const currentThreadRef = useRef<ChatThreadWithMessages | null>(currentThread);
@@ -440,8 +441,11 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         // (messages: [] but workspaceId already set), which made the freshly
         // animated user message vanish in the same frame the floating artifact
         // rail appeared, then re-render when message_added restored it.
+        // Only the entry that OWNS the handshake may skip the refresh. On any later
+        // re-entry the same cached object is just a stale snapshot, and skipping the
+        // refresh there is what let the stale array survive until reload.
         const cachedThread = (cache.get(`thread-${threadId}`) as { data?: ChatThreadWithMessages } | undefined)?.data;
-        if (cachedThread?.messages?.some(m => String(m.id).startsWith('optimistic-') && m.metadata?.fromNewChatPreview)) return;
+        if (isActiveNewChatHandshake(threadId, threadEntryFenceRef.current!.stamp, cachedThread)) return;
         let cancelled = false;
         (async () => {
             try {
@@ -634,7 +638,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             const entryFence = threadEntryFenceRef.current!;
             const isCurrentEntryFetch = isFreshThreadEntrySnapshot(swrThread.id, threadId, fetchStamp, entryFence.stamp);
             const isGenuineFetch = isCurrentEntryFetch && fetchStamp !== lastAppliedFetchStampRef.current.get(threadId!);
-            const isNewChatHandshake = swrThread.messages.some(m => String(m.id).startsWith('optimistic-') && m.metadata?.fromNewChatPreview);
+            const isNewChatHandshake = isActiveNewChatHandshake(threadId, entryFence.stamp, swrThread);
             setCurrentThread(prev => {
                 let merged: ChatThreadWithMessages | null;
                 if (isGenuineFetch) {
