@@ -388,8 +388,9 @@ function ChatComposerInner({
 
     const placeholder = textareaPlaceholder ?? t('chat.typing');
 
-    // Submitting stays possible while streaming — it steers the running turn
-    // (the message is folded in at the next step boundary server-side).
+    // Submitting stays possible while streaming — it parks the message in the
+    // queue, which either flushes when the turn ends or is steered in explicitly
+    // from the queued-message row.
     const canSubmit = (input.trim().length > 0 || attachments.length > 0) && !!selectedModel && !isSubmitting;
 
     const handleFormSubmit = (e: FormEvent<HTMLFormElement>) => {
@@ -503,10 +504,15 @@ function ChatComposerInner({
                                 {canSubmit && (
                                     <Tooltip>
                                         <TooltipTrigger asChild>
-                                            <PromptInputSubmit className="prompt-submit-button" status="ready" disabled={false} aria-label={t('chat.steer')} />
+                                            <PromptInputSubmit
+                                                className="prompt-submit-button"
+                                                status="ready"
+                                                disabled={false}
+                                                aria-label={t('chat.queueMessage')}
+                                            />
                                         </TooltipTrigger>
                                         <TooltipContent side="top">
-                                            <span>{t('chat.steerGeneration')}</span>
+                                            <span>{t('chat.queueMessageHint')}</span>
                                         </TooltipContent>
                                     </Tooltip>
                                 )}

@@ -132,11 +132,12 @@
             "tokens": "{{used}} / {{total}} トークン"
         },
         "queuedMessages": {
-            "count": "{{count}} 件の待機中メッセージ",
-            "count_plural": "{{count}} 件の待機中メッセージ",
+            "count_other": "{{count}} 件の待機中メッセージ",
             "sendNow": "待機中のメッセージを今すぐ送信",
             "files": "ファイル",
-            "clickToEdit": "クリックして編集"
+            "clickToEdit": "クリックして編集",
+            "steerHint": "介入 — このメッセージを生成中の応答に今すぐ差し込みます",
+            "steerError": "現在の応答への介入に失敗しました"
         },
         "taskResume": {
             "resumeAsNewRun": "新しい実行として再開",
@@ -473,7 +474,9 @@
             "title": "アスペクト比",
             "description": "生成画像の縦横比 — AIが画像を生成・編集する際に適用されます。",
             "auto": "自動"
-        }
+        },
+        "queueMessage": "キューに追加",
+        "queueMessageHint": "キューに追加 — 「介入」で今すぐ現在の応答に差し込むか、ターン終了後に自動送信"
     },
     "reasoning": {
         "thinking": "考え中...",

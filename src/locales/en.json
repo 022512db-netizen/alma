@@ -132,11 +132,13 @@
             "tokens": "{{used}} / {{total}} tokens"
         },
         "queuedMessages": {
-            "count": "{{count}} queued message",
-            "count_plural": "{{count}} queued messages",
+            "count_one": "{{count}} queued message",
+            "count_other": "{{count}} queued messages",
             "sendNow": "Send queued messages now",
             "files": "file(s)",
-            "clickToEdit": "Click to edit"
+            "clickToEdit": "Click to edit",
+            "steerHint": "Steer — inject this message into the running response now",
+            "steerError": "Failed to steer the current response"
         },
         "taskResume": {
             "resumeAsNewRun": "Resume as New Run",
@@ -503,7 +505,9 @@
             "title": "Aspect ratio",
             "description": "Shape for generated images — applied when the AI generates or edits an image.",
             "auto": "Auto"
-        }
+        },
+        "queueMessage": "Queue message",
+        "queueMessageHint": "Add to the queue — send it into this turn with Steer, or let it run when the turn ends"
     },
     "reasoning": {
         "thinking": "Thinking...",

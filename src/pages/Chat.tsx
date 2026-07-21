@@ -29,7 +29,7 @@ import { ImageGenerationPlaceholder } from '@/components/ImageGenerationPlacehol
 import { TodoListIndicator } from '@/components/TodoListIndicator';
 import { PlanWeaveIndicator } from '@/components/PlanWeaveIndicator';
 import type { PlanUpdateBroadcast } from '@/services/planApiClient';
-import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpIcon, GripVertical } from 'lucide-react';
+import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpIcon, GripVertical, CornerDownRight } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { QuoteDisplay } from '@/components/QuoteDisplay';
 import { fileQuoteAtom, formatQuoteForSubmission } from '@/atoms/quote';
@@ -94,6 +94,46 @@ function DebugPanelWrapper() {
 function ChatTimeline(props: Omit<Parameters<typeof ConversationTimeline>[0], 'currentMessageId'>) {
     const currentMessageId = useVisibleMessageId();
     return <ConversationTimeline {...props} currentMessageId={currentMessageId ?? undefined} />;
+}
+
+/**
+ * Build the UI message parts for an outgoing user message.
+ *
+ * Shared by every submit path (direct send, per-item steer from the queue, and
+ * the batched queue flush) so attachment handling can't drift between them.
+ */
+function buildMessageContentParts(text: string, attachments: QueuedMessage['attachedFiles']): Array<TextUIPart | FileUIPart> {
+    const contentParts: Array<TextUIPart | FileUIPart> = [];
+
+    if (text.trim()) {
+        contentParts.push({ type: 'text', text: text.trim() });
+    }
+
+    // Images as FileUIPart, non-images with a filePath as plain text.
+    for (const attachment of attachments) {
+        const mt = attachment.mediaType || 'application/octet-stream';
+        const isImage = mt.startsWith('image/');
+
+        if (isImage && attachment.dataUrl) {
+            contentParts.push({
+                type: 'file',
+                mediaType: mt,
+                url: attachment.dataUrl,
+                filename: attachment.file.name,
+            });
+        } else if (!isImage && attachment.filePath) {
+            contentParts.push({ type: 'text', text: attachment.filePath });
+        } else if (attachment.dataUrl) {
+            contentParts.push({
+                type: 'file',
+                mediaType: mt === 'application/json' || mt.startsWith('text/') ? 'text/plain' : mt,
+                url: attachment.dataUrl,
+                filename: attachment.file.name,
+            });
+        }
+    }
+
+    return contentParts;
 }
 
 export function Chat({
@@ -1767,6 +1807,34 @@ export function Chat({
         }
     };
 
+    // Reset the composer after a submission is accepted (sent, or parked in the
+    // queue). The hidden appshot / element-pick contexts are one-shot like the
+    // input text — they've already been folded into the outgoing content.
+    const clearComposerAfterSubmit = useCallback(() => {
+        handleInputChange('');
+        setAttachedFiles([]);
+        setAppshotHiddenContexts(prev => (Object.keys(prev).length > 0 ? {} : prev));
+        setElementPickHiddenContexts(prev => (Object.keys(prev).length > 0 ? {} : prev));
+        setFileQuote(null);
+        if (threadId) {
+            saveThreadState(threadId, { attachedFiles: [] });
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [handleInputChange, setAttachedFiles, setAppshotHiddenContexts, setElementPickHiddenContexts, setFileQuote, threadId]);
+
+    // Park a submission in the queue instead of sending it into the thread.
+    const enqueueMessage = useCallback((content: string, attachments: QueuedMessage['attachedFiles']) => {
+        setQueuedMessages(prev => [
+            ...prev,
+            {
+                id: `queued-${Date.now()}-${prev.length}`,
+                content,
+                attachedFiles: attachments,
+                timestamp: new Date().toISOString(),
+            },
+        ]);
+    }, []);
+
     // Function to remove a queued message
     const removeQueuedMessage = useCallback((id: string) => {
         setQueuedMessages(prev => prev.filter(m => m.id !== id));
@@ -1813,47 +1881,7 @@ export function Chat({
             .join('\n\n');
         const combinedFiles = messagesToSend.flatMap(m => m.attachedFiles);
 
-        // Create content parts for text and files
-        const contentParts: Array<TextUIPart | FileUIPart> = [];
-
-        if (combinedContent.trim()) {
-            contentParts.push({
-                type: 'text',
-                text: combinedContent.trim(),
-            });
-        }
-
-        // Add file parts: images as FileUIPart, non-images with filePath as text
-        for (const attachment of combinedFiles) {
-            const mt = attachment.mediaType || 'application/octet-stream';
-            const isImage = mt.startsWith('image/');
-
-            if (isImage && attachment.dataUrl) {
-                // Images: send as FileUIPart with data URL
-                const filePart: FileUIPart = {
-                    type: 'file',
-                    mediaType: mt,
-                    url: attachment.dataUrl,
-                    filename: attachment.file.name,
-                };
-                contentParts.push(filePart);
-            } else if (!isImage && attachment.filePath) {
-                // Non-images with file path: send filepath as text
-                contentParts.push({
-                    type: 'text',
-                    text: attachment.filePath,
-                });
-            } else if (attachment.dataUrl) {
-                // Fallback: send as FileUIPart with data URL
-                const filePart: FileUIPart = {
-                    type: 'file',
-                    mediaType: mt === 'application/json' || mt.startsWith('text/') ? 'text/plain' : mt,
-                    url: attachment.dataUrl,
-                    filename: attachment.file.name,
-                };
-                contentParts.push(filePart);
-            }
-        }
+        const contentParts = buildMessageContentParts(combinedContent, combinedFiles);
 
         if (contentParts.length === 0) return;
 
@@ -1936,6 +1964,109 @@ export function Chat({
         handleIsLoadingChange,
         updateFollowBottom,
     ]);
+
+    // Steer the in-flight generation with a single queued message.
+    //
+    // This is the explicit escape hatch from the queue: instead of waiting for the
+    // turn to finish and flushing as a fresh turn, the message is handed to the
+    // running generation, which folds it in at the next step boundary (the server
+    // persists + broadcasts it, and falls back to a normal turn if the generation
+    // already ended). The row leaves the queue optimistically and is restored at
+    // its original position if the steer request fails.
+    const steerQueuedMessage = useCallback(
+        async (id: string) => {
+            if (!currentThread || !selectedModel) return;
+
+            const index = queuedMessagesRef.current.findIndex(m => m.id === id);
+            if (index === -1) return;
+            const queued = queuedMessagesRef.current[index];
+
+            const contentParts = buildMessageContentParts(queued.content, queued.attachedFiles);
+            if (contentParts.length === 0) return;
+
+            setQueuedMessages(prev => prev.filter(m => m.id !== id));
+
+            const restoreQueued = () => {
+                setQueuedMessages(prev => {
+                    if (prev.some(m => m.id === id)) return prev;
+                    const next = [...prev];
+                    next.splice(Math.min(index, next.length), 0, queued);
+                    return next;
+                });
+            };
+
+            const userMessage = { role: 'user' as const, parts: contentParts };
+            const optimisticMessageId = `optimistic-${Date.now()}`;
+            const optimisticTimestamp = new Date().toISOString();
+            const activeThreadId = currentThread.id;
+
+            if (updateThread) {
+                updateThread(thread => {
+                    if (thread.id !== activeThreadId) return thread;
+                    const lastMetadata = thread.messages.length > 0 ? (thread.messages[thread.messages.length - 1].metadata ?? {}) : {};
+                    const optimisticMessage: ChatMessage = {
+                        id: optimisticMessageId,
+                        threadId: thread.id,
+                        message: {
+                            id: optimisticMessageId,
+                            role: userMessage.role,
+                            parts: userMessage.parts,
+                        },
+                        timestamp: optimisticTimestamp,
+                        createdAt: optimisticTimestamp,
+                        updatedAt: optimisticTimestamp,
+                        metadata: {
+                            ...lastMetadata,
+                            depth: thread.messages.length,
+                            slotId: optimisticMessageId,
+                            versionIndex: 0,
+                            versionCount: 1,
+                        },
+                    };
+                    return { ...thread, messages: [...thread.messages, optimisticMessage] };
+                });
+            }
+
+            try {
+                updateFollowBottom(true);
+                const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
+                const mcpServerIdsForApi = selectedTools === AUTO_TOOL_SELECTION ? allEnabledMCPServerIds : selectedMCPServers;
+
+                await chatThreadManager.steerGeneration(activeThreadId, selectedModel, userMessage, {
+                    tools: toolsForApi,
+                    reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
+                    enabledMCPServerIds: mcpServerIdsForApi,
+                });
+            } catch (error) {
+                console.error('Chat error steering queued message:', error);
+                // Drop the optimistic bubble and put the row back so the text isn't lost.
+                // A failed steer must NOT flip the loading state — the original generation
+                // is still streaming server-side.
+                if (updateThread) {
+                    updateThread(thread => {
+                        if (thread.id !== activeThreadId) return thread;
+                        const remaining = thread.messages.filter(m => m.id !== optimisticMessageId);
+                        if (remaining.length === thread.messages.length) return thread;
+                        return { ...thread, messages: remaining };
+                    });
+                }
+                restoreQueued();
+                toast.error(t('chat.queuedMessages.steerError'));
+            }
+        },
+        [
+            currentThread,
+            selectedModel,
+            selectedTools,
+            selectedModelSupportsReasoning,
+            reasoningEffort,
+            selectedMCPServers,
+            allEnabledMCPServerIds,
+            updateThread,
+            updateFollowBottom,
+            t,
+        ]
+    );
 
     // Track previous loading state to detect when generation completes
     const prevIsLoadingRef = useRef(localIsLoading);
@@ -2046,68 +2177,24 @@ export function Chat({
 
         if ((!messageContent.trim() && effectiveAttachments.length === 0 && !fileQuote) || !selectedModel) return;
 
-        // Sending while the assistant is generating steers the running turn:
-        // the server persists the message immediately and folds it into the
-        // turn at the next step boundary (it used to be queued client-side).
-        const isSteering = localIsLoading && !editingTargetId;
-
-        // Create content parts for text and images
-        const contentParts: Array<TextUIPart | FileUIPart> = [];
-
-        if (messageContent.trim()) {
-            contentParts.push({
-                type: 'text',
-                text: messageContent.trim(),
-            });
+        // Submitting while the assistant is generating parks the message in the
+        // queue rather than injecting it into the running turn. Steering is now an
+        // explicit, per-item action (the "Steer" button on each queued row); left
+        // alone, the queue flushes as one normal turn when generation completes.
+        if (localIsLoading && !editingTargetId) {
+            enqueueMessage(messageContent, effectiveAttachments);
+            clearComposerAfterSubmit();
+            return;
         }
 
-        // Add file parts: images as FileUIPart, non-images with filePath as text
-        for (const attachment of effectiveAttachments) {
-            const mt = attachment.mediaType || 'application/octet-stream';
-            const isImage = mt.startsWith('image/');
-
-            if (isImage && attachment.dataUrl) {
-                // Images: send as FileUIPart with data URL
-                const filePart: FileUIPart = {
-                    type: 'file',
-                    mediaType: mt,
-                    url: attachment.dataUrl,
-                    filename: attachment.file.name,
-                };
-                contentParts.push(filePart);
-            } else if (!isImage && attachment.filePath) {
-                // Non-images with file path: send filepath as text
-                contentParts.push({
-                    type: 'text',
-                    text: attachment.filePath,
-                });
-            } else if (attachment.dataUrl) {
-                // Fallback: send as FileUIPart with data URL
-                const filePart: FileUIPart = {
-                    type: 'file',
-                    mediaType: mt === 'application/json' || mt.startsWith('text/') ? 'text/plain' : mt,
-                    url: attachment.dataUrl,
-                    filename: attachment.file.name,
-                };
-                contentParts.push(filePart);
-            }
-        }
+        const contentParts = buildMessageContentParts(messageContent, effectiveAttachments);
 
         const userMessage = {
             role: 'user' as const,
             parts: contentParts,
         };
 
-        handleInputChange('');
-        setAttachedFiles([]);
-        // Clear hidden appshot contexts now that they've been injected
-        // into the outgoing message — they're one-shot like the input.
-        if (Object.keys(appshotHiddenContexts).length > 0) {
-            setAppshotHiddenContexts({});
-        }
-        if (Object.keys(elementPickHiddenContexts).length > 0) {
-            setElementPickHiddenContexts({});
-        }
+        clearComposerAfterSubmit();
         // Strip the injected <appshot> / <picked-element> blocks before they
         // leak into skill token detection — they look like skill tags but
         // aren't, and the slash-skills matcher mustn't pick them up.
@@ -2130,10 +2217,6 @@ export function Chat({
             }
             return nextSkills.length > 0 ? nextSkills : undefined;
         })();
-        setFileQuote(null); // Clear quote after sending
-        if (threadId) {
-            saveThreadState(threadId, { attachedFiles: [] });
-        }
         handleIsLoadingChange(true);
 
         // Keep input focused
@@ -2253,28 +2336,17 @@ export function Chat({
                 textAreaRef.current?.resetHeight?.();
             }
 
-            if (isSteering) {
-                // Steer the in-flight generation. The server saves + broadcasts the
-                // message (replacing the optimistic bubble) and the running turn picks
-                // it up at the next step boundary; if the turn just ended, the server
-                // falls back to a normal turn.
-                await chatThreadManager.steerGeneration(currentThread.id, selectedModel, userMessage, {
-                    tools: toolsForApi,
-                    reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
-                    enabledMCPServerIds: mcpServerIdsForApi,
-                    ...(skillsSnapshot ? { userMessageMetadata: { slashSelectedSkills: skillsSnapshot } } : {}),
-                });
-            } else {
-                // Send user message and trigger response generation in a single WebSocket request
-                // Backend will save the message and broadcast message_added event
-                await chatThreadManager.generateResponse(currentThread.id, selectedModel, userMessage, {
-                    replaceMessageId: editingTargetIdSnapshot ?? undefined,
-                    tools: toolsForApi,
-                    reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
-                    enabledMCPServerIds: mcpServerIdsForApi,
-                    ...(skillsSnapshot ? { userMessageMetadata: { slashSelectedSkills: skillsSnapshot } } : {}),
-                });
-            }
+            // Send user message and trigger response generation in a single WebSocket request.
+            // Backend will save the message and broadcast message_added event.
+            // (Submissions made mid-generation never reach here — they were parked in the
+            // queue above, and steering happens explicitly via steerQueuedMessage.)
+            await chatThreadManager.generateResponse(currentThread.id, selectedModel, userMessage, {
+                replaceMessageId: editingTargetIdSnapshot ?? undefined,
+                tools: toolsForApi,
+                reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
+                enabledMCPServerIds: mcpServerIdsForApi,
+                ...(skillsSnapshot ? { userMessageMetadata: { slashSelectedSkills: skillsSnapshot } } : {}),
+            });
 
             shouldRollbackOptimistic = false;
 
@@ -2291,11 +2363,7 @@ export function Chat({
             if (shouldRollbackOptimistic) {
                 rollbackOptimistic();
             }
-            // A failed steer must not flip the loading state — the original
-            // generation is still streaming server-side.
-            if (!isSteering) {
-                handleIsLoadingChange(false);
-            }
+            handleIsLoadingChange(false);
         }
 
         // Ensure input is refocused after completion
@@ -2825,6 +2893,20 @@ export function Chat({
                                             >
                                                 {msg.content ||
                                                     (msg.attachedFiles.length > 0 ? `[${msg.attachedFiles.length} ${t('chat.queuedMessages.files')}]` : '')}
+                                            </button>
+                                        )}
+                                        {/* Steer — hand this one message to the running turn instead
+                                            of waiting for the queue to flush. Only meaningful while
+                                            something is actually generating. */}
+                                        {localIsLoading && !isEditing && (
+                                            <button
+                                                type="button"
+                                                title={t('chat.queuedMessages.steerHint')}
+                                                className="shrink-0 flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                                                onClick={() => void steerQueuedMessage(msg.id)}
+                                            >
+                                                <CornerDownRight className="h-3.5 w-3.5" />
+                                                <span>{t('chat.steer')}</span>
                                             </button>
                                         )}
                                         <button
