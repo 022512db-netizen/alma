@@ -146,7 +146,7 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
     const screenLocked = !!status?.screenLocked;
 
     return (
-        <div className="flex flex-col gap-4 max-w-3xl">
+        <div className="flex flex-col gap-4">
             {/* Hero: enable toggle + status */}
             <Card className="p-4">
                 <div className="flex items-start justify-between gap-4">

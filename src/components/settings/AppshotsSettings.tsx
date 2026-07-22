@@ -130,7 +130,7 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
     const showSpinner = warmingDaemon || pending !== undefined;
 
     return (
-        <div className="space-y-6 max-w-3xl">
+        <div className="space-y-6">
             {/* Hero */}
             <Card className="p-4 flex items-start gap-3">
                 <div className="shrink-0 w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
