@@ -17,6 +17,7 @@ import {
     reconcileSnapshot,
     restoreLostMessages,
 } from '@/lib/threadStateLedger';
+import { filterSubagentsByParentMessage, isInActivePath, shouldApplyStreamingMessageUpdate } from '@/lib/threadEventGates';
 import { shouldSyncThreadModelSelection } from '@/lib/threadModelSelection';
 import { subagentAccumulator } from '@/lib/subagentAccumulator';
 import posthog from 'posthog-js';
@@ -359,23 +360,17 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // and will be loaded by loadSubagentMessages effect
                 const accumulatorSubagents = subagentAccumulator.getStreamingSubagentsByThread(threadId);
                 if (accumulatorSubagents.length > 0) {
-                    // Additional defense: verify parentMessageId exists in current thread's messages
-                    // This prevents showing subagents that don't belong to this thread even if
-                    // the backend sent incorrect threadId
-                    // Note: Only filter if messages are loaded; if not loaded yet, show all subagents
-                    // (they will be validated again when messages load)
+                    // Additional defense: verify parentMessageId exists in current thread's
+                    // messages — but ONLY once messages are loaded. Filtering against a
+                    // not-yet-loaded thread vanished every legitimate subagent (PM-029 #5);
+                    // the gate lives in threadEventGates.ts with its regression tests.
                     const currentMessages = currentThread?.messages;
-                    let validSubagents = accumulatorSubagents;
-
-                    if (currentMessages && currentMessages.length > 0) {
-                        const currentMessageIds = new Set(currentMessages.map(m => m.id));
-                        validSubagents = accumulatorSubagents.filter(s => {
-                            const isValid = currentMessageIds.has(s.parentMessageId);
-                            if (!isValid) {
-                                console.warn('[ChatLayout] Filtering out subagent with invalid parentMessageId:', s.taskId, s.parentMessageId);
-                            }
-                            return isValid;
-                        });
+                    const loadedIds = currentMessages && currentMessages.length > 0 ? new Set(currentMessages.map(m => m.id)) : null;
+                    const validSubagents = filterSubagentsByParentMessage(accumulatorSubagents, loadedIds);
+                    for (const dropped of accumulatorSubagents) {
+                        if (!validSubagents.includes(dropped)) {
+                            console.warn('[ChatLayout] Filtering out subagent with invalid parentMessageId:', dropped.taskId, dropped.parentMessageId);
+                        }
                     }
 
                     const restoredMap = new Map<string, SubagentMessage>();
@@ -922,7 +917,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 }
 
                 // Check if the message is in the current active path
-                if (activePathRef.current.set.size > 0 && !activePathRef.current.set.has(deltaPayload.messageId)) {
+                if (!isInActivePath(activePathRef.current.set, deltaPayload.messageId)) {
                     return;
                 }
 
@@ -988,7 +983,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 }
 
                 // Check if the message is in the current active path
-                if (activePathRef.current.set.size > 0 && !activePathRef.current.set.has(messageData.id)) {
+                if (!isInActivePath(activePathRef.current.set, messageData.id)) {
                     return;
                 }
 
@@ -1018,15 +1013,10 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // Only merge metadata + structural changes (new parts, tool states).
                 const isAccumulating = message.type === 'message_updated' && deltaAccumulator.hasMessage(messageData.id);
                 const accMsgBefore = isAccumulating ? deltaAccumulator.getMessage(messageData.id) : null;
+                // Captured BEFORE syncMessage merges the incoming metadata — the
+                // shouldApplyStreamingMessageUpdate comparison is self-equal otherwise.
                 const previousParts = accMsgBefore?.message.parts ?? [];
                 const previousSnapshotId = accMsgBefore?.metadata?.snapshotId;
-                const previousToolStates = new Map<string, string>();
-                for (const part of previousParts) {
-                    const toolCallId = (part as { toolCallId?: string }).toolCallId;
-                    if (toolCallId) {
-                        previousToolStates.set(toolCallId, (part as { state?: string }).state ?? '');
-                    }
-                }
 
                 if (isAccumulating) {
                     // Merge metadata into accumulated message without touching text content.
@@ -1048,38 +1038,25 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // This prevents streaming updates from affecting the UI after version switch
                 // The streaming continues in the background and updates the database,
                 // but we only update the UI if the message is in the currently displayed path
-                if (activePathRef.current.set.size > 0 && !activePathRef.current.set.has(messageData.id)) {
+                if (!isInActivePath(activePathRef.current.set, messageData.id)) {
                     return;
                 }
 
-                // For message_updated after delta streaming, check if there are important updates
-                // that need immediate UI refresh (metadata changes or new parts like tool parts)
-                if (isAccumulating) {
-                    const metadata = messageData.metadata as (typeof messageData.metadata & { _stuckStateFixed?: unknown }) | undefined;
-                    // Check for meaningful metadata changes
-                    const hasImportantMetadata = Boolean(
-                        metadata?.usage ||
-                            metadata?.turnEndReason ||
-                            metadata?._stuckStateFixed ||
-                            (metadata?.snapshotId !== undefined && metadata.snapshotId !== previousSnapshotId) ||
-                            metadata?.usedMemories?.length ||
-                            metadata?.autoSelectedTools?.length ||
-                            metadata?.autoSelectedSkills?.length ||
-                            metadata?.createdMemories?.length ||
-                            metadata?.deletedMemories?.length
-                    );
-                    const updatedParts = messageData.message.parts ?? [];
-                    const hasPartCountChange = updatedParts.length !== previousParts.length;
-                    const hasToolStateChange = updatedParts.some(part => {
-                        const toolCallId = (part as { toolCallId?: string }).toolCallId;
-                        if (!toolCallId) return false;
-                        const previousState = previousToolStates.get(toolCallId);
-                        return previousState !== undefined && previousState !== ((part as { state?: string }).state ?? '');
-                    });
-                    // Skip update only if there are truly no meaningful changes.
-                    if (!hasImportantMetadata && !hasPartCountChange && !hasToolStateChange) {
-                        return;
-                    }
+                // For message_updated after delta streaming, only apply when it carries
+                // something the deltas don't (important metadata, a new part such as a
+                // permission tool part, or a tool state transition). The pure predicate
+                // lives in threadEventGates.ts with its regression tests (PM-034 #1:
+                // skipping a parts-growth update left permission cards detached).
+                if (
+                    isAccumulating &&
+                    !shouldApplyStreamingMessageUpdate({
+                        metadata: messageData.metadata as Parameters<typeof shouldApplyStreamingMessageUpdate>[0]['metadata'],
+                        updatedParts: messageData.message.parts ?? [],
+                        previousParts,
+                        previousSnapshotId,
+                    })
+                ) {
+                    return;
                 }
 
                 // Use startTransition to mark streaming updates as low priority
@@ -1139,7 +1116,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // Additional defense: verify parentMessageId exists in current thread
                 // This prevents showing subagents that don't belong to this thread even if
                 // the backend sent incorrect threadId
-                if (activePathRef.current.set.size > 0 && !activePathRef.current.set.has(payload.context.parentMessageId)) {
+                if (!isInActivePath(activePathRef.current.set, payload.context.parentMessageId)) {
                     console.warn(
                         '[ChatLayout] Ignoring subagent_message_added with invalid parentMessageId:',
                         payload.context.taskId,
@@ -1173,7 +1150,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 if (payload.context.threadId !== threadId) return;
 
                 // Additional defense: verify parentMessageId exists in current thread
-                if (activePathRef.current.set.size > 0 && !activePathRef.current.set.has(payload.context.parentMessageId)) {
+                if (!isInActivePath(activePathRef.current.set, payload.context.parentMessageId)) {
                     return;
                 }
 
@@ -1199,7 +1176,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 if (payload.context.threadId !== threadId) return;
 
                 // Additional defense: verify parentMessageId exists in current thread
-                if (activePathRef.current.set.size > 0 && !activePathRef.current.set.has(payload.context.parentMessageId)) {
+                if (!isInActivePath(activePathRef.current.set, payload.context.parentMessageId)) {
                     return;
                 }
 
