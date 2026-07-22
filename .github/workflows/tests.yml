@@ -39,3 +39,40 @@ jobs:
 
       - name: Run unit tests
         run: pnpm exec vitest run
+
+  native:
+    # Native-runtime suite (vitest.electron.config.ts, *.etest.ts): runs vitest
+    # with Electron itself as the Node runtime so tests exercise the REAL
+    # better-sqlite3 binding (Electron ABI) — e.g. the rule-9 replaceAtSlot
+    # atomicity tests, which plain-Node vitest cannot load (ABI mismatch).
+    name: Native-runtime tests (Electron ABI)
+    runs-on: macos-14
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.14.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies (scripts skipped)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Fetch Electron binary
+        # --ignore-scripts skipped electron's postinstall, which is what
+        # downloads the runtime binary test:native uses as its Node runtime.
+        run: node node_modules/electron/install.js
+
+      - name: Build better-sqlite3 against Electron's ABI
+        # Only the one native module this suite needs. The full postinstall
+        # rebuild also covers node-pty and alma-notifications — the latter
+        # builds only against a local Electron checkout and would fail here.
+        run: pnpm exec electron-rebuild -f -o better-sqlite3
+
+      - name: Run native-runtime tests
+        run: pnpm test:native
