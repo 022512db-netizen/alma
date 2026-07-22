@@ -8,9 +8,10 @@ import { deltaAccumulator } from '@/lib/deltaAccumulator';
 import {
     addTombstone,
     applyCacheMetadata,
+    decideSnapshotApplication,
     findIllegitimatelyLostMessages,
     isActiveNewChatHandshake,
-    isFreshThreadEntrySnapshot,
+    isGenuineEntryFetch,
     markLiveWrite,
     mergeMessageIntoThread,
     reconcileSnapshot,
@@ -636,18 +637,22 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             //    is chronically stale — only thread metadata may be applied.
             const fetchStamp = (swrThread as FetchStampedThread).__fetchRequestedAt;
             const entryFence = threadEntryFenceRef.current!;
-            const isCurrentEntryFetch = isFreshThreadEntrySnapshot(swrThread.id, threadId, fetchStamp, entryFence.stamp);
-            const isGenuineFetch = isCurrentEntryFetch && fetchStamp !== lastAppliedFetchStampRef.current.get(threadId!);
+            const isGenuineFetch = isGenuineEntryFetch(swrThread.id, threadId, fetchStamp, entryFence.stamp, lastAppliedFetchStampRef.current.get(threadId!));
             const isNewChatHandshake = isActiveNewChatHandshake(threadId, entryFence.stamp, swrThread);
             setCurrentThread(prev => {
+                // The single, pure precedence for how to fold this SWR object into
+                // live state. Never re-derive it inline — that is the exact spot the
+                // vanish/clobber P0 family kept regressing (see threadStateLedger).
+                const decision = decideSnapshotApplication({ isGenuineFetch, hasLiveState: prev != null, isNewChatHandshake });
                 let merged: ChatThreadWithMessages | null;
-                if (isGenuineFetch) {
+                if (decision === 'reconcile') {
                     lastAppliedFetchStampRef.current.set(threadId!, fetchStamp!);
                     merged = reconcileSnapshot(prev, swrThread, fetchStamp!).thread;
-                } else if (!prev && !isNewChatHandshake) {
-                    // Never let an old cache snapshot create submit-capable state
-                    // for a newly-entered route. The entry refresh below will
-                    // provide a stamped snapshot; until then Chat stays loading.
+                } else if (decision === 'block') {
+                    // No live state yet + not the owning handshake: keep loading. An
+                    // old cache snapshot must never seed submit-capable state for a
+                    // newly-entered route; the entry refresh's stamped fetch will
+                    // arrive and take the reconcile branch.
                     merged = prev;
                 } else {
                     merged = applyCacheMetadata(prev, swrThread);

@@ -123,6 +123,60 @@ export function isFreshThreadEntrySnapshot(
     return snapshotThreadId === expectedThreadId && typeof fetchRequestedAt === 'number' && fetchRequestedAt > entryFence;
 }
 
+/**
+ * A genuine, not-yet-applied server fetch for the CURRENTLY-entered route.
+ *
+ * Combines the two conditions the renderer must both hold before it may treat
+ * an incoming SWR object as authoritative (and reconcile-with-drop against it):
+ *   - the snapshot was fetched for this thread AFTER this navigation began
+ *     (`isFreshThreadEntrySnapshot`), and
+ *   - it is not the exact fetch we already folded in (`lastAppliedFetchStamp`),
+ *     so a re-delivery of the same object is treated as a cache patch, not a
+ *     second authoritative reconcile.
+ */
+export function isGenuineEntryFetch(
+    snapshotThreadId: string,
+    expectedThreadId: string | undefined,
+    fetchRequestedAt: number | undefined,
+    entryFence: number,
+    lastAppliedFetchStamp: number | undefined
+): boolean {
+    return isFreshThreadEntrySnapshot(snapshotThreadId, expectedThreadId, fetchRequestedAt, entryFence) && fetchRequestedAt !== lastAppliedFetchStamp;
+}
+
+/** How the renderer should fold an incoming SWR thread object into live state. */
+export type SnapshotApplication =
+    | 'reconcile' // genuine server fetch: authoritative, reconcile with the recency fence
+    | 'block' // no live state yet + not the owning handshake: keep loading, never seed from stale cache
+    | 'cache-metadata'; // cache patch or owning handshake: apply thread metadata only, never the message list
+
+/**
+ * THE renderer decision. `ChatLayout`'s swrThread effect used to inline this
+ * three-way precedence, and every past mistake in it produced the recurring P0
+ * family ("streamed messages vanish until reload", "a new turn wipes older
+ * turns", "switch away mid-generation and back clobbers the thread"). It lives
+ * here as one pure function so the precedence is locked by an exhaustive test
+ * table (see threadStateLedger.test.ts) instead of being re-derivable — and
+ * re-breakable — inline.
+ *
+ * Precedence (order matters):
+ *   1. A genuine entry fetch always wins → reconcile (rule 2: only an
+ *      authoritative fetch may drop messages, and only via the recency fence).
+ *   2. Otherwise, if there is no live state AND this is not the navigation that
+ *      owns the new-chat handshake → block. An old cache object must never seed
+ *      submit-capable history for a freshly-entered route (rule 8); the entry
+ *      refresh's stamped fetch will arrive and take branch 1.
+ *   3. Otherwise (live state exists, or this entry owns the handshake) →
+ *      cache-metadata: a pre-warm / isGenerating flip / switch-away writeback
+ *      may update thread metadata but must never replace the live message list
+ *      (rule 1).
+ */
+export function decideSnapshotApplication(input: { isGenuineFetch: boolean; hasLiveState: boolean; isNewChatHandshake: boolean }): SnapshotApplication {
+    if (input.isGenuineFetch) return 'reconcile';
+    if (!input.hasLiveState && !input.isNewChatHandshake) return 'block';
+    return 'cache-metadata';
+}
+
 /** Which route entry (by fence stamp) claimed a thread's new-chat handshake. */
 const newChatHandshakeEntryStamps = new Map<string, number>();
 

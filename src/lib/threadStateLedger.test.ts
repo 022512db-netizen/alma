@@ -5,14 +5,17 @@ import {
     clearPendingReplacement,
     markPendingReplacement,
     applyCacheMetadata,
+    decideSnapshotApplication,
     findIllegitimatelyLostMessages,
     isActiveNewChatHandshake,
     isFreshThreadEntrySnapshot,
+    isGenuineEntryFetch,
     markLiveWrite,
     mergeMessageIntoThread,
     reconcileSnapshot,
     restoreLostMessages,
 } from './threadStateLedger';
+import type { SnapshotApplication } from './threadStateLedger';
 import type { ChatMessage, ChatThreadWithMessages } from '@/types/chat';
 
 const msg = (id: string, role: 'user' | 'assistant', overrides: Partial<ChatMessage> = {}): ChatMessage =>
@@ -34,6 +37,24 @@ const thread = (messages: ChatMessage[], overrides: Partial<ChatThreadWithMessag
         messages,
         ...overrides,
     }) as ChatThreadWithMessages;
+
+/**
+ * Faithful mirror of ChatLayout's swrThread fold-in: pick the branch via the
+ * ledger decision, then apply the matching ledger function — the SAME path the
+ * component takes. The end-to-end replays below route through this so they
+ * exercise the real decision + primitives, not a re-derivation.
+ */
+function foldIn(
+    prev: ChatThreadWithMessages | null,
+    incoming: ChatThreadWithMessages,
+    opts: { fetchRequestedAt?: number; entryFence: number; lastAppliedFetchStamp?: number; isNewChatHandshake: boolean }
+): ChatThreadWithMessages | null {
+    const isGenuineFetch = isGenuineEntryFetch(incoming.id, incoming.id, opts.fetchRequestedAt, opts.entryFence, opts.lastAppliedFetchStamp);
+    const decision = decideSnapshotApplication({ isGenuineFetch, hasLiveState: prev != null, isNewChatHandshake: opts.isNewChatHandshake });
+    if (decision === 'reconcile') return reconcileSnapshot(prev, incoming, opts.fetchRequestedAt!).thread;
+    if (decision === 'block') return prev;
+    return applyCacheMetadata(prev, incoming);
+}
 
 beforeEach(() => {
     __resetLedgerForTests();
@@ -286,5 +307,270 @@ describe('mergeMessageIntoThread', () => {
         const merged = mergeMessageIntoThread(stale, realUser2);
 
         expect(merged.messages.map(m => m.id)).toEqual(['optimistic-old', 'assistant1', 'user2']);
+    });
+
+    it('preserves the live slotId when the same message reappears in a snapshot (stable render key, E2)', () => {
+        // The render key is slotId||id. If reconcile let the snapshot's slotId
+        // overwrite the live one, the optimistic→real swap would remount the card
+        // and replay the fly-in animation. The live slotId must win.
+        const requestedAt = Date.now();
+        const live = thread([msg('user1', 'user', { metadata: { depth: 0, slotId: 'stable-slot' } })]);
+        const snap = thread([msg('user1', 'user', { metadata: { depth: 0, slotId: 'different-slot' } })]);
+
+        const { thread: result } = reconcileSnapshot(live, snap, requestedAt);
+
+        expect(result.messages[0].metadata?.slotId).toBe('stable-slot');
+    });
+});
+
+// ===========================================================================
+// The renderer fold-in precedence (ChatLayout's swrThread effect crux).
+//
+// This three-way decision is where the "vanish / clobber" P0 family kept
+// regressing for over a year. It now lives as one pure function so a future
+// edit that reorders or drops a condition fails a test here instead of
+// shipping the bug again. Every branch and every marquee failure mode is
+// pinned below.
+// ===========================================================================
+describe('decideSnapshotApplication (renderer fold-in precedence — P0 crux)', () => {
+    it('exhaustive truth table: BLOCK only when there is no genuine fetch, no live state, and this is not the owning handshake', () => {
+        // [isGenuineFetch, hasLiveState, isNewChatHandshake] -> expected branch
+        const cases: Array<[boolean, boolean, boolean, SnapshotApplication]> = [
+            [true, true, true, 'reconcile'],
+            [true, true, false, 'reconcile'],
+            [true, false, true, 'reconcile'],
+            [true, false, false, 'reconcile'], // a genuine fetch heals even a switch that cleared live state
+            [false, true, true, 'cache-metadata'],
+            [false, true, false, 'cache-metadata'], // isGenerating flip / writeback while viewing
+            [false, false, true, 'cache-metadata'], // the owning new-chat handshake seeds from cache
+            [false, false, false, 'block'], // stale cache for a freshly-entered route: never seed
+        ];
+        for (const [isGenuineFetch, hasLiveState, isNewChatHandshake, expected] of cases) {
+            expect(
+                decideSnapshotApplication({ isGenuineFetch, hasLiveState, isNewChatHandshake }),
+                `genuine=${isGenuineFetch} live=${hasLiveState} handshake=${isNewChatHandshake}`
+            ).toBe(expected);
+        }
+    });
+
+    it('genuine fetch reconciles even with no live state (thread-switch heal, A3)', () => {
+        expect(decideSnapshotApplication({ isGenuineFetch: true, hasLiveState: false, isNewChatHandshake: false })).toBe('reconcile');
+    });
+
+    it('A→B switch race (rule 8): a stale pre-fence cache for freshly-entered B blocks, never seeds submit-capable history', () => {
+        const entryFence = 5000;
+        // Cache object fetched long before this navigation (or with no stamp at all).
+        expect(isGenuineEntryFetch('tB', 'tB', 4000, entryFence, undefined)).toBe(false);
+        expect(decideSnapshotApplication({ isGenuineFetch: false, hasLiveState: false, isNewChatHandshake: false })).toBe('block');
+    });
+
+    it('switch-back clobber (A4/A5): re-entering a home-created thread with no live state blocks the immortal pre-warm, then heals on the entry refresh', () => {
+        const tid = 'tA';
+        const prewarm = thread([msg('optimistic-1', 'user', { metadata: { depth: 0, fromNewChatPreview: true } } as Partial<ChatMessage>)], { id: tid });
+
+        // First navigation claims the handshake.
+        expect(isActiveNewChatHandshake(tid, 1000, prewarm)).toBe(true);
+
+        // Re-entry: new fence. The same immortal pre-warm object is now ordinary stale cache.
+        const reentryFence = 2000;
+        const isHandshakeNow = isActiveNewChatHandshake(tid, reentryFence, prewarm);
+        expect(isHandshakeNow).toBe(false);
+        const isGenuineFetch = isGenuineEntryFetch(tid, tid, undefined, reentryFence, undefined); // no stamp
+        expect(decideSnapshotApplication({ isGenuineFetch, hasLiveState: false, isNewChatHandshake: isHandshakeNow })).toBe('block');
+
+        // Entry refresh lands a genuine, post-fence fetch → reconcile.
+        const healed = isGenuineEntryFetch(tid, tid, reentryFence + 5, reentryFence, undefined);
+        expect(decideSnapshotApplication({ isGenuineFetch: healed, hasLiveState: false, isNewChatHandshake: isHandshakeNow })).toBe('reconcile');
+    });
+
+    it('the owning new-chat handshake seeds from cache (cache-metadata), NOT block (A10)', () => {
+        expect(decideSnapshotApplication({ isGenuineFetch: false, hasLiveState: false, isNewChatHandshake: true })).toBe('cache-metadata');
+    });
+
+    it('isGenerating flag flip mid-stream (A8) is a cache patch: metadata only', () => {
+        // Live state present, cache patch carries no fetch stamp.
+        const isGenuineFetch = isGenuineEntryFetch('t1', 't1', undefined, 100, undefined);
+        expect(decideSnapshotApplication({ isGenuineFetch, hasLiveState: true, isNewChatHandshake: false })).toBe('cache-metadata');
+    });
+
+    it('a re-delivered already-applied fetch is treated as a cache patch, not a second reconcile', () => {
+        const entryFence = 100;
+        const stamp = 150;
+        expect(isGenuineEntryFetch('t1', 't1', stamp, entryFence, undefined)).toBe(true); // first delivery
+        expect(isGenuineEntryFetch('t1', 't1', stamp, entryFence, stamp)).toBe(false); // same stamp already applied
+        expect(decideSnapshotApplication({ isGenuineFetch: false, hasLiveState: true, isNewChatHandshake: false })).toBe('cache-metadata');
+    });
+});
+
+describe('isGenuineEntryFetch (genuine, not-yet-applied server fetch for the current entry)', () => {
+    it('accepts a post-fence stamped fetch for this thread that has not been applied', () => {
+        expect(isGenuineEntryFetch('t1', 't1', 201, 200, undefined)).toBe(true);
+    });
+
+    it('rejects a pre-fence fetch, a missing stamp (cache object), a thread mismatch (keepPreviousData), and an already-applied stamp', () => {
+        expect(isGenuineEntryFetch('t1', 't1', 199, 200, undefined)).toBe(false);
+        expect(isGenuineEntryFetch('t1', 't1', undefined, 200, undefined)).toBe(false);
+        expect(isGenuineEntryFetch('other', 't1', 201, 200, undefined)).toBe(false);
+        expect(isGenuineEntryFetch('t1', 't1', 201, 200, 201)).toBe(false);
+    });
+});
+
+// ===========================================================================
+// End-to-end replays of the marquee failure modes. Each drives the actual
+// trigger sequence through the SAME decision + ledger primitives ChatLayout
+// uses (via foldIn), and — per the PM-121 lesson that "switch away and back
+// restores it" masked regressions — asserts final state on BOTH the live path
+// and the rebuild (fresh-fetch) path.
+// ===========================================================================
+describe('e2e replay: first-turn vanish (A1)', () => {
+    it('handshake seed → real user → streamed assistant → isGenerating flag patch keeps everything (live + rebuild)', () => {
+        const tid = 't1';
+        const entryFence = 1000;
+
+        // 1. Main.tsx pre-warms one optimistic user and navigates. This entry owns the handshake.
+        const prewarm = thread([
+            msg('optimistic-1', 'user', { metadata: { depth: 0, slotId: 'optimistic-1', fromNewChatPreview: true } } as Partial<ChatMessage>),
+        ]);
+        const isHandshake = isActiveNewChatHandshake(tid, entryFence, prewarm);
+        expect(isHandshake).toBe(true);
+        let live = foldIn(null, prewarm, { entryFence, isNewChatHandshake: isHandshake });
+        expect(live!.messages.map(m => m.id)).toEqual(['optimistic-1']); // seeded, not blocked
+
+        // 2. Real user arrives over WS — merge replaces the optimistic at depth 0.
+        markLiveWrite('user1');
+        live = mergeMessageIntoThread(live!, msg('user1', 'user', { metadata: { depth: 0 } }));
+        expect(live.messages.map(m => m.id)).toEqual(['user1']);
+
+        // 3. Assistant streams in.
+        markLiveWrite('assistant1');
+        live = mergeMessageIntoThread(live, msg('assistant1', 'assistant', { metadata: { depth: 1, slotId: 'assistant1' } }));
+        expect(live.messages.map(m => m.id)).toEqual(['user1', 'assistant1']);
+
+        // 4. Generation ends: the FROZEN pre-warm object gets an isGenerating patch,
+        //    re-firing the fold-in as a cache patch with live state present.
+        const frozenPatch = thread([msg('optimistic-1', 'user', { metadata: { depth: 0, fromNewChatPreview: true } } as Partial<ChatMessage>)], {
+            isGenerating: false,
+        } as Partial<ChatThreadWithMessages>);
+        const afterPatch = foldIn(live, frozenPatch, { entryFence, isNewChatHandshake: isActiveNewChatHandshake(tid, entryFence, frozenPatch) });
+        expect(afterPatch!.messages.map(m => m.id)).toEqual(['user1', 'assistant1']); // streamed reply survives
+        expect(afterPatch!.isGenerating).toBe(false); // metadata still applied
+        expect(findIllegitimatelyLostMessages(live, afterPatch!)).toEqual([]); // VanishGuard silent
+
+        // 5. Rebuild path: a genuine entry fetch afterwards keeps both, too.
+        const serverSnap = thread([
+            msg('user1', 'user', { metadata: { depth: 0 } }),
+            msg('assistant1', 'assistant', { metadata: { depth: 1, slotId: 'assistant1' } }),
+        ]);
+        const rebuilt = foldIn(afterPatch, serverSnap, { fetchRequestedAt: entryFence + 500, entryFence, isNewChatHandshake: false });
+        expect(rebuilt!.messages.map(m => m.id)).toEqual(['user1', 'assistant1']);
+    });
+});
+
+describe('e2e replay: second-turn wipe (A2)', () => {
+    it('submitting turn 2 while a frozen pre-warm resurfaces keeps the whole prior turn (live + rebuild)', () => {
+        const tid = 't1';
+        const entryFence = 1000;
+        // Turn 1 already live: real user1 + assistant1. Turn 2's optimistic user just inserted.
+        markLiveWrite('user1');
+        markLiveWrite('assistant1');
+        const live = thread([
+            msg('user1', 'user', { metadata: { depth: 0 } }),
+            msg('assistant1', 'assistant', { metadata: { depth: 1, slotId: 'assistant1' } }),
+            msg('optimistic-2', 'user', { metadata: { depth: 2, slotId: 'optimistic-2' } }),
+        ]);
+
+        // The frozen 1-message pre-warm resurfaces as a cache patch (isGenerating flip).
+        const frozen = thread([msg('optimistic-1', 'user', { metadata: { depth: 0, fromNewChatPreview: true } } as Partial<ChatMessage>)], {
+            isGenerating: true,
+        } as Partial<ChatThreadWithMessages>);
+        const afterPatch = foldIn(live, frozen, { entryFence, isNewChatHandshake: isActiveNewChatHandshake(tid, entryFence, frozen) });
+        expect(afterPatch!.messages.map(m => m.id)).toEqual(['user1', 'assistant1', 'optimistic-2']);
+
+        // Real user2 (same depth as the optimistic) arrives — replaces the placeholder, keeps history.
+        markLiveWrite('user2');
+        const withRealUser2 = mergeMessageIntoThread(afterPatch!, msg('user2', 'user', { metadata: { depth: 2, slotId: 'optimistic-2' } }));
+        expect(withRealUser2.messages.map(m => m.id)).toEqual(['user1', 'assistant1', 'user2']);
+        // The prior turn's user must NOT be eaten (the role-only-fallback half of the P0).
+        expect(findIllegitimatelyLostMessages(live, withRealUser2)).toEqual([]);
+
+        // Rebuild path: a genuine 4-message fetch keeps everything.
+        markLiveWrite('assistant2');
+        const withAssistant2 = mergeMessageIntoThread(withRealUser2, msg('assistant2', 'assistant', { metadata: { depth: 3, slotId: 'assistant2' } }));
+        const serverSnap = thread([
+            msg('user1', 'user', { metadata: { depth: 0 } }),
+            msg('assistant1', 'assistant', { metadata: { depth: 1, slotId: 'assistant1' } }),
+            msg('user2', 'user', { metadata: { depth: 2, slotId: 'optimistic-2' } }),
+            msg('assistant2', 'assistant', { metadata: { depth: 3, slotId: 'assistant2' } }),
+        ]);
+        const rebuilt = foldIn(withAssistant2, serverSnap, { fetchRequestedAt: entryFence + 500, entryFence, isNewChatHandshake: false });
+        expect(rebuilt!.messages.map(m => m.id)).toEqual(['user1', 'assistant1', 'user2', 'assistant2']);
+    });
+});
+
+describe('e2e replay: switch-back clobber (A4) — the 2026-07-20 recurrence', () => {
+    it('re-entering a home-created thread while another generates shows all messages, never the stale 1-message array', () => {
+        // NB: the msg() factory stamps threadId 't1', and mergeMessageIntoThread
+        // guards thread.id === newMessage.threadId — so the thread id must be 't1'
+        // for the streaming-merge step to actually apply.
+        const tid = 't1';
+        const prewarm = thread([msg('optimistic-1', 'user', { metadata: { depth: 0, fromNewChatPreview: true } } as Partial<ChatMessage>)], { id: tid });
+
+        // First navigation into tA claimed the handshake (fence 1000) and built full state.
+        expect(isActiveNewChatHandshake(tid, 1000, prewarm)).toBe(true);
+
+        // User goes home, creates thread C; while C generates, switches BACK to tA.
+        // Route entry clears live state (prev=null) and mints a fresh fence. The immortal
+        // pre-warm object is still under the SWR key.
+        const reentryFence = 2000;
+        const isHandshakeNow = isActiveNewChatHandshake(tid, reentryFence, prewarm);
+        expect(isHandshakeNow).toBe(false);
+
+        // The bug was adopting the 1-message array here. The fix blocks instead.
+        const blocked = foldIn(null, prewarm, { entryFence: reentryFence, isNewChatHandshake: isHandshakeNow });
+        expect(blocked).toBeNull();
+
+        // The entry refresh lands the genuine, complete server fetch → all four messages.
+        const serverSnap = thread(
+            [
+                msg('uA1', 'user', { metadata: { depth: 0 } }),
+                msg('aA1', 'assistant', { metadata: { depth: 1, slotId: 'aA1' } }),
+                msg('uA2', 'user', { metadata: { depth: 2 } }),
+                msg('aA2', 'assistant', { metadata: { depth: 3, slotId: 'aA2' } }),
+            ],
+            { id: tid }
+        );
+        const rebuilt = foldIn(null, serverSnap, { fetchRequestedAt: reentryFence + 10, entryFence: reentryFence, isNewChatHandshake: false });
+        expect(rebuilt!.messages.map(m => m.id)).toEqual(['uA1', 'aA1', 'uA2', 'aA2']);
+
+        // The still-running turn keeps streaming into aA2 (in-place live update) — the
+        // reply stays in its OWN slot, not the previous assistant's, and nothing is lost.
+        markLiveWrite('aA2');
+        const aA2Updated: ChatMessage = {
+            ...msg('aA2', 'assistant', { metadata: { depth: 3, slotId: 'aA2' } }),
+            message: { id: 'aA2', role: 'assistant', parts: [{ type: 'text', text: 'aA2 streamed further' }] },
+        };
+        const streamed = mergeMessageIntoThread(rebuilt!, aA2Updated);
+        expect(streamed.messages.map(m => m.id)).toEqual(['uA1', 'aA1', 'uA2', 'aA2']);
+        expect((streamed.messages[3].message.parts![0] as { text: string }).text).toBe('aA2 streamed further');
+        expect(findIllegitimatelyLostMessages(rebuilt!, streamed)).toEqual([]);
+    });
+});
+
+describe('tombstone durability (deleted messages never resurrect)', () => {
+    it('a deleted message stays gone across a cache-metadata patch, a stale reconcile, and the vanish guard', () => {
+        markLiveWrite('gone1');
+        addTombstone('gone1');
+        // It was live; a naive guard would try to resurrect it.
+        const prev = thread([msg('user1', 'user'), msg('gone1', 'assistant')]);
+        const next = thread([msg('user1', 'user')]);
+        expect(findIllegitimatelyLostMessages(prev, next)).toEqual([]); // tombstoned → not resurrected
+
+        // A stale server snapshot that still lists it must not bring it back.
+        const { thread: reconciled } = reconcileSnapshot(next, thread([msg('user1', 'user'), msg('gone1', 'assistant')]), Date.now());
+        expect(reconciled.messages.map(m => m.id)).toEqual(['user1']);
+
+        // Initial-mount cache adoption also filters tombstones.
+        const adopted = applyCacheMetadata(null, thread([msg('user1', 'user'), msg('gone1', 'assistant')]));
+        expect(adopted.messages.map(m => m.id)).toEqual(['user1']);
     });
 });
