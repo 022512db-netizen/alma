@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import { DiscordBot, type DiscordSettings } from './discord-bot';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
+import { listModelPickerProviders, getModelPickerProvider } from './model-picker-providers';
 import { shouldSendVoiceReply, shouldSendVoiceSmart, textToSpeech } from './tts-utils';
 
 const require_ = createRequire(import.meta.url);
@@ -1027,7 +1028,7 @@ When someone talks to you, check their profile if you need context about them.${
                     const settings_ = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
                     const currentModel = settings_?.discord?.defaultModel || settings_?.chat?.defaultModel || 'Not set';
 
-                    const components = this.buildProviderSelectMenu();
+                    const components = await this.buildProviderSelectMenu();
                     if (components.length > 0) {
                         await this.bot?.sendMessageWithComponents(
                             channelId,
@@ -1054,13 +1055,13 @@ When someone talks to you, check their profile if you need context about them.${
     // Cache model lists for select menu interactions (providerId -> model list)
     private modelSelectCache = new Map<string, string[]>();
 
-    private buildProviderSelectMenu(): any[] {
+    private async buildProviderSelectMenu(): Promise<any[]> {
         try {
             const djs = getDiscordJs();
-            const enabledProviders = databaseService.getEnabledProviders();
-            if (enabledProviders.length === 0) return [];
+            const providers = await listModelPickerProviders();
+            if (providers.length === 0) return [];
 
-            const options = enabledProviders
+            const options = providers
                 .slice(0, 25)
                 .map(p => new djs.StringSelectMenuOptionBuilder().setLabel(p.name).setValue(`mp:${p.id}`).setDescription(p.type));
 
@@ -1107,18 +1108,12 @@ When someone talks to you, check their profile if you need context about them.${
             // Provider select: actionId starts with mp: (from select menu value or button)
             if (actionId.startsWith('mp:')) {
                 const providerId = actionId.slice(3);
-                const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
+                const provider = await getModelPickerProvider(providerId);
                 if (!provider) return { content: '❌ Provider not found' };
 
-                let enabledModelIds: string[] = [];
-                try {
-                    enabledModelIds = typeof provider.models === 'string' ? JSON.parse(provider.models) : Array.isArray(provider.models) ? provider.models : [];
-                } catch {
-                    enabledModelIds = [];
-                }
-
+                const enabledModelIds = provider.enabledModels;
                 if (enabledModelIds.length === 0) {
-                    return { content: `📦 ${provider.name} has no enabled models.`, components: this.buildProviderSelectMenu() };
+                    return { content: `📦 ${provider.name} has no enabled models.`, components: await this.buildProviderSelectMenu() };
                 }
 
                 return {
@@ -1152,7 +1147,7 @@ When someone talks to you, check their profile if you need context about them.${
 
                 return {
                     content: `✅ Model switched to: **${fullModel}**\n\nSelect a provider to change again:`,
-                    components: this.buildProviderSelectMenu(),
+                    components: await this.buildProviderSelectMenu(),
                 };
             }
 
@@ -1164,7 +1159,7 @@ When someone talks to you, check their profile if you need context about them.${
 
                 return {
                     content: `🤖 Current model: ${currentModel}\n\nSelect a provider to browse models:`,
-                    components: this.buildProviderSelectMenu(),
+                    components: await this.buildProviderSelectMenu(),
                 };
             }
 

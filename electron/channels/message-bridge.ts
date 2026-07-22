@@ -32,6 +32,7 @@ function debugLog(msg: string, ...args: unknown[]) {
 }
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
+import { listModelPickerProviders, getModelPickerProvider } from './model-picker-providers';
 
 /** Structured result from voice transcription, preserving spoken language metadata. */
 interface TranscriptionResult {
@@ -1312,7 +1313,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     const chatModel = settings?.chat?.defaultModel;
                     const currentModel = telegramModel || chatModel || 'Not set';
 
-                    const providerButtons = this.buildProviderKeyboard();
+                    const providerButtons = await this.buildProviderKeyboard();
                     if (providerButtons.length > 0) {
                         await this.bot?.sendMessageWithInlineKeyboard(
                             chatId,
@@ -1338,10 +1339,10 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
     // Avoids 64-byte callback_data limit by using numeric indices
     private modelSelectCache = new Map<string, string[]>();
 
-    private buildProviderKeyboard(): Array<Array<{ text: string; callback_data: string }>> {
-        const enabledProviders = databaseService.getEnabledProviders();
+    private async buildProviderKeyboard(): Promise<Array<Array<{ text: string; callback_data: string }>>> {
+        const providers = await listModelPickerProviders();
         const buttons: Array<Array<{ text: string; callback_data: string }>> = [];
-        for (const provider of enabledProviders) {
+        for (const provider of providers) {
             buttons.push([
                 {
                     text: `📦 ${provider.name}`,
@@ -1357,20 +1358,13 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             if (data.startsWith('mp:')) {
                 // User selected a provider — show its enabled models
                 const providerId = data.slice(3);
-                const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
+                const provider = await getModelPickerProvider(providerId);
                 if (!provider) {
                     await this.bot?.answerCallbackQuery(callbackQueryId, 'Provider not found');
                     return;
                 }
 
-                // Get enabled model IDs
-                let enabledModelIds: string[] = [];
-                try {
-                    enabledModelIds = typeof provider.models === 'string' ? JSON.parse(provider.models) : Array.isArray(provider.models) ? provider.models : [];
-                } catch {
-                    enabledModelIds = [];
-                }
-
+                const enabledModelIds = provider.enabledModels;
                 if (enabledModelIds.length === 0) {
                     await this.bot?.answerCallbackQuery(callbackQueryId, 'No enabled models for this provider');
                     return;
@@ -1426,7 +1420,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
 
                 // Update the message to show the new model with provider list for easy re-selection
                 if (messageId) {
-                    const providerButtons = this.buildProviderKeyboard();
+                    const providerButtons = await this.buildProviderKeyboard();
                     await this.bot?.editMessageWithInlineKeyboard(
                         chatId,
                         messageId,
@@ -1444,7 +1438,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 const chatModel = settings?.chat?.defaultModel;
                 const currentModel = telegramModel || chatModel || 'Not set';
 
-                const providerButtons = this.buildProviderKeyboard();
+                const providerButtons = await this.buildProviderKeyboard();
                 if (messageId && providerButtons.length > 0) {
                     await this.bot?.editMessageWithInlineKeyboard(
                         chatId,
