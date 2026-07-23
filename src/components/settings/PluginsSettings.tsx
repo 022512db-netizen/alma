@@ -740,8 +740,13 @@ export function PluginsSettings() {
         );
     }
 
+    // h-full (not a 100vh-minus-magic-number calc): the settings content pane
+    // owns the real chrome math. A hardcoded 180px drifted from the actual
+    // header/footer heights, clipping the list mid-card and leaving a dead
+    // band above the footer. No overflow-hidden here either — it clipped the
+    // search input's outward focus ring at the pane edges.
     return (
-        <div className="h-[calc(100vh-180px)] flex flex-col overflow-hidden">
+        <div className="h-full flex flex-col">
             {/* Main Tabs */}
             <Tabs value={activeTab} onValueChange={v => setActiveTab(v as typeof activeTab)} className="flex-1 flex flex-col min-h-0">
                 <div className="flex items-center justify-between pr-4 shrink-0">
