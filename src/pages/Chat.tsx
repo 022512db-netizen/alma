@@ -35,6 +35,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { QuoteDisplay } from '@/components/QuoteDisplay';
 import { fileQuoteAtom, formatQuoteForSubmission } from '@/atoms/quote';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
+import { crewJumpAtom } from '@/atoms/crewJump';
 import { appshotHiddenContextsAtom, pendingAppshotAtom, serialiseAppshotContexts } from '@/atoms/appshot';
 import { pendingElementPickAtom, elementPickHiddenContextsAtom, buildElementPickMessage, serialiseElementPickContexts } from '@/atoms/elementPick';
 import { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
@@ -1752,6 +1753,37 @@ export function Chat({
         },
         [updateFollowBottom]
     );
+
+    // Crew card jump: land on the message where that mission/run is working.
+    // Retries via deps until the target message exists (thread may still be
+    // loading right after the navigation); token guard makes it one-shot.
+    const [crewJump, setCrewJump] = useAtom(crewJumpAtom);
+    const consumedCrewJumpTokenRef = useRef<number | null>(null);
+    useEffect(() => {
+        if (!crewJump || !currentThread) return;
+        if (consumedCrewJumpTokenRef.current === crewJump.token) return;
+        if (currentThread.id !== crewJump.threadId) return;
+
+        // Run-precise anchor: the subagent map (keyed by taskId) knows which
+        // message hosts the run's Task card. Fall back to the mission root.
+        const runParent = crewJump.taskId ? subagentMessages?.get(crewJump.taskId)?.parentMessageId : undefined;
+        const candidates = [runParent, crewJump.messageId].filter((id): id is string => Boolean(id));
+        const target = candidates.find(id => currentThread.messages.some(m => m.id === id));
+        if (!target) {
+            // Messages may still be streaming in — retry on the next update
+            // unless nothing can ever match (no candidates at all).
+            if (candidates.length === 0) {
+                consumedCrewJumpTokenRef.current = crewJump.token;
+                setCrewJump(null);
+            }
+            return;
+        }
+
+        consumedCrewJumpTokenRef.current = crewJump.token;
+        setCrewJump(null);
+        // Defer one frame so the virtualized list has committed the thread.
+        requestAnimationFrame(() => scrollToMessage(target));
+    }, [crewJump, currentThread, subagentMessages, scrollToMessage, setCrewJump]);
 
     // Handle virtualized list scroll events — simplified, auto-scroll is now
     // handled inside VirtualizedMessageList (LobeHub-style event-driven approach).

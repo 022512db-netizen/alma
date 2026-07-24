@@ -476,7 +476,10 @@
             "auto": "自動"
         },
         "queueMessage": "キューに追加",
-        "queueMessageHint": "キューに追加 — 「介入」で今すぐ現在の応答に差し込むか、ターン終了後に自動送信"
+        "queueMessageHint": "キューに追加 — 「介入」で今すぐ現在の応答に差し込むか、ターン終了後に自動送信",
+        "crew": {
+            "jumpToWork": "スレッドで見る"
+        }
     },
     "reasoning": {
         "thinking": "考え中...",

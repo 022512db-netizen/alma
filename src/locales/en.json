@@ -189,7 +189,8 @@
             "generating": "Generating",
             "evaluating": "Evaluating",
             "iterating": "Iterating",
-            "harnessMode": "Sprint Harness"
+            "harnessMode": "Sprint Harness",
+            "jumpToWork": "View in thread"
         },
         "messageMenu": {
             "copy": "Copy",

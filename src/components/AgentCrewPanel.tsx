@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { ArrowRight, CheckCircle2, Clock3, GitBranch, Loader2, Users, XCircle } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { useSetAtom } from 'jotai';
+import { crewJumpAtom } from '@/atoms/crewJump';
+import { ArrowRight, ArrowUpRight, CheckCircle2, Clock3, GitBranch, Loader2, Users, XCircle } from 'lucide-react';
 import { chatApiClient } from '@/services';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import type { AgentCrewTimeline, AgentHandoffRecord, AgentMissionWithTimeline, AgentRunRecord } from '@/types';
@@ -104,13 +107,21 @@ function CrewRichText({ children, className }: { children?: string | null; class
     );
 }
 
-function CrewMissionCard({ mission }: { mission: AgentMissionWithTimeline }) {
+function CrewMissionCard({
+    mission,
+    onJump,
+}: {
+    mission: AgentMissionWithTimeline;
+    /** Jump to the thread location of this mission (run-precise when a run is given). */
+    onJump: (mission: AgentMissionWithTimeline, run?: AgentRunRecord | null) => void;
+}) {
     const { t } = useI18n();
     const timelineItems = useMemo(() => buildTimelineItems(mission), [mission]);
+    const jumpLabel = t('chat.crew.jumpToWork', 'View in thread');
 
     // Delegate to HarnessTimelineView for harness missions
     if (mission.harnessMode === 'sprint-harness') {
-        return <HarnessTimelineView mission={mission} />;
+        return <HarnessTimelineView mission={mission} onJumpToRun={run => onJump(mission, run)} />;
     }
 
     return (
@@ -121,9 +132,22 @@ function CrewMissionCard({ mission }: { mission: AgentMissionWithTimeline }) {
                     <h4 className="mt-1 text-sm font-semibold text-foreground">{mission.title}</h4>
                     <CrewRichText className="mt-1 text-xs leading-5 text-muted-foreground">{mission.objective}</CrewRichText>
                 </div>
-                <Badge variant="outline" className={cn('shrink-0 border px-2 py-1 text-[11px] font-medium capitalize', missionStatusTone(mission.status))}>
-                    {mission.status}
-                </Badge>
+                <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        title={jumpLabel}
+                        aria-label={jumpLabel}
+                        className="size-6 text-muted-foreground/60 hover:text-foreground"
+                        onClick={() => onJump(mission)}
+                    >
+                        <ArrowUpRight className="size-3.5" />
+                    </Button>
+                    <Badge variant="outline" className={cn('border px-2 py-1 text-[11px] font-medium capitalize', missionStatusTone(mission.status))}>
+                        {mission.status}
+                    </Badge>
+                </div>
             </div>
 
             <div className="mt-3 grid grid-cols-3 gap-2 text-left">
@@ -186,6 +210,17 @@ function CrewMissionCard({ mission }: { mission: AgentMissionWithTimeline }) {
                                     <RunStatusIcon status={item.payload.status} />
                                     {t('chat.crew.run', 'Run')}
                                     <span className="ml-auto normal-case tracking-normal">{formatTimeLabel(item.createdAt)}</span>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        title={jumpLabel}
+                                        aria-label={jumpLabel}
+                                        className="size-5 text-muted-foreground/50 hover:text-foreground"
+                                        onClick={() => onJump(mission, item.payload)}
+                                    >
+                                        <ArrowUpRight className="size-3" />
+                                    </Button>
                                 </div>
                                 <div className="mt-2 flex items-center justify-between gap-3">
                                     <div className="min-w-0">
@@ -214,6 +249,19 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
     const { t } = useI18n();
 
     // Resizable width (drag the left edge — the panel is anchored to the right of its trigger).
+    const navigate = useNavigate();
+    const setCrewJump = useSetAtom(crewJumpAtom);
+    const [open, setOpen] = useState(false);
+    // Click a card → land in the thread where that work is happening. The atom
+    // carries the anchor; Chat.tsx scrolls once the thread's messages are in.
+    const jumpToWork = useCallback(
+        (mission: AgentMissionWithTimeline, run?: AgentRunRecord | null) => {
+            setCrewJump({ token: Date.now(), threadId: mission.threadId, taskId: run?.taskId, messageId: mission.rootMessageId });
+            navigate(`/chat/${mission.threadId}`);
+            setOpen(false);
+        },
+        [navigate, setCrewJump]
+    );
     const [panelWidth, setPanelWidth] = useState<number>(() => {
         if (typeof window === 'undefined') return 420;
         const saved = Number(localStorage.getItem(CREW_PANEL_WIDTH_KEY));
@@ -351,7 +399,7 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
 
     return (
         <div className={cn('pointer-events-auto', className)}>
-            <Popover>
+            <Popover open={open} onOpenChange={setOpen}>
                 <PopoverTrigger asChild>
                     <Button
                         variant="outline"
@@ -405,7 +453,7 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
                     <div className="max-h-[70vh] overflow-y-auto px-4 py-4">
                         <div className="space-y-4">
                             {missions.map(mission => (
-                                <CrewMissionCard key={mission.id} mission={mission} />
+                                <CrewMissionCard key={mission.id} mission={mission} onJump={jumpToWork} />
                             ))}
                         </div>
                     </div>

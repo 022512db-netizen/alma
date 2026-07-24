@@ -188,7 +188,8 @@
             "generating": "生成中",
             "evaluating": "评估中",
             "iterating": "迭代中",
-            "harnessMode": "冲刺编排"
+            "harnessMode": "冲刺编排",
+            "jumpToWork": "跳转到工作现场"
         },
         "messageMenu": {
             "copy": "复制",
