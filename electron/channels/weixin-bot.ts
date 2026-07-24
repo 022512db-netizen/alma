@@ -10,6 +10,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import * as crypto from 'crypto';
+import { BoundedSeenSet } from './inbound-dedupe';
 import { app } from 'electron';
 
 // ── Types ──
@@ -363,6 +364,7 @@ function markdownToPlainText(md: string): string {
 
 export class WeixinBot {
     private running = false;
+    private seenMessages = new BoundedSeenSet();
     private loggedIn = false;
     private startedAt: number | null = null;
     private lastEventTime: number | null = null;
@@ -502,6 +504,13 @@ export class WeixinBot {
 
                     for (const msg of resp.msgs) {
                         if (msg.message_type !== MSG_TYPE_USER) continue;
+                        // getupdates is at-least-once: cursor races redeliver the same
+                        // message on the next poll, which used to persist it twice
+                        // (two user rows, consecutive depths, identical message_id).
+                        if (this.seenMessages.checkAndMark(`${msg.from_user_id}:${msg.message_id}`)) {
+                            debugLog('[WeixinBot] Duplicate delivery ignored:', msg.message_id);
+                            continue;
+                        }
                         this.lastEventTime = Date.now();
                         this.enqueueMessage(msg);
                     }

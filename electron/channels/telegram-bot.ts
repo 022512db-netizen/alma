@@ -7,6 +7,7 @@
  */
 
 import * as fs from 'fs';
+import { BoundedSeenSet } from './inbound-dedupe';
 import * as path from 'path';
 import * as os from 'os';
 import { networkFetch } from '../network';
@@ -80,6 +81,7 @@ export class TelegramBot {
     private botId: number | null = null;
     private botUsername: string | null = null;
     private offset = 0;
+    private seenUpdates = new BoundedSeenSet();
     private running = false;
     private abortController: AbortController | null = null;
     private allowedUserIds: Set<string>;
@@ -285,6 +287,10 @@ export class TelegramBot {
 
                 for (const update of result.result as TelegramUpdate[]) {
                     this.offset = update.update_id + 1;
+                    // Belt over the offset: a crash between processing and the next
+                    // getUpdates (which commits the offset server-side) replays the
+                    // batch — never process the same update twice.
+                    if (this.seenUpdates.checkAndMark(String(update.update_id))) continue;
                     this.handleUpdate(update);
                 }
             } catch (err: unknown) {

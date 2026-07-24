@@ -9,6 +9,7 @@
 import { createRequire } from 'node:module';
 import * as fs from 'fs';
 import { networkFetch, getProxyUndiciDispatcher } from '../network';
+import { BoundedSeenSet } from './inbound-dedupe';
 
 // discord.js is loaded lazily to allow ws-proxy-patch to run first.
 // Types are imported for type-checking only.
@@ -61,6 +62,7 @@ interface GroupMessage {
 
 export class DiscordBot {
     private client: Client;
+    private seenMessages = new BoundedSeenSet();
     private token: string;
     private botId: string | null = null;
     private botUsername: string | null = null;
@@ -215,6 +217,9 @@ export class DiscordBot {
         });
 
         this.client.on('messageCreate', msg => {
+            // Gateway resumes can replay dispatches — dedupe by message id so a
+            // replay can't persist the same user message twice.
+            if (this.seenMessages.checkAndMark(msg.id)) return;
             fs.appendFileSync(
                 '/tmp/alma-ref-debug.log',
                 `${new Date().toISOString()} MSG_CREATE id=${msg.id} ref=${msg.reference?.messageId ?? 'none'} ch=${msg.channel.id}\n`
