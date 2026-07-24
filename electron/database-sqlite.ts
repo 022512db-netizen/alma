@@ -2761,6 +2761,39 @@ export class DatabaseService {
             siblings.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         }
 
+        // Sanitize: a legal activePath holds AT MOST ONE member per slot (retry/
+        // edit versions share a slot; selectVersion swaps which member is in the
+        // path). The pre-integrity-check era could leave SEVERAL versions of one
+        // slot in the path simultaneously — rendered as adjacent duplicate
+        // bubbles ("duplicate user message in an old thread": same text, twin
+        // icons differing by per-version metadata). The extension-only audit
+        // above can never remove them, so old threads never self-healed. Keep
+        // the LAST occurrence per slot (the most recently selected version) —
+        // this collapses an illegal state into a legal one and cannot change
+        // which branch the user selected.
+        {
+            const slotOf = new Map<string, string>();
+            for (const m of versionInfo) slotOf.set(m.id, m.slotId || m.id);
+            const lastIndexPerSlot = new Map<string, number>();
+            activePath.forEach((mid, i) => {
+                const slot = slotOf.get(mid);
+                if (slot) lastIndexPerSlot.set(slot, i);
+            });
+            const deduped = activePath.filter((mid, i) => {
+                const slot = slotOf.get(mid);
+                return !slot || lastIndexPerSlot.get(slot) === i;
+            });
+            if (deduped.length !== activePath.length) {
+                console.warn(`[getThreadWithMessages] Removed ${activePath.length - deduped.length} duplicate slot member(s) from activePath for thread ${id}`);
+                activePath = deduped;
+                // Persist the sanitized path so the store self-heals instead of
+                // re-cleaning on every read. Internal normalization — never bump
+                // updatedAt (same contract as the lazy migration above).
+                const healedMeta = { ...((this.getThreadById(id)?.metadata || {}) as object), activePath } as any;
+                this.updateThread(id, { metadata: healedMeta }, { skipUpdatedAt: true });
+            }
+        }
+
         // Now fetch ONLY the messages in activePath (with full content) using IN clause
         let messages: ChatMessage[] = [];
         if (activePath.length > 0) {
