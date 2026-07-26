@@ -634,6 +634,13 @@
     color: #ffffff;
 }
 
+/* Badges/chips inside the navy selection carry their own light background —
+   blanket-white text turns them into empty white boxes; they read navy. */
+:root[data-base46-theme='win98'] [role='tab'][data-orientation='vertical'][data-state='active'] [class*='bg-'],
+:root[data-base46-theme='win98'] [role='tab'][data-orientation='vertical'][data-state='active'] [class*='bg-'] * {
+    color: var(--w98-navy);
+}
+
 :root[data-base46-theme='win98'] [role='tabpanel'] {
     background: var(--w98-surface);
     box-shadow: var(--w98-border-raised);
