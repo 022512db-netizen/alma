@@ -33,11 +33,19 @@
     --w98-border-field:
         inset -1px -1px var(--w98-button-highlight), inset 1px 1px var(--w98-button-shadow), inset -2px -2px var(--w98-button-face),
         inset 2px 2px var(--w98-window-frame);
+    /* Tab border (98.css --border-tab) */
+    --w98-border-tab:
+        inset -1px 0 var(--w98-window-frame), inset 1px 1px var(--w98-button-face), inset -2px 0 var(--w98-button-shadow),
+        inset 2px 2px var(--w98-button-highlight);
 
     /* Square everything that derives from the shared radius scale. The
-       calc(-Npx) results in --radius-sm/md are clamped to 0 by the browser.
-       Arbitrary values (e.g. the window shell's rounded-[26px]) are untouched. */
+       calc(-Npx) results in --radius-sm/md are clamped to 0 by the browser. */
     --radius: 0px;
+
+    /* Windows 98 system font stack. Loses (correctly) to an explicit
+       font-family the user picked in UI settings — that lands as an inline
+       style on this same element. */
+    font-family: Tahoma, 'MS Sans Serif', Arial, sans-serif;
 
     /* Chunky silver scrollbars (thumb bevel is below) */
     --scrollbar-size: 13px;
@@ -50,6 +58,71 @@
 /* Text selection: classic navy */
 :root[data-base46-theme='win98'] ::selection {
     background-color: var(--w98-navy);
+    color: #ffffff;
+}
+
+/* ---------------------------------------------------------------------------
+ * NO rounded corners, anywhere — Windows 98 is a world of right angles.
+ * !important so this also beats hardcoded overrides (.settings-shell's 12px
+ * radius rules, arbitrary rounded-[..] utilities, inline styles). The window
+ * itself goes sharp-rectangular too, which is exactly period-correct.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='win98'] *,
+:root[data-base46-theme='win98'] *::before,
+:root[data-base46-theme='win98'] *::after {
+    border-radius: 0 !important;
+}
+
+/* The persistent sidebar layer clips itself to the window's ROUNDED
+   silhouette (inline style, see PersistentSidebar.tsx); with the shell now
+   square the rounded clip would notch the corners — keep the inset (the
+   shadow must still not paint past the window rect) but drop the rounding. */
+:root[data-base46-theme='win98'] .persistent-sidebar-layer {
+    clip-path: inset(0 -60px 0 0) !important;
+}
+
+/* Sidebar panels (main window sidebars + settings nav): Windows 98 has no
+   floating inset cards — the pane sits flush against the window edges, full
+   height, separated from the content by a beveled divider (Explorer-style).
+   The [class*='m-2'] guard keeps this off non-card matches like the sticky
+   section header that shares the dark:bg-sidebar classes. */
+:root[data-base46-theme='win98'] [class*='dark:bg-sidebar'][class*='m-2'] {
+    margin: 0 !important;
+    height: 100vh !important;
+    max-height: 100vh !important;
+    background: var(--w98-surface);
+    border: none;
+    /* Beveled divider + the Windows 98 hard shadow: solid, zero-blur,
+       offset right — the pane "floats" over the content pane. */
+    box-shadow:
+        inset -2px 0 var(--w98-button-shadow),
+        inset -1px 0 var(--w98-button-highlight),
+        4px 0 0 rgba(0, 0, 0, 0.25);
+    backdrop-filter: none;
+}
+
+:root[data-base46-theme='win98'] [class*='dark:bg-sidebar'][class*='m-2']::before,
+:root[data-base46-theme='win98'] [class*='dark:bg-sidebar'][class*='m-2']::after {
+    display: none;
+}
+
+/* Settings window: silver cards (beats the light-mode --card: #f8fafc
+   override, which sits later in the cascade at equal specificity). */
+:root[data-base46-theme='win98']:not(.dark) .settings-shell {
+    --card: #c0c0c0;
+}
+
+/* Settings nav selected item: classic navy selection bar. Scoped to the
+   sidebar card — a bare [class*='bg-primary/10'] also substring-matches
+   variant classes like data-[state=active]:bg-primary/10 on provider rows in
+   the content pane, which painted every provider navy. */
+:root[data-base46-theme='win98'] .settings-shell [class*='dark:bg-sidebar'] [class*='bg-primary/10'] {
+    background: var(--w98-navy);
+    border: none;
+}
+
+:root[data-base46-theme='win98'] .settings-shell [class*='dark:bg-sidebar'] [class*='bg-primary/10'],
+:root[data-base46-theme='win98'] .settings-shell [class*='dark:bg-sidebar'] [class*='bg-primary/10'] * {
     color: #ffffff;
 }
 
@@ -113,6 +186,167 @@
 }
 
 /* ---------------------------------------------------------------------------
+ * Title bar — the 98.css .title-bar gradient: navy → #1084d0, bold white
+ * text. Applies to the main window's title strip and the settings window's
+ * content header (both carry the .desktop-title-bar marker class).
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='win98'] .desktop-title-bar,
+:root[data-base46-theme='win98'] .sidebar-titlebar-strip {
+    /* One continuous left-to-right gradient across the WHOLE window: both
+       strips paint the same viewport-anchored gradient (fixed attachment →
+       positions resolve against the viewport, so the seam at the sidebar
+       divider disappears). */
+    background-image: linear-gradient(90deg, var(--w98-navy), #1084d0);
+    background-attachment: fixed;
+    background-position: 0 0;
+    background-size: 100vw 100%;
+    border-bottom: none;
+    box-shadow: none !important;
+    color: #ffffff;
+    font-weight: 700;
+    /* Windows 98 title bars are thin. */
+    height: 28px !important;
+    min-height: 28px !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    display: flex;
+    align-items: center;
+}
+
+:root[data-base46-theme='win98'] .desktop-title-bar > *,
+:root[data-base46-theme='win98'] .sidebar-titlebar-strip > * {
+    flex: none;
+}
+
+:root[data-base46-theme='win98'] .desktop-title-bar > .flex-1,
+:root[data-base46-theme='win98'] .sidebar-titlebar-strip > .flex-1 {
+    flex: 1;
+}
+
+:root[data-base46-theme='win98'] .desktop-title-bar *,
+:root[data-base46-theme='win98'] .sidebar-titlebar-strip * {
+    color: #ffffff;
+}
+
+/* Ghost buttons that live in the title bar hover as translucent white, not
+   the silver toolbar raise — white-on-silver icons would vanish. */
+:root[data-base46-theme='win98'] .desktop-title-bar [data-slot='button'][data-button-variant='ghost']:hover {
+    background: rgba(255, 255, 255, 0.18);
+    box-shadow: none;
+}
+
+/* The main window's title strip normally floats inside the content pane with
+   an ml-2/mr-2 gutter, and the content pane itself sits 10px right of the
+   sidebar card — under win98 the bar must run wall-to-wall: pull it left over
+   the gutter+gap up to the sidebar's edge and right to the window edge. */
+:root[data-base46-theme='win98'] .main-titlebar-frame {
+    /* The pane itself is flush with the sidebar under win98 (Layout.tsx drops
+       its 10px gutter), so only the strip's own ml-2/mr-2 need cancelling.
+       -2px right: a 1px utility rail sits between the pane and the window's
+       right edge — overhang it so the bar truly runs wall-to-wall. */
+    margin-left: 0 !important;
+    margin-right: -2px !important;
+    height: 28px !important;
+}
+
+/* The fixed overlays that float sidebar/nav icons over the title strip are
+   sized for the taller default bar — center them in the 28px one. */
+:root[data-base46-theme='win98'] [class*='fixed'][class*='h-12'][class*='z-[100]'] {
+    top: 0 !important;
+    height: 28px !important;
+}
+
+/* Icon buttons riding ON the navy bar: flat WHITE glyphs (dark icons vanish
+   against navy; the user asked for white here, matching title bar text). */
+:root[data-base46-theme='win98'] [class*='fixed'][class*='z-[100]'] button {
+    background: transparent;
+    color: #ffffff;
+    box-shadow: none;
+    border-radius: 0;
+}
+
+:root[data-base46-theme='win98'] [class*='fixed'][class*='z-[100]'] button svg {
+    color: #ffffff;
+}
+
+:root[data-base46-theme='win98'] [class*='fixed'][class*='z-[100]'] button:hover {
+    background: rgba(255, 255, 255, 0.18);
+    box-shadow: none;
+}
+
+/* Window title pinned to the window's absolute top-left, 98-style. The
+   element ships hidden from TitleBar/SettingsWindow and only shows here. */
+:root[data-base46-theme='win98'] .win98-window-title {
+    display: flex !important;
+    left: 12px;
+    align-items: center;
+    height: 28px;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 12px;
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Inactive window: the 98.css .title-bar.inactive gray gradient. */
+:root[data-base46-theme='win98'][data-win98-blurred] .desktop-title-bar,
+:root[data-base46-theme='win98'][data-win98-blurred] .sidebar-titlebar-strip {
+    background-image: linear-gradient(90deg, #808080, #b5b5b5);
+}
+
+/* macOS traffic-light dots (custom DOM ones) disappear — the theme draws its
+   own minimize/maximize/close on the RIGHT, Windows-style. (The settings
+   window's NATIVE lights are hidden via setWindowButtonVisibility from
+   SettingsWindow.tsx.) */
+:root[data-base46-theme='win98'] .mac-traffic-light {
+    display: none !important;
+}
+
+/* The themed window controls, per the 98.css title-bar-controls spec:
+   16×14 silver buttons, minimize/maximize flush together, close separated
+   by 2px, black pixel glyphs. */
+:root[data-base46-theme='win98'] .win98-window-controls {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    /* Nudge the cluster off the window edge (the bar overhangs the window by
+       2px on the right, so the host's right-1.5 alone reads too tight). */
+    margin-right: 4px;
+}
+
+:root[data-base46-theme='win98'] .win98-window-controls button {
+    width: 16px;
+    height: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    background: var(--w98-surface);
+    color: var(--w98-window-frame);
+    box-shadow: var(--w98-border-raised);
+    font-weight: 400;
+}
+
+/* The glyphs are BLACK — the title bar's blanket white-text rule matches the
+   svg AND its inner path/rect elements directly, so cover the subtree. */
+:root[data-base46-theme='win98'] .win98-window-controls button svg,
+:root[data-base46-theme='win98'] .win98-window-controls button svg * {
+    color: var(--w98-window-frame);
+}
+
+:root[data-base46-theme='win98'] .win98-window-controls button:active {
+    box-shadow: var(--w98-border-sunken);
+    padding-top: 1px;
+}
+
+:root[data-base46-theme='win98'] .win98-window-controls .win98-close {
+    margin-left: 2px;
+}
+
+/* ---------------------------------------------------------------------------
  * Fields — white, sunken.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='win98'] [data-slot='input'],
@@ -124,10 +358,26 @@
     box-shadow: var(--w98-border-field);
 }
 
+/* The composer FORM carries its own border + shadow, which stacks a second
+   dark edge on top of the textarea's sunken bevel — one field, one bevel. */
+:root[data-base46-theme='win98'] .composer-shared form {
+    border: none !important;
+    box-shadow: none !important;
+}
+
 /* ---------------------------------------------------------------------------
  * Windows — cards, popovers, menus, dialogs get the raised window bevel.
  * ------------------------------------------------------------------------- */
-:root[data-base46-theme='win98'] [data-slot='card'],
+:root[data-base46-theme='win98'] [data-slot='card'] {
+    background: var(--w98-surface);
+    color: var(--w98-window-frame);
+    border: none;
+    border-radius: 0;
+    box-shadow: var(--w98-border-raised);
+}
+
+/* Floating surfaces additionally cast the classic hard shadow: solid,
+   zero-blur, offset bottom-right. */
 :root[data-base46-theme='win98'] [data-slot='popover-content'],
 :root[data-base46-theme='win98'] [data-slot='select-content'],
 :root[data-base46-theme='win98'] [role='dialog'],
@@ -137,7 +387,9 @@
     color: var(--w98-window-frame);
     border: none;
     border-radius: 0;
-    box-shadow: var(--w98-border-raised);
+    box-shadow:
+        var(--w98-border-raised),
+        4px 4px 0 rgba(0, 0, 0, 0.25);
 }
 
 /* Menu rows highlight navy-on-white like classic menus */
@@ -159,6 +411,164 @@
 :root[data-base46-theme='win98'] .is-user [class*='24px_4px'] {
     border-radius: 0;
     box-shadow: var(--w98-border-field);
+}
+
+/* ---------------------------------------------------------------------------
+ * Sidebar list fade masks — gradients are not a Windows 98 concept, and the
+ * bottom fade paints wider than the pane; drop them.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='win98'] [class*='bg-gradient-to-t'][class*='dark:from-sidebar'] {
+    display: none;
+}
+
+/* ---------------------------------------------------------------------------
+ * Form controls — ported from 98.css (radio/checkbox/select/slider sections
+ * of the source), adapted to the Radix primitives Alma uses.
+ * ------------------------------------------------------------------------- */
+
+/* Checkbox: 13px white sunken box; pressed face turns silver; black check. */
+:root[data-base46-theme='win98'] [data-slot='checkbox'] {
+    width: 13px;
+    height: 13px;
+    border: none;
+    background: var(--w98-button-highlight);
+    box-shadow: var(--w98-border-field);
+    color: var(--w98-window-frame);
+}
+
+:root[data-base46-theme='win98'] [data-slot='checkbox']:active {
+    background: var(--w98-surface);
+}
+
+:root[data-base46-theme='win98'] [data-slot='checkbox'][data-state='checked'] {
+    background: var(--w98-button-highlight);
+    color: var(--w98-window-frame);
+}
+
+:root[data-base46-theme='win98'] [data-slot='checkbox'] svg {
+    width: 9px;
+    height: 9px;
+    stroke-width: 3;
+    color: var(--w98-window-frame);
+}
+
+/* Radio: 12px white circle (kept round — the one legal circle in 98), sunken
+   rim, 4px black dot. */
+:root[data-base46-theme='win98'] [data-slot='radio-group-item'] {
+    width: 12px;
+    height: 12px;
+    border: none;
+    border-radius: 50% !important;
+    background: var(--w98-button-highlight);
+    box-shadow:
+        inset 1px 1px var(--w98-button-shadow),
+        inset 2px 2px var(--w98-window-frame),
+        inset -1px -1px var(--w98-button-face);
+    color: var(--w98-window-frame);
+}
+
+:root[data-base46-theme='win98'] [data-slot='radio-group-item'][data-state='checked'] {
+    background: var(--w98-button-highlight);
+}
+
+:root[data-base46-theme='win98'] [data-slot='radio-group-indicator'] svg,
+:root[data-base46-theme='win98'] [data-slot='radio-group-indicator'] {
+    color: var(--w98-window-frame);
+    fill: var(--w98-window-frame);
+}
+
+/* Switch (no native 98 equivalent — drawn as a sunken track with a raised
+   silver square thumb, the closest period-correct reading): */
+:root[data-base46-theme='win98'] [role='switch'] {
+    background: var(--w98-button-highlight);
+    border: none;
+    box-shadow: var(--w98-border-field);
+}
+
+:root[data-base46-theme='win98'] [role='switch'][data-state='checked'] {
+    background: var(--w98-navy);
+}
+
+:root[data-base46-theme='win98'] [role='switch'] > span {
+    background: var(--w98-surface);
+    box-shadow: var(--w98-border-raised);
+}
+
+/* Slider: 98.css range = sunken track, raised rectangular thumb, no fill. */
+:root[data-base46-theme='win98'] [data-slot='slider-track'] {
+    background: var(--w98-button-highlight);
+    box-shadow: var(--w98-border-field);
+    height: 8px;
+}
+
+:root[data-base46-theme='win98'] [data-slot='slider-range'] {
+    background: transparent;
+}
+
+:root[data-base46-theme='win98'] [data-slot='slider-thumb'] {
+    width: 11px;
+    height: 21px;
+    border: none;
+    background: var(--w98-surface);
+    box-shadow: var(--w98-border-raised);
+}
+
+/* Progress: sunken white trough, navy bar (98.css .progress-indicator). */
+:root[data-base46-theme='win98'] [role='progressbar'] {
+    background: var(--w98-button-highlight);
+    box-shadow: var(--w98-border-field);
+    border: none;
+}
+
+:root[data-base46-theme='win98'] [role='progressbar'] > * {
+    background: var(--w98-navy);
+}
+
+/* ---------------------------------------------------------------------------
+ * Tabs — the 98.css tab control (menu[role=tablist] spec): flat tab strip
+ * sitting -2px over a raised panel, tabs beveled with --border-tab, the
+ * selected tab larger, nudged up-left and covering the panel edge.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='win98'] [role='tablist'] {
+    background: transparent;
+    box-shadow: none;
+    padding: 0 0 0 3px;
+    margin-bottom: -2px;
+    position: relative;
+    color: var(--w98-window-frame);
+}
+
+:root[data-base46-theme='win98'] [role='tab'] {
+    background: var(--w98-surface);
+    color: var(--w98-window-frame);
+    border: none;
+    border-radius: 3px 3px 0 0 !important;
+    box-shadow: var(--w98-border-tab);
+    padding: 4px 12px 3px 12px;
+    margin: 0;
+    position: relative;
+    z-index: 1;
+}
+
+:root[data-base46-theme='win98'] [role='tab'][data-state='active'] {
+    background: var(--w98-surface);
+    box-shadow: var(--w98-border-tab);
+    padding-bottom: 5px;
+    margin-top: -2px;
+    margin-left: -3px;
+    z-index: 8;
+}
+
+:root[data-base46-theme='win98'] [role='tab']:focus-visible {
+    outline: 1px dotted var(--w98-window-frame);
+    outline-offset: -4px;
+}
+
+:root[data-base46-theme='win98'] [role='tabpanel'] {
+    background: var(--w98-surface);
+    box-shadow: var(--w98-border-raised);
+    border: none;
+    border-radius: 0;
 }
 
 /* ---------------------------------------------------------------------------

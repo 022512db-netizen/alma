@@ -971,6 +971,21 @@ ipcMain.handle('window-is-fullscreen', event => {
     return senderWindow && !senderWindow.isDestroyed() ? senderWindow.isFullScreen() : false;
 });
 
+// Show/hide the macOS native traffic lights of the SENDER's window. Used by
+// windows that keep native controls (e.g. settings, hiddenInset) when a theme
+// draws its own window controls instead (the Windows 98 theme).
+ipcMain.handle('window-set-traffic-lights-visible', (event, visible: boolean) => {
+    if (process.platform !== 'darwin') return;
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    if (senderWindow && !senderWindow.isDestroyed()) {
+        try {
+            senderWindow.setWindowButtonVisibility(!!visible);
+        } catch {
+            // Not all window styles support this — ignore.
+        }
+    }
+});
+
 ipcMain.handle('window-close', event => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
     if (senderWindow && !senderWindow.isDestroyed()) {

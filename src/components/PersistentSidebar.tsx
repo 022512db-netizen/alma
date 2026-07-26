@@ -102,7 +102,9 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
     return (
         <div
             className={cn(
-                'absolute left-0 top-0 h-screen z-10 ease-out',
+                // persistent-sidebar-layer: themed hook — the win98 theme swaps
+                // the inline rounded clip below for a square one (win98.css)
+                'persistent-sidebar-layer absolute left-0 top-0 h-screen z-10 ease-out',
                 !immediate && 'transition-opacity',
                 !isResizing && 'transition-all duration-500 ease-in-out',
                 sidebarVisible ? 'opacity-100' : 'opacity-0'

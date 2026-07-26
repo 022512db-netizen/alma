@@ -82,7 +82,11 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
     if (isMac) {
         return (
             <div className="flex items-center">
-                <button onClick={handleClose} className="flex items-center justify-center w-3 h-3 mr-2 group" title={t('windowControls.close')}>
+                <button
+                    onClick={handleClose}
+                    className="mac-traffic-light flex items-center justify-center w-3 h-3 mr-2 group"
+                    title={t('windowControls.close')}
+                >
                     <div
                         className={cn(
                             'w-3 h-3 rounded-full transition-colors flex items-center justify-center',
@@ -99,7 +103,11 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
                     </div>
                 </button>
 
-                <button onClick={handleMinimize} className="flex items-center justify-center w-3 h-3 mr-2 group" title={t('windowControls.minimize')}>
+                <button
+                    onClick={handleMinimize}
+                    className="mac-traffic-light flex items-center justify-center w-3 h-3 mr-2 group"
+                    title={t('windowControls.minimize')}
+                >
                     <div
                         className={cn(
                             'w-3 h-3 rounded-full transition-colors flex items-center justify-center',
@@ -118,7 +126,7 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
 
                 <button
                     onClick={handleFullScreen}
-                    className="flex items-center justify-center w-3 h-3 group"
+                    className="mac-traffic-light flex items-center justify-center w-3 h-3 group"
                     title={isFullScreen ? t('windowControls.exitFullscreen') : t('windowControls.fullscreen')}
                 >
                     <div

@@ -32,6 +32,7 @@ interface Window {
         isMaximized: () => Promise<boolean>;
         isFullScreen: () => Promise<boolean>;
         isFocused: () => Promise<boolean>;
+        setTrafficLightsVisible: (visible: boolean) => Promise<void>;
         onFocusChange: (callback: (focused: boolean) => void) => () => void;
     };
     platform: {

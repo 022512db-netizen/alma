@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { PanelLeftDashed, SquarePen, Search as SearchIcon } from 'lucide-react';
 import { useI18n, useSettings, useThreads } from '@/hooks';
+import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { ModelWithProvider } from '@/services';
 import { keybindingManager } from '@/lib/keybindings';
 import { getPlatformDefaultKeybindings } from '@/lib/settings';
@@ -123,6 +124,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
     }, [navigate]);
 
     const { platform, isMac, isIOS } = usePlatformContext();
+    const isWin98Theme = useIsWin98Theme();
 
     useEffect(() => {
         // On macOS, convert any Ctrl+ keybindings to Cmd+ (except for keybindings without modifiers like 'Enter')
@@ -247,11 +249,16 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
             <div
                 className={cn('flex-1 flex flex-col min-w-0 relative z-10', !isResizing && 'transition-all duration-500 ease-in-out')}
                 // On phones the sidebar overlays as a drawer; content never shifts.
-                style={{ marginLeft: isIOS || sidebarCollapsed ? 0 : sidebarWidth + 10 }}
+                // win98: the pane sits flush against the sidebar divider — the
+                // 10px gutter is a floating-card allowance that would otherwise
+                // leave an asymmetric dead band on the left of the content.
+                style={{ marginLeft: isIOS || sidebarCollapsed ? 0 : sidebarWidth + (isWin98Theme ? 0 : 10) }}
             >
                 <div
                     className={cn(
-                        'overflow-hidden relative ml-2 mr-2 ease-out',
+                        // main-titlebar-frame: themed hook — the win98 theme
+                        // stretches this strip to the window edges (win98.css)
+                        'main-titlebar-frame overflow-hidden relative ml-2 mr-2 ease-out',
                         // Phone: no thread open → no title to show; collapse the
                         // strip instead of leaving a 48px blank band. The fixed
                         // nav buttons live in the safe-area row already.

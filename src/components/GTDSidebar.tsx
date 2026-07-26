@@ -1389,7 +1389,10 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
             }}
         >
             {/* macOS drag area - same as Sidebar.tsx */}
-            <div className="h-12 flex items-center bg-transparent relative z-10" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}></div>
+            <div
+                className="sidebar-titlebar-strip h-12 flex items-center bg-transparent relative z-10"
+                style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+            ></div>
 
             {/* Selection mode header */}
             {isSelectionMode && (

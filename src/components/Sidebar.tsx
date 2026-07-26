@@ -674,7 +674,10 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                 backfaceVisibility: 'hidden',
             }}
         >
-            <div className="h-12 flex items-center bg-transparent relative z-10" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}></div>
+            <div
+                className="sidebar-titlebar-strip h-12 flex items-center bg-transparent relative z-10"
+                style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+            ></div>
 
             <div className="flex-1 p-2 relative z-10 overflow-hidden flex flex-col">
                 {/* Scroll gradient indicators */}

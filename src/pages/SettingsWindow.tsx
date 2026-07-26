@@ -3,6 +3,8 @@ import * as Sentry from '@sentry/electron/renderer';
 import { Button } from '@/components/ui/button';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
+import { Win98WindowControls } from '@/components/Win98WindowControls';
+import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { AppSettings } from '@/types';
 import { GeneralSettings } from '@/components/settings/GeneralSettings';
 import { ChatSettings } from '@/components/settings/ChatSettings';
@@ -87,6 +89,14 @@ type SettingsTab = {
 export function SettingsWindow() {
     const { t } = useI18n();
     const { isMac, isIOS } = usePlatformContext();
+
+    // Windows 98 theme: this window keeps NATIVE macOS traffic lights
+    // (titleBarStyle hiddenInset), so they must be hidden at the window level
+    // while the theme draws its own controls; restored when the theme leaves.
+    const isWin98Theme = useIsWin98Theme();
+    useEffect(() => {
+        void window.windowControls?.setTrafficLightsVisible?.(!isWin98Theme);
+    }, [isWin98Theme]);
 
     const allSettingsTabs: SettingsTab[] = [
         ...(isIOS
@@ -591,8 +601,14 @@ export function SettingsWindow() {
                 border border-white/30 dark:border-white/20
                 ${isMac ? 'rounded-[calc(26px_-_0.5rem)] before:absolute before:inset-0 before:rounded-[calc(26px_-_0.5rem)] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden after:absolute after:left-0 after:w-[1px] after:top-[1px] after:h-[calc(100%-2px)] after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none dark:after:bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.24)_20%,rgba(255,255,255,0.06)_68%,rgba(255,255,255,0)_100%)]' : 'rounded-md'}`}
             >
-                {/* Drag region */}
-                <div className="h-12" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties} />
+                {/* Drag region. sidebar-titlebar-strip: win98 theme hook — joins
+                    the full-width navy title bar; the pinned window title shows
+                    only under the win98 theme (win98.css). */}
+                <div className="sidebar-titlebar-strip h-12" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+                    <span className="win98-window-title hidden fixed left-2 top-0 z-[60] pointer-events-none" aria-hidden>
+                        {t('settings.title')}
+                    </span>
+                </div>
 
                 {/* Navigation menu */}
                 <div className="flex-1 overflow-y-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
@@ -623,8 +639,13 @@ export function SettingsWindow() {
 
             {/* Main content area (same background as main) */}
             <div className="flex-1 min-w-0 flex flex-col overflow-hidden relative z-10">
-                {/* Content header */}
-                <div className="border-b border-border px-6 py-4" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+                {/* Content header. desktop-title-bar is a themed hook (no styles
+                    of its own) — the win98 theme paints it as a classic navy
+                    title bar (win98.css). */}
+                <div className="desktop-title-bar relative border-b border-border px-6 py-4" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+                    <div className="absolute right-1.5 top-1/2 -translate-y-1/2 z-50">
+                        <Win98WindowControls />
+                    </div>
                     <div className="flex items-center justify-between">
                         <div>
                             <h2 className="text-lg font-semibold flex items-center gap-2">
