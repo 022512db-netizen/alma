@@ -159,6 +159,13 @@
     display: none;
 }
 
+/* The thread-meta marquee wrapper (h-[18px] overflow-hidden) top-aligns its
+   13px row, floating the text 2.5px above the bar's midline — center it. */
+:root[data-base46-theme='win98'] .desktop-title-bar [class*='h-[18px]'] {
+    display: flex;
+    align-items: center;
+}
+
 /* ---------------------------------------------------------------------------
  * Buttons — silver face, raised bevel; pressed = inverted bevel.
  * Ghost/link buttons stay flat (toolbar style): they only raise on hover.
