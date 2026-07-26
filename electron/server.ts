@@ -144,6 +144,7 @@ import {
     type OpenCodeGoApiFormat,
 } from './opencode-go-provider';
 import { toPublicGenerationError } from './generation-error';
+import { shouldAttemptSteerFold } from './generation-routing';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import {
@@ -12903,14 +12904,31 @@ export class APIServer {
                                 hummingbirdContext,
                             } = payload.data;
 
-                            // Steering: while this thread is generating, fold the message into
-                            // the running turn instead of racing a second generation against it.
-                            // When the turn just ended (or never existed) fall through to a
-                            // normal generation — that also closes the finish/steer race.
-                            if (payload.type === 'steer_generation' && userMessage) {
-                                const steered = this.steerActiveGeneration(threadId, userMessage, userMessageMetadata);
-                                if (steered) return;
-                                console.log(`[Steering] thread ${threadId} not generating — falling back to a normal turn`);
+                            // A user message must never race a running generation — fold it into
+                            // the running turn instead (steer). Explicit steer_generation always
+                            // tries this; a plain generate_response ALSO tries it, because the
+                            // client's localIsLoading can lag the server's isGenerating
+                            // (auto-continue step boundaries, retryable-error retries, a
+                            // just-finished tool) and send generate_response mid-turn. Without
+                            // this, that stale-false path starts a CONCURRENT generation whose
+                            // output streams into the PREVIOUS assistant bubble ("reply continued
+                            // in the message above"). steerActiveGeneration no-ops when the thread
+                            // isn't generating, so an idle thread falls through to a normal turn.
+                            // Retries/edits legitimately branch the tree and are exempt.
+                            if (shouldAttemptSteerFold({ hasUserMessage: !!userMessage, retryOfMessageId, replaceMessageId })) {
+                                // A generate_response landing on a background-resume turn must fall
+                                // through instead of folding, so generateChatResponse can stop the
+                                // automated turn and give the user a clean fresh turn (b143ea3e).
+                                const activeCtrl = this.activeGenerations.get(threadId);
+                                const isBgResumeActive = !!activeCtrl && this.bgResumeControllers.has(activeCtrl);
+                                const mayFold = payload.type === 'steer_generation' || !isBgResumeActive;
+                                if (mayFold) {
+                                    const steered = this.steerActiveGeneration(threadId, userMessage!, userMessageMetadata);
+                                    if (steered) return;
+                                }
+                                if (payload.type === 'steer_generation') {
+                                    console.log(`[Steering] thread ${threadId} not generating — falling back to a normal turn`);
+                                }
                             }
 
                             // Resolve model: prefer payload, fallback to thread model, then default
