@@ -441,6 +441,7 @@ async function openSettingsWindow(initialTab?: string): Promise<string> {
         autoHideMenuBar: true,
         titleBarStyle: isMacSettings ? 'hiddenInset' : 'hidden',
         trafficLightPosition: isMacSettings ? { x: 20, y: 20 } : undefined,
+        roundedCorners: !shouldUseSquareWindowCorners(), // win98 theme: sharp rectangular window
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
@@ -758,6 +759,26 @@ function createTray() {
     });
 }
 
+/**
+ * Windows 98 theme: macOS masks transparent hidden-titlebar windows to the
+ * system corner radius, which CSS cannot undo — sharp rectangular windows
+ * need roundedCorners: false at CREATION time. Only disabled when the user
+ * has the win98 theme selected (either appearance mode), so every other
+ * theme keeps the stock window shape. A theme switch takes effect for newly
+ * created windows (settings recreates per open; the main window on relaunch).
+ */
+function shouldUseSquareWindowCorners(): boolean {
+    try {
+        const savedSettings = databaseService.getSettings();
+        if (!savedSettings) return false;
+        const parsed = JSON.parse(savedSettings.settingsData);
+        const themeConfig = parsed?.themeConfig;
+        return themeConfig?.lightTheme === 'win98' || themeConfig?.darkTheme === 'win98';
+    } catch {
+        return false;
+    }
+}
+
 async function createWindow() {
     // Ensure app is ready before creating BrowserWindow
     await app.whenReady();
@@ -790,6 +811,7 @@ async function createWindow() {
         icon: getAppIconPath(),
         titleBarStyle: isMac ? 'hiddenInset' : 'hidden', // macOS uses hiddenInset, Windows/Linux use hidden with custom controls
         trafficLightPosition: isMac ? { x: -100, y: -100 } : undefined, // Move macOS native traffic lights to invisible position
+        roundedCorners: !shouldUseSquareWindowCorners(), // win98 theme: sharp rectangular window
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,

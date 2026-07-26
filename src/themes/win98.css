@@ -112,18 +112,51 @@
     --card: #c0c0c0;
 }
 
-/* Settings nav selected item: classic navy selection bar. Scoped to the
-   sidebar card — a bare [class*='bg-primary/10'] also substring-matches
-   variant classes like data-[state=active]:bg-primary/10 on provider rows in
-   the content pane, which painted every provider navy. */
-:root[data-base46-theme='win98'] .settings-shell [class*='dark:bg-sidebar'] [class*='bg-primary/10'] {
-    background: var(--w98-navy);
-    border: none;
+/* Settings nav = the classic multirow property-sheet tab strip
+   (98.css menu[role=tablist].multirows), rendered by SettingsWindow only
+   under this theme. */
+:root[data-base46-theme='win98'] .win98-tab-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    padding: 6px 3px 0 3px;
+    background: var(--w98-surface);
+    position: relative;
+    z-index: 2;
 }
 
-:root[data-base46-theme='win98'] .settings-shell [class*='dark:bg-sidebar'] [class*='bg-primary/10'],
-:root[data-base46-theme='win98'] .settings-shell [class*='dark:bg-sidebar'] [class*='bg-primary/10'] * {
-    color: #ffffff;
+:root[data-base46-theme='win98'] .win98-tab-strip .win98-tab {
+    flex-grow: 1;
+    text-align: center;
+    background: var(--w98-surface);
+    color: var(--w98-window-frame);
+    border: none;
+    border-radius: 3px 3px 0 0 !important;
+    box-shadow: var(--w98-border-tab);
+    padding: 4px 10px;
+    margin: 0;
+    position: relative;
+    z-index: 1;
+    font-size: 12px;
+}
+
+:root[data-base46-theme='win98'] .win98-tab-strip .win98-tab-active {
+    font-weight: 700;
+    padding-bottom: 6px;
+    margin-top: -2px;
+    margin-left: -3px;
+    z-index: 8;
+}
+
+:root[data-base46-theme='win98'] .win98-tab-strip .win98-tab:focus-visible {
+    outline: 1px dotted var(--w98-window-frame);
+    outline-offset: -4px;
+}
+
+/* With the tab strip carrying the section names, the header's own section
+   title would collide with the pinned "Settings" window title. */
+:root[data-base46-theme='win98'] .settings-shell .desktop-title-bar h2 {
+    display: none;
 }
 
 /* ---------------------------------------------------------------------------
@@ -365,6 +398,17 @@
     box-shadow: none !important;
 }
 
+/* The composer's vertical resize grip is an in-flow 6px strip ABOVE the
+   textarea — the "thick top edge" band. Float it over the field's first
+   pixels instead: still grabbable, no longer takes space. */
+:root[data-base46-theme='win98'] .composer-shared [class*='cursor-ns-resize'] {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 10;
+}
+
 /* ---------------------------------------------------------------------------
  * Windows — cards, popovers, menus, dialogs get the raised window bevel.
  * ------------------------------------------------------------------------- */
@@ -538,7 +582,7 @@
     color: var(--w98-window-frame);
 }
 
-:root[data-base46-theme='win98'] [role='tab'] {
+:root[data-base46-theme='win98'] [role='tab'][data-orientation='horizontal'] {
     background: var(--w98-surface);
     color: var(--w98-window-frame);
     border: none;
@@ -550,7 +594,7 @@
     z-index: 1;
 }
 
-:root[data-base46-theme='win98'] [role='tab'][data-state='active'] {
+:root[data-base46-theme='win98'] [role='tab'][data-orientation='horizontal'][data-state='active'] {
     background: var(--w98-surface);
     box-shadow: var(--w98-border-tab);
     padding-bottom: 5px;
@@ -559,9 +603,28 @@
     z-index: 8;
 }
 
-:root[data-base46-theme='win98'] [role='tab']:focus-visible {
+:root[data-base46-theme='win98'] [role='tab'][data-orientation='horizontal']:focus-visible {
     outline: 1px dotted var(--w98-window-frame);
     outline-offset: -4px;
+}
+
+/* VERTICAL tab lists (e.g. the provider list) are not tab strips — they read
+   as 98 list boxes: flat rows, navy selection. */
+:root[data-base46-theme='win98'] [role='tab'][data-orientation='vertical'] {
+    background: transparent;
+    box-shadow: none;
+    border: none;
+    margin: 0;
+    color: var(--w98-window-frame);
+}
+
+:root[data-base46-theme='win98'] [role='tab'][data-orientation='vertical'][data-state='active'] {
+    background: var(--w98-navy);
+    color: #ffffff;
+}
+
+:root[data-base46-theme='win98'] [role='tab'][data-orientation='vertical'][data-state='active'] * {
+    color: #ffffff;
 }
 
 :root[data-base46-theme='win98'] [role='tabpanel'] {

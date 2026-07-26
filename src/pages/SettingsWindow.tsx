@@ -595,47 +595,45 @@ export function SettingsWindow() {
                 window's rounded-[26px] — the gutter is rem-based (scales with
                 the UI font-size setting) while the window radius is fixed px,
                 so a hardcoded inner radius reads tighter at the corners. */}
-            <div
-                className={`m-2 w-64 min-w-[200px] max-w-[200px] flex flex-col shrink-0 relative z-10 overflow-hidden h-[calc(100vh-1rem)]
+            {!isWin98Theme && (
+                <div
+                    className={`m-2 w-64 min-w-[200px] max-w-[200px] flex flex-col shrink-0 relative z-10 overflow-hidden h-[calc(100vh-1rem)]
                 bg-white/80 dark:bg-sidebar/80 backdrop-blur-sm shadow-lg
                 border border-white/30 dark:border-white/20
                 ${isMac ? 'rounded-[calc(26px_-_0.5rem)] before:absolute before:inset-0 before:rounded-[calc(26px_-_0.5rem)] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden after:absolute after:left-0 after:w-[1px] after:top-[1px] after:h-[calc(100%-2px)] after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none dark:after:bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.24)_20%,rgba(255,255,255,0.06)_68%,rgba(255,255,255,0)_100%)]' : 'rounded-md'}`}
-            >
-                {/* Drag region. sidebar-titlebar-strip: win98 theme hook — joins
+                >
+                    {/* Drag region. sidebar-titlebar-strip: win98 theme hook — joins
                     the full-width navy title bar; the pinned window title shows
                     only under the win98 theme (win98.css). */}
-                <div className="sidebar-titlebar-strip h-12" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
-                    <span className="win98-window-title hidden fixed left-2 top-0 z-[60] pointer-events-none" aria-hidden>
-                        {t('settings.title')}
-                    </span>
-                </div>
+                    <div className="sidebar-titlebar-strip h-12" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties} />
 
-                {/* Navigation menu */}
-                <div className="flex-1 overflow-y-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                    {settingsTabs.map(tab => {
-                        const isActive = activeTab === tab.id;
-                        return (
-                            <button
-                                key={tab.id}
-                                onClick={() => setActiveTab(tab.id)}
-                                className={`w-full flex items-center gap-3 px-6 py-3 text-left text-sm font-medium tracking-tight transition-colors ${
-                                    isActive
-                                        ? 'border-r-2 border-primary bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary'
-                                        : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
-                                }`}
-                            >
-                                <span className={`text-base transition-opacity duration-200 ${isActive ? 'opacity-100' : 'opacity-70'}`}>{tab.icon}</span>
-                                <span className="flex-1 leading-tight text-left">{tab.name}</span>
-                                {tab.id === 'plugins' && pluginUpdateCount > 0 && (
-                                    <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/15 px-1 text-[10px] font-semibold text-primary">
-                                        {pluginUpdateCount}
-                                    </span>
-                                )}
-                            </button>
-                        );
-                    })}
+                    {/* Navigation menu */}
+                    <div className="flex-1 overflow-y-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                        {settingsTabs.map(tab => {
+                            const isActive = activeTab === tab.id;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    onClick={() => setActiveTab(tab.id)}
+                                    className={`w-full flex items-center gap-3 px-6 py-3 text-left text-sm font-medium tracking-tight transition-colors ${
+                                        isActive
+                                            ? 'border-r-2 border-primary bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary'
+                                            : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+                                    }`}
+                                >
+                                    <span className={`text-base transition-opacity duration-200 ${isActive ? 'opacity-100' : 'opacity-70'}`}>{tab.icon}</span>
+                                    <span className="flex-1 leading-tight text-left">{tab.name}</span>
+                                    {tab.id === 'plugins' && pluginUpdateCount > 0 && (
+                                        <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/15 px-1 text-[10px] font-semibold text-primary">
+                                            {pluginUpdateCount}
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
                 </div>
-            </div>
+            )}
 
             {/* Main content area (same background as main) */}
             <div className="flex-1 min-w-0 flex flex-col overflow-hidden relative z-10">
@@ -643,6 +641,9 @@ export function SettingsWindow() {
                     of its own) — the win98 theme paints it as a classic navy
                     title bar (win98.css). */}
                 <div className="desktop-title-bar relative border-b border-border px-6 py-4" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+                    <span className="win98-window-title hidden fixed left-2 top-0 z-[60] pointer-events-none" aria-hidden>
+                        {t('settings.title')}
+                    </span>
                     <div className="absolute right-1.5 top-1/2 -translate-y-1/2 z-50">
                         <Win98WindowControls />
                     </div>
@@ -664,6 +665,24 @@ export function SettingsWindow() {
                         </div>
                     </div>
                 </div>
+
+                {/* Windows 98: the nav renders as a classic multirow property-sheet
+                    tab strip across the top (98.css menu[role=tablist].multirows). */}
+                {isWin98Theme && (
+                    <div className="win98-tab-strip" role="tablist" aria-orientation="horizontal">
+                        {settingsTabs.map(tab => (
+                            <button
+                                key={tab.id}
+                                role="presentation"
+                                className={activeTab === tab.id ? 'win98-tab win98-tab-active' : 'win98-tab'}
+                                onClick={() => setActiveTab(tab.id)}
+                            >
+                                {tab.name}
+                                {tab.id === 'plugins' && pluginUpdateCount > 0 ? ` (${pluginUpdateCount})` : ''}
+                            </button>
+                        ))}
+                    </div>
+                )}
 
                 {/* Settings content */}
                 <div
