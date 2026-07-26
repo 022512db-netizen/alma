@@ -103,7 +103,7 @@ export function InAppMoreMenuHost() {
         >
             <div
                 ref={bubbleRef}
-                className="relative bg-popover text-popover-foreground border border-border/60 rounded-lg p-1 flex flex-col gap-1"
+                className="relative bg-popover text-popover-foreground border border-border/60 rounded-lg p-1 pb-2 flex flex-col gap-1"
                 style={{ minWidth: 200, maxWidth: 260, boxShadow: BUBBLE_BOX_SHADOW }}
             >
                 <MoreMenuContent
