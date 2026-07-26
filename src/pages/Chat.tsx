@@ -1902,10 +1902,17 @@ export function Chat({
 
     // Function to send queued messages (called when generation completes)
     const sendQueuedMessages = useCallback(async () => {
-        if (queuedMessages.length === 0 || !currentThread || !selectedModel) return;
+        // Consume through the ref, imperatively, so a concurrent consumer (the
+        // per-row Steer action) and this flush can never both claim the same
+        // row: the ref only mirrors state at render time, and inside the
+        // flush-timer/steer-click window a row consumed from state is still
+        // visible in the other reader — the same message would be SENT TWICE
+        // (two persisted rows, surviving reload).
+        if (queuedMessagesRef.current.length === 0 || !currentThread || !selectedModel) return;
 
         // Get all queued messages and clear the queue
-        const messagesToSend = [...queuedMessages];
+        const messagesToSend = [...queuedMessagesRef.current];
+        queuedMessagesRef.current = [];
         setQueuedMessages([]);
 
         // Combine all queued messages into a single user message
@@ -1988,7 +1995,6 @@ export function Chat({
             handleIsLoadingChange(false);
         }
     }, [
-        queuedMessages,
         currentThread,
         selectedModel,
         selectedTools,
@@ -2020,6 +2026,9 @@ export function Chat({
             const contentParts = buildMessageContentParts(queued.content, queued.attachedFiles);
             if (contentParts.length === 0) return;
 
+            // Claim the row through the ref FIRST (see sendQueuedMessages) so a
+            // flush firing in the same window cannot also send it.
+            queuedMessagesRef.current = queuedMessagesRef.current.filter(m => m.id !== id);
             setQueuedMessages(prev => prev.filter(m => m.id !== id));
 
             const restoreQueued = () => {
