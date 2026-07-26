@@ -83,6 +83,7 @@ export const THEME_LIST: ThemeInfo[] = [
     { name: 'tomorrow_night', displayName: 'Tomorrow Night', type: 'dark', previewColors: [] },
     { name: 'tundra', displayName: 'Tundra', type: 'dark', previewColors: [] },
     { name: 'vscode_dark', displayName: 'VS Code Dark', type: 'dark', previewColors: [] },
+    { name: 'win98', displayName: 'Windows 98', type: 'light', previewColors: [] },
     { name: 'wombat', displayName: 'Wombat', type: 'dark', previewColors: [] },
     { name: 'yoru', displayName: 'Yoru', type: 'dark', previewColors: [] },
 ];

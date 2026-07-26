@@ -1,0 +1,181 @@
+/*
+ * Windows 98 theme — structural styling.
+ *
+ * The palette lives in base46 (src/themes/base46/themes.json, "win98"); this
+ * file adds what color variables can't express: square corners, the classic
+ * raised/sunken bevels from 98.css (https://jdan.github.io/98.css), navy
+ * selection, and chunky beveled scrollbars.
+ *
+ * EVERY rule is scoped to [data-base46-theme='win98'] (set by
+ * src/themes/theme-utils.ts while the theme is active) so no other theme is
+ * affected. These rules are unlayered on purpose: they must win against
+ * Tailwind's @layer utilities without !important.
+ */
+
+:root[data-base46-theme='win98'] {
+    /* 98.css tokens */
+    --w98-surface: #c0c0c0;
+    --w98-button-highlight: #ffffff;
+    --w98-button-face: #dfdfdf;
+    --w98-button-shadow: #808080;
+    --w98-window-frame: #0a0a0a;
+    --w98-navy: #000080;
+
+    /* Raised outer+inner border (windows, buttons) */
+    --w98-border-raised:
+        inset -1px -1px var(--w98-window-frame), inset 1px 1px var(--w98-button-highlight), inset -2px -2px var(--w98-button-shadow),
+        inset 2px 2px var(--w98-button-face);
+    /* Pressed button */
+    --w98-border-sunken:
+        inset -1px -1px var(--w98-button-highlight), inset 1px 1px var(--w98-window-frame), inset -2px -2px var(--w98-button-face),
+        inset 2px 2px var(--w98-button-shadow);
+    /* Sunken text field */
+    --w98-border-field:
+        inset -1px -1px var(--w98-button-highlight), inset 1px 1px var(--w98-button-shadow), inset -2px -2px var(--w98-button-face),
+        inset 2px 2px var(--w98-window-frame);
+
+    /* Square everything that derives from the shared radius scale. The
+       calc(-Npx) results in --radius-sm/md are clamped to 0 by the browser.
+       Arbitrary values (e.g. the window shell's rounded-[26px]) are untouched. */
+    --radius: 0px;
+
+    /* Chunky silver scrollbars (thumb bevel is below) */
+    --scrollbar-size: 13px;
+    --scrollbar-thumb: var(--w98-surface);
+    --scrollbar-thumb-hover: var(--w98-surface);
+    --scrollbar-thumb-active: var(--w98-surface);
+    --scrollbar-track: #efefef;
+}
+
+/* Text selection: classic navy */
+:root[data-base46-theme='win98'] ::selection {
+    background-color: var(--w98-navy);
+    color: #ffffff;
+}
+
+/* ---------------------------------------------------------------------------
+ * Buttons — silver face, raised bevel; pressed = inverted bevel.
+ * Ghost/link buttons stay flat (toolbar style): they only raise on hover.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='win98'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']) {
+    background: var(--w98-surface);
+    color: var(--w98-window-frame);
+    border: none;
+    border-radius: 0;
+    box-shadow: var(--w98-border-raised);
+}
+
+/* Primary action keeps the 98.css ".default" double outline */
+:root[data-base46-theme='win98'] [data-slot='button'][data-button-variant='default'] {
+    box-shadow:
+        inset -2px -2px var(--w98-window-frame),
+        inset 1px 1px var(--w98-window-frame),
+        inset 2px 2px var(--w98-button-highlight),
+        inset -3px -3px var(--w98-button-shadow),
+        inset 3px 3px var(--w98-button-face);
+}
+
+:root[data-base46-theme='win98'] [data-slot='button'][data-button-variant='destructive'] {
+    color: #aa0000;
+}
+
+:root[data-base46-theme='win98'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):hover {
+    background: var(--w98-surface);
+}
+
+:root[data-base46-theme='win98'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):not(:disabled):active {
+    box-shadow: var(--w98-border-sunken);
+    padding-top: 2px;
+}
+
+/* Keep the bevel under keyboard focus; add the classic dotted marquee */
+:root[data-base46-theme='win98'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):focus-visible {
+    outline: 1px dotted var(--w98-window-frame);
+    outline-offset: -5px;
+}
+
+/* Toolbar-style ghost buttons: flat until hover, raised on hover, sunken on press */
+:root[data-base46-theme='win98'] [data-slot='button'][data-button-variant='ghost'] {
+    border-radius: 0;
+}
+
+:root[data-base46-theme='win98'] [data-slot='button'][data-button-variant='ghost']:hover {
+    background: var(--w98-surface);
+    box-shadow:
+        inset -1px -1px var(--w98-button-shadow),
+        inset 1px 1px var(--w98-button-highlight);
+}
+
+:root[data-base46-theme='win98'] [data-slot='button'][data-button-variant='ghost']:not(:disabled):active {
+    box-shadow:
+        inset -1px -1px var(--w98-button-highlight),
+        inset 1px 1px var(--w98-button-shadow);
+}
+
+/* ---------------------------------------------------------------------------
+ * Fields — white, sunken.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='win98'] [data-slot='input'],
+:root[data-base46-theme='win98'] [data-slot='textarea'],
+:root[data-base46-theme='win98'] [data-slot='select-trigger'] {
+    background: #ffffff;
+    border: none;
+    border-radius: 0;
+    box-shadow: var(--w98-border-field);
+}
+
+/* ---------------------------------------------------------------------------
+ * Windows — cards, popovers, menus, dialogs get the raised window bevel.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='win98'] [data-slot='card'],
+:root[data-base46-theme='win98'] [data-slot='popover-content'],
+:root[data-base46-theme='win98'] [data-slot='select-content'],
+:root[data-base46-theme='win98'] [role='dialog'],
+:root[data-base46-theme='win98'] [role='alertdialog'],
+:root[data-base46-theme='win98'] [role='menu'] {
+    background: var(--w98-surface);
+    color: var(--w98-window-frame);
+    border: none;
+    border-radius: 0;
+    box-shadow: var(--w98-border-raised);
+}
+
+/* Menu rows highlight navy-on-white like classic menus */
+:root[data-base46-theme='win98'] [role='menuitem']:not([data-disabled]):focus,
+:root[data-base46-theme='win98'] [role='menuitem']:not([data-disabled])[data-highlighted],
+:root[data-base46-theme='win98'] [data-slot='select-item']:not([data-disabled]):focus,
+:root[data-base46-theme='win98'] [data-slot='select-item']:not([data-disabled])[data-highlighted] {
+    background: var(--w98-navy);
+    color: #ffffff;
+    border-radius: 0;
+}
+
+/* ---------------------------------------------------------------------------
+ * Chat — the user bubble's asymmetric radius is an arbitrary value
+ * (rounded-[24px_4px_24px_24px]), out of reach of the --radius override;
+ * square it and give it the sunken-field bevel so it reads like classic
+ * dialog text entry.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='win98'] .is-user [class*='24px_4px'] {
+    border-radius: 0;
+    box-shadow: var(--w98-border-field);
+}
+
+/* ---------------------------------------------------------------------------
+ * Scrollbars — beveled silver thumb on a dithered-ish track.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='win98'] ::-webkit-scrollbar-thumb {
+    background: var(--w98-surface);
+    border: none;
+    border-radius: 0;
+    box-shadow: var(--w98-border-raised);
+}
+
+:root[data-base46-theme='win98'] ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+    border-radius: 0;
+}
+
+:root[data-base46-theme='win98'] ::-webkit-scrollbar-corner {
+    background: var(--w98-surface);
+}

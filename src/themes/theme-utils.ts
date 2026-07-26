@@ -127,6 +127,7 @@ export function applyBase46Theme(themeName: string | null): boolean {
     if (!themeName) {
         clearThemeCSSVariables();
         clearSyntaxCSSVariables();
+        setActiveThemeAttribute(null);
         return true;
     }
 
@@ -138,12 +139,28 @@ export function applyBase46Theme(themeName: string | null): boolean {
 
     const cssVars = mapBase46ToCSS(theme);
     applyThemeCSSVariables(cssVars);
+    setActiveThemeAttribute(themeName);
 
     // Also apply syntax highlighting CSS variables as fallback
     const syntaxVars = getSyntaxCSSVariables(theme);
     applySyntaxCSSVariables(syntaxVars);
 
     return true;
+}
+
+/**
+ * Mirror the active base46 theme name onto the root element so themes can
+ * ship structural CSS beyond color variables (e.g. the Windows 98 theme's
+ * bevels in src/themes/win98.css, scoped to [data-base46-theme='win98']).
+ * Inert for every theme that has no matching scoped stylesheet.
+ */
+function setActiveThemeAttribute(themeName: string | null): void {
+    const root = document.documentElement;
+    if (themeName) {
+        root.setAttribute('data-base46-theme', themeName);
+    } else {
+        root.removeAttribute('data-base46-theme');
+    }
 }
 
 /**
@@ -218,4 +235,5 @@ export function applyPluginThemeCSSVariables(cssVariables: Record<string, string
 export function clearPluginThemeCSSVariables(): void {
     clearThemeCSSVariables();
     clearSyntaxCSSVariables();
+    setActiveThemeAttribute(null);
 }
