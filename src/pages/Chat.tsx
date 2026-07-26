@@ -1979,6 +1979,8 @@ export function Chat({
                 tools: toolsForApi,
                 reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
                 enabledMCPServerIds: mcpServerIdsForApi,
+                // Exact-id reconciliation of the optimistic bubble (threadStateLedger).
+                userMessageMetadata: { optimisticId: optimisticMessageId },
             });
         } catch (error) {
             console.error('Chat error sending queued messages:', error);
@@ -2070,6 +2072,8 @@ export function Chat({
                     tools: toolsForApi,
                     reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
                     enabledMCPServerIds: mcpServerIdsForApi,
+                    // Exact-id reconciliation of the optimistic bubble (threadStateLedger).
+                    userMessageMetadata: { optimisticId: optimisticMessageId },
                 });
             } catch (error) {
                 console.error('Chat error steering queued message:', error);
@@ -2374,12 +2378,18 @@ export function Chat({
             // Backend will save the message and broadcast message_added event.
             // (Submissions made mid-generation never reach here — they were parked in the
             // queue above, and steering happens explicitly via steerQueuedMessage.)
+            // Echo the optimistic bubble's id so the persisted row can claim it
+            // by EXACT id on broadcast/snapshot (see threadStateLedger). Edits
+            // replace a real row and must keep slot-based reconciliation.
+            const optimisticEcho = !wasEditing && optimisticMessageId.startsWith('optimistic-') ? { optimisticId: optimisticMessageId } : undefined;
             await chatThreadManager.generateResponse(currentThread.id, selectedModel, userMessage, {
                 replaceMessageId: editingTargetIdSnapshot ?? undefined,
                 tools: toolsForApi,
                 reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
                 enabledMCPServerIds: mcpServerIdsForApi,
-                ...(skillsSnapshot ? { userMessageMetadata: { slashSelectedSkills: skillsSnapshot } } : {}),
+                ...(skillsSnapshot || optimisticEcho
+                    ? { userMessageMetadata: { ...(skillsSnapshot ? { slashSelectedSkills: skillsSnapshot } : {}), ...(optimisticEcho ?? {}) } }
+                    : {}),
             });
 
             shouldRollbackOptimistic = false;

@@ -324,6 +324,86 @@ describe('mergeMessageIntoThread', () => {
 });
 
 // ===========================================================================
+// Duplicate adjacent user messages (0.0.891 field report).
+//
+// The optimistic user bubble's ONLY removal mechanism used to be a broadcast
+// whose depth exactly matched the bubble's local depth. The persisted row
+// carries a different id AND a different slotId, so any client/server
+// list-length drift (mid-turn steer fold computes depth from the DB
+// activePath while step rows are landing) — or a missed message_added later
+// healed by a snapshot — left the bubble sitting next to the real row: two
+// identical adjacent user messages. The server now echoes the bubble's id in
+// metadata.optimisticId so reconciliation is exact, not positional.
+// ===========================================================================
+describe('optimisticId exact reconciliation (duplicate user bubble P0)', () => {
+    it('broadcast with optimisticId claims the bubble even when depth drifted (steer fold mid-turn)', () => {
+        // Client list: [user1, assistant1(streaming), optimistic-7 @depth 2].
+        // Server persisted the steered copy at depth 3 (its activePath already
+        // held the next step row). Positional matching misses → duplicate.
+        const base = thread([
+            msg('user1', 'user', { metadata: { depth: 0, slotId: 'user1' } }),
+            msg('assistant1', 'assistant', { metadata: { depth: 1, slotId: 'assistant1' } }),
+            msg('optimistic-7', 'user', { metadata: { depth: 2, slotId: 'optimistic-7' } }),
+        ]);
+        const real = msg('user-steer-9', 'user', { metadata: { depth: 3, slotId: 'user-steer-9', optimisticId: 'optimistic-7' } });
+
+        const merged = mergeMessageIntoThread(base, real);
+
+        expect(merged.messages.map(m => m.id)).toEqual(['user1', 'assistant1', 'user-steer-9']);
+        // The real row adopts the bubble's slotId so the card keeps its render key.
+        expect(merged.messages[2].metadata?.slotId).toBe('optimistic-7');
+    });
+
+    it('an optimisticId claiming an already-gone bubble appends normally (no false replace of real rows)', () => {
+        const base = thread([msg('user1', 'user', { metadata: { depth: 0, slotId: 'user1' } })]);
+        const real = msg('user-steer-9', 'user', { metadata: { depth: 1, slotId: 'user-steer-9', optimisticId: 'optimistic-gone' } });
+
+        const merged = mergeMessageIntoThread(base, real);
+
+        expect(merged.messages.map(m => m.id)).toEqual(['user1', 'user-steer-9']);
+    });
+
+    it('depth fallback requires matching role: a streaming assistant row must not swallow the user bubble', () => {
+        const base = thread([
+            msg('user1', 'user', { metadata: { depth: 0, slotId: 'user1' } }),
+            msg('optimistic-7', 'user', { metadata: { depth: 1, slotId: 'optimistic-7' } }),
+        ]);
+        // Next assistant step row lands at the same depth the bubble occupies locally.
+        const assistantRow = msg('assistant2', 'assistant', { metadata: { depth: 1, slotId: 'assistant2' } });
+
+        const merged = mergeMessageIntoThread(base, assistantRow);
+
+        expect(merged.messages.map(m => m.id)).toEqual(['user1', 'optimistic-7', 'assistant2']);
+    });
+
+    it('a snapshot whose persisted row claims the bubble by optimisticId supersedes it (missed-broadcast heal)', () => {
+        // message_added never arrived (WS hiccup / thread switched away); the
+        // entry snapshot contains the real row. Slot occupancy can never prove
+        // supersession here (fresh slotId) — the optimisticId claim must.
+        const requestedAt = Date.now();
+        const live = thread([msg('user1', 'user'), msg('optimistic-7', 'user', { metadata: { depth: 1, slotId: 'optimistic-7' } })]);
+        const snap = thread([
+            msg('user1', 'user'),
+            msg('user-steer-9', 'user', { metadata: { depth: 1, slotId: 'user-steer-9', optimisticId: 'optimistic-7' } }),
+        ]);
+
+        const { thread: healed } = reconcileSnapshot(live, snap, requestedAt);
+
+        expect(healed.messages.map(m => m.id)).toEqual(['user1', 'user-steer-9']);
+    });
+
+    it('a snapshot without the claim still keeps an unclaimed bubble (real counterpart not broadcast yet)', () => {
+        const requestedAt = Date.now();
+        const live = thread([msg('user1', 'user'), msg('optimistic-7', 'user', { metadata: { depth: 1, slotId: 'optimistic-7' } })]);
+        const snap = thread([msg('user1', 'user')]);
+
+        const { thread: kept } = reconcileSnapshot(live, snap, requestedAt);
+
+        expect(kept.messages.map(m => m.id)).toEqual(['user1', 'optimistic-7']);
+    });
+});
+
+// ===========================================================================
 // The renderer fold-in precedence (ChatLayout's swrThread effect crux).
 //
 // This three-way decision is where the "vanish / clobber" P0 family kept

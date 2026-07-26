@@ -239,8 +239,34 @@ export function mergeMessageIntoThread(thread: ChatThreadWithMessages, newMessag
         return { ...thread, messages: updatedMessages };
     }
 
+    // Exact reconciliation: the server echoes the client's optimistic
+    // placeholder id in metadata.optimisticId, so the persisted row can claim
+    // its bubble regardless of any depth drift between the client's local list
+    // and the server's activePath (the drift is what used to leave the
+    // optimistic bubble behind → two identical adjacent user messages).
+    const claimedOptimisticId = newMessage.metadata?.optimisticId;
+    const claimedIndex = claimedOptimisticId
+        ? thread.messages.findIndex(message => message.id === claimedOptimisticId && message.id.startsWith('optimistic-'))
+        : -1;
+    if (claimedIndex !== -1) {
+        const optimisticSlotId = thread.messages[claimedIndex].metadata?.slotId;
+        const claimed =
+            optimisticSlotId && optimisticSlotId !== newMessage.metadata?.slotId
+                ? { ...newMessage, metadata: { ...newMessage.metadata, slotId: optimisticSlotId } }
+                : newMessage;
+        const updatedMessages = [...thread.messages];
+        updatedMessages[claimedIndex] = claimed;
+        return { ...thread, messages: updatedMessages };
+    }
+
+    // Legacy fallback: positional match. Role must agree — without it a
+    // streaming assistant row landing at the same depth would swallow the
+    // optimistic USER bubble.
     const newDepth = newMessage.metadata?.depth;
-    const optimisticIndex = thread.messages.findIndex(message => message.id.startsWith('optimistic-') && message.metadata?.depth === newDepth);
+    const newRole = newMessage.message?.role;
+    const optimisticIndex = thread.messages.findIndex(
+        message => message.id.startsWith('optimistic-') && message.metadata?.depth === newDepth && message.message?.role === newRole
+    );
 
     let messageWithSlotId = newMessage;
     if (optimisticIndex !== -1) {
@@ -325,6 +351,7 @@ export function reconcileSnapshot(prev: ChatThreadWithMessages | null, snapshot:
     let merged: ChatThreadWithMessages = { ...snapshot, messages: baseMessages };
     const baseIds = new Set(baseMessages.map(m => m.id));
     const mergedSlotIds = new Set(baseMessages.map(m => m.metadata?.slotId).filter(Boolean));
+    const mergedOptimisticClaims = new Set(baseMessages.map(m => m.metadata?.optimisticId).filter(Boolean));
 
     for (const liveMessage of prev.messages) {
         if (baseIds.has(liveMessage.id)) continue;
@@ -332,9 +359,17 @@ export function reconcileSnapshot(prev: ChatThreadWithMessages | null, snapshot:
 
         const isOptimistic = liveMessage.id.startsWith('optimistic-');
         if (isOptimistic) {
-            // An optimistic placeholder is superseded once its slot is occupied
-            // by a real message; otherwise keep it (its real counterpart just
-            // hasn't broadcast yet).
+            // An optimistic placeholder is superseded once a real message
+            // claims it by optimisticId or occupies its slot; otherwise keep it
+            // (its real counterpart just hasn't broadcast yet). The
+            // optimisticId claim matters when the message_added broadcast was
+            // missed: the snapshot's persisted row carries a fresh slotId, so
+            // slot occupancy alone can never prove supersession and the
+            // bubble would be re-merged next to the real row — two identical
+            // adjacent user messages.
+            if (mergedOptimisticClaims.has(liveMessage.id)) {
+                continue;
+            }
             const slotId = liveMessage.metadata?.slotId;
             if (slotId && mergedSlotIds.has(slotId)) {
                 continue;

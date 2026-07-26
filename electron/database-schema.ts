@@ -186,6 +186,14 @@ export interface ChatMessageMetadata {
     // ChatMessageCard's lazy init runs once with the optimistic data and the
     // resulting animation choice sticks for the lifetime of the card.
     fromNewChatPreview?: boolean;
+    // Echo of the client-side `optimistic-*` placeholder id this user message
+    // was submitted with. The renderer reconciles the persisted row against its
+    // optimistic bubble by EXACT id via this field; positional (depth) matching
+    // is only the legacy fallback. Without it, any client/server list-length
+    // drift — or a missed message_added broadcast later healed by a snapshot —
+    // leaves the optimistic bubble next to the real row: two identical
+    // adjacent user messages (0.0.891 field report).
+    optimisticId?: string;
     // Memory associations
     createdMemories?: ChatMessageMemoryInfo[];
     usedMemories?: ChatMessageMemoryInfo[];
