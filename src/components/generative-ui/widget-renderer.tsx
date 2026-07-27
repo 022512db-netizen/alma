@@ -13,9 +13,9 @@
  * - No syntax errors during streaming (HTML accumulated as string)
  */
 
-import { useEffect, useRef, useState, useCallback, memo } from 'react';
+import { useEffect, useRef, useState, useCallback, memo, useMemo } from 'react';
 import { Loader2 } from 'lucide-react';
-import { assembleShellDocument, assembleDocument, LOADING_PHRASES } from './assemble-document';
+import { assembleShellDocument, assembleDocument, LOADING_PHRASES, WIDGET_THEME_VARS, type WidgetThemeSnapshot } from './assemble-document';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 
 export interface WidgetRendererProps {
@@ -58,6 +58,21 @@ export const WidgetRenderer = memo(function WidgetRenderer({ title, description,
     const usedStreamingRef = useRef(false);
 
     const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+    // Snapshot the host theme for the sandboxed document (no same-origin →
+    // the host's CSS variables can't cascade in). Taken at render time; a
+    // theme switch re-themes newly rendered widgets (rebuilding srcdoc on
+    // live widgets would wipe their internal state).
+    const widgetTheme = useMemo((): boolean | WidgetThemeSnapshot => {
+        if (typeof document === 'undefined') return isDark;
+        const root = document.documentElement;
+        const computed = getComputedStyle(root);
+        const cssVars: Record<string, string> = {};
+        for (const key of WIDGET_THEME_VARS) {
+            const value = computed.getPropertyValue(key).trim();
+            if (value) cssVars[key] = value;
+        }
+        return { isDark, cssVars, win98: root.getAttribute('data-base46-theme') === 'win98' };
+    }, [isDark]);
 
     // sendPrompt bridge: widget → chat message submission
     const { sendMessage } = useArtifactWorkspaceContext();
@@ -107,11 +122,11 @@ export const WidgetRenderer = memo(function WidgetRenderer({ title, description,
             usedStreamingRef.current = true;
             scriptsRunRef.current = false;
             lastSentHtmlRef.current = '';
-            iframeRef.current.srcdoc = assembleShellDocument(isDark);
+            iframeRef.current.srcdoc = assembleShellDocument(widgetTheme);
             setLoaded(false);
             setHeight(0);
         }
-    }, [isStreaming, html, isDark]);
+    }, [isStreaming, html, isDark, widgetTheme]);
 
     // ── Send streaming content updates via postMessage ──
     useEffect(() => {
@@ -161,10 +176,10 @@ export const WidgetRenderer = memo(function WidgetRenderer({ title, description,
         // Non-streaming: complete HTML available, set as full document
         shellInitRef.current = false;
         scriptsRunRef.current = true;
-        iframeRef.current.srcdoc = assembleDocument(html, isDark);
+        iframeRef.current.srcdoc = assembleDocument(html, widgetTheme);
         setLoaded(false);
         setHeight(0);
-    }, [html, isStreaming, isDark]);
+    }, [html, isStreaming, isDark, widgetTheme]);
 
     // ── Fallback: force-show after 4s ──
     useEffect(() => {

@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vitest';
+import { describe, it, test, expect } from 'vitest';
 import { assembleDocument, assembleShellDocument } from '../assemble-document';
 
 describe('assembleDocument (non-streaming fallback)', () => {
@@ -118,5 +118,28 @@ describe('streaming vs non-streaming', () => {
     test('shell has empty content, full has user content', () => {
         expect(assembleShellDocument(false)).toContain('<div id="content"></div>');
         expect(assembleDocument('<p>hello</p>', false)).toContain('<p>hello</p>');
+    });
+});
+
+describe('host theme injection (sandboxed iframe cannot inherit CSS vars)', () => {
+    it('injects host cssVars as :root overrides after the built-in palette', () => {
+        const result = assembleDocument('<p>x</p>', { isDark: false, cssVars: { '--background': '#c0c0c0', '--primary': '#000080' } });
+        expect(result).toContain('--background: #c0c0c0;');
+        expect(result).toContain('--primary: #000080;');
+        // Overrides must come AFTER the hardcoded defaults to win the cascade.
+        expect(result.lastIndexOf('--background: #c0c0c0;')).toBeGreaterThan(result.indexOf('--background: #ffffff;'));
+    });
+
+    it('adds the Windows 98 control skin only when win98 is set', () => {
+        const win98 = assembleDocument('<p>x</p>', { isDark: false, win98: true });
+        expect(win98).toContain('border-radius: 0 !important');
+        expect(win98).toContain('inset 2px 2px #dfdfdf');
+        const plain = assembleDocument('<p>x</p>', { isDark: false });
+        expect(plain).not.toContain('border-radius: 0 !important');
+    });
+
+    it('keeps the boolean signature working (legacy callers)', () => {
+        expect(assembleDocument('<p>x</p>', true)).toContain('data-theme="dark"');
+        expect(assembleShellDocument(false)).toContain('data-theme="light"');
     });
 });

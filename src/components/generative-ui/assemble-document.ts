@@ -72,6 +72,105 @@ const THEME_CSS = `
 }
 `;
 
+// ─── Host theme injection ─────────────────────────────────────────────
+// The iframe is sandboxed without same-origin, so the host's CSS variables
+// (base46 themes, plugin themes) can never cascade in — without a snapshot
+// the widgets stay on the hardcoded palette above and ignore the active
+// theme entirely (e.g. the Windows 98 theme).
+export interface WidgetThemeSnapshot {
+    isDark: boolean;
+    /** Computed values of the host's theme variables, injected as :root overrides. */
+    cssVars?: Record<string, string>;
+    /** Windows 98 theme: adds bevels/square corners to the built-in controls. */
+    win98?: boolean;
+}
+
+/** CSS variables mirrored from the host into the widget document. */
+export const WIDGET_THEME_VARS = [
+    '--background',
+    '--foreground',
+    '--card',
+    '--card-foreground',
+    '--popover',
+    '--popover-foreground',
+    '--primary',
+    '--primary-foreground',
+    '--secondary',
+    '--secondary-foreground',
+    '--muted',
+    '--muted-foreground',
+    '--accent',
+    '--accent-foreground',
+    '--destructive',
+    '--destructive-foreground',
+    '--border',
+    '--input',
+    '--ring',
+    '--chart-1',
+    '--chart-2',
+    '--chart-3',
+    '--chart-4',
+    '--chart-5',
+] as const;
+
+// Windows 98 skin for the built-in widget controls (mirrors src/themes/win98.css).
+const WIN98_WIDGET_CSS = `
+* { border-radius: 0 !important; }
+body { font-family: Tahoma, 'MS Sans Serif', Arial, sans-serif; }
+button {
+  background: #c0c0c0; color: #0a0a0a; border: none;
+  box-shadow: inset -1px -1px #0a0a0a, inset 1px 1px #ffffff, inset -2px -2px #808080, inset 2px 2px #dfdfdf;
+}
+button:hover { background: #c0c0c0; }
+button:active {
+  transform: none;
+  box-shadow: inset -1px -1px #ffffff, inset 1px 1px #0a0a0a, inset -2px -2px #dfdfdf, inset 2px 2px #808080;
+}
+button.primary {
+  background: #c0c0c0; color: #0a0a0a;
+  box-shadow: inset -2px -2px #0a0a0a, inset 1px 1px #0a0a0a, inset 2px 2px #ffffff, inset -3px -3px #808080, inset 3px 3px #dfdfdf;
+}
+button.primary:hover { opacity: 1; }
+input[type="text"], input[type="number"], input[type="email"], input[type="search"], textarea, select {
+  background: #ffffff; border: none;
+  box-shadow: inset -1px -1px #ffffff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #0a0a0a;
+}
+input:focus, textarea:focus, select:focus { box-shadow: inset -1px -1px #ffffff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #0a0a0a; outline: 1px dotted #0a0a0a; outline-offset: -4px; }
+input[type="range"] {
+  height: 8px; background: #ffffff;
+  box-shadow: inset -1px -1px #ffffff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #0a0a0a;
+}
+input[type="range"]::-webkit-slider-thumb {
+  width: 11px; height: 21px; border-radius: 0; background: #c0c0c0;
+  box-shadow: inset -1px -1px #0a0a0a, inset 1px 1px #ffffff, inset -2px -2px #808080, inset 2px 2px #dfdfdf;
+}
+input[type="checkbox"], input[type="radio"] { accent-color: #000080; }
+.card { background: #c0c0c0; color: #0a0a0a; border: none;
+  box-shadow: inset -1px -1px #0a0a0a, inset 1px 1px #ffffff, inset -2px -2px #808080, inset 2px 2px #dfdfdf; }
+.badge { background: #ffffff; color: #0a0a0a; box-shadow: inset -1px -1px #dfdfdf, inset 1px 1px #808080; }
+pre, code { background: #ffffff; border: none; box-shadow: inset -1px -1px #ffffff, inset 1px 1px #808080; }
+tr:hover td { background: #000080; color: #ffffff; }
+`;
+
+function buildThemeOverrideCss(theme: WidgetThemeSnapshot): string {
+    let css = '';
+    if (theme.cssVars && Object.keys(theme.cssVars).length > 0) {
+        const lines = Object.entries(theme.cssVars)
+            .filter(([key]) => (WIDGET_THEME_VARS as readonly string[]).includes(key))
+            .map(([key, value]) => `  ${key}: ${value};`)
+            .join('\n');
+        css += `\n:root, [data-theme="dark"], html.dark {\n${lines}\n}\n`;
+    }
+    if (theme.win98) {
+        css += WIN98_WIDGET_CSS;
+    }
+    return css;
+}
+
+function normalizeTheme(theme: boolean | WidgetThemeSnapshot): WidgetThemeSnapshot {
+    return typeof theme === 'boolean' ? { isDark: theme } : theme;
+}
+
 // ─── Body & Form Styles: using Alma's variables ──────────────────────
 const FORM_STYLES_CSS = `
 * { box-sizing: border-box; margin: 0; }
@@ -291,13 +390,14 @@ setTimeout(function() { clearInterval(_ri); }, 15000);
 /**
  * Shell document for streaming mode.
  */
-export function assembleShellDocument(isDark: boolean): string {
+export function assembleShellDocument(theme: boolean | WidgetThemeSnapshot): string {
+    const t = normalizeTheme(theme);
     return `<!DOCTYPE html>
-<html${isDark ? ' data-theme="dark" class="dark"' : ' data-theme="light"'}>
+<html${t.isDark ? ' data-theme="dark" class="dark"' : ' data-theme="light"'}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>${THEME_CSS}${FORM_STYLES_CSS}</style>
+<style>${THEME_CSS}${FORM_STYLES_CSS}${buildThemeOverrideCss(t)}</style>
 </head>
 <body>
 <div id="content"></div>
@@ -311,13 +411,14 @@ export function assembleShellDocument(isDark: boolean): string {
 /**
  * Full document for non-streaming fallback.
  */
-export function assembleDocument(html: string, isDark: boolean): string {
+export function assembleDocument(html: string, theme: boolean | WidgetThemeSnapshot): string {
+    const t = normalizeTheme(theme);
     return `<!DOCTYPE html>
-<html${isDark ? ' data-theme="dark" class="dark"' : ' data-theme="light"'}>
+<html${t.isDark ? ' data-theme="dark" class="dark"' : ' data-theme="light"'}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>${THEME_CSS}${FORM_STYLES_CSS}</style>
+<style>${THEME_CSS}${FORM_STYLES_CSS}${buildThemeOverrideCss(t)}</style>
 </head>
 <body>
 <div id="content">${html}</div>
