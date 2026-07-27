@@ -375,9 +375,10 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
     // Fallback 62px ≈ the workspace sidebar's lone × (right:12–40) plus this button's badge.
     const dodgeRight = strip.dockHeaderLeft !== null ? windowWidth - strip.dockHeaderLeft : 62;
 
-    // win98 theme: the themed min/max/close cluster occupies the top-right
-    // corner (like the custom Windows controls do on win/linux) — dodge it.
-    const rightPx = !dockOpen ? (isMac ? (isWin98Theme ? 66 : 4) : 116) : dodgeIntoHeader ? dodgeRight : normalRight;
+    // win98 theme: the navy title band spans the full window (over the dock
+    // too) and the themed min/max/close cluster occupies the top-right corner,
+    // so this button always sits snug against that cluster — dock or no dock.
+    const rightPx = isWin98Theme ? (isMac ? 66 : 116) : !dockOpen ? (isMac ? 4 : 116) : dodgeIntoHeader ? dodgeRight : normalRight;
 
     return createPortal(
         <div

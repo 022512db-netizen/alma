@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Minus, X, Maximize2, Square, EyeOff, FolderOpen, GitBranch, Package } from 'lucide-react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
@@ -7,6 +8,7 @@ import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { ThreadTitle } from '@/components/ThreadTitle';
+import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { AgentCrewPanel } from '@/components/AgentCrewPanel';
 
 interface ChatThreadInfo {
@@ -43,6 +45,7 @@ export function TitleBar({
 }: TitleBarProps) {
     const { t } = useI18n();
     const { isMac, isIOS } = usePlatformContext();
+    const isWin98Theme = useIsWin98Theme();
     const [isMaximized, setIsMaximized] = useState(false);
     const [visibleThreadInfo, setVisibleThreadInfo] = useState(chatThreadInfo);
 
@@ -131,7 +134,7 @@ export function TitleBar({
         }
     };
 
-    const threadMeta = displayThreadInfo ? (
+    const threadMetaNode = displayThreadInfo ? (
         <ThreadMetaSummary
             chatThreadInfo={displayThreadInfo}
             align={isMac ? 'center' : 'left'}
@@ -139,6 +142,12 @@ export function TitleBar({
             onOpenOutputsFolder={handleOpenOutputsFolder}
         />
     ) : null;
+    // win98 centers the breadcrumb on the WINDOW (fixed, see win98.css), but the
+    // chat column and the artifact dock are sibling z-10 stacking contexts and the
+    // dock paints later — a fixed crumb inside the chat column gets painted over by
+    // the dock's title band. Portal it to body so it escapes both contexts (same
+    // reason the win98 window controls mount at the Layout root).
+    const threadMeta = isWin98Theme && isMac && threadMetaNode ? createPortal(threadMetaNode, document.body) : threadMetaNode;
 
     if (isIOS) {
         return (

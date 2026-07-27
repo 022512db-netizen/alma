@@ -418,6 +418,22 @@
     top: 6px;
     transform: translateX(-50%);
     z-index: 60;
+    /* The pane-era 240px cap truncated the workspace name; centered on the
+       whole window there is room — let it size to content (viewport-guarded). */
+    width: max-content;
+    max-width: 42vw;
+}
+
+/* …and the workspace-name span inside it drops its 80px pane-era cap. */
+:root[data-base46-theme='win98'] [data-thread-breadcrumb].mx-auto [class*='max-w-[80px]'] {
+    max-width: 260px;
+}
+
+/* The crumb portals to body under win98 (TitleBar.tsx) so it paints above
+   the dock's band — re-apply the title-bar white it no longer inherits. */
+:root[data-base46-theme='win98'] [data-thread-breadcrumb].mx-auto,
+:root[data-base46-theme='win98'] [data-thread-breadcrumb].mx-auto * {
+    color: #ffffff;
 }
 
 /* The min/max/close cluster pins to the WINDOW's top-right corner via a
