@@ -613,6 +613,9 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                 {/* Content wrapper - maintains width during animation */}
                 {isContentVisible && (
                     <div className="h-full flex flex-col overflow-hidden">
+                        {/* win98-only navy band topping the dock (hidden elsewhere); a real
+                            element rather than ::before so it can be a window-drag region. */}
+                        <div className="win98-dock-band hidden flex-shrink-0" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties} />
                         {/* Header with tabs - add left padding when sidebar is wide to avoid traffic lights and toolbar buttons */}
                         {/* WebkitAppRegion: drag allows dragging the window from this area */}
                         {/* h-12 puts the border-b at 48px, level with the chat TitleBar divider; the

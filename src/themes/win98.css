@@ -328,8 +328,7 @@
    at its edge — the dock tops itself with a matching navy band (the fixed
    viewport-anchored gradient makes the seam invisible), keeping the title
    bar wall-to-wall when the dock is open. */
-:root[data-base46-theme='win98'] [data-right-dock] > .h-full.flex.flex-col::before {
-    content: '';
+:root[data-base46-theme='win98'] [data-right-dock] .win98-dock-band {
     display: block;
     flex: 0 0 26px;
     margin-top: 2px;
@@ -340,7 +339,7 @@
     background-size: 100vw 100%;
 }
 
-:root[data-base46-theme='win98'][data-win98-blurred] [data-right-dock] > .h-full.flex.flex-col::before {
+:root[data-base46-theme='win98'][data-win98-blurred] [data-right-dock] .win98-dock-band {
     background-image: linear-gradient(90deg, #808080, #b5b5b5);
 }
 
@@ -421,6 +420,9 @@
     display: flex;
     align-items: center;
     z-index: 60;
+    /* The dock's navy band underneath is a window-drag region — keep the
+       min/max/close cluster clickable on top of it. */
+    -webkit-app-region: no-drag;
 }
 
 /* Ghost buttons that live in the title bar hover as translucent white, not
