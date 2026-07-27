@@ -1,4 +1,5 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { createPortal } from 'react-dom';
 import { ListTree, PanelRight, AppWindow, FolderOpen, Copy, Globe } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -254,6 +255,7 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
     // Nullable on purpose: this button can render outside an ArtifactPanelProvider.
     const panel = useContext(ArtifactPanelContext);
     const { isMac } = usePlatformContext();
+    const isWin98Theme = useIsWin98Theme();
     const { collapsed: mainSidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
 
     // Track window width reactively so the button can tell when the artifact sidebar has grown
@@ -373,7 +375,9 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
     // Fallback 62px ≈ the workspace sidebar's lone × (right:12–40) plus this button's badge.
     const dodgeRight = strip.dockHeaderLeft !== null ? windowWidth - strip.dockHeaderLeft : 62;
 
-    const rightPx = !dockOpen ? (isMac ? 4 : 116) : dodgeIntoHeader ? dodgeRight : normalRight;
+    // win98 theme: the themed min/max/close cluster occupies the top-right
+    // corner (like the custom Windows controls do on win/linux) — dodge it.
+    const rightPx = !dockOpen ? (isMac ? (isWin98Theme ? 66 : 4) : 116) : dodgeIntoHeader ? dodgeRight : normalRight;
 
     return createPortal(
         <div
