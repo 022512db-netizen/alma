@@ -9,5 +9,14 @@ export function workspaceDisplayName(workspace: { name?: string | null; path?: s
         const basename = workspace.path.split(/[/\\]/).filter(Boolean).pop();
         if (basename) return basename;
     }
-    return workspace.name ?? '';
+    const name = workspace.name ?? '';
+    // Heal names that were persisted as FULL Windows paths: project creation
+    // used to derive the name with split('/'), which cannot split
+    // "E:\kenzon-trader" — the whole path became the stored name. Windows-
+    // shaped names (drive letter or UNC prefix) display as their basename.
+    if (/^[A-Za-z]:[\\/]/.test(name) || name.startsWith('\\\\')) {
+        const basename = name.split(/[/\\]/).filter(Boolean).pop();
+        if (basename) return basename;
+    }
+    return name;
 }

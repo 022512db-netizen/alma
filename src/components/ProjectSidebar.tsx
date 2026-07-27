@@ -1057,7 +1057,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
             try {
                 await workspaceApiClient.createWorkspace({
                     path: selectedPath,
-                    name: selectedPath.split('/').pop() || selectedPath,
+                    name: selectedPath.split(/[/\\]/).filter(Boolean).pop() || selectedPath,
                 });
             } catch (error: unknown) {
                 if (!(error instanceof Error && error.message.includes('already exists'))) {
@@ -1076,7 +1076,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
             try {
                 await workspaceApiClient.createWorkspace({
                     path,
-                    name: path.split('/').pop() || path,
+                    name: path.split(/[/\\]/).filter(Boolean).pop() || path,
                 });
             } catch (error: unknown) {
                 if (!(error instanceof Error && error.message.includes('already exists'))) {
