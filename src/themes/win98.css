@@ -370,6 +370,46 @@
     z-index: 10;
 }
 
+/* The dock's tab row: the modern segmented-chip strip becomes a 98 toolbar —
+   flat silver buttons that raise on hover and sink (with the classic dither
+   checker) when toggled on, over an etched groove divider. */
+:root[data-base46-theme='win98'] .dock-tab-bar {
+    border-bottom: none !important;
+    background: var(--w98-surface);
+    box-shadow:
+        inset 0 -1px var(--w98-button-highlight),
+        inset 0 -2px var(--w98-button-shadow);
+}
+
+:root[data-base46-theme='win98'] .dock-tab-bar button {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    color: var(--w98-window-frame);
+    transition: none;
+}
+
+:root[data-base46-theme='win98'] .dock-tab-bar button:hover {
+    background: transparent;
+    box-shadow:
+        inset -1px -1px var(--w98-button-shadow),
+        inset 1px 1px var(--w98-button-highlight);
+}
+
+:root[data-base46-theme='win98'] .dock-tab-bar button:active,
+:root[data-base46-theme='win98'] .dock-tab-bar button[data-state='active'] {
+    box-shadow:
+        inset -1px -1px var(--w98-button-highlight),
+        inset 1px 1px var(--w98-button-shadow);
+}
+
+/* Toggled-on toolbar button carries the 98.css 2px dither checker. */
+:root[data-base46-theme='win98'] .dock-tab-bar button[data-state='active'] {
+    background-color: transparent;
+    background-image: repeating-conic-gradient(var(--w98-button-highlight) 0% 25%, var(--w98-surface) 0% 50%);
+    background-size: 2px 2px;
+}
+
 /* The min/max/close cluster pins to the WINDOW's top-right corner via a
    root-level fixed host in Layout (a fixed element inside the title bar
    subtree anchors to a transformed ancestor, not the window). */

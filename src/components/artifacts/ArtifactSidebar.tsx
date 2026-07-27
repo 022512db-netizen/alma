@@ -619,7 +619,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                             tabs are centered in that band so the gaps to the window's top edge above
                             and to the divider below are equal */}
                         <div
-                            className="flex items-center justify-between border-b border-border px-3 h-12 flex-shrink-0"
+                            className="dock-tab-bar flex items-center justify-between border-b border-border px-3 h-12 flex-shrink-0"
                             style={
                                 {
                                     // Add left padding when sidebar extends into toolbar area (only when left sidebar is collapsed)
@@ -648,6 +648,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                     return (
                                         <button
                                             key={tab.id}
+                                            data-state={isActive ? 'active' : 'inactive'}
                                             className={cn(
                                                 'relative flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors',
                                                 isActive ? 'text-foreground bg-muted' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
