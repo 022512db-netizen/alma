@@ -241,7 +241,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
     }, [settings?.keybindings]);
 
     return (
-        <div className={cn('h-screen bg-transparent flex relative overflow-hidden', isMac && 'rounded-[26px]')}>
+        <div className={cn('app-window-shell h-screen bg-transparent flex relative overflow-hidden', isMac && 'rounded-[26px]')}>
             {/* Background layer for transparent windows */}
             <div className={cn('absolute inset-0 bg-background', isMac && 'rounded-[26px]')} />
 

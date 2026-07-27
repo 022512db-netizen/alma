@@ -55,10 +55,47 @@
     --scrollbar-track: #efefef;
 }
 
+/* A little silver breathing room between the title bar and the content,
+   like the real 98 window frame. */
+:root[data-base46-theme='win98'] .sidebar-titlebar-strip {
+    margin-bottom: 3px !important;
+}
+
+:root[data-base46-theme='win98'] .settings-shell .desktop-title-bar {
+    margin-bottom: 3px;
+}
+
+/* Composer toolbar: right-align the action cluster with the field above
+   (the toolbar's p-1 and the cluster's own pr-0.5 both inset it). */
+:root[data-base46-theme='win98'] .prompt-toolbar {
+    padding-right: 0 !important;
+}
+
+:root[data-base46-theme='win98'] .prompt-toolbar [class*='pr-0.5'] {
+    padding-right: 0 !important;
+}
+
 /* Text selection: classic navy */
 :root[data-base46-theme='win98'] ::selection {
     background-color: var(--w98-navy);
     color: #ffffff;
+}
+
+/* The raised window FRAME around the whole window (98.css .window border:
+   --border-window outer+inner) — drawn as a fixed overlay above everything
+   so nothing shifts. This is the outline every real 98 window carries. */
+:root[data-base46-theme='win98'] .app-window-shell::after,
+:root[data-base46-theme='win98'] .settings-shell::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 2147483647;
+    box-shadow:
+        inset -1px -1px var(--w98-window-frame),
+        inset 1px 1px var(--w98-button-face),
+        inset -2px -2px var(--w98-button-shadow),
+        inset 2px 2px var(--w98-button-highlight);
 }
 
 /* ---------------------------------------------------------------------------
@@ -280,13 +317,14 @@
    sidebar card — under win98 the bar must run wall-to-wall: pull it left over
    the gutter+gap up to the sidebar's edge and right to the window edge. */
 :root[data-base46-theme='win98'] .main-titlebar-frame {
+    /* 28px bar + 3px breathing gap below it, like a real 98 frame */
+    height: 31px !important;
     /* The pane itself is flush with the sidebar under win98 (Layout.tsx drops
        its 10px gutter), so only the strip's own ml-2/mr-2 need cancelling.
        -2px right: a 1px utility rail sits between the pane and the window's
        right edge — overhang it so the bar truly runs wall-to-wall. */
     margin-left: 0 !important;
     margin-right: -2px !important;
-    height: 28px !important;
 }
 
 /* The fixed overlays that float sidebar/nav icons over the title strip are
