@@ -72,7 +72,8 @@
 }
 
 :root[data-base46-theme='win98'] .prompt-toolbar [class*='pr-0.5'] {
-    padding-right: 0 !important;
+    /* 4px: shy of the field edge — dead flush read as "stuck to the border". */
+    padding-right: 4px !important;
 }
 
 /* Text selection: classic navy */
