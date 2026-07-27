@@ -352,9 +352,22 @@
 }
 
 :root[data-base46-theme='win98'] [data-right-dock] > .h-full.flex.flex-col {
-    box-shadow:
-        inset 1px 0 var(--w98-button-shadow),
-        inset 2px 0 var(--w98-button-highlight);
+    position: relative;
+}
+
+/* An inset shadow on the wrapper gets painted over by the dock panels'
+   opaque backgrounds — the divider is an overlay strip instead, starting
+   below the navy band (2px + 26px + 3px). */
+:root[data-base46-theme='win98'] [data-right-dock] > .h-full.flex.flex-col::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 31px;
+    bottom: 0;
+    width: 2px;
+    background: linear-gradient(90deg, var(--w98-button-shadow) 0 1px, var(--w98-button-highlight) 1px 2px);
+    pointer-events: none;
+    z-index: 10;
 }
 
 /* The min/max/close cluster pins to the WINDOW's top-right corner via a
