@@ -494,15 +494,20 @@
     border-radius: 0 !important;
 }
 
-/* The composer's vertical resize grip is an in-flow 6px strip ABOVE the
-   textarea — the "thick top edge" band. Float it over the field's first
-   pixels instead: still grabbable, no longer takes space. */
-:root[data-base46-theme='win98'] .composer-shared [class*='cursor-ns-resize'] {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    z-index: 10;
+/* The composer's resize grip is an in-flow 6px strip ABOVE the textarea.
+   Making it absolute broke the custom-caret / skill-badge overlay geometry
+   (they assume the textarea's in-flow offset), so it stays in flow — the
+   SUNKEN FIELD is drawn on the wrapper instead, absorbing the grip strip as
+   clean white space inside the field. The textarea drops its own bevel here
+   (one field, one bevel). */
+:root[data-base46-theme='win98'] .composer-shared form > div.relative.overflow-hidden {
+    background: var(--w98-button-highlight);
+    box-shadow: var(--w98-border-field);
+}
+
+:root[data-base46-theme='win98'] .composer-shared [data-slot='textarea'] {
+    box-shadow: none;
+    background: transparent;
 }
 
 /* ---------------------------------------------------------------------------
