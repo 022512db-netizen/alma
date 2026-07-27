@@ -53,6 +53,7 @@ import {
     Sparkles,
     Mic,
     Search,
+    X,
     Wand2,
     Image as ImageIcon,
     Brush,
@@ -97,6 +98,53 @@ export function SettingsWindow() {
     useEffect(() => {
         void window.windowControls?.setTrafficLightsVisible?.(!isWin98Theme);
     }, [isWin98Theme]);
+
+    // macOS System Settings-style search: filters the section list (and the
+    // win98 property-sheet tab strip) by section name + curated keywords.
+    const [settingsSearch, setSettingsSearch] = useState('');
+
+    // Searchable keywords per settings section (EN + 中文), matched together
+    // with the localized section name. Curated: covers what each pane contains.
+    const SETTINGS_SEARCH_KEYWORDS: Record<string, string> = {
+        general: 'tool model vision coding agent app icon language default 通用 工具模型 视觉 语言 图标',
+        providers: 'api key base url model openai anthropic gemini copilot provider 供应商 密钥 模型',
+        agents: 'agent subagent profile crew 智能体 代理',
+        channels: 'telegram discord feishu lark weixin wechat bot channel 频道 飞书 微信',
+        projects: 'project workspace folder 项目 工作区',
+        chat: 'auto compact context memory message stream 聊天 压缩 上下文 记忆',
+        'image-generation': 'image generation draw picture 图片 生图 画图',
+        'token-savings': 'token savings cost cache rtk 省钱 成本 缓存',
+        prompts: 'prompt template 提示词 模板',
+        memory: 'memory recall embedding 记忆 召回',
+        'activity-recorder': 'activity recorder screen tracking 活动 录制 屏幕',
+        'computer-use': 'computer use automation control 电脑操作 自动化',
+        appshots: 'appshot screenshot capture 截图 快照',
+        'mcp-servers': 'mcp server tool protocol 服务器 工具',
+        skills: 'skill 技能',
+        plugins: 'plugin extension install update 插件 扩展 更新',
+        hooks: 'hook event 钩子 事件',
+        speech: 'speech voice input whisper dictation 语音 输入 听写',
+        'text-to-speech': 'tts read aloud voice output 朗读 语音合成',
+        people: 'people contact person 联系人 人物',
+        'web-search': 'web search engine 搜索 网络搜索',
+        'chrome-relay': 'chrome relay browser extension 浏览器 中继',
+        'remote-access': 'remote access mobile relay phone 远程 手机 移动',
+        'user-interface': 'ui font size density interface appearance 界面 字体 密度 外观',
+        'color-scheme': 'theme color dark light scheme win98 主题 颜色 深色 浅色 配色',
+        network: 'network proxy http socks 网络 代理',
+        keybindings: 'keyboard shortcut hotkey binding 快捷键 键位',
+        data: 'data export import backup database 数据 导出 导入 备份',
+        permissions: 'permission tool approval allow 权限 批准',
+        usage: 'usage statistics tokens cost 用量 统计 花费',
+        about: 'about version update release 关于 版本 更新',
+    };
+
+    const matchesSettingsSearch = (tab: SettingsTab): boolean => {
+        const query = settingsSearch.trim().toLowerCase();
+        if (!query) return true;
+        const haystack = `${tab.name} ${tab.id} ${SETTINGS_SEARCH_KEYWORDS[tab.id] ?? ''}`.toLowerCase();
+        return query.split(/\s+/).every(term => haystack.includes(term));
+    };
 
     const allSettingsTabs: SettingsTab[] = [
         ...(isIOS
@@ -309,6 +357,7 @@ export function SettingsWindow() {
     //   the equivalent surface is the Connection tab.
     const iosHiddenTabs: ReadonlySet<string> = new Set(['permissions', 'mobileRelay']);
     const settingsTabs: SettingsTab[] = isIOS ? allSettingsTabs.filter(tab => !iosHiddenTabs.has(tab.id)) : allSettingsTabs;
+    const visibleSettingsTabs = settingsTabs.filter(matchesSettingsSearch);
 
     const [activeTab, setActiveTab] = useState(isIOS ? 'ios-connection' : 'general');
     // Count badge on the Plugins nav item when installed plugins have updates
@@ -607,9 +656,34 @@ export function SettingsWindow() {
                     only under the win98 theme (win98.css). */}
                     <div className="sidebar-titlebar-strip h-12" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties} />
 
+                    {/* macOS System Settings-style search over the section list */}
+                    <div className="px-3 pb-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                        <div className="relative">
+                            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                            <input
+                                type="text"
+                                value={settingsSearch}
+                                onChange={e => setSettingsSearch(e.target.value)}
+                                placeholder={t('settings.searchSettings')}
+                                className="w-full h-7 rounded-md bg-muted/70 pl-8 pr-7 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/40"
+                            />
+                            {settingsSearch && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSettingsSearch('')}
+                                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                                    aria-label="Clear"
+                                >
+                                    <X size={12} />
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
                     {/* Navigation menu */}
                     <div className="flex-1 overflow-y-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                        {settingsTabs.map(tab => {
+                        {visibleSettingsTabs.length === 0 && <div className="px-6 py-4 text-sm text-muted-foreground">—</div>}
+                        {visibleSettingsTabs.map(tab => {
                             const isActive = activeTab === tab.id;
                             return (
                                 <button
@@ -670,7 +744,14 @@ export function SettingsWindow() {
                     tab strip across the top (98.css menu[role=tablist].multirows). */}
                 {isWin98Theme && (
                     <div className="win98-tab-strip" role="tablist" aria-orientation="horizontal">
-                        {settingsTabs.map(tab => (
+                        <input
+                            type="text"
+                            value={settingsSearch}
+                            onChange={e => setSettingsSearch(e.target.value)}
+                            placeholder={t('settings.searchSettings')}
+                            className="win98-tab-search"
+                        />
+                        {visibleSettingsTabs.map(tab => (
                             <button
                                 key={tab.id}
                                 role="presentation"

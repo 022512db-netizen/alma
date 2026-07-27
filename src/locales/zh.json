@@ -534,6 +534,7 @@
             "updateAll": "全部更新"
         },
         "title": "设置",
+        "searchSettings": "搜索",
         "language": "语言",
         "theme": "主题",
         "save": "保存",

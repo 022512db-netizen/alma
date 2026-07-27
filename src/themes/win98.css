@@ -185,6 +185,21 @@
     z-index: 8;
 }
 
+/* Search field inside the property-sheet tab strip: sunken white 98 field,
+   fixed width so tabs keep their multirow flow. */
+:root[data-base46-theme='win98'] .win98-tab-strip .win98-tab-search {
+    flex: 0 0 150px;
+    height: 22px;
+    margin: 0 6px 2px 0;
+    padding: 2px 6px;
+    border: none;
+    background: var(--w98-button-highlight);
+    box-shadow: var(--w98-border-field);
+    font-size: 12px;
+    color: var(--w98-window-frame);
+    outline: none;
+}
+
 :root[data-base46-theme='win98'] .win98-tab-strip .win98-tab:focus-visible {
     outline: 1px dotted var(--w98-window-frame);
     outline-offset: -4px;

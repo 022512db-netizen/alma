@@ -506,6 +506,7 @@
             "updateAll": "すべて更新"
         },
         "title": "設定",
+        "searchSettings": "検索",
         "language": "言語",
         "theme": "テーマ",
         "save": "保存",

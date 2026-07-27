@@ -535,6 +535,7 @@
             "updateAll": "Update All"
         },
         "title": "Settings",
+        "searchSettings": "Search",
         "language": "Language",
         "theme": "Theme",
         "save": "Save",
