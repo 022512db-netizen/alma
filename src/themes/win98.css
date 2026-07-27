@@ -297,9 +297,12 @@
     box-shadow: none !important;
     color: #ffffff;
     font-weight: 700;
-    /* Windows 98 title bars are thin. */
-    height: 28px !important;
-    min-height: 28px !important;
+    /* Windows 98 title bars are thin — and they sit BELOW the 2px window
+       frame outline, otherwise the frame eats the bar's top edge and the
+       contents read top-stuck (gap below, none above). */
+    margin-top: 2px !important;
+    height: 26px !important;
+    min-height: 26px !important;
     padding-top: 0 !important;
     padding-bottom: 0 !important;
     display: flex;
@@ -346,8 +349,8 @@
 /* The fixed overlays that float sidebar/nav icons over the title strip are
    sized for the taller default bar — center them in the 28px one. */
 :root[data-base46-theme='win98'] [class*='fixed'][class*='h-12'][class*='z-[100]'] {
-    top: 0 !important;
-    height: 28px !important;
+    top: 2px !important;
+    height: 26px !important;
 }
 
 /* Icon buttons riding ON the navy bar: flat WHITE glyphs (dark icons vanish
@@ -373,8 +376,9 @@
 :root[data-base46-theme='win98'] .win98-window-title {
     display: flex !important;
     left: 12px;
+    top: 2px !important;
     align-items: center;
-    height: 28px;
+    height: 26px;
     color: #ffffff;
     font-weight: 700;
     font-size: 12px;
