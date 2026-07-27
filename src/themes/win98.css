@@ -487,6 +487,15 @@
     box-shadow: var(--w98-border-sunken);
 }
 
+/* The glyph wrapper is text-primary-foreground — under this theme's light
+   mapping that resolves to the SILVER surface color, i.e. an invisible
+   silver-on-silver icon. Black glyph, like every 98 button. Streaming/error
+   states keep their own destructive color classes. */
+:root[data-base46-theme='win98'] .prompt-submit-button[data-slot='button'] [class*='text-primary-foreground'],
+:root[data-base46-theme='win98'] .prompt-submit-btn[data-slot='button'] [class*='text-primary-foreground'] {
+    color: var(--w98-window-frame);
+}
+
 :root[data-base46-theme='win98'] .scroll-to-bottom-button[data-slot='button'] {
     background: var(--w98-surface);
     color: var(--w98-window-frame);
