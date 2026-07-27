@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, memo } from 'react';
-import { SlidersHorizontal, LayoutGridIcon, LayoutListIcon } from 'lucide-react';
+import { SlidersHorizontal, LayoutGridIcon, LayoutListIcon, SearchIcon } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
 import { Button } from '@/components/ui/button';
@@ -43,7 +43,12 @@ export const CapabilitiesAction = memo(function CapabilitiesAction({
     const { t } = useI18n();
     const [isOpen, setIsOpen] = useState(false);
     const [tab, setTab] = useState<CapabilitiesTab>('tools');
+    const [query, setQuery] = useState('');
     const closeTimeoutRef = useRef<number | null>(null);
+
+    useEffect(() => {
+        if (!isOpen) setQuery('');
+    }, [isOpen]);
 
     useEffect(() => {
         return () => {
@@ -96,7 +101,11 @@ export const CapabilitiesAction = memo(function CapabilitiesAction({
                 </div>
             </PopoverTrigger>
             <PopoverContent
-                className="flex w-80 max-h-[var(--radix-popover-content-available-height)] flex-col overflow-hidden p-0"
+                // Fixed height (not max-h): this popover opens upward, and Radix only
+                // repositions after a content resize, so a tab switch that changes the
+                // height shows a mispositioned frame ("re-pop" flash). Constant outer
+                // geometry means the popper never needs to move.
+                className="flex h-[min(560px,var(--radix-popover-content-available-height))] w-80 flex-col overflow-hidden p-0"
                 sideOffset={10}
                 align="start"
                 collisionPadding={16}
@@ -115,10 +124,21 @@ export const CapabilitiesAction = memo(function CapabilitiesAction({
                         onMCPServersChange={onMCPServersChange}
                         isCompactView={toolsCompactView}
                         onCompactViewChange={onToolsCompactViewChange}
+                        filterQuery={query}
                     />
                 ) : (
-                    <SkillSelectorPanel embedded selectedSkillIds={selectedSkillIds} onChange={onSkillsChange} disabled={disabled} />
+                    <SkillSelectorPanel embedded selectedSkillIds={selectedSkillIds} onChange={onSkillsChange} disabled={disabled} filterQuery={query} />
                 )}
+                <div className="relative shrink-0 border-t px-3 py-2">
+                    <SearchIcon className="pointer-events-none absolute left-5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <input
+                        type="text"
+                        value={query}
+                        onChange={e => setQuery(e.target.value)}
+                        placeholder={t('chat.capabilities.searchPlaceholder')}
+                        className="h-7 w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
+                    />
+                </div>
                 {/* The popover opens upward from the composer, so its bottom edge is
                     the stable one — the tab strip lives there. At the top, a tab switch
                     that shrinks the content would drop the strip out from under the

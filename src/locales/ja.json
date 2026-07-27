@@ -281,7 +281,8 @@
             "disabled": "Artifacts モードが無効"
         },
         "capabilities": {
-            "button": "ツールとスキル"
+            "button": "ツールとスキル",
+            "searchPlaceholder": "ツールとスキルを検索…"
         },
         "tools": {
             "button": "ツール",

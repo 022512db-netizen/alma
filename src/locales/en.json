@@ -313,7 +313,8 @@
             "disabled": "Artifacts mode disabled"
         },
         "capabilities": {
-            "button": "Tools & Skills"
+            "button": "Tools & Skills",
+            "searchPlaceholder": "Search tools & skills..."
         },
         "tools": {
             "button": "Tools",

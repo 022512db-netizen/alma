@@ -24,12 +24,25 @@ export type SkillSelectorPanelProps = {
     disabled?: boolean;
     /** Rendered inside a shared container (the combined Tools & Skills popover): skip the title row. */
     embedded?: boolean;
+    /** Live filter from the shared popover's search field. */
+    filterQuery?: string;
 };
 
 /** The skill-selection panel body, shared by the standalone action trigger and the combined Tools & Skills popover. */
-export const SkillSelectorPanel = memo(function SkillSelectorPanel({ selectedSkillIds, onChange, disabled, embedded = false }: SkillSelectorPanelProps) {
+export const SkillSelectorPanel = memo(function SkillSelectorPanel({
+    selectedSkillIds,
+    onChange,
+    disabled,
+    embedded = false,
+    filterQuery,
+}: SkillSelectorPanelProps) {
     const { t } = useI18n();
-    const { enabledSkills } = useSkills();
+    const { enabledSkills: allEnabledSkills } = useSkills();
+    const query = (filterQuery ?? '').trim().toLowerCase();
+    const enabledSkills = useMemo(
+        () => (query ? allEnabledSkills.filter(s => `${s.name} ${s.description || ''}`.toLowerCase().includes(query)) : allEnabledSkills),
+        [allEnabledSkills, query]
+    );
 
     const isAutoMode = selectedSkillIds === AUTO_SKILL_SELECTION;
     const selectedIdsArray = isAutoMode ? [] : selectedSkillIds;
@@ -48,8 +61,8 @@ export const SkillSelectorPanel = memo(function SkillSelectorPanel({ selectedSki
     );
 
     const handleSelectAll = useCallback(() => {
-        onChange(enabledSkills.map(s => s.id));
-    }, [onChange, enabledSkills]);
+        onChange(allEnabledSkills.map(s => s.id));
+    }, [onChange, allEnabledSkills]);
 
     const handleClearAll = useCallback(() => {
         onChange([]);

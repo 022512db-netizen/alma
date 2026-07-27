@@ -114,6 +114,8 @@ export type ToolSelectorPanelProps = {
     onCompactViewChange?: (value: boolean) => void;
     /** Rendered inside a shared container (the combined Tools & Skills popover): skip the title/description rows. */
     embedded?: boolean;
+    /** Live filter from the shared popover's search field. */
+    filterQuery?: string;
 };
 
 /** The tool-selection panel body, shared by the standalone action trigger and the combined Tools & Skills popover. */
@@ -126,8 +128,10 @@ export const ToolSelectorPanel = memo(function ToolSelectorPanel({
     isCompactView: isCompactViewProp,
     onCompactViewChange,
     embedded = false,
+    filterQuery,
 }: ToolSelectorPanelProps) {
     const { t } = useI18n();
+    const query = (filterQuery ?? '').trim().toLowerCase();
     // Use prop if provided, otherwise use local state for backwards compatibility
     const [localCompactView, setLocalCompactView] = useState(false);
     const isCompactView = isCompactViewProp ?? localCompactView;
@@ -152,19 +156,30 @@ export const ToolSelectorPanel = memo(function ToolSelectorPanel({
 
     const isAutoMode = selectedTools === AUTO_TOOL_SELECTION;
     const toolsArray = useMemo(() => (isAutoMode ? [] : selectedTools), [isAutoMode, selectedTools]);
+
+    const visibleGroups = useMemo(() => {
+        if (!query) return TOOL_GROUPS;
+        return TOOL_GROUPS.map(group => ({
+            ...group,
+            tools: group.tools.filter(tool => `${t(tool.labelKey)} ${t(tool.descriptionKey)} ${tool.key}`.toLowerCase().includes(query)),
+        })).filter(group => group.tools.length > 0);
+    }, [query, t]);
     const selectedMCPCount = selectedMCPServers.length;
 
-    // Group MCP tools by server
+    // Group MCP tools by server (respecting the shared search filter)
     const mcpToolsByServer = useMemo(() => {
         const grouped: Record<string, typeof mcpTools> = {};
         for (const tool of mcpTools) {
+            if (query && !`${tool.name} ${tool.description || ''} ${tool.serverName}`.toLowerCase().includes(query)) {
+                continue;
+            }
             if (!grouped[tool.serverName]) {
                 grouped[tool.serverName] = [];
             }
             grouped[tool.serverName].push(tool);
         }
         return grouped;
-    }, [mcpTools]);
+    }, [mcpTools, query]);
 
     const handleToggle = useCallback(
         (tool: ToolKey | string, value: boolean) => {
@@ -354,10 +369,10 @@ export const ToolSelectorPanel = memo(function ToolSelectorPanel({
                 <div className="relative flex min-h-0 flex-1 flex-col">
                     <motion.div
                         layout
-                        className={cn('min-h-0 max-h-[260px] flex-1 overflow-y-auto', isCompactView ? 'p-3' : 'pr-2 py-2')}
+                        className={cn('min-h-0 flex-1 overflow-y-auto', !embedded && 'max-h-[260px]', isCompactView ? 'p-3' : 'pr-2 py-2')}
                         transition={{ layout: { duration: 0.3, ease: [0.4, 0, 0.2, 1] } }}
                     >
-                        {TOOL_GROUPS.map(group => {
+                        {visibleGroups.map(group => {
                             const groupKeys = group.tools.map(tool => tool.key);
                             const groupAllSelected = !isAutoMode && groupKeys.every(key => toolsArray.includes(key));
                             const groupHasSelection = !isAutoMode && groupKeys.some(key => toolsArray.includes(key));
@@ -755,37 +770,39 @@ export const ToolSelectorPanel = memo(function ToolSelectorPanel({
                                             </Button>
                                         </div>
                                         <div className="space-y-1 max-h-[120px] overflow-y-auto">
-                                            {enabledMCPServers.map(server => {
-                                                const isSelected = selectedMCPServers.includes(server.id);
-                                                return (
-                                                    <div
-                                                        key={server.id}
-                                                        className={cn(
-                                                            'flex items-center gap-2.5 px-2 py-1.5 rounded-md transition-colors',
-                                                            'hover:bg-muted/50',
-                                                            isSelected && 'bg-muted/60'
-                                                        )}
-                                                    >
-                                                        <Switch
-                                                            checked={isSelected}
-                                                            onCheckedChange={checked => handleMCPServerToggle(server.id, checked)}
-                                                            disabled={disabled}
-                                                            className="scale-75 data-[state=checked]:bg-primary"
-                                                        />
-                                                        <div className="flex-1 min-w-0">
-                                                            <div className="flex items-center gap-1.5">
-                                                                {getMCPStatusIcon(server)}
-                                                                <span className="text-xs font-medium truncate">{server.name}</span>
+                                            {enabledMCPServers
+                                                .filter(server => !query || server.name.toLowerCase().includes(query))
+                                                .map(server => {
+                                                    const isSelected = selectedMCPServers.includes(server.id);
+                                                    return (
+                                                        <div
+                                                            key={server.id}
+                                                            className={cn(
+                                                                'flex items-center gap-2.5 px-2 py-1.5 rounded-md transition-colors',
+                                                                'hover:bg-muted/50',
+                                                                isSelected && 'bg-muted/60'
+                                                            )}
+                                                        >
+                                                            <Switch
+                                                                checked={isSelected}
+                                                                onCheckedChange={checked => handleMCPServerToggle(server.id, checked)}
+                                                                disabled={disabled}
+                                                                className="scale-75 data-[state=checked]:bg-primary"
+                                                            />
+                                                            <div className="flex-1 min-w-0">
+                                                                <div className="flex items-center gap-1.5">
+                                                                    {getMCPStatusIcon(server)}
+                                                                    <span className="text-xs font-medium truncate">{server.name}</span>
+                                                                </div>
                                                             </div>
+                                                            {server.status === 'error' && server.lastError && (
+                                                                <Badge variant="destructive" className="text-[9px] px-1 py-0">
+                                                                    {t('chat.mcp.error')}
+                                                                </Badge>
+                                                            )}
                                                         </div>
-                                                        {server.status === 'error' && server.lastError && (
-                                                            <Badge variant="destructive" className="text-[9px] px-1 py-0">
-                                                                {t('chat.mcp.error')}
-                                                            </Badge>
-                                                        )}
-                                                    </div>
-                                                );
-                                            })}
+                                                    );
+                                                })}
                                         </div>
                                     </>
                                 )}

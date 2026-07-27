@@ -312,7 +312,8 @@
             "disabled": "Artifacts 模式已关闭"
         },
         "capabilities": {
-            "button": "工具与技能"
+            "button": "工具与技能",
+            "searchPlaceholder": "搜索工具与技能…"
         },
         "tools": {
             "button": "工具",
