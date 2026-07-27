@@ -344,6 +344,19 @@
     background-image: linear-gradient(90deg, #808080, #b5b5b5);
 }
 
+/* The dock's own border-left ran straight through the navy band — the
+   divider lives on the content wrapper instead, and the band's ::before
+   (a child, painted above the wrapper's inset shadow) covers its top run. */
+:root[data-base46-theme='win98'] [data-right-dock] {
+    border-left: none !important;
+}
+
+:root[data-base46-theme='win98'] [data-right-dock] > .h-full.flex.flex-col {
+    box-shadow:
+        inset 1px 0 var(--w98-button-shadow),
+        inset 2px 0 var(--w98-button-highlight);
+}
+
 /* The min/max/close cluster pins to the WINDOW's top-right corner via a
    root-level fixed host in Layout (a fixed element inside the title bar
    subtree anchors to a transformed ancestor, not the window). */
