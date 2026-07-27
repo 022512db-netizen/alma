@@ -143,7 +143,7 @@ import {
     resolveOpenCodeGoBaseURL,
     type OpenCodeGoApiFormat,
 } from './opencode-go-provider';
-import { toPublicGenerationError } from './generation-error';
+import { toPublicGenerationError, isTokenLimitError as isTokenLimitErrorNarrow } from './generation-error';
 import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
@@ -2501,6 +2501,38 @@ export class APIServer {
     }
 
     // Compute and attach version metadata for a single message so UI can show 1/3 toggles during streaming
+    /**
+     * Persist a visible failure notice into the THREAD for automated turns
+     * (cron / background-resume / steering follow-up). Interactive sessions
+     * surface generation_error in the UI, but an automated thread with a dead
+     * model otherwise fails silently for months — user messages pile up with
+     * no trace of why nothing ever answered (the weekly-cron field report).
+     */
+    private persistGenerationFailureNoticeForAutomatedTurn(threadId: string, source: string | undefined, errorText: string): void {
+        if (source !== 'cron' && source !== 'background-resume' && source !== 'steering-followup') return;
+        try {
+            const brief = toPublicGenerationError(errorText).message.slice(0, 500);
+            const notice: UIMessage = {
+                id: `genfail-${Date.now()}`,
+                role: 'assistant',
+                parts: [{ type: 'text', text: `⚠️ Generation failed (${source}): ${brief}` }],
+            };
+            const thread = databaseService.getThreadById(threadId);
+            const meta = (thread?.metadata || {}) as Record<string, unknown>;
+            const activePath: string[] = Array.isArray(meta.activePath) ? (meta.activePath as string[]) : [];
+            const [saved] = databaseService.addMessage(threadId, notice, {
+                parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
+                slotId: null,
+                depth: activePath.length,
+                appendToActivePath: true,
+                metadata: { turnEndReason: 'error' } as any,
+            });
+            this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
+        } catch (err) {
+            console.warn('[Generation] failed to persist failure notice:', err);
+        }
+    }
+
     private enrichMessageForBroadcast(message: import('./database-sqlite').ChatMessage): import('./database-sqlite').ChatMessage {
         try {
             // Use lightweight query - only fetches id, slotId, createdAt (no message content/images)
@@ -2851,39 +2883,12 @@ export class APIServer {
      * These errors indicate the request was too large for the model's context window
      */
     private isTokenLimitError(error: unknown): boolean {
-        if (!error) return false;
-
-        const errorString = this.formatGenerationError(error).toLowerCase();
-
-        // Patterns that specifically indicate the INPUT/context is too long — the only thing
-        // compaction can fix. Kept deliberately narrow: a generic 400 (bad request) must NOT be
-        // misread as a token-limit error, or it wrongly triggers compaction and wipes context
-        // ("400 报错 → 压缩 → 失忆"). Removed offenders that match non-context 400s:
-        //   - 'max_tokens'      → the OUTPUT/completion param; "max_tokens too large" is unrelated
-        //   - 'maximum length'  → generic field-length validation
-        //   - 'string too long' → a too-long parameter string, not the conversation
-        const tokenLimitPatterns = [
-            'context length exceeded',
-            'context_length_exceeded',
-            'maximum context length',
-            'max_context_length',
-            'exceeds the context window',
-            'context window',
-            'token limit',
-            'tokens exceed',
-            'too many tokens',
-            'input is too long',
-            'input_too_long',
-            'prompt is too long',
-            'exceeds the model',
-            'reduce the length',
-            'reduce your prompt',
-            'request too large',
-            'request_too_large',
-            'content_too_large',
-        ];
-
-        return tokenLimitPatterns.some(pattern => errorString.includes(pattern));
+        // Narrow classification lives in generation-error.ts (pure + tested).
+        // It must NOT run over formatGenerationError's output: that string
+        // embeds the outgoing requestBody, whose prompt text naturally
+        // contains "context window"/"token limit" phrases and turned EVERY
+        // provider error into a bogus compact-and-retry loop.
+        return isTokenLimitErrorNarrow(error);
     }
 
     private setupMiddleware() {
@@ -19861,6 +19866,7 @@ Never:
                             model,
                             error: errorText,
                         });
+                        this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, errorText);
                     }
 
                     // Clean up and set thread as not generating — unless a newer generation
@@ -19964,6 +19970,7 @@ Never:
                     hasSourceClient: Boolean(opts?.sourceClient),
                     snippet: errorText.slice(0, 200),
                 });
+                this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, publicError.message);
                 this.broadcastThreadSync(
                     'generation_error',
                     {
@@ -20052,6 +20059,11 @@ Never:
                                 model,
                                 error: 'LLM returned empty response after multiple retries. Please try again.',
                             });
+                            this.persistGenerationFailureNoticeForAutomatedTurn(
+                                threadId,
+                                opts?.source,
+                                'The model returned an empty response after multiple retries.'
+                            );
                             return;
                         }
                         // Small delay before retry
@@ -20084,6 +20096,7 @@ Never:
                                     ? 'Stream timed out after multiple retries. The AI provider may be experiencing issues. Please try again.'
                                     : `Generation failed after ${GENERATION_RETRY_MAX} retries: ${error.message}`,
                             });
+                            this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, error.message);
                             return;
                         }
                         // Exponential backoff: 1s, 2s, 4s — but honor a provider Retry-After
@@ -20276,6 +20289,7 @@ Never:
                                 model,
                                 error: this.formatGenerationError(originalError),
                             });
+                            this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, this.formatGenerationError(originalError));
                             return;
                         }
                     }

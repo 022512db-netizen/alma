@@ -125,3 +125,80 @@ export function toPublicGenerationError(error: unknown, fallback = 'Generation f
         ...(responseBody ? { responseBody } : {}),
     };
 }
+
+/**
+ * True when an error indicates the INPUT/context was too long — the only
+ * failure compaction can fix.
+ *
+ * Matches ONLY against the error's own narrow fields (message, provider
+ * responseBody/data, and the cause/lastError chain). It must NEVER see the
+ * outgoing REQUEST body: the prompt itself routinely contains phrases like
+ * "context window" or "token limit" (system prompt, tool docs), so matching
+ * a formatter that embeds requestBodyValues classified EVERY provider error
+ * as a token-limit error — e.g. Copilot's 400 model_not_supported — and sent
+ * threads into a compact→retry→fail loop ("每周 cron 只 compact 不干活").
+ */
+export function isTokenLimitError(error: unknown): boolean {
+    const parts: string[] = [];
+    const collect = (value: unknown, depth: number): void => {
+        if (value === null || value === undefined || depth > 4) return;
+        if (typeof value === 'string') {
+            parts.push(value);
+            return;
+        }
+        if (value instanceof Error) {
+            parts.push(value.message);
+            const enriched = value as Error & {
+                responseBody?: unknown;
+                data?: unknown;
+                cause?: unknown;
+                lastError?: unknown;
+                errors?: unknown[];
+            };
+            if (typeof enriched.responseBody === 'string') parts.push(enriched.responseBody);
+            if (enriched.data !== undefined) {
+                try {
+                    parts.push(JSON.stringify(enriched.data));
+                } catch {
+                    /* unserializable data adds nothing */
+                }
+            }
+            collect(enriched.cause, depth + 1);
+            collect(enriched.lastError, depth + 1);
+            if (Array.isArray(enriched.errors)) {
+                for (const inner of enriched.errors) collect(inner, depth + 1);
+            }
+            return;
+        }
+        try {
+            parts.push(JSON.stringify(value));
+        } catch {
+            parts.push(String(value));
+        }
+    };
+    collect(error, 0);
+    const errorString = parts.join('\n').toLowerCase();
+
+    const tokenLimitPatterns = [
+        'context length exceeded',
+        'context_length_exceeded',
+        'maximum context length',
+        'max_context_length',
+        'exceeds the context window',
+        'context window',
+        'token limit',
+        'tokens exceed',
+        'too many tokens',
+        'input is too long',
+        'input_too_long',
+        'prompt is too long',
+        'exceeds the model',
+        'reduce the length',
+        'reduce your prompt',
+        'request too large',
+        'request_too_large',
+        'content_too_large',
+    ];
+
+    return tokenLimitPatterns.some(pattern => errorString.includes(pattern));
+}
