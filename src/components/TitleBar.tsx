@@ -8,7 +8,6 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { ThreadTitle } from '@/components/ThreadTitle';
 import { AgentCrewPanel } from '@/components/AgentCrewPanel';
-import { Win98WindowControls } from '@/components/Win98WindowControls';
 
 interface ChatThreadInfo {
     threadId?: string;
@@ -167,14 +166,10 @@ export function TitleBar({
             )}
             style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
         >
-            {/* Windows 98 theme: themed window controls in the top-right corner
-                and the window title pinned to the window's absolute top-left
-                (both render/show only under the win98 theme). */}
-            {isMac && (
-                <div className="absolute right-1.5 top-1/2 -translate-y-1/2 z-50">
-                    <Win98WindowControls />
-                </div>
-            )}
+            {/* Windows 98 theme: the window title pinned to the window's
+                absolute top-left (shows only under the win98 theme; the
+                min/max/close cluster mounts at Layout root — a fixed element
+                here would anchor to a transformed ancestor, not the window). */}
             {isMac && (
                 <div className="win98-window-title hidden fixed left-2 top-0 z-[60] pointer-events-none" aria-hidden>
                     {t('app.name')}

@@ -324,6 +324,39 @@
     color: #ffffff;
 }
 
+/* The right artifact dock is its own column, so the pane's title bar stops
+   at its edge — the dock tops itself with a matching navy band (the fixed
+   viewport-anchored gradient makes the seam invisible), keeping the title
+   bar wall-to-wall when the dock is open. */
+:root[data-base46-theme='win98'] [data-right-dock] > .h-full.flex.flex-col::before {
+    content: '';
+    display: block;
+    flex: 0 0 26px;
+    margin-top: 2px;
+    margin-bottom: 3px;
+    background-image: linear-gradient(90deg, var(--w98-navy), #1084d0);
+    background-attachment: fixed;
+    background-position: 0 0;
+    background-size: 100vw 100%;
+}
+
+:root[data-base46-theme='win98'][data-win98-blurred] [data-right-dock] > .h-full.flex.flex-col::before {
+    background-image: linear-gradient(90deg, #808080, #b5b5b5);
+}
+
+/* The min/max/close cluster pins to the WINDOW's top-right corner via a
+   root-level fixed host in Layout (a fixed element inside the title bar
+   subtree anchors to a transformed ancestor, not the window). */
+:root[data-base46-theme='win98'] .win98-controls-host {
+    position: fixed;
+    top: 2px;
+    right: 6px;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    z-index: 60;
+}
+
 /* Ghost buttons that live in the title bar hover as translucent white, not
    the silver toolbar raise — white-on-silver icons would vanish. */
 :root[data-base46-theme='win98'] .desktop-title-bar [data-slot='button'][data-button-variant='ghost']:hover {

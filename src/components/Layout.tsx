@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { TitleBar } from '@/components/TitleBar';
+import { Win98WindowControls } from '@/components/Win98WindowControls';
 import { WindowControls } from '@/components/WindowControls';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -242,6 +243,14 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
 
     return (
         <div className={cn('app-window-shell h-screen bg-transparent flex relative overflow-hidden', isMac && 'rounded-[26px]')}>
+            {/* win98 window controls: fixed at the WINDOW's top-right (renders
+                nothing under other themes). Mounted at root so no transformed
+                ancestor hijacks the fixed positioning. */}
+            {isMac && (
+                <div className="win98-controls-host">
+                    <Win98WindowControls />
+                </div>
+            )}
             {/* Background layer for transparent windows */}
             <div className={cn('absolute inset-0 bg-background', isMac && 'rounded-[26px]')} />
 
