@@ -431,6 +431,14 @@
     max-width: 260px;
 }
 
+/* With the sidebar collapsed the title bar also centers the thread title
+   (and the app-name fallback) in the same one-line band the fixed crumb
+   occupies — under win98 the crumb is the title bar's only center text. */
+:root[data-base46-theme='win98'] .desktop-title-bar [class*='max-w-[200px]'],
+:root[data-base46-theme='win98'] .desktop-title-bar h1 {
+    display: none;
+}
+
 /* The crumb portals to body under win98 (TitleBar.tsx) so it paints above
    the dock's band — re-apply the title-bar white it no longer inherits. */
 :root[data-base46-theme='win98'] [data-thread-breadcrumb].mx-auto,
