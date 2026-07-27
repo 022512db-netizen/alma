@@ -756,6 +756,16 @@
     border-radius: 0;
 }
 
+/* Count badges (Outputs button, artifact tabs): the squared-off pill reads
+   chunky and the digit kisses the edge — one size down with real padding. */
+:root[data-base46-theme='win98'] [class*='min-w-[14px]'] {
+    min-width: 12px !important;
+    height: 12px !important;
+    line-height: 12px !important;
+    font-size: 8px !important;
+    padding: 0 2px !important;
+}
+
 /* ---------------------------------------------------------------------------
  * Scrollbars — beveled silver thumb on a dithered-ish track.
  * ------------------------------------------------------------------------- */
