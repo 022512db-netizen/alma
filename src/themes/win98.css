@@ -764,6 +764,10 @@
     line-height: 12px !important;
     font-size: 8px !important;
     padding: 0 2px !important;
+    /* The badge anchors with negative offsets OUTSIDE its button, which put
+       it flush against the title bar's top edge — tuck it inside. */
+    top: 0 !important;
+    right: 0 !important;
 }
 
 /* ---------------------------------------------------------------------------
