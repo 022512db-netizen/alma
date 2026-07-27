@@ -405,6 +405,42 @@
     box-shadow: none !important;
 }
 
+/* CSS-layer importance inversion: for !important declarations the EARLIEST
+   declared layer wins, so Tailwind's `!rounded-full` (utilities layer) and
+   the components-layer pill radii outrank every unlayered rule here. Rules
+   appended to the `theme` layer (declared first by Tailwind) outrank both. */
+@layer theme {
+    :root[data-base46-theme='win98'] .prompt-submit-button,
+    :root[data-base46-theme='win98'] .prompt-submit-btn,
+    :root[data-base46-theme='win98'] .scroll-to-bottom-button {
+        border-radius: 0 !important;
+        background: var(--w98-surface) !important;
+    }
+}
+
+/* The send button is the composer's primary action: a proper raised silver
+   98 button (its pill radius is exempted for this theme in index.css — the
+   layered !important there outranks the unlayered square-corner rule). */
+:root[data-base46-theme='win98'] .prompt-submit-button[data-slot='button'],
+:root[data-base46-theme='win98'] .prompt-submit-btn[data-slot='button'] {
+    background: var(--w98-surface);
+    color: var(--w98-window-frame);
+    box-shadow: var(--w98-border-raised);
+    border-radius: 0 !important;
+}
+
+:root[data-base46-theme='win98'] .prompt-submit-button[data-slot='button']:not(:disabled):active,
+:root[data-base46-theme='win98'] .prompt-submit-btn[data-slot='button']:not(:disabled):active {
+    box-shadow: var(--w98-border-sunken);
+}
+
+:root[data-base46-theme='win98'] .scroll-to-bottom-button[data-slot='button'] {
+    background: var(--w98-surface);
+    color: var(--w98-window-frame);
+    box-shadow: var(--w98-border-raised);
+    border-radius: 0 !important;
+}
+
 /* The composer's vertical resize grip is an in-flow 6px strip ABOVE the
    textarea — the "thick top edge" band. Float it over the field's first
    pixels instead: still grabbable, no longer takes space. */

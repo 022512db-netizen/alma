@@ -832,6 +832,11 @@
         height: 2.5rem !important;
         min-width: 2.5rem !important;
         width: 2.5rem !important;
+    }
+
+    /* Layered !important beats the win98 theme's unlayered square-corner
+       rule, so the pill radius must exempt that theme here. */
+    :root:not([data-base46-theme='win98']) .scroll-to-bottom-button[data-slot='button'] {
         border-radius: 999px !important;
     }
 
@@ -842,6 +847,10 @@
         min-width: 2rem !important;
         width: 2rem !important;
         padding: 0 !important;
+    }
+
+    :root:not([data-base46-theme='win98']) .prompt-submit-button[data-slot='button'],
+    :root:not([data-base46-theme='win98']) .prompt-submit-btn[data-slot='button'] {
         border-radius: 9999px !important;
     }
 
