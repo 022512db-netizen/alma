@@ -1133,7 +1133,11 @@ export const PromptInputSubmit = forwardRef<HTMLButtonElement, PromptInputSubmit
                     ) : isError ? (
                         <XIcon className="size-4" />
                     ) : (
-                        <SendIcon className="size-4" />
+                        // Optical centering: the paper plane's ink centroid sits
+                        // ~1px up-right of its bounding-box center (measured by
+                        // rasterizing the glyph), so geometrically centered it
+                        // reads off-center in the round button. Nudge down-left.
+                        <SendIcon className="size-4 -translate-x-[1px] translate-y-[1px]" />
                     )}
                 </span>
             )}
