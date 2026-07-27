@@ -409,6 +409,17 @@
     background-size: 2px 2px;
 }
 
+/* The thread breadcrumb centers within the chat pane's title bar, but the
+   win98 navy band runs wall-to-wall — center the cluster on the WINDOW
+   instead (the .mx-auto guard keeps this to the centered/mac variant). */
+:root[data-base46-theme='win98'] [data-thread-breadcrumb].mx-auto {
+    position: fixed;
+    left: 50vw;
+    top: 6px;
+    transform: translateX(-50%);
+    z-index: 60;
+}
+
 /* The min/max/close cluster pins to the WINDOW's top-right corner via a
    root-level fixed host in Layout (a fixed element inside the title bar
    subtree anchors to a transformed ancestor, not the window). */
