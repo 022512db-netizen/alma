@@ -144,6 +144,7 @@ import {
     type OpenCodeGoApiFormat,
 } from './opencode-go-provider';
 import { toPublicGenerationError } from './generation-error';
+import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
@@ -14992,6 +14993,29 @@ ${memoryList}`;
                 const folded = this.drainBgCompletionsForUserTurn(threadId);
                 if (folded) {
                     opts = { ...opts, ephemeralContext: opts?.ephemeralContext ? `${opts.ephemeralContext}\n\n${folded}` : folded };
+                }
+                // Resumable sprint-harness notice (mirror of the BGResume fold-in):
+                // when this thread holds an interrupted or failed harness mission
+                // that is NOT currently executing, tell the model — otherwise a
+                // "please continue" turn tends to abandon the harness and redo the
+                // work ad hoc, losing the passed-sprint progress that the reopen
+                // path (task.ts getResumableHarnessMissionForThread) would keep.
+                try {
+                    const resumableMission = databaseService.getResumableHarnessMissionForThread(threadId);
+                    if (resumableMission && !isHarnessRunning(resumableMission.id)) {
+                        const missionSprints = databaseService.getSprintsByMissionId(resumableMission.id);
+                        const passedSprints = missionSprints.filter(s => s.status === 'passed').length;
+                        const progress = missionSprints.length > 0 ? `${passedSprints}/${missionSprints.length} sprints passed` : 'not yet planned';
+                        const notice =
+                            `<system-notice>This thread has an unfinished sprint-harness mission: "${resumableMission.title}" ` +
+                            `(status: ${resumableMission.status}, ${progress}). If the user asks to continue that work, ` +
+                            `invoke the Task tool with harness mode enabled again — the mission reopens automatically and ` +
+                            `resumes from its first unfinished sprint. Do NOT redo or hand-patch the work outside the ` +
+                            `harness; passed sprints are preserved.</system-notice>`;
+                        opts = { ...opts, ephemeralContext: opts?.ephemeralContext ? `${opts.ephemeralContext}\n\n${notice}` : notice };
+                    }
+                } catch (err) {
+                    console.warn('[Harness] resumable-mission fold-in failed:', err);
                 }
             }
         }
