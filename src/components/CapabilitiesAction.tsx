@@ -105,20 +105,38 @@ export const CapabilitiesAction = memo(function CapabilitiesAction({
                 onMouseEnter={handleMouseEnter}
                 onMouseLeave={handleMouseLeave}
             >
-                <div className="flex shrink-0 items-center gap-1 border-b px-2">
+                {tab === 'tools' ? (
+                    <ToolSelectorPanel
+                        embedded
+                        selectedTools={selectedTools}
+                        onChange={onToolsChange}
+                        disabled={disabled}
+                        selectedMCPServers={selectedMCPServers}
+                        onMCPServersChange={onMCPServersChange}
+                        isCompactView={toolsCompactView}
+                        onCompactViewChange={onToolsCompactViewChange}
+                    />
+                ) : (
+                    <SkillSelectorPanel embedded selectedSkillIds={selectedSkillIds} onChange={onSkillsChange} disabled={disabled} />
+                )}
+                {/* The popover opens upward from the composer, so its bottom edge is
+                    the stable one — the tab strip lives there. At the top, a tab switch
+                    that shrinks the content would drop the strip out from under the
+                    cursor and the hover-close timer would dismiss the whole popover. */}
+                <div className="flex shrink-0 items-center gap-1 border-t px-2">
                     {tabs.map(({ key, label, count }) => (
                         <button
                             key={key}
                             type="button"
                             onClick={() => setTab(key)}
                             className={cn(
-                                'relative px-2.5 pb-2 pt-2.5 text-sm font-medium transition-colors',
+                                'relative px-2.5 pb-2.5 pt-2 text-sm font-medium transition-colors',
                                 tab === key ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
                             )}
                         >
                             {label}
                             {count > 0 && <span className="ml-1 text-[11px] text-muted-foreground tabular-nums">{count}</span>}
-                            {tab === key && <span className="absolute inset-x-2.5 -bottom-px h-0.5 rounded-full bg-foreground" />}
+                            {tab === key && <span className="absolute inset-x-2.5 -top-px h-0.5 rounded-full bg-foreground" />}
                         </button>
                     ))}
                     {tab === 'tools' && onToolsCompactViewChange && (
@@ -134,20 +152,6 @@ export const CapabilitiesAction = memo(function CapabilitiesAction({
                         </Button>
                     )}
                 </div>
-                {tab === 'tools' ? (
-                    <ToolSelectorPanel
-                        embedded
-                        selectedTools={selectedTools}
-                        onChange={onToolsChange}
-                        disabled={disabled}
-                        selectedMCPServers={selectedMCPServers}
-                        onMCPServersChange={onMCPServersChange}
-                        isCompactView={toolsCompactView}
-                        onCompactViewChange={onToolsCompactViewChange}
-                    />
-                ) : (
-                    <SkillSelectorPanel embedded selectedSkillIds={selectedSkillIds} onChange={onSkillsChange} disabled={disabled} />
-                )}
             </PopoverContent>
         </Popover>
     );
