@@ -521,7 +521,8 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                     },
                 }}
                 className={cn(
-                    'fixed top-14 z-40',
+                    // artifact-rail: win98 theme hook (raised silver toolbar there)
+                    'artifact-rail fixed top-14 z-40',
                     'flex flex-col items-center px-1 py-1.5 gap-0.5',
                     'bg-background/95 backdrop-blur-sm',
                     'border border-border/60 rounded-xl shadow-lg'

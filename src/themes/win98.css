@@ -802,6 +802,17 @@
     border-radius: 0;
 }
 
+/* The floating artifact rail: glassy card → raised silver 98 toolbar with
+   the hard offset shadow. */
+:root[data-base46-theme='win98'] .artifact-rail {
+    background: var(--w98-surface);
+    border: none;
+    box-shadow:
+        var(--w98-border-raised),
+        4px 4px 0 rgba(0, 0, 0, 0.25);
+    backdrop-filter: none;
+}
+
 /* Suggestion chips: the glassy modern pill is not a 1998 design language —
    they read as ordinary raised silver buttons here (field feedback). */
 :root[data-base46-theme='win98'] .suggestion-chip {
