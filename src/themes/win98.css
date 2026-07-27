@@ -415,7 +415,9 @@
 :root[data-base46-theme='win98'] [data-thread-breadcrumb].mx-auto {
     position: fixed;
     left: 50vw;
-    top: 6px;
+    /* 8px, not (26-18)/2+2=6: measured text-ink centroid sat ~2px above the
+       navy band's center (the window-frame overlay eats the top 2px). */
+    top: 8px;
     transform: translateX(-50%);
     z-index: 60;
     /* The pane-era 240px cap truncated the workspace name; centered on the
