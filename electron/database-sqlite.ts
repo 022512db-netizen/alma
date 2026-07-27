@@ -2862,6 +2862,30 @@ export class DatabaseService {
             .get();
     }
 
+    /**
+     * Most recent CONTINUABLE sprint-harness mission for a thread: still 'running'
+     * (exited mid-run) OR 'failed' (halted by a generator/evaluator error or a
+     * sprint running out of attempts). A failed mission's plan, passed-sprint
+     * statuses, and on-disk artifacts all persist, so a follow-up harness turn can
+     * reopen it and continue from the first non-passed sprint instead of
+     * re-planning from scratch. 'completed'/'cancelled' stay terminal.
+     */
+    getResumableHarnessMissionForThread(threadId: string): AgentMission | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db
+            .select()
+            .from(agentMissions)
+            .where(
+                and(eq(agentMissions.threadId, threadId), eq(agentMissions.harnessMode, 'sprint-harness'), inArray(agentMissions.status, ['running', 'failed']))
+            )
+            .orderBy(desc(agentMissions.createdAt))
+            .limit(1)
+            .get();
+    }
+
     createAgentMission(data: {
         threadId: string;
         rootMessageId: string;

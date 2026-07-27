@@ -212,16 +212,33 @@ export const taskTool = tool({
             const harnessRootMessageId = subagentInfo?.parentMessageId || task.parentMessageId || '';
 
             // RESUME: if a harness mission for this thread is still in-progress (exited mid-run —
-            // process restart, stop, interruption — leaving its plan + passed sprints in the DB),
-            // continue THAT mission instead of starting a fresh one. A continued turn has a new
-            // rootMessageId, so the (threadId, rootMessageId)-keyed getOrCreate below would
-            // otherwise spin up a duplicate mission that re-plans from sprint 1.
+            // process restart, stop, interruption) OR failed mid-plan (generator/evaluator error,
+            // sprint out of attempts), continue THAT mission instead of starting a fresh one. Its
+            // plan + passed-sprint statuses persist, and the harness's sprint loop already skips
+            // passed sprints, so it picks up from the first unfinished sprint. A continued turn
+            // has a new rootMessageId, so the (threadId, rootMessageId)-keyed getOrCreate below
+            // would otherwise spin up a duplicate mission that re-plans from sprint 1.
             if (databaseService.getSqlite() && harnessThreadId) {
                 try {
-                    const resumable = databaseService.getRunningHarnessMissionForThread(harnessThreadId);
+                    const resumable = databaseService.getResumableHarnessMissionForThread(harnessThreadId);
                     if (resumable) {
                         harnessMissionId = resumable.id;
-                        console.log(`[Task] Resuming in-progress harness mission ${resumable.id} for thread ${harnessThreadId}`);
+                        if (resumable.status === 'failed') {
+                            // Reopen: reset the mission and its unfinished sprints so the sprint
+                            // loop re-runs them (halting marked the tail 'skipped'; the failing
+                            // sprint itself is 'failed' — both must go back to 'pending').
+                            databaseService.updateAgentMission(resumable.id, { status: 'running' });
+                            for (const sprint of databaseService.getSprintsByMissionId(resumable.id)) {
+                                if (sprint.status === 'failed' || sprint.status === 'skipped') {
+                                    databaseService.updateMissionSprint(sprint.id, { status: 'pending' });
+                                }
+                            }
+                            console.log(
+                                `[Task] Reopening failed harness mission ${resumable.id} for thread ${harnessThreadId} — continuing from its first unfinished sprint`
+                            );
+                        } else {
+                            console.log(`[Task] Resuming in-progress harness mission ${resumable.id} for thread ${harnessThreadId}`);
+                        }
                     }
                 } catch (err) {
                     console.warn('[Task] Failed to look up resumable harness mission:', err);
