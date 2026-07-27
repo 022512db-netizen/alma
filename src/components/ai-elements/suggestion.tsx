@@ -31,8 +31,9 @@ export const Suggestion = ({ suggestion, onClick, className, children, disabled,
             onClick={handleClick}
             disabled={disabled}
             className={cn(
-                // Base styles
-                'inline-flex items-center justify-center whitespace-nowrap',
+                // Base styles (suggestion-chip: win98 theme hook — renders as a
+                // raised 98 button there, see win98.css)
+                'suggestion-chip inline-flex items-center justify-center whitespace-nowrap',
                 'rounded-full px-4 py-1.5 text-sm font-medium',
                 // Colors - subtle glass effect
                 'bg-muted/50 text-foreground/80',

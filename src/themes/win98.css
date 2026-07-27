@@ -756,6 +756,28 @@
     border-radius: 0;
 }
 
+/* Suggestion chips: the glassy modern pill is not a 1998 design language —
+   they read as ordinary raised silver buttons here (field feedback). */
+:root[data-base46-theme='win98'] .suggestion-chip {
+    background: var(--w98-surface);
+    color: var(--w98-window-frame);
+    border: none;
+    box-shadow: var(--w98-border-raised);
+    transform: none;
+}
+
+:root[data-base46-theme='win98'] .suggestion-chip:hover {
+    background: var(--w98-surface);
+    color: var(--w98-window-frame);
+    box-shadow: var(--w98-border-raised);
+    transform: none;
+}
+
+:root[data-base46-theme='win98'] .suggestion-chip:not(:disabled):active {
+    box-shadow: var(--w98-border-sunken);
+    transform: none;
+}
+
 /* Count badges (Outputs button, artifact tabs): the squared-off pill reads
    chunky and the digit kisses the edge — one size down with real padding. */
 :root[data-base46-theme='win98'] [class*='min-w-[14px]'] {

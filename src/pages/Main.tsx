@@ -895,7 +895,7 @@ export function Main() {
                                             type="button"
                                             onClick={() => handlePillClick(s)}
                                             disabled={isSubmitting}
-                                            className="hero-pop inline-flex max-w-full items-center justify-center truncate whitespace-nowrap rounded-full border border-border/40 bg-muted/40 px-3 py-1 text-xs font-medium text-foreground/80 transition-all duration-200 ease-out hover:-translate-y-px hover:border-border/70 hover:bg-muted hover:text-foreground hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50"
+                                            className="hero-pop suggestion-chip inline-flex max-w-full items-center justify-center truncate whitespace-nowrap rounded-full border border-border/40 bg-muted/40 px-3 py-1 text-xs font-medium text-foreground/80 transition-all duration-200 ease-out hover:-translate-y-px hover:border-border/70 hover:bg-muted hover:text-foreground hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50"
                                             style={{ ['--hero-delay' as string]: `${heroDelays.pillsBase + i * heroDelays.pillsStep}ms` }}
                                             title={s}
                                         >
