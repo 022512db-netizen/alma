@@ -253,6 +253,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
                     mode: effectiveTheme,
                     density: settings.ui?.density ?? UI_DENSITY_DEFAULT,
                     fontFamily: root.style.fontFamily || fontFamily || '',
+                    // Structural themes (win98) hang scoped CSS off this root
+                    // attribute; without replaying it the next window paints
+                    // the palette but not the structure, then visibly snaps.
+                    base46Theme: root.getAttribute('data-base46-theme') || '',
                     vars,
                 };
                 window.localStorage.setItem(APPEARANCE_CACHE_KEY, JSON.stringify(payload));

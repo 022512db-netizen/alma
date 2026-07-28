@@ -26,6 +26,11 @@
                         root.classList.add(cache.mode);
                     }
                     if (cache.density) root.setAttribute('data-ui-density', cache.density);
+                    if (cache.base46Theme) {
+                        root.setAttribute('data-base46-theme', cache.base46Theme);
+                    } else {
+                        root.removeAttribute('data-base46-theme');
+                    }
                     if (cache.vars) {
                         for (var key in cache.vars) {
                             if (Object.prototype.hasOwnProperty.call(cache.vars, key)) {
