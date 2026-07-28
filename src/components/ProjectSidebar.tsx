@@ -1702,6 +1702,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                     <>
                                                                         <Button
                                                                             variant="ghost"
+                                                                            data-active={isActive || undefined}
                                                                             className={cn(
                                                                                 // Hover fill comes from the ghost Button variant (now bg-muted/50);
                                                                                 // selected rows add a slightly stronger bg-muted/60 at rest.

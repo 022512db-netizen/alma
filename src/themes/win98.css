@@ -274,6 +274,25 @@
     font-weight: 700;
 }
 
+/* Project-mode sidebar rows carry data-active instead of the secondary
+   variant — same taskbar pressed-in treatment for the current thread. */
+:root[data-base46-theme='win98'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active],
+:root[data-base46-theme='win98'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active]:hover {
+    background-color: var(--w98-surface);
+    background-image: repeating-conic-gradient(var(--w98-button-highlight) 0% 25%, var(--w98-surface) 0% 50%);
+    background-size: 2px 2px;
+    box-shadow: var(--w98-border-sunken);
+    font-weight: 700;
+    border-color: transparent;
+}
+
+/* Project-sidebar count chips: the modern tinted pills read as foreign
+   chrome in 98 — plain text on the silver surface. */
+:root[data-base46-theme='win98'] [class*='dark:bg-sidebar'][class*='m-2'] [class*='bg-foreground/[0.045]'],
+:root[data-base46-theme='win98'] [class*='dark:bg-sidebar'][class*='m-2'] [class*='bg-foreground/[0.05]'] {
+    background: transparent;
+}
+
 /* Toolbar-style ghost buttons: flat until hover, raised on hover, sunken on press */
 :root[data-base46-theme='win98'] [data-slot='button'][data-button-variant='ghost'] {
     border-radius: 0;

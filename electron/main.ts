@@ -47,6 +47,7 @@ import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateIn
 import { initSentry } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
 import { databaseService } from './database-sqlite';
+import { attachWin98Trail } from './win98-trail';
 import { copilotService } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { mcpOAuthManager, setOAuthServerPort } from './mcp-oauth-service';
@@ -854,6 +855,10 @@ async function createWindow() {
     // the same `<title>Alma</title>` and would otherwise be ambiguous.
     setMainWindow(win);
     win.on('closed', () => setMainWindow(null));
+
+    // Win98 easter egg: dragging the window leaves the classic frozen-frame
+    // ghost trail. No-op unless the win98 theme is configured.
+    attachWin98Trail(win, shouldUseSquareWindowCorners);
 
     // Test active push message to Renderer-process.
     win.webContents.on('did-finish-load', () => {
