@@ -427,6 +427,7 @@ async function openSettingsWindow(initialTab?: string): Promise<string> {
 
     const isMacSettings = process.platform === 'darwin';
 
+    settingsWinSquareCorners = shouldUseSquareWindowCorners();
     settingsWin = new BrowserWindow({
         width: settingsWidth,
         height: settingsHeight,
@@ -443,7 +444,7 @@ async function openSettingsWindow(initialTab?: string): Promise<string> {
         autoHideMenuBar: true,
         titleBarStyle: isMacSettings ? 'hiddenInset' : 'hidden',
         trafficLightPosition: isMacSettings ? { x: 20, y: 20 } : undefined,
-        roundedCorners: !shouldUseSquareWindowCorners(), // win98 theme: sharp rectangular window
+        roundedCorners: !settingsWinSquareCorners, // win98 theme: sharp rectangular window
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
@@ -830,6 +831,7 @@ async function createWindow() {
 
     const isMac = process.platform === 'darwin';
 
+    mainWinSquareCorners = shouldUseSquareWindowCorners();
     win = new BrowserWindow({
         width: savedState?.width || defaultWidth,
         height: savedState?.height || defaultHeight,
@@ -851,7 +853,7 @@ async function createWindow() {
         icon: getAppIconPath(),
         titleBarStyle: isMac ? 'hiddenInset' : 'hidden', // macOS uses hiddenInset, Windows/Linux use hidden with custom controls
         trafficLightPosition: isMac ? { x: -100, y: -100 } : undefined, // Move macOS native traffic lights to invisible position
-        roundedCorners: !shouldUseSquareWindowCorners(), // win98 theme: sharp rectangular window
+        roundedCorners: !mainWinSquareCorners, // win98 theme: sharp rectangular window
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
@@ -1045,6 +1047,44 @@ ipcMain.handle('window-fullscreen', event => {
 ipcMain.handle('window-is-fullscreen', event => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
     return senderWindow && !senderWindow.isDestroyed() ? senderWindow.isFullScreen() : false;
+});
+
+// Corner style is a CREATION-TIME BrowserWindow option on macOS (there is no
+// runtime setter), so when a theme change flips the active-mode win98 state
+// the affected windows must be rebuilt to change shape. Tracks what each
+// window was created with; the renderer pings after applying a theme.
+let mainWinSquareCorners = false;
+let settingsWinSquareCorners = false;
+
+ipcMain.handle('window-sync-corner-style', async () => {
+    if (process.platform !== 'darwin') return;
+    const wantSquare = shouldUseSquareWindowCorners();
+
+    if (settingsWin && !settingsWin.isDestroyed() && settingsWinSquareCorners !== wantSquare) {
+        const wasVisible = settingsWin.isVisible();
+        settingsWin.destroy();
+        settingsWin = null;
+        if (wasVisible) await openSettingsWindow();
+    }
+
+    if (win && !win.isDestroyed() && mainWinSquareCorners !== wantSquare && !win.isFullScreen()) {
+        const old = win;
+        const url = old.webContents.getURL();
+        saveWindowState(old);
+        old.destroy();
+        win = null;
+        await createWindow();
+        // Restore the route the user was on (hash routing — client side).
+        const hash = url?.includes('#') ? url.slice(url.indexOf('#')) : '';
+        if (hash && win) {
+            const target: BrowserWindow = win;
+            target.webContents.once('did-finish-load', () => {
+                if (!target.isDestroyed()) {
+                    target.webContents.executeJavaScript(`location.hash = ${JSON.stringify(hash.slice(1))}`).catch(() => {});
+                }
+            });
+        }
+    }
 });
 
 // Show/hide the macOS native traffic lights of the SENDER's window. Used by

@@ -184,6 +184,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
         // Apply base46 theme (or clear if null)
         applyBase46Theme(themeName ?? null);
+        // macOS corner style (rounded vs win98-square) is a creation-time
+        // window option — ask main to rebuild windows whose shape no longer
+        // matches the persisted theme (no-op when nothing changed).
+        void window.windowControls?.syncSquareCorners?.();
     }, [settingsLoaded, effectiveTheme, settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme, customThemes]);
 
     // Listen for theme preview messages from other windows (e.g., Settings window)
