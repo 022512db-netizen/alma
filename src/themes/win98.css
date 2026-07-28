@@ -726,6 +726,26 @@
         inset -2px -2px var(--w98-button-shadow);
 }
 
+/* Card-dense regions: cards LISTED inside a scroll container or NESTED in
+   another card drop the groove for the thin sunken status-well outline —
+   grooves at every level read as frame-in-frame noise. */
+:root[data-base46-theme='win98'] .settings-shell [data-slot='overflow-container'] [data-slot='card'],
+:root[data-base46-theme='win98'] .settings-shell [data-slot='card'] [data-slot='card'] {
+    box-shadow:
+        inset 1px 1px var(--w98-button-shadow),
+        inset -1px -1px var(--w98-button-highlight);
+}
+
+/* Scrollable lists get an explicit sunken frame: without one the scrollport
+   boundary is invisible and cards clipped mid-title at the top edge look
+   broken instead of "scrolled inside a well". */
+:root[data-base46-theme='win98'] .settings-shell [data-slot='overflow-container'] {
+    box-shadow:
+        inset 1px 1px var(--w98-button-shadow),
+        inset -1px -1px var(--w98-button-highlight);
+    padding: 6px;
+}
+
 /* Usage charts: the modern blue family becomes the classic VGA palette. */
 :root[data-base46-theme='win98'] .settings-shell [class*='bg-blue-500/20'] {
     background-color: rgba(0, 0, 128, 0.22);
