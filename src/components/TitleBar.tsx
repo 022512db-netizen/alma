@@ -10,6 +10,7 @@ import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { ThreadTitle } from '@/components/ThreadTitle';
 import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { AgentCrewPanel } from '@/components/AgentCrewPanel';
+import almaIcon from '@/../public/AppIcons/alma.png';
 
 interface ChatThreadInfo {
     threadId?: string;
@@ -181,7 +182,7 @@ export function TitleBar({
                 here would anchor to a transformed ancestor, not the window). */}
             {isMac && (
                 <div className="win98-window-title hidden fixed left-2 top-0 z-[60] pointer-events-none" aria-hidden>
-                    <img src="/AppIcons/alma.png" alt="" className="win98-title-icon" />
+                    <img src={almaIcon} alt="" className="win98-title-icon" />
                     {t('app.name')}
                 </div>
             )}

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { Win98WindowControls } from '@/components/Win98WindowControls';
+import almaIcon from '@/../public/AppIcons/alma.png';
 import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { AppSettings } from '@/types';
 import { GeneralSettings } from '@/components/settings/GeneralSettings';
@@ -725,7 +726,7 @@ export function SettingsWindow() {
                         </div>
                     )}
                     <span className="win98-window-title hidden fixed left-2 top-0 z-[60] pointer-events-none" aria-hidden>
-                        <img src="/AppIcons/alma.png" alt="" className="win98-title-icon" />
+                        <img src={almaIcon} alt="" className="win98-title-icon" />
                         {t('settings.title')}
                     </span>
                     <div className="absolute right-1.5 top-1/2 -translate-y-1/2 z-50">
