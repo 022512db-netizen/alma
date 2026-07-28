@@ -5,7 +5,7 @@ import {
     notifyBackgroundTaskConsumed,
     type BackgroundCompletion,
 } from '../services/backgroundTaskResume';
-import { startBackgroundCommand, getShellSnapshot } from './shellManager';
+import { startBackgroundCommand, getShellSnapshot, markShellOutputRead } from './shellManager';
 
 async function waitForShellDone(id: string, ms = 8000) {
     const start = Date.now();
@@ -57,6 +57,56 @@ describe('background shell completion → thread resume signal', () => {
         const mine = seen.find(c => c.id === snap.id);
         expect(mine).toBeTruthy();
         expect(mine!.ok).toBe(false);
+    });
+});
+
+describe('read watermark → fullyRead on the completion', () => {
+    afterEach(() => setBackgroundResumeHandler(null));
+
+    it('reports fullyRead=true when the model read ALL output before the exit', async () => {
+        const seen: BackgroundCompletion[] = [];
+        setBackgroundResumeHandler(c => seen.push(c));
+
+        // Prints everything immediately, then lingers before exiting cleanly —
+        // the poll-just-before-exit shape that caused redundant resume notes.
+        const snap = await startBackgroundCommand('echo result-0; sleep 0.4', 'poll shape', undefined, 'thread-watermark');
+        await new Promise(r => setTimeout(r, 200)); // output flushed, still running
+        markShellOutputRead(snap.id); // the BashOutput read
+        await waitForShellDone(snap.id);
+        await new Promise(r => setTimeout(r, 150));
+
+        const mine = seen.find(c => c.id === snap.id);
+        expect(mine).toBeTruthy();
+        expect(mine!.ok).toBe(true);
+        expect(mine!.fullyRead).toBe(true);
+    });
+
+    it('reports fullyRead=false when output arrived after the last read', async () => {
+        const seen: BackgroundCompletion[] = [];
+        setBackgroundResumeHandler(c => seen.push(c));
+
+        const snap = await startBackgroundCommand('echo first; sleep 0.4; echo late-news', 'tail after read', undefined, 'thread-partial');
+        await new Promise(r => setTimeout(r, 200));
+        markShellOutputRead(snap.id); // read before the late output
+        await waitForShellDone(snap.id);
+        await new Promise(r => setTimeout(r, 150));
+
+        const mine = seen.find(c => c.id === snap.id);
+        expect(mine).toBeTruthy();
+        expect(mine!.fullyRead).toBe(false);
+    });
+
+    it('reports fullyRead=false when the output was never read at all', async () => {
+        const seen: BackgroundCompletion[] = [];
+        setBackgroundResumeHandler(c => seen.push(c));
+
+        const snap = await startBackgroundCommand('echo unread', 'never read', undefined, 'thread-unread');
+        await waitForShellDone(snap.id);
+        await new Promise(r => setTimeout(r, 150));
+
+        const mine = seen.find(c => c.id === snap.id);
+        expect(mine).toBeTruthy();
+        expect(mine!.fullyRead).toBe(false);
     });
 });
 

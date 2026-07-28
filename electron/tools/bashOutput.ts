@@ -1,6 +1,6 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { getShellSnapshot, listBackgroundShells } from './shellManager';
+import { getShellSnapshot, listBackgroundShells, markShellOutputRead } from './shellManager';
 import { notifyBackgroundTaskConsumed } from '../services/backgroundTaskResume';
 
 const bashOutputInputSchema = z.object({
@@ -51,6 +51,10 @@ export const bashOutputTool = tool({
                 .join('\n');
             throw new Error(`Background shell ${bash_id} not found. Recent shells:\n${hint}`);
         }
+        // Record the read watermark: if the shell later exits successfully without
+        // printing anything further, its completion carries no news and the resume
+        // bridge suppresses the redundant "task finished" wake-up.
+        markShellOutputRead(bash_id);
         // Shell has finished: the model has seen its final output in-turn, so tell the
         // resume bridge not to wake the thread again for a completion already surfaced.
         if (!snapshot.running) {

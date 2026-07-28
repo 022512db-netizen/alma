@@ -31,6 +31,14 @@ export interface BackgroundCompletion {
     ok: boolean;
     /** Optional brief tail of output for the nudge. */
     summary?: string;
+    /**
+     * True when the model has already read the task's ENTIRE output (read
+     * watermark == final output length) before it finished. A successful
+     * completion that is fully read carries no new information — the resume
+     * bridge suppresses it instead of waking the thread with a redundant
+     * "task finished" note. Failures still resume (the exit status is news).
+     */
+    fullyRead?: boolean;
 }
 
 type Handler = (completion: BackgroundCompletion) => void;

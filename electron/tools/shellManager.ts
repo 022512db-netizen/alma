@@ -193,6 +193,9 @@ type BackgroundShell = {
     forceKillHandle?: NodeJS.Timeout;
     /** Thread that launched this shell — set so its completion can resume that turn. */
     originThreadId?: string;
+    /** Output lengths at the model's last BashOutput read (read watermark). */
+    readStdoutLen?: number;
+    readStderrLen?: number;
 };
 
 const appendWithLimit = (text: string, chunk: string): { value: string; truncated: boolean } => {
@@ -220,6 +223,10 @@ const finalizeShell = (shell: BackgroundShell, exitCode: number | null, signal: 
     if (shell.originThreadId) {
         const ok = exitCode === 0 && !signal && !shell.timedOut;
         const tail = (shell.stdout || shell.stderr || '').trim().slice(-200);
+        // The model may have polled BashOutput an instant before exit and seen
+        // everything the task will ever print — tell the resume bridge, so a
+        // successful completion with nothing new doesn't wake the thread.
+        const fullyRead = shell.readStdoutLen === shell.stdout.length && shell.readStderrLen === shell.stderr.length;
         notifyBackgroundTaskComplete({
             threadId: shell.originThreadId,
             kind: 'shell',
@@ -227,9 +234,22 @@ const finalizeShell = (shell: BackgroundShell, exitCode: number | null, signal: 
             label: shell.command.slice(0, 80),
             ok,
             summary: tail || undefined,
+            fullyRead,
         });
     }
 };
+
+/**
+ * Record that the model has read this shell's output up to its CURRENT length
+ * (BashOutput call). Used by finalizeShell to decide whether the eventual
+ * completion still carries unseen output.
+ */
+export function markShellOutputRead(id: string): void {
+    const shell = backgroundShells.get(id);
+    if (!shell) return;
+    shell.readStdoutLen = shell.stdout.length;
+    shell.readStderrLen = shell.stderr.length;
+}
 
 const toSnapshot = (shell: BackgroundShell): BackgroundShellSnapshot => ({
     id: shell.id,

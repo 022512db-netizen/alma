@@ -14798,6 +14798,16 @@ ${memoryList}`;
         // resume would just re-report something the previous turn already handled.
         const consumedAt = this.bgResumeConsumed.get(c.id);
         if (consumedAt !== undefined && Date.now() - consumedAt <= BG_RESUME_CONSUMED_TTL_MS) return;
+        // The model already read this task's ENTIRE output (it just happened to poll
+        // BashOutput an instant before the process exited). A successful completion
+        // adds nothing — waking the thread would only produce a redundant "it
+        // finished" turn about something the model already reported. Failures still
+        // resume: the non-zero exit status itself is new information.
+        if (c.ok && c.fullyRead) {
+            console.log(`[BGResume] suppressing fully-read successful completion ${c.id} (${c.label})`);
+            this.handleBackgroundConsumed(c.id);
+            return;
+        }
         try {
             if (!databaseService.getThreadById(c.threadId)) return; // thread deleted — nothing to resume
         } catch {
