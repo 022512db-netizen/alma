@@ -715,6 +715,42 @@
     box-shadow: var(--w98-border-raised);
 }
 
+/* Settings pages: cards read as 98 GROUP BOXES (etched groove frame), not
+   raised window slabs — pages full of raised bevels (MCP, Usage) turned
+   into frame-in-frame noise. */
+:root[data-base46-theme='win98'] .settings-shell [data-slot='card'] {
+    box-shadow:
+        inset 1px 1px var(--w98-button-shadow),
+        inset -1px -1px var(--w98-button-highlight),
+        inset 2px 2px var(--w98-button-highlight),
+        inset -2px -2px var(--w98-button-shadow);
+}
+
+/* Usage charts: the modern blue family becomes the classic VGA palette. */
+:root[data-base46-theme='win98'] .settings-shell [class*='bg-blue-500/20'] {
+    background-color: rgba(0, 0, 128, 0.22);
+}
+
+:root[data-base46-theme='win98'] .settings-shell [class*='bg-blue-500']:not([class*='bg-blue-500/']) {
+    background-color: var(--w98-navy);
+}
+
+:root[data-base46-theme='win98'] .settings-shell [class*='bg-cyan-500'] {
+    background-color: #008080;
+}
+
+:root[data-base46-theme='win98'] .settings-shell [class*='bg-indigo-500'] {
+    background-color: #800080;
+}
+
+:root[data-base46-theme='win98'] .settings-shell [class*='bg-violet-500'] {
+    background-color: #800000;
+}
+
+:root[data-base46-theme='win98'] .settings-shell [class*='bg-fuchsia-500'] {
+    background-color: #808000;
+}
+
 /* Floating surfaces additionally cast the classic hard shadow: solid,
    zero-blur, offset bottom-right. */
 :root[data-base46-theme='win98'] [data-slot='popover-content'],
@@ -875,6 +911,17 @@
     margin-bottom: -2px;
     position: relative;
     color: var(--w98-window-frame);
+}
+
+/* Sub-page tab lists (e.g. MCP Marketplace/Installed) ship as modern
+   full-width grid segments — half-window slabs once beveled. A 98 tab row
+   sizes to its tabs. */
+:root[data-base46-theme='win98'] [role='tablist'][data-orientation='horizontal']:not(.win98-tab-strip) {
+    display: flex;
+    width: fit-content;
+    max-width: 100%;
+    height: auto;
+    align-items: flex-end;
 }
 
 :root[data-base46-theme='win98'] [role='tab'][data-orientation='horizontal'] {
