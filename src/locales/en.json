@@ -1128,7 +1128,10 @@
             "testingProxy": "Testing...",
             "testProxySuccess": "Proxy OK · {{latency}} ms {{ip}}",
             "testProxyFailed": "Proxy failed: {{message}}",
-            "testProxyUnknownError": "Unknown proxy test error"
+            "testProxyUnknownError": "Unknown proxy test error",
+            "caCertPath": "Custom CA Certificate Bundle",
+            "caCertPathPlaceholder": "/path/to/corporate-ca-bundle.pem",
+            "caCertPathDesc": "PEM bundle for corporate networks behind TLS-intercepting proxies (e.g. Zscaler). Added on top of the system roots for all outbound connections. SSL_CERT_FILE / REQUESTS_CA_BUNDLE environment variables are used as fallback when empty."
         },
         "webSearch": {
             "title": "Web Search",

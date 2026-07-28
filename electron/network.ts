@@ -5,6 +5,9 @@ import { SocksClient } from 'socks';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
 import type { Agent as HttpAgent } from 'http';
+import * as https from 'node:https';
+import type * as tlsTypes from 'node:tls';
+import { resolveCaCertPath, loadCaBundle } from './services/customCa';
 
 /**
  * The session partition shared by every web-facing surface: the artifact
@@ -45,6 +48,8 @@ export interface NetworkSettings {
     retryAttempts: number;
     userAgent?: string;
     preferIpv4?: boolean;
+    /** Path to a PEM CA bundle for corporate TLS-intercepting proxies (Zscaler etc.). */
+    caCertPath?: string;
 }
 
 const defaultNetworkSettings: NetworkSettings = {
@@ -58,6 +63,7 @@ const defaultNetworkSettings: NetworkSettings = {
     retryAttempts: 3,
     userAgent: undefined,
     preferIpv4: false,
+    caCertPath: undefined,
 };
 
 const clamp = (value: number, min: number, max: number): number => {
@@ -70,6 +76,48 @@ let lastLoadedAt = 0;
 let cachedProxyDispatcher: Dispatcher | undefined;
 let cachedDispatcherKey: string | undefined;
 let cachedIpv4Agent: Agent | undefined;
+let cachedIpv4AgentKey: string | undefined;
+let cachedCaAgent: Agent | undefined;
+let cachedCaAgentKey: string | undefined;
+let cachedCa: { path: string; ca: string[] | undefined } | undefined;
+
+/**
+ * Resolve + load the custom CA bundle for the current settings (cached per
+ * path; invalidated with the rest of the network cache). Also mirrors the
+ * bundle onto node's https.globalAgent so non-fetch consumers (ws, https)
+ * trust the corporate proxy too. Returns undefined when none configured or
+ * the file is unreadable (warned; default trust applies).
+ */
+function getCustomCa(settings: NetworkSettings): string[] | undefined {
+    const path = resolveCaCertPath(settings.caCertPath);
+    if (!path) {
+        if (cachedCa) {
+            cachedCa = undefined;
+            try {
+                delete (https.globalAgent.options as tlsTypes.ConnectionOptions).ca;
+            } catch {
+                /* best-effort */
+            }
+        }
+        return undefined;
+    }
+    if (cachedCa && cachedCa.path === path) return cachedCa.ca;
+    try {
+        const ca = loadCaBundle(path);
+        cachedCa = { path, ca };
+        try {
+            (https.globalAgent.options as tlsTypes.ConnectionOptions).ca = ca;
+        } catch {
+            /* best-effort */
+        }
+        console.log(`[Network] custom CA bundle loaded from ${path} (${ca.length} certs incl. built-in roots)`);
+        return ca;
+    } catch (error) {
+        console.warn(`[Network] failed to load custom CA bundle from ${path}; using default trust:`, error);
+        cachedCa = { path, ca: undefined };
+        return undefined;
+    }
+}
 
 export function normalizeProxySettings(proxy: unknown): ProxySettings {
     if (!proxy || typeof proxy !== 'object') {
@@ -100,6 +148,10 @@ function normalizeNetworkSettings(raw: unknown): NetworkSettings {
         retryAttempts: clamp(typeof source.retryAttempts === 'number' ? source.retryAttempts : Number(source.retryAttempts), 0, 10) || 0,
         userAgent: typeof source.userAgent === 'string' && source.userAgent.trim().length > 0 ? source.userAgent.trim() : undefined,
         preferIpv4: typeof source.preferIpv4 === 'boolean' ? source.preferIpv4 : defaultNetworkSettings.preferIpv4,
+        caCertPath:
+            typeof (source as Record<string, unknown>).caCertPath === 'string' && ((source as Record<string, unknown>).caCertPath as string).trim().length > 0
+                ? ((source as Record<string, unknown>).caCertPath as string).trim()
+                : undefined,
     };
 }
 
@@ -143,6 +195,7 @@ function disposeCachedDispatcher(): void {
     if (cachedIpv4Agent) {
         const agent = cachedIpv4Agent;
         cachedIpv4Agent = undefined;
+        cachedIpv4AgentKey = undefined;
         agent
             .close()
             .catch(error => {
@@ -150,6 +203,20 @@ function disposeCachedDispatcher(): void {
             })
             .finally(() => undefined);
     }
+
+    if (cachedCaAgent) {
+        const agent = cachedCaAgent;
+        cachedCaAgent = undefined;
+        cachedCaAgentKey = undefined;
+        agent
+            .close()
+            .catch(error => {
+                console.warn('Failed to close CA agent', error);
+            })
+            .finally(() => undefined);
+    }
+
+    cachedCa = undefined;
 }
 
 type NetworkSettingsChangeListener = () => void;
@@ -184,14 +251,17 @@ function buildProxyUrl(proxy: ProxySettings): string {
     return `${protocol}://${credentials}${proxy.host}:${proxy.port}`;
 }
 
-function createHttpProxyDispatcher(proxy: ProxySettings): Dispatcher {
+function createHttpProxyDispatcher(proxy: ProxySettings, ca: string[] | undefined): Dispatcher {
     return new ProxyAgent({
         uri: buildProxyUrl(proxy),
+        // Corporate CA must be trusted BOTH for the CONNECT to the proxy
+        // itself (https proxies) and for the tunneled origin TLS.
+        ...(ca ? { proxyTls: { ca }, requestTls: { ca } } : {}),
     });
 }
 
-function createSocksProxyDispatcher(proxy: ProxySettings): Dispatcher {
-    const tlsConnector = buildConnector({ allowH2: false });
+function createSocksProxyDispatcher(proxy: ProxySettings, ca: string[] | undefined): Dispatcher {
+    const tlsConnector = buildConnector({ allowH2: false, ...(ca ? { ca } : {}) });
     return new Agent({
         connect: (opts, callback) => {
             const host = opts.hostname ?? opts.host;
@@ -246,8 +316,8 @@ function createSocksProxyDispatcher(proxy: ProxySettings): Dispatcher {
     });
 }
 
-function createProxyDispatcher(proxy: ProxySettings): Dispatcher {
-    return proxy.type === 'socks5' ? createSocksProxyDispatcher(proxy) : createHttpProxyDispatcher(proxy);
+function createProxyDispatcher(proxy: ProxySettings, ca: string[] | undefined): Dispatcher {
+    return proxy.type === 'socks5' ? createSocksProxyDispatcher(proxy, ca) : createHttpProxyDispatcher(proxy, ca);
 }
 
 function getProxyDispatcher(settings: NetworkSettings): Dispatcher | undefined {
@@ -256,7 +326,8 @@ function getProxyDispatcher(settings: NetworkSettings): Dispatcher | undefined {
         return undefined;
     }
 
-    const key = JSON.stringify([proxy.type, proxy.host, proxy.port, proxy.username, proxy.password, settings.preferIpv4]);
+    const ca = getCustomCa(settings);
+    const key = JSON.stringify([proxy.type, proxy.host, proxy.port, proxy.username, proxy.password, settings.preferIpv4, cachedCa?.path ?? null]);
     if (cachedProxyDispatcher && cachedDispatcherKey === key) {
         return cachedProxyDispatcher;
     }
@@ -264,7 +335,7 @@ function getProxyDispatcher(settings: NetworkSettings): Dispatcher | undefined {
     disposeCachedDispatcher();
 
     cachedDispatcherKey = key;
-    cachedProxyDispatcher = createProxyDispatcher(proxy);
+    cachedProxyDispatcher = createProxyDispatcher(proxy, ca);
 
     return cachedProxyDispatcher;
 }
@@ -275,10 +346,16 @@ function getProxyDispatcher(settings: NetworkSettings): Dispatcher | undefined {
  * The dns option on fetch() is not supported by globalThis.fetch (Chromium/Node native),
  * so we must use an undici Agent with a custom connect.lookup to force IPv4.
  */
-function getIpv4Agent(): Agent {
-    if (!cachedIpv4Agent) {
+function getIpv4Agent(ca: string[] | undefined, caKey: string | null): Agent {
+    const key = JSON.stringify([caKey]);
+    if (!cachedIpv4Agent || cachedIpv4AgentKey !== key) {
+        if (cachedIpv4Agent) {
+            cachedIpv4Agent.close().catch(() => undefined);
+        }
+        cachedIpv4AgentKey = key;
         cachedIpv4Agent = new Agent({
             connect: {
+                ...(ca ? { ca } : {}),
                 lookup: (hostname, options, callback) => {
                     dns.lookup(hostname, { ...options, family: 4, verbatim: true }, callback);
                 },
@@ -286,6 +363,18 @@ function getIpv4Agent(): Agent {
         });
     }
     return cachedIpv4Agent;
+}
+
+/** Plain agent whose only job is carrying the custom CA (no proxy, no IPv4 pin). */
+function getCaAgent(ca: string[], caKey: string): Agent {
+    if (!cachedCaAgent || cachedCaAgentKey !== caKey) {
+        if (cachedCaAgent) {
+            cachedCaAgent.close().catch(() => undefined);
+        }
+        cachedCaAgentKey = caKey;
+        cachedCaAgent = new Agent({ connect: { ca } });
+    }
+    return cachedCaAgent;
 }
 
 /**
@@ -298,8 +387,13 @@ function getDispatcher(settings: NetworkSettings): Dispatcher | undefined {
     if (proxyDispatcher) {
         return proxyDispatcher;
     }
+    const ca = getCustomCa(settings);
+    const caKey = cachedCa?.path ?? null;
     if (settings.preferIpv4) {
-        return getIpv4Agent();
+        return getIpv4Agent(ca, caKey);
+    }
+    if (ca && caKey) {
+        return getCaAgent(ca, caKey);
     }
     return undefined;
 }
@@ -331,6 +425,18 @@ export function getProxyNodeAgent(): HttpAgent | undefined {
     }
 
     const proxyUrl = buildProxyUrl(proxy);
+    const ca = getCustomCa(settings);
+    if (ca) {
+        // v5 API: single options object (URL fields + tls options).
+        const u = new URL(proxyUrl);
+        return new HttpsProxyAgent({
+            protocol: u.protocol,
+            host: u.hostname,
+            port: Number(u.port),
+            auth: u.username ? `${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}` : undefined,
+            ca,
+        }) as unknown as HttpAgent;
+    }
     return new HttpsProxyAgent(proxyUrl);
 }
 
@@ -673,7 +779,7 @@ export async function testProxyConnection(proxy: ProxySettings, testUrl: string 
         return { ok: false, error: 'Proxy host/port required' };
     }
 
-    const dispatcher = createProxyDispatcher(normalized);
+    const dispatcher = createProxyDispatcher(normalized, getCustomCa(getNetworkSettings()));
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(new Error('Proxy test timeout')), timeoutMs);
     const started = Date.now();

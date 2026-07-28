@@ -220,6 +220,17 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
                         />
                         <p className="text-xs text-muted-foreground mt-1">{t('settings.network.customUserAgentDesc')}</p>
                     </div>
+
+                    <div>
+                        <label className="block text-sm font-medium mb-2">{t('settings.network.caCertPath')}</label>
+                        <Input
+                            type="text"
+                            value={settings.network.caCertPath || ''}
+                            onChange={e => handleNetworkUpdate('caCertPath', e.target.value || '')}
+                            placeholder={t('settings.network.caCertPathPlaceholder')}
+                        />
+                        <p className="text-xs text-muted-foreground mt-1">{t('settings.network.caCertPathDesc')}</p>
+                    </div>
                 </div>
             </Card>
         </div>

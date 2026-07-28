@@ -109,6 +109,8 @@ export interface AppSettings {
         retryAttempts: number;
         userAgent?: string;
         preferIpv4?: boolean;
+        // PEM CA bundle path for corporate TLS-intercepting proxies (Zscaler etc.)
+        caCertPath?: string;
     };
 
     // Data settings
