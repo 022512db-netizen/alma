@@ -716,6 +716,7 @@ export function SettingsWindow() {
                     title bar (win98.css). */}
                 <div className="desktop-title-bar relative border-b border-border px-6 py-4" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                     <span className="win98-window-title hidden fixed left-2 top-0 z-[60] pointer-events-none" aria-hidden>
+                        <img src="/AppIcons/alma.png" alt="" className="win98-title-icon" />
                         {t('settings.title')}
                     </span>
                     <div className="absolute right-1.5 top-1/2 -translate-y-1/2 z-50">

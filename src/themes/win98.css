@@ -546,7 +546,7 @@
    element ships hidden from TitleBar/SettingsWindow and only shows here. */
 :root[data-base46-theme='win98'] .win98-window-title {
     display: flex !important;
-    left: 12px;
+    left: 8px;
     top: 2px !important;
     align-items: center;
     height: 26px;
@@ -557,6 +557,15 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* Real 98 title bars lead with the app's 16×16 icon. The img ships inside
+   the (otherwise hidden) title element, so it only ever renders here. */
+:root[data-base46-theme='win98'] .win98-window-title .win98-title-icon {
+    width: 16px;
+    height: 16px;
+    margin-right: 5px;
+    flex-shrink: 0;
 }
 
 /* Inactive window: the 98.css .title-bar.inactive gray gradient. */

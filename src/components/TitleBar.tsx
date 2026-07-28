@@ -181,6 +181,7 @@ export function TitleBar({
                 here would anchor to a transformed ancestor, not the window). */}
             {isMac && (
                 <div className="win98-window-title hidden fixed left-2 top-0 z-[60] pointer-events-none" aria-hidden>
+                    <img src="/AppIcons/alma.png" alt="" className="win98-title-icon" />
                     {t('app.name')}
                 </div>
             )}
