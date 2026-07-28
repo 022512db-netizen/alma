@@ -84,6 +84,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
     // Get current theme from settings, default to 'system'
     const theme = settings?.general?.theme ?? 'system';
+    const settingsLoaded = !!settings;
 
     // Determine effective theme based on system preference when theme is 'system'
     const getEffectiveTheme = (currentTheme: Theme): 'light' | 'dark' => {
@@ -114,6 +115,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
     // Apply theme to document
     useEffect(() => {
+        // Pre-fetch, `theme` falls back to 'system' — swapping classes now
+        // would override the FOUC bootstrap's cached mode until settings load.
+        if (!settingsLoaded) return;
         const root = document.documentElement;
 
         // Remove existing theme classes
@@ -121,7 +125,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
         // Add current effective theme class
         root.classList.add(effectiveTheme);
-    }, [effectiveTheme]);
+    }, [settingsLoaded, effectiveTheme]);
 
     useEffect(() => {
         if (typeof document === 'undefined' || !settings?.ui) {
@@ -168,13 +172,19 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     // Apply base46 theme when effectiveTheme or themeConfig changes
     // Also depend on customThemes to re-apply when custom themes are loaded
     useEffect(() => {
+        // Until the real settings arrive, leave whatever the FOUC bootstrap
+        // replayed from the appearance cache in place — running with the
+        // pre-fetch undefined config would clear the base46 vars and the
+        // data-base46-theme attribute, flashing the default chrome before
+        // snapping to the saved theme (visible on every Settings open).
+        if (!settingsLoaded) return;
         const darkTheme = settings?.themeConfig?.darkTheme;
         const lightTheme = settings?.themeConfig?.lightTheme;
         const themeName = effectiveTheme === 'dark' ? darkTheme : lightTheme;
 
         // Apply base46 theme (or clear if null)
         applyBase46Theme(themeName ?? null);
-    }, [effectiveTheme, settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme, customThemes]);
+    }, [settingsLoaded, effectiveTheme, settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme, customThemes]);
 
     // Listen for theme preview messages from other windows (e.g., Settings window)
     useEffect(() => {
