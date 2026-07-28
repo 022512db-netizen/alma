@@ -427,7 +427,7 @@ async function openSettingsWindow(initialTab?: string): Promise<string> {
 
     const isMacSettings = process.platform === 'darwin';
 
-    settingsWinSquareCorners = shouldUseSquareWindowCorners();
+    settingsWinSquareCorners = isWin98ActiveMode();
     settingsWin = new BrowserWindow({
         width: settingsWidth,
         height: settingsHeight,
@@ -770,23 +770,41 @@ function createTray() {
  * theme keeps the stock window shape. A theme switch takes effect for newly
  * created windows (settings recreates per open; the main window on relaunch).
  */
-function shouldUseSquareWindowCorners(): boolean {
+function readThemeConfig(): { themeConfig: { darkTheme?: string | null; lightTheme?: string | null } | null; mode: string | undefined } {
     try {
         const savedSettings = databaseService.getSettings();
-        if (!savedSettings) return false;
+        if (!savedSettings) return { themeConfig: null, mode: undefined };
         const parsed = JSON.parse(savedSettings.settingsData);
-        const themeConfig = parsed?.themeConfig;
-        if (!themeConfig) return false;
-        // Only the ACTIVE mode's theme counts. roundedCorners:false makes the
-        // window borderless on macOS (no native traffic lights, and AppKit
-        // ignores the menu's performMiniaturize:), so applying it because the
-        // OTHER mode is win98 strips chrome from a non-win98 UI.
-        const mode = parsed?.general?.theme;
-        const dark = mode === 'dark' || (mode !== 'light' && nativeTheme.shouldUseDarkColors);
-        return (dark ? themeConfig.darkTheme : themeConfig.lightTheme) === 'win98';
+        return { themeConfig: parsed?.themeConfig ?? null, mode: parsed?.general?.theme };
     } catch {
-        return false;
+        return { themeConfig: null, mode: undefined };
     }
+}
+
+/**
+ * win98 present in EITHER mode slot. The MAIN window goes borderless
+ * (roundedCorners:false) on this looser condition: it is transparent, so its
+ * visible silhouette is whatever CSS paints — rounded for modern themes,
+ * square for win98 — letting theme switches flip the corner shape LIVE with
+ * no window rebuild. (Cost while win98 is configured: macOS refuses to
+ * fullscreen borderless windows.) The main window never shows native
+ * traffic lights, so borderless costs it nothing else.
+ */
+function isWin98ConfiguredAnywhere(): boolean {
+    const { themeConfig } = readThemeConfig();
+    return themeConfig?.lightTheme === 'win98' || themeConfig?.darkTheme === 'win98';
+}
+
+/**
+ * win98 as the ACTIVE mode's theme. The SETTINGS window needs the strict
+ * check: it keeps native traffic lights, which only exist on titled windows,
+ * so it may only go borderless when the win98 UI is actually showing.
+ */
+function isWin98ActiveMode(): boolean {
+    const { themeConfig, mode } = readThemeConfig();
+    if (!themeConfig) return false;
+    const dark = mode === 'dark' || (mode !== 'light' && nativeTheme.shouldUseDarkColors);
+    return (dark ? themeConfig.darkTheme : themeConfig.lightTheme) === 'win98';
 }
 
 /**
@@ -831,7 +849,7 @@ async function createWindow() {
 
     const isMac = process.platform === 'darwin';
 
-    mainWinSquareCorners = shouldUseSquareWindowCorners();
+    mainWinSquareCorners = isWin98ConfiguredAnywhere();
     win = new BrowserWindow({
         width: savedState?.width || defaultWidth,
         height: savedState?.height || defaultHeight,
@@ -901,7 +919,7 @@ async function createWindow() {
     // ghost trail. No-op unless the win98 theme is configured; the
     // themeConfig.win98Trail switch (default on) can turn it off.
     attachWin98Trail(win, () => {
-        if (!shouldUseSquareWindowCorners()) return false;
+        if (!isWin98ActiveMode()) return false;
         try {
             const saved = databaseService.getSettings();
             if (!saved) return true;
@@ -1058,16 +1076,18 @@ let settingsWinSquareCorners = false;
 
 ipcMain.handle('window-sync-corner-style', async () => {
     if (process.platform !== 'darwin') return;
-    const wantSquare = shouldUseSquareWindowCorners();
 
-    if (settingsWin && !settingsWin.isDestroyed() && settingsWinSquareCorners !== wantSquare) {
+    if (settingsWin && !settingsWin.isDestroyed() && settingsWinSquareCorners !== isWin98ActiveMode()) {
         const wasVisible = settingsWin.isVisible();
         settingsWin.destroy();
         settingsWin = null;
         if (wasVisible) await openSettingsWindow();
     }
 
-    if (win && !win.isDestroyed() && mainWinSquareCorners !== wantSquare && !win.isFullScreen()) {
+    // Live switches between the two slots' themes never rebuild the main
+    // window — borderless + CSS covers both shapes. Only adding win98 to /
+    // removing it from the config entirely changes what the window must be.
+    if (win && !win.isDestroyed() && mainWinSquareCorners !== isWin98ConfiguredAnywhere() && !win.isFullScreen()) {
         const old = win;
         const url = old.webContents.getURL();
         saveWindowState(old);
