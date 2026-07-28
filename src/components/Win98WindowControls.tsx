@@ -41,17 +41,33 @@ export function Win98WindowControls() {
 
     return (
         <div className="win98-window-controls" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-            <button type="button" title={t('windowControls.minimize')} onClick={() => void window.windowControls?.minimize()}>
+            <button
+                type="button"
+                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                title={t('windowControls.minimize')}
+                onClick={() => void window.windowControls?.minimize()}
+            >
                 <svg width="8" height="7" viewBox="0 0 8 7" aria-hidden shapeRendering="crispEdges">
                     <rect x="0" y="5" width="6" height="2" fill="currentColor" />
                 </svg>
             </button>
-            <button type="button" title={t('windowControls.maximize')} onClick={() => void window.windowControls?.maximize()}>
+            <button
+                type="button"
+                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                title={t('windowControls.maximize')}
+                onClick={() => void window.windowControls?.maximize()}
+            >
                 <svg width="9" height="8" viewBox="0 0 9 8" aria-hidden shapeRendering="crispEdges">
                     <path d="M0 0h9v8H0V0zm1 3v4h7V3H1z" fill="currentColor" />
                 </svg>
             </button>
-            <button type="button" className="win98-close" title={t('windowControls.close')} onClick={() => void window.windowControls?.close()}>
+            <button
+                type="button"
+                className="win98-close"
+                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                title={t('windowControls.close')}
+                onClick={() => void window.windowControls?.close()}
+            >
                 <svg width="8" height="7" viewBox="0 0 8 7" aria-hidden>
                     <path d="M0.5 0.5l7 6M7.5 0.5l-7 6" stroke="currentColor" strokeWidth="1.6" fill="none" />
                 </svg>

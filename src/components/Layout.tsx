@@ -247,7 +247,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                 nothing under other themes). Mounted at root so no transformed
                 ancestor hijacks the fixed positioning. */}
             {isMac && (
-                <div className="win98-controls-host">
+                <div className="win98-controls-host" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     <Win98WindowControls />
                 </div>
             )}

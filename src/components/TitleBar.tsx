@@ -186,6 +186,13 @@ export function TitleBar({
                 </div>
             )}
 
+            {/* win98: carve the min/max/close corner out of THIS drag surface
+                directly — the fixed controls host's own no-drag carve has
+                proven unreliable for real-mouse hit testing (buttons dead). */}
+            {isMac && isWin98Theme && (
+                <div className="absolute right-0 top-0 h-full w-[72px]" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties} aria-hidden />
+            )}
+
             {/* macOS style - title centered */}
             {isMac && (
                 <div className="flex-1 flex items-center justify-center gap-4">
