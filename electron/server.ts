@@ -143,7 +143,7 @@ import {
     resolveOpenCodeGoBaseURL,
     type OpenCodeGoApiFormat,
 } from './opencode-go-provider';
-import { toPublicGenerationError, isTokenLimitError as isTokenLimitErrorNarrow } from './generation-error';
+import { condenseErrorResponseBody, toPublicGenerationError, isTokenLimitError as isTokenLimitErrorNarrow } from './generation-error';
 import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
@@ -2844,7 +2844,9 @@ export class APIServer {
             }
 
             if (typeof enriched.responseBody === 'string' && enriched.responseBody.trim().length > 0) {
-                details.push(`responseBody: '${enriched.responseBody}'`);
+                // HTML error pages (WAF 403s, proxy errors) collapse to a
+                // readable one-liner instead of a raw document dump.
+                details.push(`responseBody: '${condenseErrorResponseBody(enriched.responseBody)}'`);
             }
 
             if (enriched.data !== undefined) {

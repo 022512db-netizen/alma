@@ -7,6 +7,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { pickCustomUserAgent, forceCustomUserAgent } from './services/customUserAgent';
 import { createAihubmix } from '@aihubmix/ai-sdk-provider';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createDeepSeek } from '@ai-sdk/deepseek';
@@ -244,6 +245,12 @@ export async function getAIModel(provider: Provider, modelId: string) {
                     console.error('Failed to parse custom headers:', e);
                 }
             }
+            // An explicitly configured User-Agent is AUTHORITATIVE: the SDK
+            // appends "ai-sdk/openai-compatible/x.y.z" even to a user-provided
+            // value, and some upstreams 403 on that identifier
+            // (alma-releases#62) — force the configured value onto the wire.
+            const customUserAgent = pickCustomUserAgent(customHeadersObj);
+            const sendFetch: typeof fetch = (input, init) => openaiNetworkFetch(input, forceCustomUserAgent(init, customUserAgent));
             // Custom fetch wrapper to convert max_tokens to max_completion_tokens if needed
             const customFetch: typeof fetch = provider.useMaxCompletionTokens
                 ? async (input, init) => {
@@ -255,7 +262,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
                               if ('max_tokens' in bodyObj) {
                                   bodyObj.max_completion_tokens = bodyObj.max_tokens;
                                   delete bodyObj.max_tokens;
-                                  return openaiNetworkFetch(input, {
+                                  return sendFetch(input, {
                                       ...init,
                                       body: JSON.stringify(bodyObj),
                                   });
@@ -264,9 +271,9 @@ export async function getAIModel(provider: Provider, modelId: string) {
                               // If parsing fails, proceed with original body
                           }
                       }
-                      return openaiNetworkFetch(input, init);
+                      return sendFetch(input, init);
                   }
-                : openaiNetworkFetch;
+                : sendFetch;
 
             const openai = createOpenAICompatible({
                 name: provider.name,

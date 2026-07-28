@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toPublicGenerationError, isTokenLimitError } from './generation-error';
+import { condenseErrorResponseBody, toPublicGenerationError, isTokenLimitError } from './generation-error';
 
 describe('toPublicGenerationError', () => {
     it('exposes structured OpenAI-compatible provider errors', () => {
@@ -122,5 +122,30 @@ describe('isTokenLimitError (narrow classification — the compact-loop regressi
         const err = new Error('ECONNRESET');
         err.stack = 'Error: ECONNRESET\n    at /app/context window helper.ts:1:1';
         expect(isTokenLimitError(err)).toBe(false);
+    });
+});
+
+describe('condenseErrorResponseBody (alma-releases#62: readable non-JSON errors)', () => {
+    it('collapses an HTML 403 page to a one-liner with title and excerpt', () => {
+        const html = `<!DOCTYPE html><html><head><title>403 Forbidden</title><style>body{color:red}</style></head><body><h1>Access denied</h1><p>Request blocked by security policy.</p><script>track()</script></body></html>`;
+        const out = condenseErrorResponseBody(html);
+        expect(out).toContain('[HTML error page');
+        expect(out).toContain('403 Forbidden');
+        expect(out).toContain('Access denied');
+        expect(out).not.toContain('<html');
+        expect(out).not.toContain('track()');
+        expect(out).not.toContain('color:red');
+    });
+
+    it('leaves normal JSON/text bodies untouched', () => {
+        const body = '{"error":{"message":"invalid api key"}}';
+        expect(condenseErrorResponseBody(body)).toBe(body);
+    });
+
+    it('truncates very long non-HTML bodies with a marker', () => {
+        const body = 'x'.repeat(5000);
+        const out = condenseErrorResponseBody(body);
+        expect(out.length).toBeLessThan(2200);
+        expect(out).toContain('[truncated, 5000 bytes total]');
     });
 });

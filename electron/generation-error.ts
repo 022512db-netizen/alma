@@ -202,3 +202,34 @@ export function isTokenLimitError(error: unknown): boolean {
 
     return tokenLimitPatterns.some(pattern => errorString.includes(pattern));
 }
+
+/**
+ * Condense an HTTP error body for DISPLAY (alma-releases#62): upstreams that
+ * reject a request (403 from a WAF, a proxy error page) often return a full
+ * HTML document — dumping it raw into the chat error bubble buries the actual
+ * status. HTML bodies collapse to "[HTML error page] <title> — first text";
+ * very long non-HTML bodies are truncated. Classification (isTokenLimitError)
+ * keeps reading the RAW body — this is presentation only.
+ */
+export function condenseErrorResponseBody(body: string, maxLen = 400): string {
+    const trimmed = body.trim();
+    const looksHtml = /^\s*(<!doctype\s+html|<html[\s>])/i.test(trimmed) || (/<html[\s>]/i.test(trimmed) && /<\/html>/i.test(trimmed));
+    if (looksHtml) {
+        const title = /<title[^>]*>([^<]*)<\/title>/i.exec(trimmed)?.[1]?.trim();
+        const text = trimmed
+            .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+            .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        const excerpt = text.slice(0, maxLen);
+        const parts = [`[HTML error page, ${trimmed.length} bytes]`];
+        if (title) parts.push(title);
+        if (excerpt && excerpt !== title) parts.push(excerpt);
+        return parts.join(' — ');
+    }
+    if (trimmed.length > maxLen * 5) {
+        return `${trimmed.slice(0, maxLen * 5)}… [truncated, ${trimmed.length} bytes total]`;
+    }
+    return trimmed;
+}
