@@ -260,6 +260,20 @@
     outline-offset: -5px;
 }
 
+/* The sidebar's current-thread row (the list's lone secondary-variant
+   button): Win98 marks the ACTIVE item by pressing it in, never by raising
+   it — the taskbar's active window button is sunken with the 2px dither and
+   bold text. The :hover leg keeps the generic silver-hover rule's
+   `background` shorthand from wiping the dither. */
+:root[data-base46-theme='win98'] [class*='dark:bg-sidebar'][class*='m-2'] .group > [data-slot='button'][data-button-variant='secondary'],
+:root[data-base46-theme='win98'] [class*='dark:bg-sidebar'][class*='m-2'] .group > [data-slot='button'][data-button-variant='secondary']:hover {
+    background-color: var(--w98-surface);
+    background-image: repeating-conic-gradient(var(--w98-button-highlight) 0% 25%, var(--w98-surface) 0% 50%);
+    background-size: 2px 2px;
+    box-shadow: var(--w98-border-sunken);
+    font-weight: 700;
+}
+
 /* Toolbar-style ghost buttons: flat until hover, raised on hover, sunken on press */
 :root[data-base46-theme='win98'] [data-slot='button'][data-button-variant='ghost'] {
     border-radius: 0;
