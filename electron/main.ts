@@ -16,6 +16,7 @@ import {
     Tray,
     Menu,
     MenuItemConstructorOptions,
+    nativeTheme,
 } from 'electron';
 import fs from 'fs';
 import os from 'os';
@@ -774,15 +775,53 @@ function shouldUseSquareWindowCorners(): boolean {
         if (!savedSettings) return false;
         const parsed = JSON.parse(savedSettings.settingsData);
         const themeConfig = parsed?.themeConfig;
-        return themeConfig?.lightTheme === 'win98' || themeConfig?.darkTheme === 'win98';
+        if (!themeConfig) return false;
+        // Only the ACTIVE mode's theme counts. roundedCorners:false makes the
+        // window borderless on macOS (no native traffic lights, and AppKit
+        // ignores the menu's performMiniaturize:), so applying it because the
+        // OTHER mode is win98 strips chrome from a non-win98 UI.
+        const mode = parsed?.general?.theme;
+        const dark = mode === 'dark' || (mode !== 'light' && nativeTheme.shouldUseDarkColors);
+        return (dark ? themeConfig.darkTheme : themeConfig.lightTheme) === 'win98';
     } catch {
         return false;
     }
 }
 
+/**
+ * macOS app menu. Mostly the standard roles, except Window > Minimize: the
+ * default 'minimize' role goes through performMiniaturize:, which AppKit
+ * ignores for borderless windows (roundedCorners:false — the win98 theme),
+ * silently killing Cmd+M. A direct minimize() works on any window.
+ */
+function installApplicationMenu() {
+    if (process.platform !== 'darwin') return;
+    const template: MenuItemConstructorOptions[] = [
+        { role: 'appMenu' },
+        { role: 'fileMenu' },
+        { role: 'editMenu' },
+        { role: 'viewMenu' },
+        {
+            label: 'Window',
+            submenu: [
+                {
+                    label: 'Minimize',
+                    accelerator: 'CmdOrCtrl+M',
+                    click: () => BrowserWindow.getFocusedWindow()?.minimize(),
+                },
+                { role: 'zoom' },
+                { type: 'separator' },
+                { role: 'front' },
+            ],
+        },
+    ];
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
 async function createWindow() {
     // Ensure app is ready before creating BrowserWindow
     await app.whenReady();
+    installApplicationMenu();
 
     // Load saved window state
     const savedState = loadWindowState();
