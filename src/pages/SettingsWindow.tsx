@@ -720,7 +720,7 @@ export function SettingsWindow() {
                         traffic lights exist) — render the main window's DOM ones for
                         non-win98 modes; the win98 mode has its own controls. */}
                     {isMac && win98ConfiguredAnywhere && !isWin98Theme && (
-                        <div className="absolute left-5 top-5 z-50" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                        <div className="fixed left-5 top-5 z-[70]" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                             <WindowControls />
                         </div>
                     )}
