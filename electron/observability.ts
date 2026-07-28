@@ -44,3 +44,15 @@ export function captureWarning(message: string, extra?: Record<string, unknown>)
         // Sentry not initialized / disabled — console.error above is the fallback.
     }
 }
+
+/**
+ * Report a fatal-class error (crash guard). Console + Sentry as an error event.
+ */
+export function captureError(error: unknown, context?: string): void {
+    console.error(context ? `${context}:` : 'Error:', error);
+    try {
+        Sentry.captureException(error instanceof Error ? error : new Error(String(error)), context ? { extra: { context } } : undefined);
+    } catch {
+        // Sentry not initialized / disabled — console.error above is the fallback.
+    }
+}

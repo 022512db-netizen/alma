@@ -45,7 +45,7 @@ import {
 import { findSystemSettingsWindow } from './services/settingsWindowLocator';
 import { getFrontAppContext, traverseApp, warmProbeBinary, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
-import { initSentry } from './observability';
+import { initSentry, captureError } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
 import { databaseService } from './database-sqlite';
 import { attachWin98Trail } from './win98-trail';
@@ -4643,6 +4643,24 @@ app.whenReady().then(async () => {
         }
     });
 });
+
+// Last-resort main-process guards. Since Node 15 an unhandled promise
+// rejection CRASHES the process by default, so in a promise-heavy main any
+// missed .catch() makes the whole app vanish (user-visible "闪退") with no
+// trace. Log to console + a userData crash log + Sentry, and keep running —
+// for a long-lived desktop app staying alive beats dying silently.
+const logMainGuard = (kind: string, err: unknown) => {
+    const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
+    console.error(`[MainGuard] ${kind}:`, detail);
+    try {
+        fs.appendFileSync(path.join(app.getPath('userData'), 'main-crash.log'), `${new Date().toISOString()} ${kind}: ${detail}\n`);
+    } catch {
+        /* best-effort */
+    }
+    captureError(err, `[MainGuard] ${kind}`);
+};
+process.on('unhandledRejection', reason => logMainGuard('unhandledRejection', reason));
+process.on('uncaughtException', err => logMainGuard('uncaughtException', err));
 
 // Track intentional quit vs crash
 let isIntentionalQuit = false;
