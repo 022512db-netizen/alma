@@ -387,6 +387,7 @@ export function SettingsWindow() {
 
     // Use the new jotai + SWR settings hook
     const { settings, isLoading, updateSettings: saveSettings } = useSettings();
+    const win98ConfiguredAnywhere = settings?.themeConfig?.darkTheme === 'win98' || settings?.themeConfig?.lightTheme === 'win98';
     const { effectiveTheme } = useTheme();
 
     // Sync settings when loaded
@@ -715,6 +716,14 @@ export function SettingsWindow() {
                     of its own) — the win98 theme paints it as a classic navy
                     title bar (win98.css). */}
                 <div className="desktop-title-bar relative border-b border-border px-6 py-4" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+                    {/* win98-in-either-slot makes this window borderless (no native
+                        traffic lights exist) — render the main window's DOM ones for
+                        non-win98 modes; the win98 mode has its own controls. */}
+                    {isMac && win98ConfiguredAnywhere && !isWin98Theme && (
+                        <div className="absolute left-5 top-5 z-50" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                            <WindowControls />
+                        </div>
+                    )}
                     <span className="win98-window-title hidden fixed left-2 top-0 z-[60] pointer-events-none" aria-hidden>
                         <img src="/AppIcons/alma.png" alt="" className="win98-title-icon" />
                         {t('settings.title')}

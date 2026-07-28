@@ -427,7 +427,11 @@ async function openSettingsWindow(initialTab?: string): Promise<string> {
 
     const isMacSettings = process.platform === 'darwin';
 
-    settingsWinSquareCorners = isWin98ActiveMode();
+    // Loose check, same as the main window: borderless whenever win98 is
+    // configured anywhere so mode switches flip the corner shape via CSS
+    // with no rebuild. Native traffic lights don't exist on borderless
+    // windows — SettingsWindow renders the DOM ones (WindowControls) then.
+    settingsWinSquareCorners = isWin98ConfiguredAnywhere();
     settingsWin = new BrowserWindow({
         width: settingsWidth,
         height: settingsHeight,
@@ -1077,7 +1081,7 @@ let settingsWinSquareCorners = false;
 ipcMain.handle('window-sync-corner-style', async () => {
     if (process.platform !== 'darwin') return;
 
-    if (settingsWin && !settingsWin.isDestroyed() && settingsWinSquareCorners !== isWin98ActiveMode()) {
+    if (settingsWin && !settingsWin.isDestroyed() && settingsWinSquareCorners !== isWin98ConfiguredAnywhere()) {
         const wasVisible = settingsWin.isVisible();
         settingsWin.destroy();
         settingsWin = null;
