@@ -1483,7 +1483,9 @@
             "pluginThemesDesc": "インストールされたプラグインによって提供されるテーマ",
             "pluginDarkThemes": "プラグインダークテーマ",
             "pluginLightThemes": "プラグインライトテーマ",
-            "clearPluginTheme": "クリア"
+            "clearPluginTheme": "クリア",
+            "win98Trail": "ウィンドウ残像トレイル",
+            "win98TrailDesc": "Win98 名物のイースターエッグ：ウィンドウをドラッグすると固まったフレームの残像が積み重なります。"
         },
         "themeEditor": {
             "createTitle": "カスタムテーマを作成",

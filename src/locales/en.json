@@ -1584,7 +1584,9 @@
             "pluginThemesDesc": "Themes provided by installed plugins",
             "pluginDarkThemes": "Plugin Dark Themes",
             "pluginLightThemes": "Plugin Light Themes",
-            "clearPluginTheme": "Clear"
+            "clearPluginTheme": "Clear",
+            "win98Trail": "Window drag trail",
+            "win98TrailDesc": "Classic Win98 easter egg: dragging the window leaves a pile of frozen-frame afterimages behind it."
         },
         "themeEditor": {
             "createTitle": "Create Custom Theme",

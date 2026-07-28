@@ -1583,7 +1583,9 @@
             "pluginThemesDesc": "由已安装插件提供的主题",
             "pluginDarkThemes": "插件深色主题",
             "pluginLightThemes": "插件浅色主题",
-            "clearPluginTheme": "清除"
+            "clearPluginTheme": "清除",
+            "win98Trail": "窗口拖影彩蛋",
+            "win98TrailDesc": "Windows 98 经典彩蛋：拖动窗口时身后留下未重绘的残影堆叠。"
         },
         "themeEditor": {
             "createTitle": "创建自定义主题",

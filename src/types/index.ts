@@ -336,6 +336,9 @@ export interface AppSettings {
         lightTheme: string | null;
         // Plugin theme ID (null = no plugin theme applied)
         pluginThemeId: string | null;
+        // Win98 easter egg: dragging the window leaves the classic frozen-frame
+        // trail. Undefined counts as enabled (default on).
+        win98Trail?: boolean;
         // NvChad configuration sync
         nvchad: {
             enabled: boolean;

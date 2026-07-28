@@ -2,6 +2,7 @@ import { useState, useMemo, useCallback } from 'react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
 import { useTheme } from '@/hooks/useTheme';
@@ -277,6 +278,9 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
         }
     }, [clearPluginTheme, handleThemeConfigUpdate]);
 
+    const win98Selected = currentDarkTheme === 'win98' || currentLightTheme === 'win98';
+    const win98TrailEnabled = settings.themeConfig?.win98Trail !== false;
+
     return (
         <div className="space-y-6">
             {/* Search */}
@@ -289,6 +293,19 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
                     className="pl-9"
                 />
             </div>
+
+            {/* Win98 easter egg switch — only meaningful while win98 is selected */}
+            {win98Selected && (
+                <Card className="p-6">
+                    <div className="flex items-center justify-between gap-4">
+                        <div>
+                            <h3 className="text-sm font-medium">{t('settings.themeConfig.win98Trail')}</h3>
+                            <p className="text-sm text-muted-foreground mt-1">{t('settings.themeConfig.win98TrailDesc')}</p>
+                        </div>
+                        <Switch checked={win98TrailEnabled} onCheckedChange={checked => handleThemeConfigUpdate({ win98Trail: checked })} />
+                    </div>
+                </Card>
+            )}
 
             {/* Custom Themes */}
             <Card className="p-6">

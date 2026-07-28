@@ -857,8 +857,18 @@ async function createWindow() {
     win.on('closed', () => setMainWindow(null));
 
     // Win98 easter egg: dragging the window leaves the classic frozen-frame
-    // ghost trail. No-op unless the win98 theme is configured.
-    attachWin98Trail(win, shouldUseSquareWindowCorners);
+    // ghost trail. No-op unless the win98 theme is configured; the
+    // themeConfig.win98Trail switch (default on) can turn it off.
+    attachWin98Trail(win, () => {
+        if (!shouldUseSquareWindowCorners()) return false;
+        try {
+            const saved = databaseService.getSettings();
+            if (!saved) return true;
+            return JSON.parse(saved.settingsData)?.themeConfig?.win98Trail !== false;
+        } catch {
+            return true;
+        }
+    });
 
     // Test active push message to Renderer-process.
     win.webContents.on('did-finish-load', () => {
