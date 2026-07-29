@@ -1632,12 +1632,48 @@ const IAB_INSPECT_SCRIPT = `(() => {
     '.alma-eip-primary{color:#0c111a;background:#61afef;}',
     '.alma-eip-primary:hover:not(:disabled){background:#7bbcf3;}',
     '.alma-eip-primary:disabled{background:rgba(255,255,255,0.055);color:#5f6a7e;transform:none;box-shadow:none;opacity:1;}',
-    '.alma-eip-btn svg{width:13px;height:13px;display:block;}'
+    '.alma-eip-btn svg{width:13px;height:13px;display:block;}',
+    '.alma-eip-panel.alma-eip-light{color:#252a33;background:rgba(252,252,254,0.97);border:1px solid rgba(0,0,0,0.10);box-shadow:0 16px 44px -18px rgba(0,0,0,0.28),0 4px 12px -8px rgba(0,0,0,0.16);}',
+    '.alma-eip-light .alma-eip-tag{color:#6b7280;}',
+    '.alma-eip-light.alma-eip-dock .alma-eip-tag{color:#3d4450;}',
+    '.alma-eip-light .alma-eip-close{color:#6b7280;}',
+    '.alma-eip-light .alma-eip-close:hover{background:rgba(0,0,0,0.06);color:#252a33;}',
+    '.alma-eip-light .alma-eip-input{background:rgba(0,0,0,0.04);color:#1f2430;border-color:rgba(0,0,0,0.12);caret-color:#3b82d9;}',
+    '.alma-eip-light .alma-eip-input::placeholder{color:#9aa1ad;}',
+    '.alma-eip-light .alma-eip-input:focus{background:rgba(0,0,0,0.05);border-color:rgba(59,130,217,0.55);box-shadow:0 0 0 3px rgba(59,130,217,0.14);}',
+    '.alma-eip-light .alma-eip-row{background:rgba(0,0,0,0.035);border-color:rgba(0,0,0,0.07);}',
+    '.alma-eip-light .alma-eip-row:hover{background:rgba(0,0,0,0.06);border-color:rgba(59,130,217,0.45);}',
+    '.alma-eip-light .alma-eip-rsel{color:#6b7280;}',
+    '.alma-eip-light .alma-eip-rnote{color:#57606c;}',
+    '.alma-eip-light .alma-eip-rn{color:#2563a8;background:rgba(59,130,217,0.12);border-color:rgba(59,130,217,0.3);}',
+    '.alma-eip-light .alma-eip-ghost{color:#6b7280;}',
+    '.alma-eip-light .alma-eip-ghost:hover:not(:disabled){background:rgba(0,0,0,0.06);color:#252a33;}',
+    '.alma-eip-light .alma-eip-rx:hover{background:rgba(180,60,66,0.12);color:#b53c42;}',
+    '.alma-eip-light .alma-eip-primary{color:#ffffff;background:#3b82d9;}',
+    '.alma-eip-light .alma-eip-primary:hover:not(:disabled){background:#4f8fde;}',
+    '.alma-eip-light .alma-eip-primary:disabled{background:rgba(0,0,0,0.05);color:#9aa1ad;}'
   ].join('');
   (document.head || document.documentElement).appendChild(styleEl);
 
+  // The panel ships dark-glass styling; over a LIGHT page that reads as a
+  // washed-out gray blob. Sample the page background's luminance once at
+  // inject time and flip to the light variant when the page is light.
+  function pageIsLight() {
+    try {
+      const parse = function (bg) {
+        if (!bg || bg.indexOf('rgb') !== 0) return null;
+        const parts = bg.slice(bg.indexOf('(') + 1, bg.indexOf(')')).split(',').map(function (x) { return parseFloat(x); });
+        if (parts.length >= 4 && parts[3] <= 0.4) return null; // (semi)transparent
+        return parts;
+      };
+      const c = parse(getComputedStyle(document.body).backgroundColor) || parse(getComputedStyle(document.documentElement).backgroundColor);
+      if (!c) return true; // unstyled pages default to white
+      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 140;
+    } catch (e) { return true; }
+  }
+
   const panel = document.createElement('div');
-  panel.className = 'alma-eip-panel';
+  panel.className = 'alma-eip-panel' + (pageIsLight() ? ' alma-eip-light' : '');
   const head = document.createElement('div');
   head.className = 'alma-eip-head';
   const ico = document.createElement('span');

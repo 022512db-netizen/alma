@@ -463,6 +463,19 @@ async function openSettingsWindow(initialTab?: string): Promise<string> {
         }
     });
 
+    // Window-level focus events, same as the main window: the win98 theme's
+    // inactive-title-bar state must track BrowserWindow focus, not DOM focus.
+    settingsWin.on('focus', () => {
+        if (settingsWin && !settingsWin.isDestroyed()) {
+            settingsWin.webContents.send('window-focus-changed', true);
+        }
+    });
+    settingsWin.on('blur', () => {
+        if (settingsWin && !settingsWin.isDestroyed()) {
+            settingsWin.webContents.send('window-focus-changed', false);
+        }
+    });
+
     if (VITE_DEV_SERVER_URL) {
         settingsWin.loadURL(VITE_DEV_SERVER_URL + '/settings.html');
     } else {

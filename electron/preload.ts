@@ -55,8 +55,9 @@ contextBridge.exposeInMainWorld('windowControls', {
     setTrafficLightsVisible: (visible: boolean) => ipcRenderer.invoke('window-set-traffic-lights-visible', visible),
     syncSquareCorners: () => ipcRenderer.invoke('window-sync-corner-style'),
     onFocusChange: (callback: (focused: boolean) => void) => {
-        ipcRenderer.on('window-focus-changed', (_, focused) => callback(focused));
-        return () => ipcRenderer.removeAllListeners('window-focus-changed');
+        const handler = (_: unknown, focused: boolean) => callback(focused);
+        ipcRenderer.on('window-focus-changed', handler);
+        return () => ipcRenderer.removeListener('window-focus-changed', handler);
     },
 });
 

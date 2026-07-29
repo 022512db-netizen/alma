@@ -14,25 +14,42 @@ export function Win98WindowControls() {
     // Classic inactive title bar: while the theme is active, mirror the
     // window's focus onto the root so win98.css can swap the navy gradient
     // for the gray one (98.css .title-bar.inactive).
+    //
+    // This must track the WINDOW's focus (BrowserWindow focus/blur from the
+    // main process), NOT the host document's: clicking into the preview
+    // <webview> moves DOM focus into the guest webContents, blurring the
+    // host document while the OS window stays perfectly focused — DOM
+    // blur/hasFocus() painted the title bar gray on every preview click.
     useEffect(() => {
         const root = document.documentElement;
         if (!active) {
             root.removeAttribute('data-win98-blurred');
             return;
         }
-        const sync = () => {
-            if (document.hasFocus()) {
-                root.removeAttribute('data-win98-blurred');
-            } else {
-                root.setAttribute('data-win98-blurred', '');
-            }
+        const apply = (focused: boolean) => {
+            if (focused) root.removeAttribute('data-win98-blurred');
+            else root.setAttribute('data-win98-blurred', '');
         };
-        sync();
-        window.addEventListener('focus', sync);
-        window.addEventListener('blur', sync);
+        let cleanup: (() => void) | undefined;
+        if (window.windowControls?.onFocusChange) {
+            cleanup = window.windowControls.onFocusChange(apply);
+            // Initial state: the window-level event only fires on change, so
+            // seed from document focus — inaccurate only in the narrow "boot
+            // while a webview holds focus" case, corrected by the next event.
+            apply(document.hasFocus());
+        } else {
+            // No IPC bridge (tests / exotic hosts): fall back to DOM focus.
+            const sync = () => apply(document.hasFocus());
+            sync();
+            window.addEventListener('focus', sync);
+            window.addEventListener('blur', sync);
+            cleanup = () => {
+                window.removeEventListener('focus', sync);
+                window.removeEventListener('blur', sync);
+            };
+        }
         return () => {
-            window.removeEventListener('focus', sync);
-            window.removeEventListener('blur', sync);
+            cleanup?.();
             root.removeAttribute('data-win98-blurred');
         };
     }, [active]);
