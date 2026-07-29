@@ -73,6 +73,7 @@ import { memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData, ToolGroupSummaryText } from './database-schema';
 import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType } from './database-schema';
+import { getShellInfo, configureWindowsShellPreference } from './shellDetector';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName } from './tools/pluginTools';
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
@@ -12467,6 +12468,13 @@ export class APIServer {
             const settingsJson = JSON.stringify(mergedSettings);
             const savedSettings = databaseService.saveSettings(settingsJson);
             invalidateNetworkSettingsCache();
+            // Windows shell preference may have changed — re-resolve on next spawn.
+            try {
+                const raw = databaseService.getSettings();
+                configureWindowsShellPreference(raw ? JSON.parse(raw.settingsData)?.general?.windowsShell : undefined);
+            } catch {
+                /* keep current preference */
+            }
 
             // Return the parsed settings
             const result = JSON.parse(savedSettings.settingsData);
@@ -12537,6 +12545,13 @@ export class APIServer {
                 return res.status(404).json({ error: 'No settings found to reset' });
             }
             invalidateNetworkSettingsCache();
+            // Windows shell preference may have changed — re-resolve on next spawn.
+            try {
+                const raw = databaseService.getSettings();
+                configureWindowsShellPreference(raw ? JSON.parse(raw.settingsData)?.general?.windowsShell : undefined);
+            } catch {
+                /* keep current preference */
+            }
             res.status(204).send();
         } catch (error) {
             console.error('Error resetting settings:', error);
@@ -16114,7 +16129,22 @@ Commands:
 The first run may prompt the user for calendar permission (persists permanently after granting).
 Parse the JSON output for structured data, or omit --json for human-readable output.`
                         : platform === 'win32'
-                          ? 'Windows'
+                          ? (() => {
+                                const sh = getShellInfo();
+                                const viaGitBash = sh.type === 'bash';
+                                return (
+                                    'Windows.\n\n' +
+                                    'SHELL - Your Bash tool executes commands through ' +
+                                    (viaGitBash ? 'Git Bash (' + sh.path + ')' : 'PowerShell (' + sh.path + ')') +
+                                    '; the user can change this in Settings > General.\n' +
+                                    (viaGitBash
+                                        ? '- Use POSIX/bash syntax: forward-slash paths, && for chaining, and `>/dev/null 2>&1` to discard output.\n' +
+                                          '- NEVER use cmd.exe-style redirection (`>nul`, `2>nul`): under Git Bash "nul" is NOT the null device — it creates a literal FILE named "nul" in the working directory.\n' +
+                                          '- Windows drives appear as /c/Users/... inside Git Bash; most Windows tools also accept C:\\ paths.'
+                                        : '- Use PowerShell syntax: `| Out-Null` or `> $null` to discard output — NEVER `>nul` (that creates a literal FILE named "nul"). Chain with `;` (`&&` needs PowerShell 7+).\n' +
+                                          '- Prefer PowerShell cmdlets (Get-ChildItem, Remove-Item, Invoke-WebRequest) over cmd.exe builtins.')
+                                );
+                            })()
                           : 'Linux';
                 const isSessionScaffold = Boolean(
                     workspacePath &&
@@ -21649,6 +21679,13 @@ Never:
     }
 
     async start(): Promise<number> {
+        // Apply the persisted Windows shell preference before any tool spawns.
+        try {
+            const raw = databaseService.getSettings();
+            configureWindowsShellPreference(raw ? JSON.parse(raw.settingsData)?.general?.windowsShell : undefined);
+        } catch {
+            /* default 'auto' */
+        }
         const serverStartTime = performance.now();
         const logServer = (msg: string) => {
             const elapsed = Math.round(performance.now() - serverStartTime);

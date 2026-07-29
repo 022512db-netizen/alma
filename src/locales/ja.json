@@ -1617,6 +1617,13 @@
             "description": "画像生成スキル（alma image generate / edit）が使うモデル。Gemini と OpenAI 互換プロバイダー（GPT Image・DALL·E…）に対応。「自動」は利用可能な最適モデルを選びます。",
             "aspectRatio": "アスペクト比",
             "aspectRatioDescription": "生成画像のデフォルトの縦横比。入力欄からも変更できます。"
+        },
+        "windowsShell": {
+            "title": "Windows シェル",
+            "description": "Bash ツールがコマンド実行に使うシェル。Auto は Git Bash があればそれを、なければ PowerShell を使います。",
+            "auto": "自動（Git Bash 優先）",
+            "gitbash": "Git Bash",
+            "powershell": "PowerShell"
         }
     },
     "main": {

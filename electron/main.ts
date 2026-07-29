@@ -4422,14 +4422,14 @@ function getCliWrapperConfig(): { wrapperPath: string; wrapperContent: string; b
                 const newPath = pathValue ? `${pathValue};${binDir}` : binDir;
                 execSync(`reg add "HKCU\\Environment" /v PATH /t REG_EXPAND_SZ /d "${newPath}" /f`, { encoding: 'utf-8' });
                 // Broadcast WM_SETTINGCHANGE so new shells pick up the change
-                execSync('setx ALMA_PATH_UPDATED 1 >nul 2>&1', { encoding: 'utf-8' }).toString();
+                execSync('setx ALMA_PATH_UPDATED 1', { stdio: 'ignore' });
                 console.log('[CLI] Added to user PATH:', binDir);
             }
         } catch {
             // PATH key might not exist yet
             try {
                 execSync(`reg add "HKCU\\Environment" /v PATH /t REG_EXPAND_SZ /d "${binDir}" /f`, { encoding: 'utf-8' });
-                execSync('setx ALMA_PATH_UPDATED 1 >nul 2>&1', { encoding: 'utf-8' }).toString();
+                execSync('setx ALMA_PATH_UPDATED 1', { stdio: 'ignore' });
                 console.log('[CLI] Created user PATH with:', binDir);
             } catch (err) {
                 console.warn('[CLI] Failed to add to PATH:', err instanceof Error ? err.message : err);

@@ -25,6 +25,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
     const { providers } = useProviders();
     const acpProviders = providers.filter(provider => provider.type === 'acp');
 
+    const { isWindows } = usePlatformContext();
     const handleGeneralUpdate = async (field: keyof AppSettings['general'], value: string | boolean | number) => {
         // Handle auto-start setting via Electron API
         if (field === 'autoStart' && typeof value === 'boolean') {
@@ -259,6 +260,24 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                     })}
                 </div>
             </Card>
+
+            {/* Windows shell for the Bash tool */}
+            {isWindows && (
+                <Card className="p-6">
+                    <h3 className="text-lg font-medium mb-4">{t('settings.windowsShell.title')}</h3>
+                    <p className="text-xs text-muted-foreground mb-4">{t('settings.windowsShell.description')}</p>
+                    <Select value={settings.general.windowsShell ?? 'auto'} onValueChange={v => handleGeneralUpdate('windowsShell', v)}>
+                        <SelectTrigger className="w-full">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="auto">{t('settings.windowsShell.auto')}</SelectItem>
+                            <SelectItem value="gitbash">{t('settings.windowsShell.gitbash')}</SelectItem>
+                            <SelectItem value="powershell">{t('settings.windowsShell.powershell')}</SelectItem>
+                        </SelectContent>
+                    </Select>
+                </Card>
+            )}
 
             {/* Startup Settings */}
             <Card id="settings-general-startup" className="p-6">

@@ -25,6 +25,9 @@ export interface AppSettings {
         appIcon?: 'default' | 'alt1';
         // Enable anonymous analytics (PostHog). When false, no telemetry is sent.
         analyticsEnabled?: boolean;
+        // Windows only: which shell the Bash tool uses. 'auto' = Git Bash when
+        // installed, PowerShell otherwise.
+        windowsShell?: 'auto' | 'gitbash' | 'powershell';
     };
 
     // Chat settings

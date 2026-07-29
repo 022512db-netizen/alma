@@ -1717,6 +1717,13 @@
             "description": "图像生成技能（alma image generate / edit）使用的模型，涵盖 Gemini 和 OpenAI 兼容提供商（GPT Image、DALL·E…）。「自动」会选当前可用的最佳模型。",
             "aspectRatio": "宽高比",
             "aspectRatioDescription": "生成图片的默认画面比例,也可在输入框里随时切换。"
+        },
+        "windowsShell": {
+            "title": "Windows Shell",
+            "description": "Bash 工具执行命令所用的 shell。Auto 优先使用已安装的 Git Bash，否则回退 PowerShell。",
+            "auto": "自动（优先 Git Bash）",
+            "gitbash": "Git Bash",
+            "powershell": "PowerShell"
         }
     },
     "main": {

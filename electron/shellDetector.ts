@@ -10,6 +10,22 @@ export interface ShellInfo {
 
 let cachedShellInfo: ShellInfo | null = null;
 
+export type WindowsShellPreference = 'auto' | 'gitbash' | 'powershell';
+let windowsShellPreference: WindowsShellPreference = 'auto';
+
+/**
+ * Set the user's Windows shell preference (settings general.windowsShell).
+ * 'auto' keeps the historical behavior: Git Bash when installed, PowerShell
+ * otherwise. Resets the cached resolution so changes apply to the next spawn.
+ */
+export function configureWindowsShellPreference(pref: unknown): void {
+    const next: WindowsShellPreference = pref === 'powershell' || pref === 'gitbash' ? pref : 'auto';
+    if (next !== windowsShellPreference) {
+        windowsShellPreference = next;
+        cachedShellInfo = null;
+    }
+}
+
 /**
  * Get Git Bash path from Windows registry
  */
@@ -95,6 +111,15 @@ export function getShellInfo(): ShellInfo {
     if (cachedShellInfo) return cachedShellInfo;
 
     if (process.platform === 'win32') {
+        const powershell: ShellInfo = {
+            path: 'powershell.exe',
+            args: ['-NoProfile', '-Command'],
+            type: 'powershell',
+        };
+        if (windowsShellPreference === 'powershell') {
+            cachedShellInfo = powershell;
+            return cachedShellInfo;
+        }
         const gitBashPath = getWindowsGitBashPath();
         if (gitBashPath) {
             cachedShellInfo = {
@@ -103,12 +128,9 @@ export function getShellInfo(): ShellInfo {
                 type: 'bash',
             };
         } else {
-            // Fallback to PowerShell if Git Bash is not available
-            cachedShellInfo = {
-                path: 'powershell.exe',
-                args: ['-NoProfile', '-Command'],
-                type: 'powershell',
-            };
+            // Git Bash unavailable (or 'gitbash' preferred but missing) —
+            // PowerShell is the dependable fallback.
+            cachedShellInfo = powershell;
         }
     } else {
         // macOS or Linux
