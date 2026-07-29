@@ -46,6 +46,7 @@ interface AlmaIabBridge {
     stopInspect?: (workspaceId: string) => Promise<{ success: boolean }>;
     onElementPicked?: (callback: (payload: PickedElementPayload) => void) => () => void;
     highlightElement?: (workspaceId: string, selector: string) => Promise<{ success: boolean; error?: string }>;
+    highlightRegion?: (workspaceId: string, pageRect: { x: number; y: number; width: number; height: number }) => Promise<{ success: boolean; error?: string }>;
     clearHighlight?: (workspaceId: string) => Promise<{ success: boolean }>;
     pipShow?: (workspaceId?: string) => Promise<{ open: boolean; workspace?: string }>;
     pipHide?: () => Promise<{ open: boolean }>;
@@ -337,8 +338,14 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
     useEffect(() => {
         const iab = getIabBridge();
         if (!workspaceId || !currentUrl || !iab?.highlightElement || !iab.clearHighlight) return;
-        if (highlightSelector) void iab.highlightElement(workspaceId, highlightSelector);
-        else void iab.clearHighlight(workspaceId);
+        if (highlightSelector && typeof highlightSelector === 'object') {
+            // A region pick: highlight the exact drawn box, not an element.
+            void iab.highlightRegion?.(workspaceId, highlightSelector.pageRect);
+        } else if (highlightSelector) {
+            void iab.highlightElement(workspaceId, highlightSelector);
+        } else {
+            void iab.clearHighlight(workspaceId);
+        }
     }, [highlightSelector, workspaceId, currentUrl]);
 
     // Clear a leftover highlight when the preview unmounts (or rebinds).

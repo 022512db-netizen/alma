@@ -170,6 +170,7 @@ export interface PickedElementCardItem {
     b?: string; // box, e.g. 104×150
     src?: string; // source location, e.g. Clock.tsx:42
     sel?: string; // full CSS selector, used to re-highlight the element in the preview
+    r?: { x: number; y: number; width: number; height: number }; // region pageRect — hover highlights this exact box
 }
 
 function pickCardData(item: PickedElementItem): PickedElementCardItem {
@@ -181,8 +182,9 @@ function pickCardData(item: PickedElementItem): PickedElementCardItem {
         n: note || undefined,
         b: el.rect ? `${Math.round(el.rect.width)}×${Math.round(el.rect.height)}` : undefined,
         src: shortSource(item),
-        // For regions, hovering the card row highlights the containing element.
         sel: (el.kind === 'region' ? el.container?.selector : el.selector) || undefined,
+        // Regions highlight the exact drawn box on hover, not the container.
+        r: el.kind === 'region' ? el.pageRect : undefined,
     };
 }
 
@@ -191,7 +193,8 @@ function pickCardData(item: PickedElementItem): PickedElementCardItem {
  * artifact Preview panel watches this and draws the inspector overlay over the
  * matching element in its <webview>, so hovering a row lights up the element.
  */
-export const previewHighlightAtom = atom<string | null>(null);
+export type PreviewHighlight = string | { pageRect: { x: number; y: number; width: number; height: number } };
+export const previewHighlightAtom = atom<PreviewHighlight | null>(null);
 
 /** Marker prefix the message card looks for on a `<system-reminder>` line. */
 export const PICKED_ELEMENTS_MARKER = 'alma-picked-elements:';

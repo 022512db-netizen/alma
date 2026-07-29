@@ -89,6 +89,8 @@ contextBridge.exposeInMainWorld('almaIab', {
     // Hover highlight: draw / clear the inspector overlay over an element by
     // selector (driven by hovering rows in the chat's picked-elements card).
     highlightElement: (workspaceId: string, selector: string) => ipcRenderer.invoke('iab:highlight', workspaceId, selector),
+    highlightRegion: (workspaceId: string, pageRect: { x: number; y: number; width: number; height: number }) =>
+        ipcRenderer.invoke('iab:highlight-rect', workspaceId, pageRect),
     clearHighlight: (workspaceId: string) => ipcRenderer.invoke('iab:clear-highlight', workspaceId),
     // Picture-in-Picture: pop the preview into a floating always-on-top mirror.
     pipShow: (workspaceId?: string) => ipcRenderer.invoke('iab:pip-show', workspaceId),

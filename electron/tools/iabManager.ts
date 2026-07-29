@@ -607,6 +607,36 @@ export class IabManager {
     // no injected DOM to inject/clean up.
     // ---------------------------------------------------------------------
 
+    /**
+     * Highlight an arbitrary PAGE-coordinate rect (a picked region) with the
+     * Overlay domain. Converts to viewport coordinates against the current
+     * scroll so the box lands on the drawn area wherever the page sits.
+     */
+    async highlightRect(workspaceId: string | undefined, pageRect: { x: number; y: number; width: number; height: number }): Promise<IabActionResult> {
+        try {
+            if (!pageRect || !(pageRect.width > 0) || !(pageRect.height > 0)) return { success: false, error: 'empty rect' };
+            const t = this.resolve(workspaceId);
+            await t.dbg.sendCommand('DOM.enable').catch(() => {});
+            await t.dbg.sendCommand('Overlay.enable').catch(() => {});
+            const scroll = await t.dbg.sendCommand('Runtime.evaluate', {
+                expression: 'JSON.stringify({ x: scrollX, y: scrollY })',
+                returnByValue: true,
+            });
+            const { x: sx = 0, y: sy = 0 } = JSON.parse(scroll?.result?.value ?? '{}');
+            await t.dbg.sendCommand('Overlay.highlightRect', {
+                x: Math.round(pageRect.x - sx),
+                y: Math.round(pageRect.y - sy),
+                width: Math.round(pageRect.width),
+                height: Math.round(pageRect.height),
+                color: { r: 97, g: 175, b: 239, a: 0.18 },
+                outlineColor: { r: 97, g: 175, b: 239, a: 0.9 },
+            });
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
     /** Highlight the element matching `selector` with the inspector overlay. */
     async highlightSelector(workspaceId: string | undefined, selector: string): Promise<IabActionResult> {
         try {

@@ -1224,6 +1224,9 @@ ipcMain.handle('iab:stop-inspect', (_event, workspaceId?: string) => {
 ipcMain.handle('iab:highlight', (_event, workspaceId: string | undefined, selector: string) => {
     return iabManager.highlightSelector(workspaceId, selector);
 });
+ipcMain.handle('iab:highlight-rect', (_event, workspaceId: string | undefined, pageRect: { x: number; y: number; width: number; height: number }) => {
+    return iabManager.highlightRect(workspaceId, pageRect);
+});
 ipcMain.handle('iab:clear-highlight', (_event, workspaceId?: string) => {
     return iabManager.clearHighlight(workspaceId);
 });
