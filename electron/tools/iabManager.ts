@@ -1761,6 +1761,12 @@ const IAB_INSPECT_SCRIPT = `(() => {
 
   function onMove(e) {
     if (phase !== 'pick') return;
+    if (dragStart && !(e.buttons & 1)) {
+      // The button was released OUTSIDE the guest (we never saw mouseup):
+      // abandon the drag instead of leaving a stuck marquee behind.
+      dragStart = null;
+      if (marqueeOn) { marqueeOn = false; marquee.style.display = 'none'; badge.style.display = 'none'; }
+    }
     if (dragStart && (e.buttons & 1)) {
       const dx = e.clientX - dragStart.x, dy = e.clientY - dragStart.y;
       if (marqueeOn || Math.abs(dx) > 5 || Math.abs(dy) > 5) {
@@ -1983,6 +1989,8 @@ const IAB_INSPECT_SCRIPT = `(() => {
     window.removeEventListener('pointerdown', onDown, true);
     window.removeEventListener('mousedown', onDown, true);
     window.removeEventListener('mouseup', onDown, true);
+    window.removeEventListener('dragstart', onNativeDrag, true);
+    window.removeEventListener('selectstart', onNativeDrag, true);
     window.removeEventListener('click', onClick, true);
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('scroll', repositionAll, true);
@@ -2029,6 +2037,12 @@ const IAB_INSPECT_SCRIPT = `(() => {
   }
 
   function cancelAll() { cleanup(); report({ cancelled: true }); }
+
+  // Native drag-and-drop must never start while picking: a REAL mouse drag
+  // that begins on an <img> or <a> otherwise turns into HTML5 DnD and the
+  // page stops receiving mousemove/mouseup — the marquee would go dead.
+  // (Synthetic-event tests can't reproduce this; only real mice hit it.)
+  function onNativeDrag(e) { swallow(e); }
 
   // Capture-phase page guards: swallow everything the guest page would react
   // to, but let anything aimed at our panel through so the inputs work.
@@ -2114,6 +2128,8 @@ const IAB_INSPECT_SCRIPT = `(() => {
   window.addEventListener('pointerdown', onDown, true);
   window.addEventListener('mousedown', onDown, true);
   window.addEventListener('mouseup', onDown, true);
+  window.addEventListener('dragstart', onNativeDrag, true);
+  window.addEventListener('selectstart', onNativeDrag, true);
   window.addEventListener('click', onClick, true);
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('scroll', repositionAll, true);
