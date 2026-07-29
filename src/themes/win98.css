@@ -274,6 +274,60 @@
     font-weight: 700;
 }
 
+/* More 98 on the project sidebar, in the established silver language: */
+
+/* The focused-pressed 98 button carries a dotted marquee inside — give the
+   current-thread row that detail on top of its sunken dither. */
+:root[data-base46-theme='win98'] [class*='dark:bg-sidebar'][class*='m-2'] .group > [data-slot='button'][data-button-variant='secondary'],
+:root[data-base46-theme='win98'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active] {
+    outline: 1px dotted rgba(10, 10, 10, 0.55);
+    outline-offset: -4px;
+}
+
+/* Project group headers + the PROJECTS summary bar read as the thin raised
+   bands of Explorer (column header / info band): 1px raise on silver. */
+:root[data-base46-theme='win98'] .project-group-header,
+:root[data-base46-theme='win98'] .project-sidebar-band {
+    background: var(--w98-surface) !important;
+    border: none !important;
+    box-shadow:
+        inset -1px -1px var(--w98-button-shadow),
+        inset 1px 1px var(--w98-button-highlight);
+    border-radius: 0 !important;
+}
+
+/* The 98 tree expander: a small white [+]/[−] box instead of the modern
+   rotating chevron. The chevron's stroke is currentColor — transparent
+   hides it; the box + glyph are painted with backgrounds (a horizontal bar
+   always, the vertical bar only while collapsed). rotate-90 marks the
+   EXPANDED state, whose rotation we cancel — the box never spins. */
+:root[data-base46-theme='win98'] .project-group-expander {
+    width: 11px;
+    height: 11px;
+    color: transparent;
+    background-color: var(--w98-button-highlight);
+    box-shadow: inset 0 0 0 1px var(--w98-button-shadow);
+    background-image: linear-gradient(var(--w98-window-frame), var(--w98-window-frame)), linear-gradient(var(--w98-window-frame), var(--w98-window-frame));
+    background-repeat: no-repeat;
+    background-size:
+        5px 1px,
+        1px 5px;
+    background-position:
+        center center,
+        center center;
+    transition: none;
+}
+
+:root[data-base46-theme='win98'] .project-group-expander.rotate-90 {
+    transform: none;
+    /* Tailwind v4's rotate-90 is the INDIVIDUAL `rotate` property, not
+       transform — clearing transform alone leaves the box spun 90°. */
+    rotate: none;
+    background-size:
+        5px 1px,
+        0 0;
+}
+
 /* Project-mode sidebar rows carry data-active instead of the secondary
    variant — same taskbar pressed-in treatment for the current thread. */
 :root[data-base46-theme='win98'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active],

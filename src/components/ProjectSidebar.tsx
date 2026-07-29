@@ -1314,7 +1314,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         return (
             <div
                 className={cn(
-                    'group flex items-center justify-between gap-1.5 px-2 py-[3px] cursor-pointer rounded-lg border transition-all duration-200',
+                    'project-group-header group flex items-center justify-between gap-1.5 px-2 py-[3px] cursor-pointer rounded-lg border transition-all duration-200',
                     isGroupCollapsed ? 'border-transparent hover:border-border/20 hover:bg-foreground/[0.025]' : 'border-border/20 bg-foreground/[0.03]',
                     sticky && 'bg-background dark:bg-sidebar shadow-[0_1px_3px_rgba(0,0,0,0.08)]',
                     isDraggingGroup && 'opacity-40'
@@ -1329,7 +1329,10 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                     <ChevronRight
                         size={11}
-                        className={cn('text-muted-foreground/50 flex-shrink-0 transition-transform duration-250 ease-out', !isGroupCollapsed && 'rotate-90')}
+                        className={cn(
+                            'project-group-expander text-muted-foreground/50 flex-shrink-0 transition-transform duration-250 ease-out',
+                            !isGroupCollapsed && 'rotate-90'
+                        )}
                     />
                     <div
                         className={cn(
@@ -1495,7 +1498,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
 
                     {/* Selection mode toolbar */}
                     {isSelectionMode && (
-                        <div className="mb-2 flex items-center justify-between rounded-lg border border-border/35 bg-muted/30 px-3 py-1.5">
+                        <div className="project-sidebar-band mb-2 flex items-center justify-between rounded-lg border border-border/35 bg-muted/30 px-3 py-1.5">
                             <div className="flex items-center gap-2">
                                 <span className="text-xs text-muted-foreground">{t('sidebar.selectionMode.selected', { count: selectedThreadIds.size })}</span>
                                 <Button
