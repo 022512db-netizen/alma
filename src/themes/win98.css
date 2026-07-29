@@ -1003,6 +1003,50 @@
     border-radius: 0;
 }
 
+/* The sidebar more-menu bubble (its own BrowserWindow on mac/win, an
+   in-app popover on Linux): raised silver menu with the hard shadow, no
+   modern caret arrow — 98 menus don't point at things. !important beats the
+   inline soft box-shadow. */
+:root[data-base46-theme='win98'] .more-menu-bubble {
+    background: var(--w98-surface) !important;
+    color: var(--w98-window-frame);
+    border: none !important;
+    box-shadow:
+        var(--w98-border-raised),
+        4px 4px 0 rgba(0, 0, 0, 0.25) !important;
+}
+
+:root[data-base46-theme='win98'] .more-menu-bubble .more-menu-arrow {
+    display: none;
+}
+
+/* Sidebar-mode switcher: the modern segmented pill becomes a contiguous 98
+   toolbar — raised buttons, the active mode pressed in with the dither. */
+:root[data-base46-theme='win98'] .sidebar-mode-switch {
+    background: transparent;
+    padding: 0;
+    gap: 0;
+}
+
+:root[data-base46-theme='win98'] .sidebar-mode-switch button {
+    background: var(--w98-surface);
+    color: var(--w98-window-frame);
+    box-shadow: var(--w98-border-raised);
+    border-radius: 0 !important;
+}
+
+:root[data-base46-theme='win98'] .sidebar-mode-switch button:not(:disabled):active {
+    box-shadow: var(--w98-border-sunken);
+}
+
+:root[data-base46-theme='win98'] .sidebar-mode-switch button[aria-checked='true'] {
+    box-shadow: var(--w98-border-sunken);
+    background-color: var(--w98-surface);
+    background-image: repeating-conic-gradient(var(--w98-button-highlight) 0% 25%, var(--w98-surface) 0% 50%);
+    background-size: 2px 2px;
+    font-weight: 700;
+}
+
 /* The floating artifact rail: glassy card → raised silver 98 toolbar with
    the hard offset shadow. */
 :root[data-base46-theme='win98'] .artifact-rail {

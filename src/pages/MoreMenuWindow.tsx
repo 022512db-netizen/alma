@@ -76,7 +76,7 @@ export function MoreMenuWindow() {
             >
                 <div
                     ref={bubbleRef}
-                    className="relative bg-popover text-popover-foreground border border-border/60 rounded-lg p-1 pb-2 flex flex-col gap-1"
+                    className="more-menu-bubble relative bg-popover text-popover-foreground border border-border/60 rounded-lg p-1 pb-2 flex flex-col gap-1"
                     style={{ minWidth: 200, maxWidth: 260, boxShadow: BUBBLE_BOX_SHADOW }}
                 >
                     <MoreMenuContent showExternalThreads={showExternalThreads} onToggleExternalThreads={setShowExternalThreads} onClose={close} />
@@ -86,7 +86,7 @@ export function MoreMenuWindow() {
                         width={ARROW_WIDTH}
                         height={ARROW_HEIGHT}
                         viewBox={`0 0 ${ARROW_WIDTH} ${ARROW_HEIGHT}`}
-                        className="absolute"
+                        className="more-menu-arrow absolute"
                         style={{
                             left: Math.max(8, arrowOffsetX - SHADOW_PAD_X - ARROW_WIDTH / 2),
                             bottom: -ARROW_HEIGHT + 1,

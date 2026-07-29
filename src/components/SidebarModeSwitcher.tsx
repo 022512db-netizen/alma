@@ -39,7 +39,7 @@ export function SidebarModeSwitcher() {
             <div
                 role="radiogroup"
                 aria-label={t('settings.ui.sidebarMode')}
-                className="flex items-center gap-0.5 p-0.5 bg-muted/60 dark:bg-white/[0.04] rounded-md"
+                className="sidebar-mode-switch flex items-center gap-0.5 p-0.5 bg-muted/60 dark:bg-white/[0.04] rounded-md"
             >
                 {MODES.map(({ value, labelKey, descKey, Icon }) => {
                     const isActive = current === value;
