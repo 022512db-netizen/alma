@@ -720,7 +720,7 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                     </div>
                 )}
                 {/* Chat history list */}
-                <div ref={listParentRef} className="overflow-y-auto overflow-x-hidden max-h-full flex-1">
+                <div ref={listParentRef} className="sidebar-thread-well overflow-y-auto overflow-x-hidden max-h-full flex-1">
                     {renderedThreads.length === 0 ? (
                         !collapsed && (
                             <div className="text-center text-muted-foreground text-sm py-8">
