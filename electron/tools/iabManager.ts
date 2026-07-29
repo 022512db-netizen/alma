@@ -680,6 +680,14 @@ export class IabManager {
             const el = rawItems[i] || {};
             const message = typeof el.message === 'string' ? el.message : '';
             delete el.message;
+            if (el.kind === 'region') {
+                // A user-drawn region has no single DOM node: its provenance is
+                // the container/anchors the page script sampled, plus a
+                // screenshot of exactly the drawn box.
+                const regionShot = await this.captureRegionShot(t, el.rect).catch(() => null);
+                items.push({ element: el, message, cssRules: [], inlineStyle: null, regionShot });
+                continue;
+            }
             const prov = await this.resolveCssProvenance(t, s, `window.__almaIabInspectPickedEls[${i}]`);
             items.push({ element: el, message, cssRules: prov.cssRules, inlineStyle: prov.inlineStyle });
         }
@@ -693,6 +701,27 @@ export class IabManager {
         };
         await this.stopInspect(t.workspaceId);
         s.onPicked(result);
+    }
+
+    /**
+     * Screenshot the guest page cropped to a viewport rect (a picked region).
+     * Runs right after the overlay tears itself down, so the capture is clean.
+     * Returns a data URL, or null when the rect is off-viewport/empty.
+     */
+    private async captureRegionShot(t: IabTarget, rect: { x: number; y: number; width: number; height: number } | undefined): Promise<string | null> {
+        if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
+        // capturePage clamps the rect to the visible contents itself.
+        const capture = await t.wc.capturePage({
+            x: Math.max(0, Math.round(rect.x)),
+            y: Math.max(0, Math.round(rect.y)),
+            width: Math.max(1, Math.round(rect.width)),
+            height: Math.max(1, Math.round(rect.height)),
+        });
+        if (capture.isEmpty()) return null;
+        // Keep the payload light: cap the longer edge at 1600px.
+        const size = capture.getSize();
+        const image = Math.max(size.width, size.height) > 1600 ? capture.resize(size.width >= size.height ? { width: 1600 } : { height: 1600 }) : capture;
+        return `data:image/png;base64,${image.toPNG().toString('base64')}`;
     }
 
     /**
@@ -1542,6 +1571,13 @@ const IAB_INSPECT_SCRIPT = `(() => {
   badge.style.cssText = 'position:fixed;z-index:' + Z + ';pointer-events:none;background:rgba(24,28,34,0.92);color:#dcdfe4;font:600 11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;padding:2px 8px;border-radius:7px;border:1px solid rgba(255,255,255,0.08);display:none;max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,0.45);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);margin:0;';
   document.documentElement.appendChild(box);
   document.documentElement.appendChild(badge);
+  // Freeform region marquee (drag in pick phase): dashed box, page-anchored.
+  const marquee = document.createElement('div');
+  marquee.style.cssText = 'position:fixed;z-index:' + Z + ';pointer-events:none;border:1.5px dashed rgba(97,175,239,0.95);background:rgba(97,175,239,0.10);display:none;box-sizing:border-box;margin:0;padding:0;';
+  document.documentElement.appendChild(marquee);
+  let dragStart = null;    // {x,y viewport at mousedown; px,py page coords}
+  let marqueeOn = false;   // true once the drag passed the slop threshold
+  let suppressClick = false; // swallow the click that follows a marquee mouseup
   const prevCursor = document.documentElement.style.cursor;
   document.documentElement.style.cursor = 'crosshair';
   let current = null;   // element under the cursor (pick phase)
@@ -1663,7 +1699,23 @@ const IAB_INSPECT_SCRIPT = `(() => {
     });
   }
 
+  // A user-drawn region masquerading as a pickable element: it carries a
+  // PAGE-anchored rect and quacks like an element for the few methods the
+  // pick/edit flow needs (getBoundingClientRect keeps it glued to content
+  // while scrolling).
+  function makeRegion(pr) {
+    return {
+      __almaRegion: true,
+      pageRect: pr,
+      getBoundingClientRect: function () {
+        const l = pr.x - scrollX, t = pr.y - scrollY;
+        return { x: l, y: t, left: l, top: t, width: pr.width, height: pr.height, right: l + pr.width, bottom: t + pr.height };
+      }
+    };
+  }
+
   function shortLabel(el) {
+    if (el.__almaRegion) return 'region ' + Math.round(el.pageRect.width) + '\u00d7' + Math.round(el.pageRect.height);
     let s = el.tagName.toLowerCase();
     if (el.id) s += '#' + el.id;
     else if (el.classList.length) s += '.' + [...el.classList].slice(0, 3).join('.');
@@ -1672,6 +1724,7 @@ const IAB_INSPECT_SCRIPT = `(() => {
 
   function boxTo(el) {
     const r = el.getBoundingClientRect();
+    box.style.borderStyle = el.__almaRegion ? 'dashed' : 'solid';
     box.style.display = 'block';
     box.style.left = r.left + 'px'; box.style.top = r.top + 'px';
     box.style.width = r.width + 'px'; box.style.height = r.height + 'px';
@@ -1708,6 +1761,25 @@ const IAB_INSPECT_SCRIPT = `(() => {
 
   function onMove(e) {
     if (phase !== 'pick') return;
+    if (dragStart && (e.buttons & 1)) {
+      const dx = e.clientX - dragStart.x, dy = e.clientY - dragStart.y;
+      if (marqueeOn || Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+        marqueeOn = true;
+        box.style.display = 'none';
+        // Page-anchor the start corner so scrolling mid-drag stays correct.
+        const sx = dragStart.px - scrollX, sy = dragStart.py - scrollY;
+        const left = Math.min(sx, e.clientX), top = Math.min(sy, e.clientY);
+        const w = Math.abs(e.clientX - sx), h = Math.abs(e.clientY - sy);
+        marquee.style.display = 'block';
+        marquee.style.left = left + 'px'; marquee.style.top = top + 'px';
+        marquee.style.width = w + 'px'; marquee.style.height = h + 'px';
+        badge.style.display = 'block';
+        badge.textContent = '\u2b1a ' + Math.round(w) + '\u00d7' + Math.round(h);
+        badge.style.left = Math.max(4, left) + 'px';
+        badge.style.top = (top > 26 ? top - 24 : Math.min(innerHeight - 24, top + h + 4)) + 'px';
+        return;
+      }
+    }
     const el = e.target;
     if (!(el instanceof Element) || el === box || el === badge || el === document.documentElement) return;
     if (panel.contains(el)) { box.style.display = 'none'; badge.style.display = 'none'; return; }
@@ -1825,7 +1897,59 @@ const IAB_INSPECT_SCRIPT = `(() => {
     } catch (e) { return null; }
   }
 
+  // A region's provenance is structural: the smallest element fully
+  // containing it, plus sampled elements inside — the coding agent locates
+  // source by those anchors (and the main process attaches a screenshot of
+  // exactly this box).
+  function regionPayload(reg) {
+    const r = reg.getBoundingClientRect();
+    const clampX = function (v) { return Math.min(Math.max(v, 0), innerWidth - 1); };
+    const clampY = function (v) { return Math.min(Math.max(v, 0), innerHeight - 1); };
+    const pts = [
+      [r.left + r.width / 2, r.top + r.height / 2],
+      [r.left + r.width * 0.25, r.top + r.height * 0.25],
+      [r.left + r.width * 0.75, r.top + r.height * 0.25],
+      [r.left + r.width * 0.25, r.top + r.height * 0.75],
+      [r.left + r.width * 0.75, r.top + r.height * 0.75]
+    ];
+    const seen = new Set();
+    const anchors = [];
+    for (const pt of pts) {
+      const el = document.elementFromPoint(clampX(pt[0]), clampY(pt[1]));
+      if (!el || isOwn(el) || panel.contains(el) || el === marquee || seen.has(el)) continue;
+      seen.add(el);
+      const er = el.getBoundingClientRect();
+      anchors.push({ selector: cssPath(el), label: shortLabel(el), rect: { x: er.x, y: er.y, width: er.width, height: er.height } });
+      if (anchors.length >= 5) break;
+    }
+    let container = document.elementFromPoint(clampX(r.left + r.width / 2), clampY(r.top + r.height / 2));
+    while (container && container !== document.body && container !== document.documentElement) {
+      const cr = container.getBoundingClientRect();
+      if (cr.left <= r.left + 1 && cr.top <= r.top + 1 && cr.right >= r.right - 1 && cr.bottom >= r.bottom - 1) break;
+      container = container.parentElement;
+    }
+    const hasContainer = container && container !== document.documentElement && !isOwn(container);
+    const containerSel = hasContainer ? (container === document.body ? 'body' : cssPath(container)) : '';
+    return {
+      kind: 'region',
+      selector: containerSel,
+      tag: 'region',
+      id: null,
+      classes: [],
+      role: null,
+      text: hasContainer ? String(container.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 200) : '',
+      html: '',
+      rect: { x: r.left, y: r.top, width: r.width, height: r.height },
+      pageRect: reg.pageRect,
+      attrs: {},
+      react: hasContainer ? reactInfo(container) : null,
+      anchors: anchors,
+      container: hasContainer ? { selector: containerSel, label: shortLabel(container) } : null
+    };
+  }
+
   function payloadFor(el) {
+    if (el.__almaRegion) return regionPayload(el);
     const r = el.getBoundingClientRect();
     const attrs = {};
     try {
@@ -1863,7 +1987,7 @@ const IAB_INSPECT_SCRIPT = `(() => {
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('scroll', repositionAll, true);
     window.removeEventListener('resize', repositionAll, true);
-    try { box.remove(); badge.remove(); panel.remove(); styleEl.remove(); } catch (e) {}
+    try { box.remove(); badge.remove(); marquee.remove(); panel.remove(); styleEl.remove(); } catch (e) {}
     document.documentElement.style.cursor = prevCursor;
     delete window.__almaIabInspect;
   }
@@ -1908,11 +2032,36 @@ const IAB_INSPECT_SCRIPT = `(() => {
 
   // Capture-phase page guards: swallow everything the guest page would react
   // to, but let anything aimed at our panel through so the inputs work.
-  function onDown(e) { if (inPanel(e.target)) return; swallow(e); }
+  // mousedown/mouseup additionally run the marquee drag lifecycle: press
+  // arms a potential drag, movement past the slop threshold turns it into a
+  // region marquee (onMove), release commits the region into the same
+  // edit/queue flow an element click uses.
+  function onDown(e) {
+    if (inPanel(e.target)) return;
+    swallow(e);
+    if (e.type === 'mousedown' && phase === 'pick' && e.button === 0) {
+      dragStart = { x: e.clientX, y: e.clientY, px: e.clientX + scrollX, py: e.clientY + scrollY };
+      return;
+    }
+    if (e.type === 'mouseup' && dragStart) {
+      const start = dragStart;
+      dragStart = null;
+      if (!marqueeOn) return;
+      marqueeOn = false;
+      marquee.style.display = 'none';
+      badge.style.display = 'none';
+      suppressClick = true;   // the click event that follows must not element-pick
+      const ex = e.clientX + scrollX, ey = e.clientY + scrollY;
+      const x = Math.min(start.px, ex), y = Math.min(start.py, ey);
+      const w = Math.abs(ex - start.px), h = Math.abs(ey - start.py);
+      if (w >= 12 && h >= 12) enterEdit(makeRegion({ x: x, y: y, width: w, height: h }));
+    }
+  }
 
   function onClick(e) {
     if (inPanel(e.target)) return;
     swallow(e);
+    if (suppressClick) { suppressClick = false; return; }
     if (phase !== 'pick') return;   // in edit mode, clicking the page is a no-op
     // Commit the highlighted element (set by hover OR keyboard navigation), so a
     // click confirms wherever the highlight is, not only what's under the cursor.

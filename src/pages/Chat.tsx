@@ -1095,16 +1095,42 @@ export function Chat({
             return;
         }
 
+        // Region picks carry a screenshot of the drawn box — attach it like an
+        // appshot (uploaded to gallery_cache so the message stays light) so the
+        // model sees the exact pixels the user framed.
+        const regionShots = (pick.payload.items || [])
+            .map((it, i) => ({ shot: it.regionShot || undefined, i }))
+            .filter((x): x is { shot: string; i: number } => !!x.shot);
+
         // The user already hit "Send" in the in-page panel, so submit straight
         // away. ChatMessageCard strips the <picked-element> block and renders
         // the card marker as a rich element card in the user bubble.
-        pendingPromptContentRef.current = content;
-        requestAnimationFrame(() => {
+        void (async () => {
+            for (const { shot, i } of regionShots) {
+                try {
+                    const bytes = await (await fetch(shot)).blob();
+                    const fname = `region-pick-${pick.token}-${i + 1}.png`;
+                    const file = new File([bytes], fname, { type: 'image/png' });
+                    let attachmentUrl = shot;
+                    try {
+                        const { url } = await apiClient.uploadAttachmentImage(bytes);
+                        attachmentUrl = url;
+                    } catch {
+                        // Fall back to the data URL attachment
+                    }
+                    handleFileSelect(file, attachmentUrl, 'image/png');
+                } catch {
+                    // Screenshot attach is best-effort; the structured block still sends.
+                }
+            }
+            pendingPromptContentRef.current = content;
             requestAnimationFrame(() => {
-                sendMessageRef.current();
+                requestAnimationFrame(() => {
+                    sendMessageRef.current();
+                });
             });
-        });
-    }, [pendingElementPick, setPendingElementPick, selectedModel, handleInputChange]);
+        })();
+    }, [pendingElementPick, setPendingElementPick, selectedModel, handleInputChange, handleFileSelect]);
 
     // Handle file removal
     const handleRemoveFile = useCallback(

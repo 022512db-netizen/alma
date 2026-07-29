@@ -27,6 +27,14 @@ export interface PickedElementInfo {
     rect?: { x: number; y: number; width: number; height: number };
     attrs?: Record<string, string>;
     react?: { components: string[]; source?: string | null } | null;
+    /** 'region' = a freeform user-drawn box (marquee), not a single element. */
+    kind?: 'region';
+    /** Region only: rect in page coordinates (scroll-independent). */
+    pageRect?: { x: number; y: number; width: number; height: number };
+    /** Region only: sampled elements inside the box, for code locality. */
+    anchors?: Array<{ selector: string; label: string; rect: { x: number; y: number; width: number; height: number } }>;
+    /** Region only: smallest element fully containing the box. */
+    container?: { selector: string; label: string } | null;
 }
 
 export interface PickedElementCssRule {
@@ -42,6 +50,8 @@ export interface PickedElementItem {
     message?: string;
     cssRules?: PickedElementCssRule[];
     inlineStyle?: string | null;
+    /** Region picks: a data-URL screenshot of exactly the drawn box. */
+    regionShot?: string | null;
 }
 
 export interface PickedElementPayload {
@@ -71,6 +81,10 @@ export const elementPickHiddenContextsAtom = atom<Record<string, string>>({});
 
 /** A short human label for an element, e.g. `button#submit` or `div.card`. */
 function shortElementLabel(el: PickedElementInfo): string {
+    if (el.kind === 'region') {
+        const r = el.rect;
+        return r ? `region ${Math.round(r.width)}×${Math.round(r.height)}` : 'region';
+    }
     if (el.id) return `${el.tag}#${el.id}`;
     if (el.classes && el.classes.length > 0) return `${el.tag}.${el.classes[0]}`;
     return el.tag;
@@ -80,6 +94,31 @@ function shortElementLabel(el: PickedElementInfo): string {
 function elementDetailLines(item: PickedElementItem, indent: string): string[] {
     const el = item.element;
     const lines: string[] = [];
+    if (el.kind === 'region') {
+        lines.push(`${indent}- kind: freeform REGION the user drew with a marquee — an area, not a single element`);
+        if (el.rect) {
+            lines.push(
+                `${indent}- box: ${Math.round(el.rect.width)}×${Math.round(el.rect.height)} at (${Math.round(el.rect.x)}, ${Math.round(el.rect.y)}) in the viewport`
+            );
+        }
+        if (el.container) lines.push(`${indent}- smallest element containing the region: ${el.container.label} — selector: ${el.container.selector}`);
+        if (el.anchors && el.anchors.length > 0) {
+            lines.push(`${indent}- elements inside the region:`);
+            el.anchors.forEach((a, i) => {
+                lines.push(
+                    `${indent}  ${i + 1}. ${a.label} — ${a.selector} (${Math.round(a.rect.width)}×${Math.round(a.rect.height)} at ${Math.round(a.rect.x)}, ${Math.round(a.rect.y)})`
+                );
+            });
+        }
+        if (el.text) lines.push(`${indent}- text in the containing element: "${el.text}"`);
+        if (el.react && el.react.components.length > 0) {
+            lines.push(
+                `${indent}- React owner components of the container (innermost first): ${el.react.components.join(' < ')}${el.react.source ? ` — ${el.react.source}` : ''}`
+            );
+        }
+        if (item.regionShot) lines.push(`${indent}- a screenshot of exactly this region is attached as an image on this message`);
+        return lines;
+    }
     lines.push(`${indent}- selector: ${el.selector}`);
     const idPart = el.id ? ` id="${el.id}"` : '';
     const clsPart = el.classes && el.classes.length > 0 ? ` class="${el.classes.join(' ')}"` : '';
@@ -142,7 +181,8 @@ function pickCardData(item: PickedElementItem): PickedElementCardItem {
         n: note || undefined,
         b: el.rect ? `${Math.round(el.rect.width)}×${Math.round(el.rect.height)}` : undefined,
         src: shortSource(item),
-        sel: el.selector || undefined,
+        // For regions, hovering the card row highlights the containing element.
+        sel: (el.kind === 'region' ? el.container?.selector : el.selector) || undefined,
     };
 }
 
@@ -170,9 +210,13 @@ export function buildElementPickMessage(p: PickedElementPayload): { content: str
     if (items.length === 0) return { content: '', summary: '' };
     const single = items.length === 1;
 
-    const intro = single
+    const hasRegion = items.some(it => it.element.kind === 'region');
+    const single1 = single && !hasRegion;
+    const intro = single1
         ? "The user point-and-clicked this element in the artifact preview browser and described what should change about it. Use the location details below (selector, viewport box, matched CSS source, React owner) to locate the source in this thread's workspace that renders/styles this element, and make the change."
-        : `The user marked ${items.length} elements in the artifact preview browser and described a change for each. For every numbered item below, use its location details (selector, viewport box, matched CSS source, React owner) to locate the source in this thread's workspace and make the requested change.`;
+        : single
+          ? "The user drew a region over the artifact preview browser and described what should change inside it. Use the location details below (containing element, elements inside the region, viewport box) — plus the attached region screenshot, if any — to locate the source in this thread's workspace and make the change."
+          : `The user marked ${items.length} elements/regions in the artifact preview browser and described a change for each. For every numbered item below, use its location details (selector or containing element, viewport box, matched CSS source, React owner) to locate the source in this thread's workspace and make the requested change.`;
     const lines: string[] = [intro, ''];
     if (p.url) lines.push(`page: ${p.url}${p.title ? ` (${p.title})` : ''}`, '');
 
