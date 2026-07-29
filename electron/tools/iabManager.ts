@@ -616,21 +616,29 @@ export class IabManager {
         try {
             if (!pageRect || !(pageRect.width > 0) || !(pageRect.height > 0)) return { success: false, error: 'empty rect' };
             const t = this.resolve(workspaceId);
-            await t.dbg.sendCommand('DOM.enable').catch(() => {});
-            await t.dbg.sendCommand('Overlay.enable').catch(() => {});
-            const scroll = await t.dbg.sendCommand('Runtime.evaluate', {
-                expression: 'JSON.stringify({ x: scrollX, y: scrollY })',
-                returnByValue: true,
-            });
-            const { x: sx = 0, y: sy = 0 } = JSON.parse(scroll?.result?.value ?? '{}');
-            await t.dbg.sendCommand('Overlay.highlightRect', {
-                x: Math.round(pageRect.x - sx),
-                y: Math.round(pageRect.y - sy),
-                width: Math.round(pageRect.width),
-                height: Math.round(pageRect.height),
-                color: { r: 97, g: 175, b: 239, a: 0.18 },
-                outlineColor: { r: 97, g: 175, b: 239, a: 0.9 },
-            });
+            // A page-anchored DOM box, not Overlay.highlightRect: the overlay
+            // protocol's coordinate space proved unreliable here, while an
+            // absolutely-positioned element sits in plain page CSS pixels —
+            // exactly the space the pick recorded — and scrolls with content.
+            const x = Math.round(pageRect.x);
+            const y = Math.round(pageRect.y);
+            const w = Math.round(pageRect.width);
+            const h = Math.round(pageRect.height);
+            const js =
+                `(() => {\n` +
+                `  let el = document.getElementById('__almaRegionHi');\n` +
+                `  if (!el) {\n` +
+                `    el = document.createElement('div');\n` +
+                `    el.id = '__almaRegionHi';\n` +
+                `    el.style.cssText = 'position:absolute;z-index:2147483646;pointer-events:none;border:1.5px dashed rgba(97,175,239,0.95);background:rgba(97,175,239,0.16);box-sizing:border-box;margin:0;padding:0;';\n` +
+                `    document.documentElement.appendChild(el);\n` +
+                `  }\n` +
+                `  el.style.left = '${x}px'; el.style.top = '${y}px';\n` +
+                `  el.style.width = '${w}px'; el.style.height = '${h}px';\n` +
+                `  el.style.display = 'block';\n` +
+                `  return true;\n` +
+                `})()`;
+            await this.evalInPage(t, js, false);
             return { success: true };
         } catch (e) {
             return { success: false, error: e instanceof Error ? e.message : String(e) };
@@ -673,6 +681,10 @@ export class IabManager {
         try {
             const t = this.resolve(workspaceId);
             await t.dbg.sendCommand('Overlay.hideHighlight').catch(() => {});
+            // Also drop the injected region-highlight box, if present.
+            await this.evalInPage(t, `(() => { const el = document.getElementById('__almaRegionHi'); if (el) el.remove(); return true; })()`, false).catch(
+                () => {}
+            );
             return { success: true };
         } catch {
             return { success: true };
