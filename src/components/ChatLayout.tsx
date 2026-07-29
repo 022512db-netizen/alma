@@ -54,7 +54,21 @@ const nextThreadSnapshotStamp = (): number => {
 const fetchThread = async (id: string): Promise<FetchStampedThread | null> => {
     if (!id) return null;
     const requestedAt = nextThreadSnapshotStamp();
-    const thread = (await chatThreadManager.getThread(id)) as FetchStampedThread | null;
+    let thread: FetchStampedThread | null;
+    try {
+        // Deliberately NOT chatThreadManager.getThread: the manager swallows
+        // every failure into `undefined`, which resolved this fetcher with
+        // null — SWR saw a SUCCESS, so it never error-retried, and with
+        // revalidateIfStale:false nothing ever fetched again. One transient
+        // API hiccup at route entry became a permanent "Loading..." screen
+        // (and the auto-submit guard never fired, leaving 0-message "New
+        // Chat" husks). A missing thread is data; a failed transport must
+        // REJECT so SWR's retry machinery owns the recovery.
+        thread = (await chatApiClient.getThread(id)) as FetchStampedThread;
+    } catch (error) {
+        if (error instanceof Error && /thread not found/i.test(error.message)) return null;
+        throw error;
+    }
     if (thread) {
         thread.__fetchRequestedAt = requestedAt;
     }
