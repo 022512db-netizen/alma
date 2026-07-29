@@ -20,6 +20,10 @@ export const AnalyticsEvents = {
     // dropped messages and had to be self-healed (see threadStateLedger).
     // Any occurrence is a P0 bug in whatever produced the transition.
     THREAD_MESSAGES_VANISH_GUARD_TRIGGERED: 'thread_messages_vanish_guard_triggered',
+    // A thread route sat with no live state (endless "Loading...") until the
+    // watchdog forced a stamped refetch — every capture is a gate bug in the
+    // route-entry seeding flow (ChatLayout).
+    THREAD_LOADING_WATCHDOG_TRIGGERED: 'thread_loading_watchdog_triggered',
 
     // Memory events
     MEMORY_SETTINGS_VIEWED: 'memory_settings_viewed',

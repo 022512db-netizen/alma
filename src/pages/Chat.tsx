@@ -2559,23 +2559,40 @@ export function Chat({
     // here. We fire sendMessage once the model + thread are ready, then clear
     // the flag.
     const autoSubmittedForThreadRef = useRef<string | null>(null);
+    const autoSubmitAliveRef = useRef(true);
+    useEffect(() => {
+        autoSubmitAliveRef.current = true;
+        return () => {
+            autoSubmitAliveRef.current = false;
+        };
+    }, []);
     useEffect(() => {
         if (!threadId || !selectedModel || !currentThread || currentThread.id !== threadId) return;
         if (autoSubmittedForThreadRef.current === threadId) return;
         const pending = window.__pendingNewChatSubmit;
         if (!pending || pending.threadId !== threadId || (!pending.content && !pending.attachments?.length)) return;
-        autoSubmittedForThreadRef.current = threadId;
-        delete window.__pendingNewChatSubmit;
-        pendingPromptContentRef.current = pending.content ?? '';
-        pendingAttachmentsRef.current = pending.attachments ?? [];
         if (pending.reasoningEffort) {
             setReasoningEffort(pending.reasoningEffort);
         }
         // Defer two RAFs so React commits the reasoningEffort state and
         // useCallback re-creates sendMessage with the fresh closure before we
-        // fire it via sendMessageRef.
+        // fire it via sendMessageRef. The flag is consumed INSIDE the deferred
+        // frame, atomically with the send: consuming it up front meant an
+        // unmount between effect and RAF (e.g. an upstream remount) deleted
+        // the flag without ever sending — the thread was left permanently
+        // empty ("New Chat", 0 messages). If this instance dies first, the
+        // flag survives for the remounted instance to consume; concurrent
+        // instances are safe because the RAF checks-and-deletes in one
+        // synchronous step.
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
+                if (!autoSubmitAliveRef.current) return;
+                const armed = window.__pendingNewChatSubmit;
+                if (!armed || armed.threadId !== threadId) return;
+                delete window.__pendingNewChatSubmit;
+                autoSubmittedForThreadRef.current = threadId;
+                pendingPromptContentRef.current = armed.content ?? '';
+                pendingAttachmentsRef.current = armed.attachments ?? [];
                 sendMessageRef.current();
             });
         });

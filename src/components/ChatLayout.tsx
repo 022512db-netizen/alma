@@ -458,6 +458,42 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         };
     }, [threadId, mutateThreadCache, cache]);
 
+    // === LOADING WATCHDOG (last-resort self-healing fence) ===
+    // If a thread route sits with no live state, the user is staring at an
+    // endless "Loading..." — historically caused by gate misses in the entry
+    // seeding flow (a stale fence rejecting every cached snapshot while
+    // nothing schedules a fresh stamped fetch, e.g. after an upstream
+    // remount consumed the new-chat handshake without seeding). Whatever the
+    // cause, the recovery is always the same: force a fresh stamped fetch,
+    // which the SWR sync effect accepts as genuine and reconciles into live
+    // state. Report loudly — every trigger is a gate bug worth fixing.
+    useEffect(() => {
+        if (!threadId || currentThread?.id === threadId) return;
+        let cancelled = false;
+        let attempt = 0;
+        const heal = async () => {
+            if (cancelled || threadIdRef.current !== threadId || currentThreadRef.current?.id === threadId) return;
+            attempt += 1;
+            console.error('[ChatLayout] Thread stuck loading — watchdog forcing a stamped refetch', { threadId, attempt });
+            posthog.capture(AnalyticsEvents.THREAD_LOADING_WATCHDOG_TRIGGERED, { threadId, attempt });
+            try {
+                const freshThread = await fetchThread(threadId);
+                if (!cancelled && freshThread && threadIdRef.current === threadId) {
+                    mutateThreadCache(`thread-${threadId}`, freshThread, { revalidate: false });
+                }
+            } catch (error) {
+                console.error('[ChatLayout] Loading watchdog refetch failed:', error);
+            }
+        };
+        // First heal after 4s (well past any normal fetch), then keep retrying
+        // while still stuck (covers transient API failures too).
+        const interval = setInterval(heal, 4000);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+        };
+    }, [threadId, currentThread?.id, mutateThreadCache]);
+
     // Fetch workspace info when thread changes
     // Prioritize artifact workspace when artifacts are enabled
     useEffect(() => {
