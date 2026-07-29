@@ -1488,9 +1488,7 @@
             "pluginLightThemes": "プラグインライトテーマ",
             "clearPluginTheme": "クリア",
             "win98Trail": "ウィンドウ残像トレイル",
-            "win98TrailDesc": "Win98 名物のイースターエッグ：ウィンドウをドラッグすると固まったフレームの残像が積み重なります。",
-            "win98PixelFont": "ビットマップフォント",
-            "win98PixelFontDesc": "UI を本物のビットマップ書体（MS Sans Serif 風ラテン、宋朝体風 CJK）でアンチエイリアスなしに描画します。"
+            "win98TrailDesc": "Win98 名物のイースターエッグ：ウィンドウをドラッグすると固まったフレームの残像が積み重なります。"
         },
         "themeEditor": {
             "createTitle": "カスタムテーマを作成",

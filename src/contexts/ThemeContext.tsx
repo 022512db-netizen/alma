@@ -190,18 +190,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         void window.windowControls?.syncSquareCorners?.();
     }, [settingsLoaded, effectiveTheme, settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme, customThemes]);
 
-    // Win98 pixel-font easter egg: win98.css gates every bitmap-font rule
-    // on this attribute being absent; setting it stands the rules down.
-    useEffect(() => {
-        if (!settingsLoaded) return;
-        const root = document.documentElement;
-        if (settings?.themeConfig?.win98PixelFont === false) {
-            root.setAttribute('data-win98-pixel-font', 'off');
-        } else {
-            root.removeAttribute('data-win98-pixel-font');
-        }
-    }, [settingsLoaded, settings?.themeConfig?.win98PixelFont]);
-
     // Listen for theme preview messages from other windows (e.g., Settings window)
     useEffect(() => {
         const unsubscribe = settingsSyncClient.addSettingsListener(message => {
@@ -283,7 +271,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
                     // attribute; without replaying it the next window paints
                     // the palette but not the structure, then visibly snaps.
                     base46Theme: root.getAttribute('data-base46-theme') || '',
-                    pixelFontOff: root.getAttribute('data-win98-pixel-font') === 'off',
                     vars,
                 };
                 window.localStorage.setItem(APPEARANCE_CACHE_KEY, JSON.stringify(payload));
@@ -293,15 +280,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
             }
         });
         return () => cancelAnimationFrame(handle);
-    }, [
-        effectiveTheme,
-        settings?.ui,
-        settings?.themeConfig?.darkTheme,
-        settings?.themeConfig?.lightTheme,
-        settings?.themeConfig?.pluginThemeId,
-        settings?.themeConfig?.win98PixelFont,
-        customThemes,
-    ]);
+    }, [effectiveTheme, settings?.ui, settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme, settings?.themeConfig?.pluginThemeId, customThemes]);
 
     // Listen for plugin theme events from the main process
     useEffect(() => {

@@ -344,9 +344,6 @@ export interface AppSettings {
         // Win98 easter egg: dragging the window leaves the classic frozen-frame
         // trail. Undefined counts as enabled (default on).
         win98Trail?: boolean;
-        // Win98 bitmap pixel fonts (MS Sans / Fusion Pixel / Unifont).
-        // Undefined counts as enabled (default on).
-        win98PixelFont?: boolean;
         // NvChad configuration sync
         nvchad: {
             enabled: boolean;

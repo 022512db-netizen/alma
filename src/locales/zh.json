@@ -1588,9 +1588,7 @@
             "pluginLightThemes": "插件浅色主题",
             "clearPluginTheme": "清除",
             "win98Trail": "窗口拖影彩蛋",
-            "win98TrailDesc": "Windows 98 经典彩蛋：拖动窗口时身后留下未重绘的残影堆叠。",
-            "win98PixelFont": "点阵像素字体",
-            "win98PixelFontDesc": "用真正的位图字体渲染界面（MS Sans Serif 风格拉丁字 + 宋体点阵中文），关闭抗锯齿。"
+            "win98TrailDesc": "Windows 98 经典彩蛋：拖动窗口时身后留下未重绘的残影堆叠。"
         },
         "themeEditor": {
             "createTitle": "创建自定义主题",

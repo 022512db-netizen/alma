@@ -12,61 +12,6 @@
  * Tailwind's @layer utilities without !important.
  */
 
-/* ── Pixel bitmap fonts (win98 only — declared globally but only ever
-   referenced by rules under the win98 scope, so other themes never load
-   them). Latin: Pixelated MS Sans Serif (98.css redistribution of the
-   Win98 dialog font, native 11px). CJK: Fusion Pixel 12px proportional
-   (TakWolf, OFL, native 12px) — the stack serves latin glyphs from MS
-   Sans and falls through to Fusion Pixel for CJK. Canonical UI size is
-   12px: Fusion Pixel renders on its native grid and MS Sans takes a
-   mild 12/11 upscale, which beats downscaling CJK to 11px (rows would
-   collapse). */
-@font-face {
-    font-family: 'Pixelated MS Sans Serif';
-    src: url('./fonts/ms_sans_serif.woff2') format('woff2');
-    font-weight: 400;
-    font-style: normal;
-    font-display: swap;
-}
-
-@font-face {
-    font-family: 'Pixelated MS Sans Serif';
-    src: url('./fonts/ms_sans_serif_bold.woff2') format('woff2');
-    font-weight: 700;
-    font-style: normal;
-    font-display: swap;
-}
-
-@font-face {
-    font-family: 'Fusion Pixel 12px';
-    src: url('./fonts/fusion-pixel-12px-zh_hans.woff2') format('woff2');
-    font-weight: 400;
-    font-style: normal;
-    font-display: swap;
-}
-
-/* 16px reading grid (the win98 "Large Fonts / 120dpi" scheme): body text
-   runs at 16px for legibility on modern displays while window chrome
-   stays on the small 12px grid. ChillBitmap 16px (寒蝉点阵体, OFL) leads for
-   latin and CJK alike — a modern, even-stroked pixel gothic; one face
-   for both scripts keeps mixed runs coherent. Ark Pixel 16px backfills
-   stray glyphs. */
-@font-face {
-    font-family: 'Ark Pixel 16px';
-    src: url('./fonts/ark-pixel-16px-zh_cn.woff2') format('woff2');
-    font-weight: 400;
-    font-style: normal;
-    font-display: swap;
-}
-
-@font-face {
-    font-family: 'ChillBitmap 16px';
-    src: url('./fonts/chillbitmap-16px.woff2') format('woff2');
-    font-weight: 400;
-    font-style: normal;
-    font-display: swap;
-}
-
 :root[data-base46-theme='win98'] {
     /* 98.css tokens */
     --w98-surface: #c0c0c0;
@@ -97,8 +42,7 @@
        calc(-Npx) results in --radius-sm/md are clamped to 0 by the browser. */
     --radius: 0px;
 
-    /* Windows 98 system font stack — the base look when the pixel-font
-       easter egg is switched off. Loses (correctly) to an explicit
+    /* Windows 98 system font stack. Loses (correctly) to an explicit
        font-family the user picked in UI settings — that lands as an inline
        style on this same element. */
     font-family: Tahoma, 'MS Sans Serif', Arial, sans-serif;
@@ -109,29 +53,6 @@
     --scrollbar-thumb-hover: var(--w98-surface);
     --scrollbar-thumb-active: var(--w98-surface);
     --scrollbar-track: #efefef;
-}
-
-/* ── Bitmap pixel fonts, hi-res mode (default on; themeConfig.
-   win98PixelFont=false sets data-win98-pixel-font='off' on the root
-   and this section stands down to the Tahoma stack above) ───────────
-   Four rounds of feedback killed the hard-grid approach (12px too
-   squinty, 16px too big, snapped sizes read as chaos). This is the
-   modern answer instead: ChillBitmap's glyphs are pixel-block SHAPES
-   stored as outlines, so they can render as vectors at the app's own
-   font sizes (13px body etc.) with normal antialiasing. On a 2x
-   display that shows the full 16-grid glyph detail at ordinary text
-   size — the "high-resolution pixel font" look modern games use on
-   retina screens. No size snapping, no smoothing overrides: every
-   element keeps its designed size, only the face changes. */
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) body {
-    font-family: 'ChillBitmap 16px', 'Ark Pixel 16px', 'Fusion Pixel 12px', Tahoma, sans-serif;
-}
-
-/* Keep muted ink one step darker — pixel-block strokes still carry
-   less mass than a normal text face. !important: the base46 palette
-   lands as inline style on the root. */
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) {
-    --muted-foreground: #404040 !important;
 }
 
 /* A little silver breathing room between the title bar and the content,
@@ -463,8 +384,7 @@
 }
 
 :root[data-base46-theme='win98'] .win98-status-bar .win98-status-cell {
-    font-size: 12px;
-    line-height: 14px;
+    font-size: 10px;
     color: #333333;
     padding: 2px 7px;
     box-shadow:
