@@ -970,6 +970,18 @@
     box-shadow: var(--w98-border-field);
 }
 
+/* Windows didn't float things in — a sent message just appears. The entry
+   animation also animated box-shadow, which (fill-mode both) outranked the
+   sunken bevel above until the row remounted on thread switch. */
+:root[data-base46-theme='win98'] .message-user-entry {
+    animation: none;
+}
+
+:root[data-base46-theme='win98'] .message-user-entry::after {
+    content: none;
+    animation: none;
+}
+
 /* ---------------------------------------------------------------------------
  * Sidebar list fade masks — gradients are not a Windows 98 concept, and the
  * bottom fade paints wider than the pane; drop them.

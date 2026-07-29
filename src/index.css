@@ -1060,7 +1060,11 @@
     100% {
         opacity: 1;
         transform: translate3d(0, 0, 0) scale(1);
-        box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+        /* No box-shadow here on purpose: a fill-mode-both animation would
+           pin the final keyframe's value over the cascade forever, hiding
+           any theme-supplied bubble shadow (win98's sunken bevel). Omitting
+           the property lets the underlying style win once the entry motion
+           lands. */
     }
 }
 
