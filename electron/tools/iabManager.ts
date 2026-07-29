@@ -2052,6 +2052,15 @@ const IAB_INSPECT_SCRIPT = `(() => {
   // edit/queue flow an element click uses.
   function onDown(e) {
     if (inPanel(e.target)) return;
+    if (e.type === 'pointerdown') {
+      // NEVER preventDefault pointerdown: per the Pointer Events spec,
+      // canceling it suppresses ALL compatibility mouse events for the
+      // interaction (mousedown/mousemove/mouseup — only click survives),
+      // which kills the marquee drag for real mice while synthetic-event
+      // tests pass. Stopping propagation is enough to shield the page.
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation(); else e.stopPropagation();
+      return;
+    }
     swallow(e);
     if (e.type === 'mousedown' && phase === 'pick' && e.button === 0) {
       dragStart = { x: e.clientX, y: e.clientY, px: e.clientX + scrollX, py: e.clientY + scrollY };
