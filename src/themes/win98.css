@@ -67,15 +67,6 @@
     font-display: swap;
 }
 
-/* Tiny 10px grid for count-badge digits (ASCII-only subset, 2KB). */
-@font-face {
-    font-family: 'Ark Pixel 10px';
-    src: url('./fonts/ark-pixel-10px-ascii.woff2') format('woff2');
-    font-weight: 400;
-    font-style: normal;
-    font-display: swap;
-}
-
 :root[data-base46-theme='win98'] {
     /* 98.css tokens */
     --w98-surface: #c0c0c0;
@@ -120,140 +111,27 @@
     --scrollbar-track: #efefef;
 }
 
-/* ── Bitmap pixel fonts (default on; themeConfig.win98PixelFont=false
-   sets data-win98-pixel-font='off' on the root and every rule in this
-   section stands down, falling back to the Tahoma stack above) ───────
-   Bitmap faces only look right at integer multiples of their native
-   pixel grid — any fractional scaling doubles some stem rows and not
-   others, which reads as a soft, low-quality face. So every run is
-   pinned to a face rendered at its native size:
-   - 16px reading grid (body + text-* utilities): ChillBitmap 16px for
-     latin and CJK alike — one coherent modern pixel gothic (mixing
-     faces per script reads as noise); Ark Pixel backfills.
-   - 12px chrome grid (title bars, tabs, status cells): Fusion Pixel
-     12px first — its latin AND CJK are both native at 12px, unlike
-     MS Sans Serif which is an 11px design and goes soft at 12.
-   The root font-size stays on the user's rem scale so layout spacing
-   does not reflow when switching themes. Code blocks keep their own
-   mono stack (they set font-family explicitly). Antialiasing off is
-   the whole point of a bitmap face; no synthetic bold/italic —
-   smearing a pixel grid reads as corruption. */
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) {
-    -webkit-font-smoothing: none;
-    font-synthesis: none;
-    /* Bitmap strokes are 1px hairlines — the default #5a5a5a muted ink
-       washes out on silver. One step darker keeps the hierarchy but
-       stays legible. !important: the base46 palette lands as inline
-       style on this same element and would win otherwise. */
-    --muted-foreground: #404040 !important;
-}
-
+/* ── Bitmap pixel fonts, hi-res mode (default on; themeConfig.
+   win98PixelFont=false sets data-win98-pixel-font='off' on the root
+   and this section stands down to the Tahoma stack above) ───────────
+   Four rounds of feedback killed the hard-grid approach (12px too
+   squinty, 16px too big, snapped sizes read as chaos). This is the
+   modern answer instead: ChillBitmap's glyphs are pixel-block SHAPES
+   stored as outlines, so they can render as vectors at the app's own
+   font sizes (13px body etc.) with normal antialiasing. On a 2x
+   display that shows the full 16-grid glyph detail at ordinary text
+   size — the "high-resolution pixel font" look modern games use on
+   retina screens. No size snapping, no smoothing overrides: every
+   element keeps its designed size, only the face changes. */
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) body {
-    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
-    font-size: 12px;
-    line-height: 16px;
-}
-
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-sm,
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-base,
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-lg {
-    /* Family is set explicitly: inside a 16px chat bubble these would
-       otherwise inherit the ChillBitmap family at 12px — off-grid. */
-    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
-    font-size: 12px;
-    line-height: 16px;
-}
-
-/* Small labels — text-xs and every arbitrary text-[N px] the codebase
-   uses below 14px — live on the 12px Fusion grid. Arbitrary values are
-   invisible to the standard-utility snaps above, and a 16px bitmap
-   face scaled to 9–13px is exactly the mush the whole section exists
-   to prevent (this was the "half the UI is fuzzy" bug). Keep this list
-   in sync with `grep -rhoE "text-\[[0-9.]+(px|rem|em)\]" src/`. */
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-xs,
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[8px]'],
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[9px]'],
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[9.5px]'],
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[10px]'],
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[10.5px]'],
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[11px]'],
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[12px]'],
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[12.5px]'],
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[13px]'],
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[0.7rem]'],
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[0.75rem]'],
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[0.8125rem]'] {
-    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
-    font-size: 12px;
-}
-
-/* The app's own scalable utilities (index.css @layer utilities):
-   text-ui-base is the chat-bubble body size; all ui variants sit on
-   the 12px reading grid. */
-/* Chat bubbles sit on the same compact 12px grid as everything else —
-   uniform density is the verdict after trying 16px here (too big). */
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-ui-base {
-    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
-    font-size: 12px;
-    line-height: 16px;
-}
-
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-ui-sm,
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-ui-xs,
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-ui-2xs {
-    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
-    font-size: 12px;
-}
-
-/* Tailwind's important-modifier utilities (e.g. the composer model
-   chip's !text-xs) carry !important inside @layer utilities. Unlayered
-   !important LOSES to layered !important (the cascade reverses layer
-   order for important declarations), so this one override must live in
-   an earlier layer — `theme` is the first layer Tailwind declares. */
-@layer theme {
-    :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .\!text-xs {
-        font-size: 12px !important;
-    }
-}
-
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .\!text-xs {
-    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
-}
-
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[14px]'],
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[15px]'],
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[0.85em]'] {
     font-family: 'ChillBitmap 16px', 'Ark Pixel 16px', 'Fusion Pixel 12px', Tahoma, sans-serif;
-    font-size: 16px;
 }
 
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[24px]'] {
-    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
-    font-size: 24px;
-}
-
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[28px]'] {
-    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
-    font-size: 24px;
-}
-
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-xl,
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-2xl,
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-3xl {
-    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
-    font-size: 24px;
-    line-height: 32px;
-}
-
-/* Chrome runs pinned to 12px must not inherit the 16px faces — they'd
-   be off-grid downscales. Fusion Pixel is native at 12 for both latin
-   and CJK. */
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .desktop-title-bar,
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .win98-window-title,
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .win98-tab-strip .win98-tab,
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .win98-tab-strip .win98-tab-search,
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .win98-status-bar .win98-status-cell {
-    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
+/* Keep muted ink one step darker — pixel-block strokes still carry
+   less mass than a normal text face. !important: the base46 palette
+   lands as inline style on the root. */
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) {
+    --muted-foreground: #404040 !important;
 }
 
 /* A little silver breathing room between the title bar and the content,
@@ -1450,8 +1328,7 @@
     min-width: 12px !important;
     height: 12px !important;
     line-height: 12px !important;
-    font-family: 'Ark Pixel 10px', 'Fusion Pixel 12px', Tahoma, sans-serif;
-    font-size: 10px !important;
+    font-size: 8px !important;
     padding: 0 2px !important;
     /* The badge anchors with negative offsets OUTSIDE its button, which put
        it flush against the title bar's top edge — tuck it inside. */
