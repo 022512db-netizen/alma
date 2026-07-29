@@ -67,6 +67,15 @@
     font-display: swap;
 }
 
+/* Tiny 10px grid for count-badge digits (ASCII-only subset, 2KB). */
+@font-face {
+    font-family: 'Ark Pixel 10px';
+    src: url('./fonts/ark-pixel-10px-ascii.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
 :root[data-base46-theme='win98'] {
     /* 98.css tokens */
     --w98-surface: #c0c0c0;
@@ -140,12 +149,82 @@
     line-height: 20px;
 }
 
-:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-xs,
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-sm,
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-base,
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-lg {
     font-size: 16px;
     line-height: 20px;
+}
+
+/* Small labels — text-xs and every arbitrary text-[N px] the codebase
+   uses below 14px — live on the 12px Fusion grid. Arbitrary values are
+   invisible to the standard-utility snaps above, and a 16px bitmap
+   face scaled to 9–13px is exactly the mush the whole section exists
+   to prevent (this was the "half the UI is fuzzy" bug). Keep this list
+   in sync with `grep -rhoE "text-\[[0-9.]+(px|rem|em)\]" src/`. */
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-xs,
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[8px]'],
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[9px]'],
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[9.5px]'],
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[10px]'],
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[10.5px]'],
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[11px]'],
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[12px]'],
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[12.5px]'],
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[13px]'],
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[0.7rem]'],
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[0.75rem]'],
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[0.8125rem]'] {
+    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
+    font-size: 12px;
+}
+
+/* The app's own scalable utilities (index.css @layer utilities):
+   text-ui-base is the chat-bubble body size → 16px grid; the smaller
+   ui variants are chrome labels → 12px grid. */
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-ui-base {
+    font-family: 'ChillBitmap 16px', 'Ark Pixel 16px', 'Fusion Pixel 12px', Tahoma, sans-serif;
+    font-size: 16px;
+    line-height: 20px;
+}
+
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-ui-sm,
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-ui-xs,
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-ui-2xs {
+    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
+    font-size: 12px;
+}
+
+/* Tailwind's important-modifier utilities (e.g. the composer model
+   chip's !text-xs) carry !important inside @layer utilities. Unlayered
+   !important LOSES to layered !important (the cascade reverses layer
+   order for important declarations), so this one override must live in
+   an earlier layer — `theme` is the first layer Tailwind declares. */
+@layer theme {
+    :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .\!text-xs {
+        font-size: 12px !important;
+    }
+}
+
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .\!text-xs {
+    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
+}
+
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[14px]'],
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[15px]'],
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[0.85em]'] {
+    font-family: 'ChillBitmap 16px', 'Ark Pixel 16px', 'Fusion Pixel 12px', Tahoma, sans-serif;
+    font-size: 16px;
+}
+
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[24px]'] {
+    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
+    font-size: 24px;
+}
+
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[28px]'] {
+    font-family: 'ChillBitmap 16px', 'Ark Pixel 16px', Tahoma, sans-serif;
+    font-size: 32px;
 }
 
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-xl,
@@ -1360,7 +1439,8 @@
     min-width: 12px !important;
     height: 12px !important;
     line-height: 12px !important;
-    font-size: 8px !important;
+    font-family: 'Ark Pixel 10px', 'Fusion Pixel 12px', Tahoma, sans-serif;
+    font-size: 10px !important;
     padding: 0 2px !important;
     /* The badge anchors with negative offsets OUTSIDE its button, which put
        it flush against the title bar's top edge — tuck it inside. */
