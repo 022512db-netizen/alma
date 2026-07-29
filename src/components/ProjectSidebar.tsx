@@ -36,6 +36,31 @@ import { workspaceApiClient, type Workspace } from '@/services/workspaceApiClien
 import { chatApiClient } from '@/services/chatApiClient';
 import { formatDistanceToNow } from 'date-fns';
 import useSWR from 'swr';
+import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
+
+/** Windows 98 pixel folder (closed / open), replacing the letter chip under
+ *  the win98 theme. Drawn with crisp rects — classic yellow. */
+function Folder98({ open }: { open: boolean }) {
+    return open ? (
+        <svg className="w-[18px] h-[15px] flex-shrink-0" viewBox="0 0 18 15" shapeRendering="crispEdges" aria-hidden>
+            <rect x="0" y="2" width="8" height="2" fill="#0a0a0a" />
+            <rect x="1" y="3" width="6" height="1" fill="#fdf5a2" />
+            <rect x="0" y="4" width="15" height="10" fill="#0a0a0a" />
+            <rect x="1" y="5" width="13" height="8" fill="#fce97c" />
+            <rect x="1" y="5" width="13" height="2" fill="#fdf5a2" />
+            <rect x="3" y="7" width="14" height="7" fill="#0a0a0a" />
+            <rect x="4" y="8" width="12" height="5" fill="#fdf5a2" />
+        </svg>
+    ) : (
+        <svg className="w-[18px] h-[15px] flex-shrink-0" viewBox="0 0 18 15" shapeRendering="crispEdges" aria-hidden>
+            <rect x="1" y="2" width="8" height="2" fill="#0a0a0a" />
+            <rect x="2" y="3" width="6" height="1" fill="#fdf5a2" />
+            <rect x="1" y="4" width="16" height="10" fill="#0a0a0a" />
+            <rect x="2" y="5" width="14" height="8" fill="#fce97c" />
+            <rect x="2" y="5" width="14" height="2" fill="#fdf5a2" />
+        </svg>
+    );
+}
 
 interface DiffStats {
     additions: number;
@@ -183,6 +208,7 @@ const PROJECT_EMPTY_ROW_HEIGHT = 28;
 const PROJECT_THREAD_ROW_HEIGHT = 42;
 
 export function ProjectSidebar({ className, collapsed = false, width, onWidthChange, onResizingChange, minWidth = 200, maxWidth = 400 }: ProjectSidebarProps) {
+    const isWin98Theme = useIsWin98Theme();
     const { t } = useI18n();
     const navigate = useNavigate();
     const location = useLocation();
@@ -1334,16 +1360,20 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                             !isGroupCollapsed && 'rotate-90'
                         )}
                     />
-                    <div
-                        className={cn(
-                            'w-[18px] h-[18px] rounded-[6px] border flex items-center justify-center flex-shrink-0 text-[9px] font-semibold',
-                            workspace
-                                ? 'bg-foreground/[0.04] border-foreground/[0.08] text-muted-foreground/80'
-                                : 'bg-primary/8 border-primary/15 text-primary/70'
-                        )}
-                    >
-                        <span>{workspaceLetter}</span>
-                    </div>
+                    {isWin98Theme ? (
+                        <Folder98 open={!isGroupCollapsed} />
+                    ) : (
+                        <div
+                            className={cn(
+                                'w-[18px] h-[18px] rounded-[6px] border flex items-center justify-center flex-shrink-0 text-[9px] font-semibold',
+                                workspace
+                                    ? 'bg-foreground/[0.04] border-foreground/[0.08] text-muted-foreground/80'
+                                    : 'bg-primary/8 border-primary/15 text-primary/70'
+                            )}
+                        >
+                            <span>{workspaceLetter}</span>
+                        </div>
+                    )}
                     <span className="text-[12.5px] font-medium truncate text-left flex-1 text-foreground/85 tracking-[0.01em]">{workspaceName}</span>
                     {showGroupUnreadDot && <span className="w-1.5 h-1.5 rounded-full bg-sky-400/70 flex-shrink-0" title={t('sidebar.unreadCompletion')} />}
                     <span className="inline-flex items-center rounded-[4px] bg-foreground/[0.045] px-1.5 py-0 text-[10px] font-medium text-muted-foreground/70 tabular-nums">
@@ -1484,7 +1514,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                     <FolderPlus size={11} />
                                 </Button>
                             </div>
-                            <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                            <div className="project-top-counts flex items-center gap-1 text-[10px] text-muted-foreground">
                                 <span className="inline-flex items-center rounded-[4px] bg-foreground/[0.05] px-1.5 py-px font-medium tabular-nums">
                                     {projectSummary.projectCount}
                                 </span>
@@ -1618,6 +1648,8 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                         const snapshot = deletionSnapshotsRef.current.get(thread.id);
                                         const isActive = isDeleting && snapshot ? snapshot.wasActive : location.pathname === `/chat/${thread.id}`;
                                         const isHighlighted = highlightedThread === thread.id;
+                                        // win98 tree connectors: the group's last row ends the rail (└).
+                                        const isLastInGroup = item.indexInGroup === (groupThreadCounts.get(item.workspaceId) ?? 0) - 1;
                                         const pendingApprovalCount = pendingToolApprovalsByThread.get(thread.id)?.length ?? 0;
                                         const pendingQuestionCount = pendingUserQuestionsByThread.get(thread.id)?.length ?? 0;
                                         const isUnread = !thread.isGenerating && unreadIds.has(thread.id);
@@ -1654,7 +1686,8 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                             <div
                                                                 data-thread-id={thread.id}
                                                                 className={cn(
-                                                                    'group relative fleeting',
+                                                                    'project-thread-row group relative fleeting',
+                                                                    isLastInGroup && 'project-thread-row-last',
                                                                     isHighlighted && 'highlight',
                                                                     isDeleting && 'pointer-events-none'
                                                                 )}
@@ -1871,6 +1904,12 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                 </div>
                             )}
                         </div>
+                        {isWin98Theme && !collapsed && (
+                            <div className="win98-status-bar">
+                                <span className="win98-status-cell grow">{projectSummary.projectCount} projects</span>
+                                <span className="win98-status-cell">{projectSummary.threadCount.toLocaleString()} threads</span>
+                            </div>
+                        )}
                     </div>
                     <div
                         className={cn(

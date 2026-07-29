@@ -310,6 +310,100 @@
     box-shadow: inset 0 -1px var(--w98-button-shadow) !important;
 }
 
+/* \u2460 Explorer tree connectors: dotted rail dropping from the group's
+   [+] box, with a dotted stub reaching each thread row; the last row ends
+   the rail (\u2514). Rows in project groups carry .project-thread-row. */
+:root[data-base46-theme='win98'] .project-thread-row {
+    position: relative;
+    margin-left: 8px;
+}
+
+/* .fleeting ships a shimmer mask-image sized to the row box — it masks the
+   connector pseudo-elements (outside the box) to nothing. Drop the mask
+   while idle; the .highlight shimmer keeps it during its 1s animation. */
+:root[data-base46-theme='win98'] .project-thread-row:not(.highlight) {
+    mask-image: none;
+}
+
+/* Each virtualized row is alone in its wrapper, so the rail is drawn per
+   row and BLEEDS upward (-9px) over the inter-row gap to read as one
+   continuous line; the group's true last row (marker class from the
+   component — :last-child is meaningless under virtualization) stops at
+   the stub, closing the rail like a └. */
+:root[data-base46-theme='win98'] .project-thread-row::before {
+    content: '';
+    position: absolute;
+    left: -14px;
+    top: -9px;
+    bottom: 0;
+    width: 1px;
+    background-image: repeating-linear-gradient(180deg, var(--w98-button-shadow) 0 1px, transparent 1px 3px);
+    pointer-events: none;
+}
+
+:root[data-base46-theme='win98'] .project-thread-row-last::before {
+    bottom: auto;
+    height: 26px;
+}
+
+:root[data-base46-theme='win98'] .project-thread-row::after {
+    content: '';
+    position: absolute;
+    left: -14px;
+    top: 16px;
+    width: 14px;
+    height: 1px;
+    background-image: repeating-linear-gradient(90deg, var(--w98-button-shadow) 0 1px, transparent 1px 3px);
+    pointer-events: none;
+}
+
+/* \u2461 Bottom status bar (Explorer's "x object(s)"): sunken cells. The
+   modern top counts cluster hides — the bar owns the numbers now. */
+:root[data-base46-theme='win98'] .project-top-counts {
+    display: none;
+}
+
+/* Anchored to the bottom of the list column (the column is a plain block
+   whose scroller is h-full, so in-flow placement would overflow past it and
+   paint over the footer); the scroller gets matching bottom padding via the
+   :has rule below so the last row can scroll clear of the bar. */
+:root[data-base46-theme='win98'] .win98-status-bar {
+    position: absolute;
+    left: 0;
+    right: 2px;
+    bottom: 0;
+    z-index: 20;
+    display: flex;
+    gap: 2px;
+    padding: 3px 2px 0;
+    background: var(--w98-surface, #c0c0c0);
+}
+
+:root[data-base46-theme='win98'] *:has(> .win98-status-bar) > .sidebar-scroll-area {
+    padding-bottom: 26px;
+}
+
+:root[data-base46-theme='win98'] .win98-status-bar .win98-status-cell {
+    font-size: 10px;
+    color: #333333;
+    padding: 2px 7px;
+    box-shadow:
+        inset 1px 1px var(--w98-button-shadow),
+        inset -1px -1px var(--w98-button-highlight);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+:root[data-base46-theme='win98'] .win98-status-bar .win98-status-cell.grow {
+    flex: 1;
+}
+
+/* Non-win98: the bar never renders (component gates on the theme), but keep
+   a guard so a stray mount stays invisible. */
+:root:not([data-base46-theme='win98']) .win98-status-bar {
+    display: none;
+}
+
 /* The 98 tree expander: a small white [+]/[−] box instead of the modern
    rotating chevron. The chevron's stroke is currentColor — transparent
    hides it; the box + glyph are painted with backgrounds (a horizontal bar
