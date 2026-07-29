@@ -141,6 +141,11 @@
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) {
     -webkit-font-smoothing: none;
     font-synthesis: none;
+    /* Bitmap strokes are 1px hairlines — the default #5a5a5a muted ink
+       washes out on silver. One step darker keeps the hierarchy but
+       stays legible. !important: the base46 palette lands as inline
+       style on this same element and would win otherwise. */
+    --muted-foreground: #404040 !important;
 }
 
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) body {
@@ -152,6 +157,9 @@
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-sm,
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-base,
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-lg {
+    /* Family is set explicitly: inside a 16px chat bubble these would
+       otherwise inherit the ChillBitmap family at 12px — off-grid. */
+    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
     font-size: 12px;
     line-height: 16px;
 }
@@ -182,10 +190,15 @@
 /* The app's own scalable utilities (index.css @layer utilities):
    text-ui-base is the chat-bubble body size; all ui variants sit on
    the 12px reading grid. */
+/* Chat bubbles are the one surface that is READ, not scanned — they
+   get the detailed 16px face while all chrome stays on the compact
+   12px grid (matching the two rounds of feedback: 16px chrome read as
+   oversized, 12px reading text as squinty; Win98 itself paired small
+   menus with a larger document face). */
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-ui-base {
-    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
-    font-size: 12px;
-    line-height: 16px;
+    font-family: 'ChillBitmap 16px', 'Ark Pixel 16px', 'Fusion Pixel 12px', Tahoma, sans-serif;
+    font-size: 16px;
+    line-height: 22px;
 }
 
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-ui-sm,
