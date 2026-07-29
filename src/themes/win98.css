@@ -12,6 +12,39 @@
  * Tailwind's @layer utilities without !important.
  */
 
+/* ── Pixel bitmap fonts (win98 only — declared globally but only ever
+   referenced by rules under the win98 scope, so other themes never load
+   them). Latin: Pixelated MS Sans Serif (98.css redistribution of the
+   Win98 dialog font, native 11px). CJK: Fusion Pixel 12px proportional
+   (TakWolf, OFL, native 12px) — the stack serves latin glyphs from MS
+   Sans and falls through to Fusion Pixel for CJK. Canonical UI size is
+   12px: Fusion Pixel renders on its native grid and MS Sans takes a
+   mild 12/11 upscale, which beats downscaling CJK to 11px (rows would
+   collapse). */
+@font-face {
+    font-family: 'Pixelated MS Sans Serif';
+    src: url('./fonts/ms_sans_serif.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Pixelated MS Sans Serif';
+    src: url('./fonts/ms_sans_serif_bold.woff2') format('woff2');
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Fusion Pixel 12px';
+    src: url('./fonts/fusion-pixel-12px-zh_hans.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
 :root[data-base46-theme='win98'] {
     /* 98.css tokens */
     --w98-surface: #c0c0c0;
@@ -42,10 +75,14 @@
        calc(-Npx) results in --radius-sm/md are clamped to 0 by the browser. */
     --radius: 0px;
 
-    /* Windows 98 system font stack. Loses (correctly) to an explicit
+    /* Windows 98 pixel font stack. Loses (correctly) to an explicit
        font-family the user picked in UI settings — that lands as an inline
-       style on this same element. */
-    font-family: Tahoma, 'MS Sans Serif', Arial, sans-serif;
+       style on this same element. Antialiasing off is the whole point of a
+       bitmap face; no synthetic bold/italic — smearing a pixel grid reads
+       as corruption, and GDI never slanted MS Sans Serif either. */
+    font-family: 'Pixelated MS Sans Serif', 'Fusion Pixel 12px', Tahoma, 'MS Sans Serif', Arial, sans-serif;
+    -webkit-font-smoothing: none;
+    font-synthesis: none;
 
     /* Chunky silver scrollbars (thumb bevel is below) */
     --scrollbar-size: 13px;
@@ -53,6 +90,33 @@
     --scrollbar-thumb-hover: var(--w98-surface);
     --scrollbar-thumb-active: var(--w98-surface);
     --scrollbar-track: #efefef;
+}
+
+/* ── Integer pixel grid ──────────────────────────────────────────────
+   Bitmap faces only look right at integer multiples of their native
+   size. The root font-size stays on the user's rem scale (layout
+   spacing must not reflow when switching themes), but every text run
+   snaps to 12px / 24px. Win98 itself set virtually everything in one
+   size, so the flattened hierarchy is the authentic look. Code blocks
+   keep their own mono stack (they set font-family explicitly). */
+:root[data-base46-theme='win98'] body {
+    font-size: 12px;
+    line-height: 16px;
+}
+
+:root[data-base46-theme='win98'] .text-xs,
+:root[data-base46-theme='win98'] .text-sm,
+:root[data-base46-theme='win98'] .text-base,
+:root[data-base46-theme='win98'] .text-lg {
+    font-size: 12px;
+    line-height: 16px;
+}
+
+:root[data-base46-theme='win98'] .text-xl,
+:root[data-base46-theme='win98'] .text-2xl,
+:root[data-base46-theme='win98'] .text-3xl {
+    font-size: 24px;
+    line-height: 32px;
 }
 
 /* A little silver breathing room between the title bar and the content,
@@ -384,7 +448,8 @@
 }
 
 :root[data-base46-theme='win98'] .win98-status-bar .win98-status-cell {
-    font-size: 10px;
+    font-size: 12px;
+    line-height: 14px;
     color: #333333;
     padding: 2px 7px;
     box-shadow:
