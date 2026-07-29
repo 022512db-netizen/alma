@@ -47,10 +47,10 @@
 
 /* 16px reading grid (the win98 "Large Fonts / 120dpi" scheme): body text
    runs at 16px for legibility on modern displays while window chrome
-   stays on the small 12px grid. Latin: Ark Pixel 16px (TakWolf, OFL).
-   CJK: GNU Unifont subset (CJK ideographs/kana/fullwidth only) — the
-   classic 16px Song-style bitmap, which is exactly what Chinese Win98
-   text looked like. */
+   stays on the small 12px grid. ChillBitmap 16px (寒蝉点阵体, OFL) leads for
+   latin and CJK alike — a modern, even-stroked pixel gothic; one face
+   for both scripts keeps mixed runs coherent. Ark Pixel 16px backfills
+   stray glyphs. */
 @font-face {
     font-family: 'Ark Pixel 16px';
     src: url('./fonts/ark-pixel-16px-zh_cn.woff2') format('woff2');
@@ -60,8 +60,8 @@
 }
 
 @font-face {
-    font-family: 'Unifont CJK';
-    src: url('./fonts/unifont-cjk-16px.woff2') format('woff2');
+    font-family: 'ChillBitmap 16px';
+    src: url('./fonts/chillbitmap-16px.woff2') format('woff2');
     font-weight: 400;
     font-style: normal;
     font-display: swap;
@@ -118,9 +118,9 @@
    pixel grid — any fractional scaling doubles some stem rows and not
    others, which reads as a soft, low-quality face. So every run is
    pinned to a face rendered at its native size:
-   - 16px reading grid (body + text-* utilities): Ark Pixel 16px for
-     latin, GNU Unifont (CJK subset) for han/kana — the classic 16px
-     Song-style bitmap of Chinese Win98.
+   - 16px reading grid (body + text-* utilities): ChillBitmap 16px for
+     latin and CJK alike — one coherent modern pixel gothic (mixing
+     faces per script reads as noise); Ark Pixel backfills.
    - 12px chrome grid (title bars, tabs, status cells): Fusion Pixel
      12px first — its latin AND CJK are both native at 12px, unlike
      MS Sans Serif which is an 11px design and goes soft at 12.
@@ -135,7 +135,7 @@
 }
 
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) body {
-    font-family: 'Ark Pixel 16px', 'Unifont CJK', 'Fusion Pixel 12px', Tahoma, sans-serif;
+    font-family: 'ChillBitmap 16px', 'Ark Pixel 16px', 'Fusion Pixel 12px', Tahoma, sans-serif;
     font-size: 16px;
     line-height: 20px;
 }
