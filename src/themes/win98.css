@@ -190,15 +190,12 @@
 /* The app's own scalable utilities (index.css @layer utilities):
    text-ui-base is the chat-bubble body size; all ui variants sit on
    the 12px reading grid. */
-/* Chat bubbles are the one surface that is READ, not scanned — they
-   get the detailed 16px face while all chrome stays on the compact
-   12px grid (matching the two rounds of feedback: 16px chrome read as
-   oversized, 12px reading text as squinty; Win98 itself paired small
-   menus with a larger document face). */
+/* Chat bubbles sit on the same compact 12px grid as everything else —
+   uniform density is the verdict after trying 16px here (too big). */
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-ui-base {
-    font-family: 'ChillBitmap 16px', 'Ark Pixel 16px', 'Fusion Pixel 12px', Tahoma, sans-serif;
-    font-size: 16px;
-    line-height: 22px;
+    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
+    font-size: 12px;
+    line-height: 16px;
 }
 
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-ui-sm,
