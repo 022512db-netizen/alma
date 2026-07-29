@@ -144,16 +144,16 @@
 }
 
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) body {
-    font-family: 'ChillBitmap 16px', 'Ark Pixel 16px', 'Fusion Pixel 12px', Tahoma, sans-serif;
-    font-size: 16px;
-    line-height: 20px;
+    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
+    font-size: 12px;
+    line-height: 16px;
 }
 
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-sm,
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-base,
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-lg {
-    font-size: 16px;
-    line-height: 20px;
+    font-size: 12px;
+    line-height: 16px;
 }
 
 /* Small labels — text-xs and every arbitrary text-[N px] the codebase
@@ -180,12 +180,12 @@
 }
 
 /* The app's own scalable utilities (index.css @layer utilities):
-   text-ui-base is the chat-bubble body size → 16px grid; the smaller
-   ui variants are chrome labels → 12px grid. */
+   text-ui-base is the chat-bubble body size; all ui variants sit on
+   the 12px reading grid. */
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-ui-base {
-    font-family: 'ChillBitmap 16px', 'Ark Pixel 16px', 'Fusion Pixel 12px', Tahoma, sans-serif;
-    font-size: 16px;
-    line-height: 20px;
+    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
+    font-size: 12px;
+    line-height: 16px;
 }
 
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-ui-sm,
@@ -223,15 +223,16 @@
 }
 
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) [class*='text-[28px]'] {
-    font-family: 'ChillBitmap 16px', 'Ark Pixel 16px', Tahoma, sans-serif;
-    font-size: 32px;
+    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
+    font-size: 24px;
 }
 
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-xl,
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-2xl,
 :root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-3xl {
-    font-size: 32px;
-    line-height: 40px;
+    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
+    font-size: 24px;
+    line-height: 32px;
 }
 
 /* Chrome runs pinned to 12px must not inherit the 16px faces — they'd
