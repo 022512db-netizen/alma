@@ -174,7 +174,11 @@ export function ThreadTitle({ title, isGenerating, newTitle, onAnimationComplete
             )}
         >
             <span ref={textRef} className="thread-title-text">
-                {displayText}
+                {/* Zero-width space when the typewriter has deleted every
+                    character: an empty inline child leaves the block with no
+                    line box, so the row height would collapse for a frame and
+                    snap back (visible as a jolt in the virtualized sidebar). */}
+                {displayText || '\u200B'}
             </span>
             {caretVisible && (
                 <span
