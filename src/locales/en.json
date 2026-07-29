@@ -1589,7 +1589,9 @@
             "pluginLightThemes": "Plugin Light Themes",
             "clearPluginTheme": "Clear",
             "win98Trail": "Window drag trail",
-            "win98TrailDesc": "Classic Win98 easter egg: dragging the window leaves a pile of frozen-frame afterimages behind it."
+            "win98TrailDesc": "Classic Win98 easter egg: dragging the window leaves a pile of frozen-frame afterimages behind it.",
+            "win98PixelFont": "Bitmap pixel fonts",
+            "win98PixelFontDesc": "Render the UI in real bitmap faces (MS Sans Serif–style latin, Song-style CJK), antialiasing off."
         },
         "themeEditor": {
             "createTitle": "Create Custom Theme",

@@ -45,6 +45,28 @@
     font-display: swap;
 }
 
+/* 16px reading grid (the win98 "Large Fonts / 120dpi" scheme): body text
+   runs at 16px for legibility on modern displays while window chrome
+   stays on the small 12px grid. Latin: Ark Pixel 16px (TakWolf, OFL).
+   CJK: GNU Unifont subset (CJK ideographs/kana/fullwidth only) — the
+   classic 16px Song-style bitmap, which is exactly what Chinese Win98
+   text looked like. */
+@font-face {
+    font-family: 'Ark Pixel 16px';
+    src: url('./fonts/ark-pixel-16px-zh_cn.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Unifont CJK';
+    src: url('./fonts/unifont-cjk-16px.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
 :root[data-base46-theme='win98'] {
     /* 98.css tokens */
     --w98-surface: #c0c0c0;
@@ -75,14 +97,11 @@
        calc(-Npx) results in --radius-sm/md are clamped to 0 by the browser. */
     --radius: 0px;
 
-    /* Windows 98 pixel font stack. Loses (correctly) to an explicit
+    /* Windows 98 system font stack — the base look when the pixel-font
+       easter egg is switched off. Loses (correctly) to an explicit
        font-family the user picked in UI settings — that lands as an inline
-       style on this same element. Antialiasing off is the whole point of a
-       bitmap face; no synthetic bold/italic — smearing a pixel grid reads
-       as corruption, and GDI never slanted MS Sans Serif either. */
-    font-family: 'Pixelated MS Sans Serif', 'Fusion Pixel 12px', Tahoma, 'MS Sans Serif', Arial, sans-serif;
-    -webkit-font-smoothing: none;
-    font-synthesis: none;
+       style on this same element. */
+    font-family: Tahoma, 'MS Sans Serif', Arial, sans-serif;
 
     /* Chunky silver scrollbars (thumb bevel is below) */
     --scrollbar-size: 13px;
@@ -92,31 +111,59 @@
     --scrollbar-track: #efefef;
 }
 
-/* ── Integer pixel grid ──────────────────────────────────────────────
+/* ── Bitmap pixel fonts (default on; themeConfig.win98PixelFont=false
+   sets data-win98-pixel-font='off' on the root and every rule in this
+   section stands down, falling back to the Tahoma stack above) ───────
    Bitmap faces only look right at integer multiples of their native
-   size. The root font-size stays on the user's rem scale (layout
-   spacing must not reflow when switching themes), but every text run
-   snaps to 12px / 24px. Win98 itself set virtually everything in one
-   size, so the flattened hierarchy is the authentic look. Code blocks
-   keep their own mono stack (they set font-family explicitly). */
-:root[data-base46-theme='win98'] body {
-    font-size: 12px;
-    line-height: 16px;
+   pixel grid — any fractional scaling doubles some stem rows and not
+   others, which reads as a soft, low-quality face. So every run is
+   pinned to a face rendered at its native size:
+   - 16px reading grid (body + text-* utilities): Ark Pixel 16px for
+     latin, GNU Unifont (CJK subset) for han/kana — the classic 16px
+     Song-style bitmap of Chinese Win98.
+   - 12px chrome grid (title bars, tabs, status cells): Fusion Pixel
+     12px first — its latin AND CJK are both native at 12px, unlike
+     MS Sans Serif which is an 11px design and goes soft at 12.
+   The root font-size stays on the user's rem scale so layout spacing
+   does not reflow when switching themes. Code blocks keep their own
+   mono stack (they set font-family explicitly). Antialiasing off is
+   the whole point of a bitmap face; no synthetic bold/italic —
+   smearing a pixel grid reads as corruption. */
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) {
+    -webkit-font-smoothing: none;
+    font-synthesis: none;
 }
 
-:root[data-base46-theme='win98'] .text-xs,
-:root[data-base46-theme='win98'] .text-sm,
-:root[data-base46-theme='win98'] .text-base,
-:root[data-base46-theme='win98'] .text-lg {
-    font-size: 12px;
-    line-height: 16px;
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) body {
+    font-family: 'Ark Pixel 16px', 'Unifont CJK', 'Fusion Pixel 12px', Tahoma, sans-serif;
+    font-size: 16px;
+    line-height: 20px;
 }
 
-:root[data-base46-theme='win98'] .text-xl,
-:root[data-base46-theme='win98'] .text-2xl,
-:root[data-base46-theme='win98'] .text-3xl {
-    font-size: 24px;
-    line-height: 32px;
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-xs,
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-sm,
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-base,
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-lg {
+    font-size: 16px;
+    line-height: 20px;
+}
+
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-xl,
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-2xl,
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .text-3xl {
+    font-size: 32px;
+    line-height: 40px;
+}
+
+/* Chrome runs pinned to 12px must not inherit the 16px faces — they'd
+   be off-grid downscales. Fusion Pixel is native at 12 for both latin
+   and CJK. */
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .desktop-title-bar,
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .win98-window-title,
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .win98-tab-strip .win98-tab,
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .win98-tab-strip .win98-tab-search,
+:root[data-base46-theme='win98']:not([data-win98-pixel-font='off']) .win98-status-bar .win98-status-cell {
+    font-family: 'Fusion Pixel 12px', 'Pixelated MS Sans Serif', Tahoma, sans-serif;
 }
 
 /* A little silver breathing room between the title bar and the content,

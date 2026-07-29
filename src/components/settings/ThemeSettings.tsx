@@ -280,6 +280,7 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
 
     const win98Selected = currentDarkTheme === 'win98' || currentLightTheme === 'win98';
     const win98TrailEnabled = settings.themeConfig?.win98Trail !== false;
+    const win98PixelFontEnabled = settings.themeConfig?.win98PixelFont !== false;
 
     return (
         <div className="space-y-6">
@@ -297,12 +298,21 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
             {/* Win98 easter egg switch — only meaningful while win98 is selected */}
             {win98Selected && (
                 <Card className="p-6">
-                    <div className="flex items-center justify-between gap-4">
-                        <div>
-                            <h3 className="text-sm font-medium">{t('settings.themeConfig.win98Trail')}</h3>
-                            <p className="text-sm text-muted-foreground mt-1">{t('settings.themeConfig.win98TrailDesc')}</p>
+                    <div className="space-y-4">
+                        <div className="flex items-center justify-between gap-4">
+                            <div>
+                                <h3 className="text-sm font-medium">{t('settings.themeConfig.win98Trail')}</h3>
+                                <p className="text-sm text-muted-foreground mt-1">{t('settings.themeConfig.win98TrailDesc')}</p>
+                            </div>
+                            <Switch checked={win98TrailEnabled} onCheckedChange={checked => handleThemeConfigUpdate({ win98Trail: checked })} />
                         </div>
-                        <Switch checked={win98TrailEnabled} onCheckedChange={checked => handleThemeConfigUpdate({ win98Trail: checked })} />
+                        <div className="flex items-center justify-between gap-4">
+                            <div>
+                                <h3 className="text-sm font-medium">{t('settings.themeConfig.win98PixelFont')}</h3>
+                                <p className="text-sm text-muted-foreground mt-1">{t('settings.themeConfig.win98PixelFontDesc')}</p>
+                            </div>
+                            <Switch checked={win98PixelFontEnabled} onCheckedChange={checked => handleThemeConfigUpdate({ win98PixelFont: checked })} />
+                        </div>
                     </div>
                 </Card>
             )}

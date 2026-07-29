@@ -31,6 +31,11 @@
                     } else {
                         root.removeAttribute('data-base46-theme');
                     }
+                    if (cache.pixelFontOff) {
+                        root.setAttribute('data-win98-pixel-font', 'off');
+                    } else {
+                        root.removeAttribute('data-win98-pixel-font');
+                    }
                     if (cache.vars) {
                         for (var key in cache.vars) {
                             if (Object.prototype.hasOwnProperty.call(cache.vars, key)) {
