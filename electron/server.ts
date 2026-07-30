@@ -22277,9 +22277,12 @@ Never:
                 return res.status(404).json({ error: 'No parts in message' });
             }
 
-            // Find the image part at the specified index
+            // Find the image at the specified index. Must mirror the gallery
+            // sync's combined index space: file parts AND tool results carrying
+            // an inline image (Read on an image file, screenshots), in part order.
             let currentImageIndex = 0;
             for (const part of parts) {
+                let url: string | null = null;
                 if (
                     typeof part === 'object' &&
                     part !== null &&
@@ -22291,8 +22294,19 @@ Never:
                     'url' in part &&
                     typeof part.url === 'string'
                 ) {
+                    url = part.url;
+                } else if (typeof part === 'object' && part !== null && 'type' in part && typeof part.type === 'string') {
+                    const p = part as { type: string; state?: string; output?: { image_base64?: unknown; mime_type?: unknown } };
+                    const isToolPart = p.type.startsWith('tool-') || p.type === 'dynamic-tool';
+                    const doneState = typeof p.state !== 'string' || p.state === 'output-available';
+                    if (isToolPart && doneState && p.output && typeof p.output.image_base64 === 'string' && p.output.image_base64.length >= 16) {
+                        const mime = typeof p.output.mime_type === 'string' && p.output.mime_type.startsWith('image/') ? p.output.mime_type : 'image/jpeg';
+                        url = `data:${mime};base64,${p.output.image_base64}`;
+                    }
+                }
+                if (url !== null) {
                     if (currentImageIndex === partIndex) {
-                        return res.json({ url: part.url });
+                        return res.json({ url });
                     }
                     currentImageIndex++;
                 }

@@ -2251,7 +2251,7 @@ export class DatabaseService {
             .prepare(
                 `SELECT m.id AS id, t.title AS thread_title
                  FROM chat_messages m INNER JOIN chat_threads t ON m.thread_id = t.id
-                 WHERE m.message LIKE '%"type":"file"%' AND m.message LIKE '%"role":"assistant"%'
+                 WHERE (m.message LIKE '%"type":"file"%' OR m.message LIKE '%"image_base64"%') AND m.message LIKE '%"role":"assistant"%'
                  ORDER BY m.created_at DESC`
             )
             .all() as Array<{ id: string; thread_title: string }>;
@@ -2290,6 +2290,13 @@ export class DatabaseService {
      */
     private galleryCacheReadyChecked = false;
 
+    /**
+     * Bump when the derived-row extraction logic changes shape (e.g. v2 added
+     * tool-result images), so existing populated caches rebuild once and pick
+     * up rows the old scan missed.
+     */
+    private static readonly GALLERY_CACHE_SCHEMA_VERSION = '2';
+
     private ensureGalleryCacheReady(): void {
         if (!this.sqlite) {
             throw new Error('Database not initialized');
@@ -2298,9 +2305,15 @@ export class DatabaseService {
         const row = this.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'gallery_images'").get();
         if (!row) return;
         this.galleryCacheReadyChecked = true;
+        this.sqlite.exec('CREATE TABLE IF NOT EXISTS gallery_cache_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+        const version = (this.sqlite.prepare("SELECT value FROM gallery_cache_meta WHERE key = 'schema_version'").get() as { value?: string } | undefined)
+            ?.value;
         const probe = this.sqlite.prepare('SELECT 1 FROM gallery_images LIMIT 1').get();
-        if (!probe) {
+        if (!probe || version !== DatabaseService.GALLERY_CACHE_SCHEMA_VERSION) {
             this.rebuildGalleryImagesCache();
+            this.sqlite
+                .prepare("INSERT OR REPLACE INTO gallery_cache_meta (key, value) VALUES ('schema_version', ?)")
+                .run(DatabaseService.GALLERY_CACHE_SCHEMA_VERSION);
         }
     }
 
@@ -2353,6 +2366,12 @@ export class DatabaseService {
 
             let imageIndex = 0;
             for (const part of parts) {
+                // Two gallery sources, sharing one index space (part order):
+                // file parts with an image mediaType, and tool results carrying
+                // an image payload (Read on an image file, screenshots, …).
+                let mediaType: string;
+                let filename: string | null;
+                let url: string | null;
                 if (
                     part &&
                     typeof part === 'object' &&
@@ -2362,33 +2381,57 @@ export class DatabaseService {
                     typeof (part as { mediaType?: string }).mediaType === 'string' &&
                     (part as { mediaType: string }).mediaType.includes('image')
                 ) {
-                    const mediaType = (part as { mediaType: string }).mediaType;
-                    const filename =
+                    mediaType = (part as { mediaType: string }).mediaType;
+                    filename =
                         'filename' in part && typeof (part as { filename?: unknown }).filename === 'string' ? (part as { filename?: string }).filename! : null;
-                    const url = 'url' in part && typeof (part as { url?: unknown }).url === 'string' ? (part as { url?: string }).url! : null;
-
-                    const id = `${message.id}-${imageIndex}`;
-                    const meta = this.computeImageMetadataForPart(id, url, mediaType, priorById.get(id));
-                    insertStmt.run(
-                        id,
-                        message.id,
-                        message.threadId,
-                        threadTitle,
-                        imageIndex,
-                        mediaType,
-                        filename,
-                        meta?.width ?? null,
-                        meta?.height ?? null,
-                        meta?.aspectRatio ?? null,
-                        meta?.filePath ?? null,
-                        message.createdAt
-                    );
-                    imageIndex++;
+                    url = 'url' in part && typeof (part as { url?: unknown }).url === 'string' ? (part as { url?: string }).url! : null;
+                } else {
+                    const toolImage = this.extractToolPartImage(part);
+                    if (!toolImage) continue;
+                    ({ mediaType, filename, url } = toolImage);
                 }
+
+                const id = `${message.id}-${imageIndex}`;
+                const meta = this.computeImageMetadataForPart(id, url, mediaType, priorById.get(id));
+                insertStmt.run(
+                    id,
+                    message.id,
+                    message.threadId,
+                    threadTitle,
+                    imageIndex,
+                    mediaType,
+                    filename,
+                    meta?.width ?? null,
+                    meta?.height ?? null,
+                    meta?.aspectRatio ?? null,
+                    meta?.filePath ?? null,
+                    message.createdAt
+                );
+                imageIndex++;
             }
         });
 
         tx();
+    }
+
+    /**
+     * A completed tool part whose output carries an inline image (Alma's flat
+     * shape: { is_image, image_base64, mime_type } — Read on an image file,
+     * screenshots, etc.). Returns a synthetic data: URL so the shared
+     * computeImageMetadataForPart path decodes/persists it like any file part.
+     */
+    private extractToolPartImage(part: unknown): { mediaType: string; filename: string | null; url: string } | null {
+        if (!part || typeof part !== 'object') return null;
+        const p = part as { type?: unknown; state?: unknown; output?: unknown; input?: unknown };
+        if (typeof p.type !== 'string' || !(p.type.startsWith('tool-') || p.type === 'dynamic-tool')) return null;
+        if (typeof p.state === 'string' && p.state !== 'output-available') return null;
+        if (!p.output || typeof p.output !== 'object') return null;
+        const output = p.output as { image_base64?: unknown; mime_type?: unknown };
+        if (typeof output.image_base64 !== 'string' || output.image_base64.length < 16) return null;
+        const mediaType = typeof output.mime_type === 'string' && output.mime_type.startsWith('image/') ? output.mime_type : 'image/jpeg';
+        const input = p.input as { file_path?: unknown } | undefined;
+        const filename = input && typeof input.file_path === 'string' ? path.basename(input.file_path) : null;
+        return { mediaType, filename, url: `data:${mediaType};base64,${output.image_base64}` };
     }
 
     private removeGalleryImagesForMessage(messageId: string): void {
