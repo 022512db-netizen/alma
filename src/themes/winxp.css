@@ -628,12 +628,12 @@
 :root[data-base46-theme='winxp'] [data-slot='command-item'][data-selected='true'],
 :root[data-base46-theme='winxp'] [data-slot='command-item'][aria-selected='true'],
 :root[data-base46-theme='winxp'] [data-slot='command-item']:hover,
-/* List-row highlights written as bg-muted/NN alpha utilities are invisible
-   here (muted maps to white) — e.g. the composer model picker rows. */
-:root[data-base46-theme='winxp'] [class*='bg-muted/50'],
-:root[data-base46-theme='winxp'] [class*='bg-muted/60'],
-:root[data-base46-theme='winxp'] [class*='bg-muted/40'],
-:root[data-base46-theme='winxp'] [class*='bg-muted/30'] {
+/* List-row HIGHLIGHTS written as bg-muted/NN alpha utilities are invisible
+   here (muted maps to white) — e.g. the composer model picker rows. Scoped
+   to children of clickable wrappers only: static surfaces (table striping,
+   file cards, toolbar chips) also use muted-alpha and must NOT tint. */
+:root[data-base46-theme='winxp'] [class*='cursor-pointer'] > [class*='bg-muted/50'],
+:root[data-base46-theme='winxp'] [class*='cursor-pointer'] > [class*='bg-muted/60'] {
     background-color: rgba(49, 106, 197, 0.15);
 }
 
