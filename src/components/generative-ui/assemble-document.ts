@@ -182,12 +182,16 @@ input[type="text"], input[type="number"], input[type="email"], input[type="searc
 }
 input:focus, textarea:focus, select:focus { outline: 1px dotted #000; outline-offset: -4px; }
 input[type="range"] {
-  height: 4px; background: transparent;
-  border-left: 1px solid #f3f2ea; border-bottom: 1px solid #f3f2ea;
-  box-shadow: 1px 0 0 #fff, 1px 1px 0 #fff, 0 1px 0 #fff, -1px 0 0 #a9a9a9, -1px -1px 0 #a9a9a9, 0 -1px 0 #a9a9a9, -1px 1px 0 #fff, 1px -1px #a9a9a9;
+  -webkit-appearance: none; appearance: none;
+  height: 21px; background: transparent; border: none; box-shadow: none; padding: 0;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px; background: #ffffff; border: 1px solid #9d9d8f; border-radius: 2px;
+  box-shadow: inset 1px 1px rgba(0,0,0,0.12);
 }
 input[type="range"]::-webkit-slider-thumb {
-  width: 11px; height: 21px; border-radius: 2px;
+  -webkit-appearance: none; appearance: none;
+  width: 11px; height: 21px; margin-top: -9.5px; border-radius: 2px;
   background: linear-gradient(90deg, #e6eefe, #c4d6f7 45%, #a6c0ef); border: 1px solid #9ab0dd;
   box-shadow: inset 0 1px rgba(255,255,255,0.75);
 }
@@ -222,9 +226,16 @@ input[type="text"], input[type="number"], input[type="email"], input[type="searc
   box-shadow: inset 0 1px 2px rgba(0,0,0,0.35);
 }
 input:focus, textarea:focus, select:focus { outline: none; border-color: #67b7e8; box-shadow: inset 0 1px 2px rgba(0,0,0,0.35), 0 0 0 1px rgba(103,183,232,0.4); }
-input[type="range"] { height: 4px; background: #232930; border-radius: 2px; }
+input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  height: 18px; background: transparent; border: none; box-shadow: none; padding: 0;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px; background: #232930; border: 1px solid #12171c; border-radius: 2px;
+}
 input[type="range"]::-webkit-slider-thumb {
-  width: 12px; height: 18px; border-radius: 3px;
+  -webkit-appearance: none; appearance: none;
+  width: 12px; height: 18px; margin-top: -8px; border-radius: 3px;
   background: linear-gradient(180deg, #55616c, #3a444e); border: 1px solid #12171c;
   box-shadow: inset 0 1px rgba(255,255,255,0.25);
 }
