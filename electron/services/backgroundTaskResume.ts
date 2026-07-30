@@ -39,6 +39,16 @@ export interface BackgroundCompletion {
      * "task finished" note. Failures still resume (the exit status is news).
      */
     fullyRead?: boolean;
+    /**
+     * The task did not exit on its own — it was killed by timeout or signal.
+     * Combined with fullyRead, such a "failure" carries no new information
+     * either: the model saw every byte the task ever printed, and the exit
+     * status is an artifact of the kill, not a program result (the classic
+     * case: a malformed command hangs, gets auto-backgrounded, the model
+     * works around it in-turn, and the zombie's eventual timeout-kill would
+     * otherwise wake the thread hours later).
+     */
+    killed?: boolean;
 }
 
 type Handler = (completion: BackgroundCompletion) => void;

@@ -14844,8 +14844,10 @@ ${memoryList}`;
         // adds nothing — waking the thread would only produce a redundant "it
         // finished" turn about something the model already reported. Failures still
         // resume: the non-zero exit status itself is new information.
-        if (c.ok && c.fullyRead) {
-            console.log(`[BGResume] suppressing fully-read successful completion ${c.id} (${c.label})`);
+        // A timeout/signal kill of a fully-read task is equally stale: the exit
+        // "failure" is an artifact of the kill, not a result the model needs.
+        if (c.fullyRead && (c.ok || c.killed)) {
+            console.log(`[BGResume] suppressing fully-read ${c.ok ? 'successful' : 'killed'} completion ${c.id} (${c.label})`);
             this.handleBackgroundConsumed(c.id);
             return;
         }

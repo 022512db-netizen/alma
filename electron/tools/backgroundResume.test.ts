@@ -57,6 +57,21 @@ describe('background shell completion → thread resume signal', () => {
         const mine = seen.find(c => c.id === snap.id);
         expect(mine).toBeTruthy();
         expect(mine!.ok).toBe(false);
+        expect(mine!.killed).toBeFalsy();
+    });
+
+    it('reports killed=true when the shell dies by timeout, not its own exit', async () => {
+        const seen: BackgroundCompletion[] = [];
+        setBackgroundResumeHandler(c => seen.push(c));
+
+        const snap = await startBackgroundCommand('sleep 30', 'hung cmd', 300, 'thread-kill');
+        await waitForShellDone(snap.id, 5000);
+        await new Promise(r => setTimeout(r, 150));
+
+        const mine = seen.find(c => c.id === snap.id);
+        expect(mine).toBeTruthy();
+        expect(mine!.ok).toBe(false);
+        expect(mine!.killed).toBe(true);
     });
 });
 

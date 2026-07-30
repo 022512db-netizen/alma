@@ -235,6 +235,7 @@ const finalizeShell = (shell: BackgroundShell, exitCode: number | null, signal: 
             ok,
             summary: tail || undefined,
             fullyRead,
+            killed: Boolean(signal) || shell.timedOut === true,
         });
     }
 };
