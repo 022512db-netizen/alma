@@ -189,18 +189,22 @@
  * inline glyphs are hidden.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='winxp'] .win98-window-controls button {
-    min-width: 21px;
-    min-height: 21px;
-    width: 21px;
-    height: 21px;
+    /* XP.css draws the tiles at 21px for its taller title bar — ours is the
+       26px strip, so the SVG tiles scale down to fit with a little air. */
+    min-width: 18px;
+    min-height: 18px;
+    width: 18px;
+    height: 18px;
     margin-left: 2px;
     background-repeat: no-repeat;
     background-position: 50%;
+    background-size: 18px 18px;
     box-shadow: none;
-    background-color: #0050ee;
+    background-color: transparent;
     transition: background 0.1s;
     border: none;
     filter: none;
+    padding: 0;
 }
 
 :root[data-base46-theme='winxp'] .win98-window-controls button svg {
@@ -382,6 +386,71 @@
     color: #1a1815;
     border: 1px solid #aca899 !important;
     box-shadow: 2px 2px 3px rgba(0, 24, 84, 0.25) !important;
+}
+
+/* ---------------------------------------------------------------------------
+ * De-98 the leftovers: menu rows, the sidebar-mode segmented switch, the
+ * artifact rail and suggestion chips all inherit silver bevels — repaint
+ * them in Luna.
+ * ------------------------------------------------------------------------- */
+/* Menu rows (ghost buttons in the more-menu): Luna selection on hover */
+:root[data-base46-theme='winxp'] .more-menu-bubble [data-slot='button'][data-button-variant='ghost']:hover {
+    background: #316ac5 !important;
+    color: #ffffff;
+    box-shadow: none;
+}
+
+:root[data-base46-theme='winxp'] .more-menu-bubble [data-slot='button'][data-button-variant='ghost']:hover * {
+    color: #ffffff;
+}
+
+/* Sidebar-mode segmented switch: Luna toggle buttons — gradient faces,
+   navy frame, the checked one pressed. */
+:root[data-base46-theme='winxp'] .sidebar-mode-switch button {
+    background: linear-gradient(180deg, #fff, #ecebe5 86%, #d8d0c4);
+    color: #1a1815;
+    border: 1px solid #003c74;
+    border-radius: 3px !important;
+    box-shadow: none;
+    margin-right: 3px;
+}
+
+:root[data-base46-theme='winxp'] .sidebar-mode-switch button:not(:disabled):active,
+:root[data-base46-theme='winxp'] .sidebar-mode-switch button[aria-checked='true'] {
+    background: linear-gradient(180deg, #cdcac3, #e3e3db 8%, #e5e5de 94%, #f2f2f1);
+    background-image: linear-gradient(180deg, #cdcac3, #e3e3db 8%, #e5e5de 94%, #f2f2f1);
+    box-shadow: none;
+    font-weight: 700;
+}
+
+/* Artifact rail: white Luna toolbar card, soft shadow — no hard 98 offset */
+:root[data-base46-theme='winxp'] .artifact-rail {
+    background: #f7f6ef;
+    border: 1px solid #aca899;
+    box-shadow: 2px 2px 3px rgba(0, 24, 84, 0.18);
+}
+
+/* Suggestion chips: small Luna buttons */
+:root[data-base46-theme='winxp'] .suggestion-chip,
+:root[data-base46-theme='winxp'] .suggestion-chip:hover {
+    background: linear-gradient(180deg, #fff, #ecebe5 86%, #d8d0c4);
+    color: #1a1815;
+    border: 1px solid #003c74;
+    border-radius: 3px !important;
+    box-shadow: none;
+}
+
+:root[data-base46-theme='winxp'] .suggestion-chip:hover {
+    box-shadow:
+        inset -1px 1px #fff0cf,
+        inset 1px 2px #fdd889,
+        inset -2px 2px #fbc761,
+        inset 2px -2px #e5a01a;
+}
+
+:root[data-base46-theme='winxp'] .suggestion-chip:not(:disabled):active {
+    background: linear-gradient(180deg, #cdcac3, #e3e3db 8%, #e5e5de 94%, #f2f2f1);
+    box-shadow: none;
 }
 
 /* ---------------------------------------------------------------------------
