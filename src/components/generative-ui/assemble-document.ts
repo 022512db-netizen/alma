@@ -83,6 +83,8 @@ export interface WidgetThemeSnapshot {
     cssVars?: Record<string, string>;
     /** Windows 98 theme: adds bevels/square corners to the built-in controls. */
     win98?: boolean;
+    /** Active retro-Windows theme: skins the built-in controls to match. */
+    retroTheme?: 'win98' | 'winxp' | 'longhorn';
 }
 
 /** CSS variables mirrored from the host into the widget document. */
@@ -152,6 +154,87 @@ pre, code { background: #ffffff; border: none; box-shadow: inset -1px -1px #ffff
 tr:hover td { background: #000080; color: #ffffff; }
 `;
 
+// Windows XP (Luna) skin — mirrors src/themes/winxp.css / XP.css values.
+const WINXP_WIDGET_CSS = `
+body { font-family: Tahoma, 'Segoe UI', Arial, sans-serif; }
+::selection { background: #316ac5; color: #fff; }
+button {
+  background: linear-gradient(180deg, #fff, #ecebe5 86%, #d8d0c4); color: #1a1815;
+  border: 1px solid #003c74; border-radius: 3px; box-shadow: none;
+}
+button:hover {
+  background: linear-gradient(180deg, #fff, #ecebe5 86%, #d8d0c4);
+  box-shadow: inset -1px 1px #fff0cf, inset 1px 2px #fdd889, inset -2px 2px #fbc761, inset 2px -2px #e5a01a;
+  opacity: 1;
+}
+button:active {
+  transform: none;
+  background: linear-gradient(180deg, #cdcac3, #e3e3db 8%, #e5e5de 94%, #f2f2f1);
+  box-shadow: none;
+}
+button.primary {
+  background: linear-gradient(180deg, #fff, #ecebe5 86%, #d8d0c4); color: #1a1815;
+  box-shadow: inset -1px 1px #cee7ff, inset 1px 2px #98b8ea, inset -2px 2px #bcd4f6, inset 1px -1px #89ade4, inset 2px -2px #89ade4;
+}
+button.primary:hover { opacity: 1; }
+input[type="text"], input[type="number"], input[type="email"], input[type="search"], textarea, select {
+  background: #ffffff; border: 1px solid #7f9db9; border-radius: 0; box-shadow: none;
+}
+input:focus, textarea:focus, select:focus { outline: 1px dotted #000; outline-offset: -4px; }
+input[type="range"] {
+  height: 4px; background: transparent;
+  border-left: 1px solid #f3f2ea; border-bottom: 1px solid #f3f2ea;
+  box-shadow: 1px 0 0 #fff, 1px 1px 0 #fff, 0 1px 0 #fff, -1px 0 0 #a9a9a9, -1px -1px 0 #a9a9a9, 0 -1px 0 #a9a9a9, -1px 1px 0 #fff, 1px -1px #a9a9a9;
+}
+input[type="range"]::-webkit-slider-thumb {
+  width: 11px; height: 21px; border-radius: 2px;
+  background: linear-gradient(90deg, #e6eefe, #c4d6f7 45%, #a6c0ef); border: 1px solid #9ab0dd;
+  box-shadow: inset 0 1px rgba(255,255,255,0.75);
+}
+input[type="checkbox"], input[type="radio"] { accent-color: #316ac5; }
+.card { background: #ffffff; color: #1a1815; border: 1px solid #aca899; border-radius: 3px; box-shadow: none; }
+.badge { background: #316ac5; color: #ffffff; border-radius: 3px; }
+pre, code { background: #ffffff; border: 1px solid #7f9db9; box-shadow: none; }
+tr:hover td { background: #316ac5; color: #ffffff; }
+`;
+
+// Windows Longhorn (Slate) skin — mirrors src/themes/longhorn.css.
+const LONGHORN_WIDGET_CSS = `
+body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
+::selection { background: #2c567e; color: #fff; }
+button {
+  background: linear-gradient(180deg, #4a555f, #39434c 45%, #333d46); color: #e8edf2;
+  border: 1px solid #171c21; border-radius: 5px; box-shadow: inset 0 1px rgba(255,255,255,0.14);
+}
+button:hover {
+  background: linear-gradient(180deg, #55616c, #414c56 45%, #3a444e);
+  box-shadow: inset 0 1px rgba(255,255,255,0.14), 0 0 0 1px rgba(103,183,232,0.45), 0 0 6px rgba(103,183,232,0.35);
+  opacity: 1;
+}
+button:active { transform: none; background: linear-gradient(180deg, #262e35, #303941); box-shadow: inset 0 1px 3px rgba(0,0,0,0.55); }
+button.primary {
+  background: linear-gradient(180deg, #4a555f, #39434c 45%, #333d46); color: #e8edf2;
+  box-shadow: inset 0 1px rgba(255,255,255,0.14), 0 0 0 1px rgba(103,183,232,0.35);
+}
+button.primary:hover { opacity: 1; }
+input[type="text"], input[type="number"], input[type="email"], input[type="search"], textarea, select {
+  background: #232930; color: #e8edf2; border: 1px solid #46515a; border-radius: 4px;
+  box-shadow: inset 0 1px 2px rgba(0,0,0,0.35);
+}
+input:focus, textarea:focus, select:focus { outline: none; border-color: #67b7e8; box-shadow: inset 0 1px 2px rgba(0,0,0,0.35), 0 0 0 1px rgba(103,183,232,0.4); }
+input[type="range"] { height: 4px; background: #232930; border-radius: 2px; }
+input[type="range"]::-webkit-slider-thumb {
+  width: 12px; height: 18px; border-radius: 3px;
+  background: linear-gradient(180deg, #55616c, #3a444e); border: 1px solid #12171c;
+  box-shadow: inset 0 1px rgba(255,255,255,0.25);
+}
+input[type="checkbox"], input[type="radio"] { accent-color: #3d6e99; }
+.card { background: linear-gradient(180deg, #3d4750, #343d46); color: #e8edf2; border: 1px solid #171c21; border-radius: 6px; box-shadow: inset 0 1px rgba(255,255,255,0.14); }
+.badge { background: #2c567e; color: #ffffff; border-radius: 4px; }
+pre, code { background: #232930; border: 1px solid #46515a; }
+tr:hover td { background: #2c567e; color: #ffffff; }
+`;
+
 function buildThemeOverrideCss(theme: WidgetThemeSnapshot): string {
     let css = '';
     if (theme.cssVars && Object.keys(theme.cssVars).length > 0) {
@@ -161,8 +244,13 @@ function buildThemeOverrideCss(theme: WidgetThemeSnapshot): string {
             .join('\n');
         css += `\n:root, [data-theme="dark"], html.dark {\n${lines}\n}\n`;
     }
-    if (theme.win98) {
+    const retro = theme.retroTheme ?? (theme.win98 ? 'win98' : undefined);
+    if (retro === 'win98') {
         css += WIN98_WIDGET_CSS;
+    } else if (retro === 'winxp') {
+        css += WINXP_WIDGET_CSS;
+    } else if (retro === 'longhorn') {
+        css += LONGHORN_WIDGET_CSS;
     }
     return css;
 }

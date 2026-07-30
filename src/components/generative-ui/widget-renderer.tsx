@@ -71,7 +71,9 @@ export const WidgetRenderer = memo(function WidgetRenderer({ title, description,
             const value = computed.getPropertyValue(key).trim();
             if (value) cssVars[key] = value;
         }
-        return { isDark, cssVars, win98: root.getAttribute('data-base46-theme') === 'win98' };
+        const themeName = root.getAttribute('data-base46-theme');
+        const retroTheme = themeName === 'win98' || themeName === 'winxp' || themeName === 'longhorn' ? themeName : undefined;
+        return { isDark, cssVars, win98: retroTheme === 'win98', retroTheme };
     }, [isDark]);
 
     // sendPrompt bridge: widget → chat message submission
