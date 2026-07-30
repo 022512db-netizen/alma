@@ -1,0 +1,189 @@
+/* ---------------------------------------------------------------------------
+ * Windows XP (Luna Blue) — structural chrome beyond the base46 palette.
+ * Same mechanism as win98.css: every rule is scoped to the root attribute
+ * applyBase46Theme mirrors, and stays UNLAYERED so it outranks Tailwind's
+ * @layer utilities without !important (see theme-utils.ts).
+ * ------------------------------------------------------------------------- */
+
+:root[data-base46-theme='winxp'] {
+    /* Luna palette anchors */
+    --xp-face: #ece9d8;
+    --xp-frame: #003c74;
+    --xp-input-border: #7f9db9;
+    --xp-blue: #0b50be;
+    --xp-selection: #316ac5;
+    --xp-title-top: #0997ff;
+    --xp-title-bottom: #0053ee;
+    --xp-btn-top: #ffffff;
+    --xp-btn-mid: #ecebe5;
+    --xp-btn-bottom: #d8d0c4;
+    --xp-hover-glow: #f8b334;
+
+    /* Luna control corners are gently rounded, not pill-shaped */
+    --radius: 4px;
+
+    /* XP shipped Tahoma as the UI face. Loses (correctly) to an explicit
+       font-family the user picked in UI settings (inline style on this
+       element). */
+    font-family: Tahoma, 'Segoe UI', Arial, sans-serif;
+
+    /* Luna scrollbars: powder-blue thumb on a pale track */
+    --scrollbar-size: 13px;
+    --scrollbar-thumb: #c7d8f6;
+    --scrollbar-thumb-hover: #b5cdf3;
+    --scrollbar-thumb-active: #9ebeee;
+    --scrollbar-track: #f2f4f8;
+}
+
+/* ---------------------------------------------------------------------------
+ * Title bars — the Luna blue vertical gradient with bold white text. The
+ * gradient is vertical, so the sidebar strip, content strip and dock band
+ * match without any viewport anchoring tricks.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='winxp'] .desktop-title-bar,
+:root[data-base46-theme='winxp'] .sidebar-titlebar-strip {
+    background-image: linear-gradient(180deg, var(--xp-title-top), var(--xp-title-bottom));
+    border-bottom: none;
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.35) !important;
+    color: #ffffff;
+    font-weight: 700;
+    text-shadow: 0 1px 1px rgba(0, 24, 84, 0.55);
+}
+
+:root[data-base46-theme='winxp'] .desktop-title-bar *,
+:root[data-base46-theme='winxp'] .sidebar-titlebar-strip * {
+    color: #ffffff;
+}
+
+:root[data-base46-theme='winxp'] [data-right-dock] .win98-dock-band {
+    display: block;
+    flex: 0 0 28px;
+    background-image: linear-gradient(180deg, var(--xp-title-top), var(--xp-title-bottom));
+}
+
+/* ---------------------------------------------------------------------------
+ * Buttons — the Luna raised face: soft vertical gradient, 1px navy frame,
+ * 3px corners; hover rims the button with the famous orange glow; active
+ * flips to the pressed gradient. Ghost/link stay flat toolbar buttons.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='winxp'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']) {
+    background: linear-gradient(180deg, var(--xp-btn-top), var(--xp-btn-mid) 86%, var(--xp-btn-bottom));
+    color: #1a1815;
+    border: 1px solid var(--xp-frame);
+    border-radius: 3px;
+    box-shadow: none;
+}
+
+:root[data-base46-theme='winxp'] [data-slot='button'][data-button-variant='destructive'] {
+    color: #cc3300;
+}
+
+:root[data-base46-theme='winxp'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):not(:disabled):hover {
+    background: linear-gradient(180deg, var(--xp-btn-top), var(--xp-btn-mid) 86%, var(--xp-btn-bottom));
+    box-shadow:
+        inset 0 0 0 1px #fff1cf,
+        inset 0 0 0 2px rgba(248, 179, 52, 0.75);
+}
+
+:root[data-base46-theme='winxp'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):not(:disabled):active {
+    background: linear-gradient(180deg, #cdcac3, #e3e0d5 60%, #f0eee6);
+    box-shadow: none;
+}
+
+:root[data-base46-theme='winxp'] [data-slot='button']:focus-visible {
+    outline: 1px dotted #1a1815;
+    outline-offset: -4px;
+}
+
+/* ---------------------------------------------------------------------------
+ * Form fields — flat white wells with the classic #7F9DB9 hairline.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='winxp'] [data-slot='input'],
+:root[data-base46-theme='winxp'] [data-slot='textarea'],
+:root[data-base46-theme='winxp'] [data-slot='select-trigger'] {
+    background: #ffffff;
+    border: 1px solid var(--xp-input-border);
+    border-radius: 2px;
+    box-shadow: none;
+}
+
+:root[data-base46-theme='winxp'] [data-slot='input']:focus-visible,
+:root[data-base46-theme='winxp'] [data-slot='textarea']:focus-visible {
+    border-color: var(--xp-selection);
+    outline: none;
+    box-shadow: 0 0 0 1px rgba(49, 106, 197, 0.35);
+}
+
+/* The composer's prompt well matches the field language */
+:root[data-base46-theme='winxp'] .prompt-input-shell,
+:root[data-base46-theme='winxp'] [data-prompt-input] {
+    border-color: var(--xp-input-border);
+}
+
+/* ---------------------------------------------------------------------------
+ * Sidebar — Explorer's pale blue task-pane tint; the active thread row is
+ * the Luna selection bar (saturated blue, white text, gently rounded).
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='winxp'] [class*='dark:bg-sidebar'][class*='m-2'] {
+    background-color: #eff3fb;
+}
+
+:root[data-base46-theme='winxp'] [class*='dark:bg-sidebar'][class*='m-2'] .group > [data-slot='button'][data-button-variant='secondary'],
+:root[data-base46-theme='winxp'] [class*='dark:bg-sidebar'][class*='m-2'] .group > [data-slot='button'][data-button-variant='secondary']:hover,
+:root[data-base46-theme='winxp'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active],
+:root[data-base46-theme='winxp'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active]:hover {
+    background: linear-gradient(180deg, #4a86d8, var(--xp-selection) 55%, #2a5bb4);
+    border: 1px solid #2a5bb4;
+    border-radius: 3px;
+    box-shadow: none;
+    color: #ffffff;
+}
+
+:root[data-base46-theme='winxp'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active] *,
+:root[data-base46-theme='winxp'] [class*='dark:bg-sidebar'][class*='m-2'] .group > [data-slot='button'][data-button-variant='secondary'] * {
+    color: #ffffff;
+}
+
+/* ---------------------------------------------------------------------------
+ * Chat — the user bubble as a Luna info panel: white well, hairline border,
+ * small rounding (the pill-asymmetric radius reads as a different OS).
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='winxp'] .is-user [class*='24px_4px'] {
+    border-radius: 6px 6px 2px 6px;
+    background: #ffffff;
+    border: 1px solid var(--xp-input-border);
+}
+
+/* ---------------------------------------------------------------------------
+ * Menus / popovers — flat white sheets with a hairline frame and the Luna
+ * selection bar on highlight.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='winxp'] [role='menu'],
+:root[data-base46-theme='winxp'] [data-slot='popover-content'] {
+    border: 1px solid var(--xp-input-border);
+    border-radius: 3px;
+    box-shadow: 2px 2px 3px rgba(0, 24, 84, 0.25);
+}
+
+:root[data-base46-theme='winxp'] [role='menuitem']:not([data-disabled])[data-highlighted],
+:root[data-base46-theme='winxp'] [role='menuitem']:not([data-disabled]):focus {
+    background: var(--xp-selection);
+    color: #ffffff;
+}
+
+:root[data-base46-theme='winxp'] [role='menuitem']:not([data-disabled])[data-highlighted] * {
+    color: #ffffff;
+}
+
+/* ---------------------------------------------------------------------------
+ * Switches / progress — Luna blue states.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='winxp'] [role='switch'][data-state='checked'] {
+    background: var(--xp-selection);
+    border-color: #2a5bb4;
+}
+
+:root[data-base46-theme='winxp'] [role='progressbar'] > * {
+    background: linear-gradient(180deg, #7cb5f3, #2a6ede);
+    border-radius: 2px;
+}

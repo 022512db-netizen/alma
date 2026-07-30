@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import './themes/win98.css';
+@import './themes/winxp.css';
+@import './themes/longhorn.css';
 
 ::selection {
     background-color: oklch(from var(--primary) calc(l + 0.08) calc(c * 0.82) h / 0.48);

@@ -1,0 +1,179 @@
+/* ---------------------------------------------------------------------------
+ * Windows Longhorn (Slate) — the 2003–2005 beta glass look: charcoal-blue
+ * gradients, soft top highlights, aqua-glow accents. Same mechanism as
+ * win98.css: scoped to the mirrored root attribute, UNLAYERED so it beats
+ * Tailwind's @layer utilities without !important (see theme-utils.ts).
+ * ------------------------------------------------------------------------- */
+
+:root[data-base46-theme='longhorn'] {
+    /* Slate glass anchors */
+    --lh-face: #2b3238;
+    --lh-frame: #171c21;
+    --lh-edge: rgba(255, 255, 255, 0.14);
+    --lh-title-top: #5a6774;
+    --lh-title-upper: #3a4650;
+    --lh-title-lower: #2a343d;
+    --lh-title-bottom: #1e262e;
+    --lh-aqua: #67b7e8;
+    --lh-selection-top: #3d6e99;
+    --lh-selection-bottom: #2c567e;
+
+    /* Longhorn chrome is softly rounded — more than XP, less than a pill */
+    --radius: 6px;
+
+    /* Slate scrollbars */
+    --scrollbar-size: 13px;
+    --scrollbar-thumb: #46515a;
+    --scrollbar-thumb-hover: #525e68;
+    --scrollbar-thumb-active: #5e6b76;
+    --scrollbar-track: #232930;
+}
+
+/* ---------------------------------------------------------------------------
+ * Title bars — the Slate glass gradient: a bright rim light at the very top,
+ * falling through charcoal-blue to near-black. Vertical, so all strips and
+ * the dock band line up without viewport anchoring.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='longhorn'] .desktop-title-bar,
+:root[data-base46-theme='longhorn'] .sidebar-titlebar-strip {
+    background-image: linear-gradient(180deg, var(--lh-title-top) 0%, var(--lh-title-upper) 22%, var(--lh-title-lower) 60%, var(--lh-title-bottom) 100%);
+    border-bottom: 1px solid var(--lh-frame);
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.28) !important;
+    color: #f2f6f9;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+:root[data-base46-theme='longhorn'] .desktop-title-bar *,
+:root[data-base46-theme='longhorn'] .sidebar-titlebar-strip * {
+    color: #f2f6f9;
+}
+
+:root[data-base46-theme='longhorn'] [data-right-dock] .win98-dock-band {
+    display: block;
+    flex: 0 0 28px;
+    background-image: linear-gradient(180deg, var(--lh-title-top) 0%, var(--lh-title-upper) 22%, var(--lh-title-lower) 60%, var(--lh-title-bottom) 100%);
+    border-bottom: 1px solid var(--lh-frame);
+}
+
+/* ---------------------------------------------------------------------------
+ * Buttons — dark glass tiles: subtle vertical gradient, hairline frame, a
+ * one-pixel rim light along the top edge. Hover glows aqua (the Longhorn
+ * accent), active presses into a darker inset. Ghost/link stay flat.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='longhorn'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']) {
+    background: linear-gradient(180deg, #4a555f, #39434c 45%, #333d46);
+    color: #e8edf2;
+    border: 1px solid var(--lh-frame);
+    border-radius: 5px;
+    box-shadow: inset 0 1px var(--lh-edge);
+}
+
+:root[data-base46-theme='longhorn'] [data-slot='button'][data-button-variant='destructive'] {
+    color: #f08a7a;
+}
+
+:root[data-base46-theme='longhorn'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):not(:disabled):hover {
+    background: linear-gradient(180deg, #55616c, #414c56 45%, #3a444e);
+    box-shadow:
+        inset 0 1px var(--lh-edge),
+        0 0 0 1px rgba(103, 183, 232, 0.45),
+        0 0 6px rgba(103, 183, 232, 0.35);
+}
+
+:root[data-base46-theme='longhorn'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):not(:disabled):active {
+    background: linear-gradient(180deg, #262e35, #303941);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-base46-theme='longhorn'] [data-slot='button']:focus-visible {
+    outline: 1px solid var(--lh-aqua);
+    outline-offset: -3px;
+}
+
+/* ---------------------------------------------------------------------------
+ * Form fields — dark wells with a hairline frame; focus rims aqua.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='longhorn'] [data-slot='input'],
+:root[data-base46-theme='longhorn'] [data-slot='textarea'],
+:root[data-base46-theme='longhorn'] [data-slot='select-trigger'] {
+    background: #232930;
+    border: 1px solid #46515a;
+    border-radius: 4px;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-base46-theme='longhorn'] [data-slot='input']:focus-visible,
+:root[data-base46-theme='longhorn'] [data-slot='textarea']:focus-visible {
+    border-color: var(--lh-aqua);
+    outline: none;
+    box-shadow:
+        inset 0 1px 2px rgba(0, 0, 0, 0.35),
+        0 0 0 1px rgba(103, 183, 232, 0.4);
+}
+
+/* ---------------------------------------------------------------------------
+ * Sidebar — the Longhorn sidebar panel: darker glass pane with an inner rim
+ * light; the active row is the aqua-blue selection gradient.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] {
+    background-color: #232930;
+    box-shadow: inset 0 1px var(--lh-edge);
+}
+
+:root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] .group > [data-slot='button'][data-button-variant='secondary'],
+:root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] .group > [data-slot='button'][data-button-variant='secondary']:hover,
+:root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active],
+:root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active]:hover {
+    background: linear-gradient(180deg, var(--lh-selection-top), var(--lh-selection-bottom));
+    border: 1px solid #1f4260;
+    border-radius: 4px;
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+}
+
+/* ---------------------------------------------------------------------------
+ * Chat — the user bubble as a glass tile.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='longhorn'] .is-user [class*='24px_4px'] {
+    border-radius: 8px 8px 3px 8px;
+    background: linear-gradient(180deg, #3d4750, #343d46);
+    border: 1px solid var(--lh-frame);
+    box-shadow: inset 0 1px var(--lh-edge);
+}
+
+/* ---------------------------------------------------------------------------
+ * Menus / popovers — glass sheets: dark, hairline frame, rim light, aqua
+ * selection gradient on highlight.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='longhorn'] [role='menu'],
+:root[data-base46-theme='longhorn'] [data-slot='popover-content'] {
+    background: #2e363d;
+    border: 1px solid var(--lh-frame);
+    border-radius: 6px;
+    box-shadow:
+        inset 0 1px var(--lh-edge),
+        0 8px 20px rgba(0, 0, 0, 0.5);
+}
+
+:root[data-base46-theme='longhorn'] [role='menuitem']:not([data-disabled])[data-highlighted],
+:root[data-base46-theme='longhorn'] [role='menuitem']:not([data-disabled]):focus {
+    background: linear-gradient(180deg, var(--lh-selection-top), var(--lh-selection-bottom));
+    color: #ffffff;
+}
+
+:root[data-base46-theme='longhorn'] [role='menuitem']:not([data-disabled])[data-highlighted] * {
+    color: #ffffff;
+}
+
+/* ---------------------------------------------------------------------------
+ * Switches / progress — aqua states.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='longhorn'] [role='switch'][data-state='checked'] {
+    background: linear-gradient(180deg, var(--lh-selection-top), var(--lh-selection-bottom));
+    border-color: #1f4260;
+}
+
+:root[data-base46-theme='longhorn'] [role='progressbar'] > * {
+    background: linear-gradient(180deg, #7ec3ec, #3d84b8);
+    border-radius: 3px;
+}
