@@ -302,7 +302,9 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
             alt={alt}
             className={cn(
                 'max-w-full h-auto rounded-md',
-                isLocal && 'max-h-96 w-auto',
+                // 60vh instead of a fixed 24rem: tall (portrait) images were
+                // shrinking to ~300px wide in a roomy chat column.
+                isLocal && 'max-h-[60vh] w-auto',
                 annotatable && 'cursor-pointer hover:opacity-90 transition-opacity',
                 className
             )}

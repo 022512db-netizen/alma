@@ -1740,7 +1740,7 @@ const MemoizedImageFilePart = memo(function MemoizedImageFilePart({
                 key={`${messageId}-${partIndex}`}
                 src={url}
                 alt="Image"
-                className="max-w-full max-h-64 rounded-lg border cursor-pointer hover:opacity-90 transition-opacity"
+                className="max-w-full max-h-[60vh] rounded-lg border cursor-pointer hover:opacity-90 transition-opacity"
                 onClick={() => onImageClick(url, filename)}
                 onContextMenu={event => onContextMenu(event, url, filename)}
             />
