@@ -571,13 +571,11 @@
    bar wall-to-wall when the dock is open. */
 :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-right-dock] .win98-dock-band {
     display: block;
-    flex: 0 0 29px;
+    /* Flush: a real 98 window attaches the menu bar straight under the
+       title bar — no breathing gap. */
+    flex: 0 0 26px;
     margin-top: 2px;
-    /* The 3px breathing gap must PAINT the surface color — a transparent
-       margin lets the dock's white panel show through as a bright seam. */
     margin-bottom: 0;
-    border-bottom: 3px solid var(--w98-surface);
-    background-clip: padding-box;
     background-image: linear-gradient(90deg, var(--w98-navy), #1084d0);
     background-attachment: fixed;
     background-position: 0 0;
@@ -601,12 +599,12 @@
 
 /* An inset shadow on the wrapper gets painted over by the dock panels'
    opaque backgrounds — the divider is an overlay strip instead, starting
-   below the navy band (2px + 26px + 3px). */
+   below the navy band (2px + 26px). */
 :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-right-dock] > .h-full.flex.flex-col::after {
     content: '';
     position: absolute;
     left: 0;
-    top: 31px;
+    top: 28px;
     bottom: 0;
     width: 2px;
     background: linear-gradient(90deg, var(--w98-button-shadow) 0 1px, var(--w98-button-highlight) 1px 2px);

@@ -85,20 +85,11 @@
        window edge with only the 1px outer line above it. Mask the frame out
        of the title band (rows 1-29) so its inner light layers can't box the
        strips. */
-    /* Union of: the 1px top line, the 1px side columns, the body below the
-       title band, and a quarter-disc at each top corner so the frame's
-       ROUNDED arc paints fully there (without it the square-clipped strip
-       leaves a bitten notch at the corners). */
-    -webkit-mask-image:
-        linear-gradient(180deg, #000 0, #000 1px, transparent 1px, transparent 29px, #000 29px),
-        linear-gradient(90deg, #000 0, #000 1px, transparent 1px, transparent calc(100% - 1px), #000 calc(100% - 1px)),
-        radial-gradient(circle 14px at 0 0, #000 99%, transparent 100%), radial-gradient(circle 14px at 100% 0, #000 99%, transparent 100%);
-    mask-image:
-        linear-gradient(180deg, #000 0, #000 1px, transparent 1px, transparent 29px, #000 29px),
-        linear-gradient(90deg, #000 0, #000 1px, transparent 1px, transparent calc(100% - 1px), #000 calc(100% - 1px)),
-        radial-gradient(circle 14px at 0 0, #000 99%, transparent 100%), radial-gradient(circle 14px at 100% 0, #000 99%, transparent 100%);
-    -webkit-mask-composite: source-over;
-    mask-composite: add;
+    /* The strips own the whole title-band chrome (XP.css .title-bar carries
+       its own borders and top radius) — the frame only paints from below
+       the band. */
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, transparent 29px, #000 29px);
+    mask-image: linear-gradient(180deg, transparent 0, transparent 29px, #000 29px);
     /* XP.css .window box-shadow, verbatim */
     box-shadow:
         inset -1px -1px #00138c,
@@ -127,19 +118,36 @@
 
 :root[data-base46-theme='winxp'] .desktop-title-bar,
 :root[data-base46-theme='winxp'] .sidebar-titlebar-strip {
-    margin-top: 1px !important;
-    height: 28px !important;
-    min-height: 28px !important;
+    margin-top: 0 !important;
+    height: 29px !important;
+    min-height: 29px !important;
+    border-top: 1px solid #0831d9;
+}
+
+/* XP.css .title-bar corners, verbatim: the bar itself rounds and borders. */
+:root[data-base46-theme='winxp'] .sidebar-titlebar-strip {
+    border-left: 1px solid #0831d9;
+    border-top-left-radius: 8px !important;
+}
+
+:root[data-base46-theme='winxp']:not(:has([data-right-dock])) .desktop-title-bar {
+    border-right: 1px solid #001ea0;
+    border-top-right-radius: 8px !important;
+}
+
+:root[data-base46-theme='winxp'] [data-right-dock] .win98-dock-band {
+    border-top: 1px solid #0831d9;
+    border-right: 1px solid #001ea0;
+    border-top-right-radius: 8px !important;
 }
 
 /* The artifact dock's matching band must sit on the same grid as the
    strips, or the title band shows offset seams when the dock is open. */
 :root[data-base46-theme='winxp'] [data-right-dock] .win98-dock-band {
-    flex: 0 0 31px;
-    height: 31px;
-    margin-top: 1px;
-    border-bottom: 3px solid #ece9d8;
-    background-clip: padding-box;
+    /* Flush under the band, like the XP.css window: tabs attach directly. */
+    flex: 0 0 29px;
+    height: 29px;
+    margin-top: 0;
 }
 
 :root[data-base46-theme='winxp'] .desktop-title-bar {
