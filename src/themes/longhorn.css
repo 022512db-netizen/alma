@@ -385,6 +385,25 @@
 }
 
 /* ---------------------------------------------------------------------------
+ * Invisible-muted antidotes (same disease as XP: this light palette maps
+ * muted to white, so every muted-based hover/highlight vanishes on white
+ * sheets). Quiet Plex-blue tint instead.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='longhorn'] [class*='hover:bg-muted']:hover,
+:root[data-base46-theme='longhorn'] [class*='focus:bg-muted']:focus,
+:root[data-base46-theme='longhorn'] [class*='data-[state=open]:bg-muted'][data-state='open'] {
+    background-color: rgba(134, 178, 227, 0.22);
+}
+
+:root[data-base46-theme='longhorn'] [data-slot='command-item'][data-selected='true'],
+:root[data-base46-theme='longhorn'] [data-slot='command-item'][aria-selected='true'],
+:root[data-base46-theme='longhorn'] [data-slot='command-item']:hover,
+:root[data-base46-theme='longhorn'] [class*='cursor-pointer'] > [class*='bg-muted/50'],
+:root[data-base46-theme='longhorn'] [class*='cursor-pointer'] > [class*='bg-muted/60'] {
+    background-color: rgba(134, 178, 227, 0.22);
+}
+
+/* ---------------------------------------------------------------------------
  * Switches / progress — the reference's classic GREEN progress (#06B025).
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='longhorn'] [role='switch'][data-state='checked'] {
