@@ -98,6 +98,15 @@
     color: #ffffff;
 }
 
+/* Full-bleed band: the inherited 2px top margin left a sliver where the
+   sidebar divider showed through against the gradient. */
+:root[data-base46-theme='longhorn'] .desktop-title-bar,
+:root[data-base46-theme='longhorn'] .sidebar-titlebar-strip {
+    margin-top: 0 !important;
+    height: 28px !important;
+    min-height: 28px !important;
+}
+
 /* Close the subpixel seam between the sidebar and content title strips. */
 :root[data-base46-theme='longhorn'] .desktop-title-bar {
     margin-left: -1px;
@@ -120,8 +129,9 @@
 
 :root[data-base46-theme='longhorn'] [data-right-dock] .win98-dock-band {
     display: block;
-    flex: 0 0 26px;
-    height: 26px;
+    flex: 0 0 28px;
+    height: 28px;
+    margin-top: 0;
     border: none;
 }
 
