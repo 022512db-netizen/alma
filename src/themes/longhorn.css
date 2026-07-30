@@ -42,7 +42,7 @@
     /* Single-arc corner geometry: body rounds, clips and draws the frame
        line itself (see winxp.css). !important beats the radius nuke. */
     position: relative;
-    overflow: hidden;
+    clip-path: inset(0 round 6px 6px 0 0);
     border-radius: 6px 6px 0 0 !important;
     border: 1px solid #12171c;
     border-bottom: none;

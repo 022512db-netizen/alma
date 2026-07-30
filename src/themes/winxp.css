@@ -78,7 +78,10 @@
 :root[data-base46-theme='winxp'] body:has(.app-window-shell),
 :root[data-base46-theme='winxp'] body:has(.settings-shell) {
     position: relative;
-    overflow: hidden;
+    /* NOT overflow:hidden — overflow on body is PROPAGATED TO THE VIEWPORT
+       (it never clips body's own box). clip-path clips the whole subtree,
+       fixed descendants included, along the same border-box round. */
+    clip-path: inset(0 round 8px 8px 0 0);
     /* !important: the family-wide radius nuke matches body too. */
     border-radius: 8px 8px 0 0 !important;
     border-top: 1px solid #0831d9;

@@ -652,12 +652,12 @@
     padding-top: 2px;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip .win98-tab:focus-visible,
+/* :focus, not :focus-visible — a MOUSE click must show the marquee, like
+   the reference. */
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip .win98-tab:focus,
 :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip .win98-tab:active,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip .win98-tab-active:focus,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button:focus-visible,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button:active,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button[data-state='active']:focus {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button:focus,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button:active {
     outline: 1px dotted var(--w98-window-frame);
     outline-offset: -4px;
 }
