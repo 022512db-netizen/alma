@@ -8,7 +8,16 @@ import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { ResponseWithCitations } from '@/components/ai-elements/response-with-citations';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
-import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput, BashToolContent, PtcLiveCalls } from '@/components/ai-elements/tool';
+import {
+    Tool as ToolCollapsible,
+    ToolContent,
+    ToolHeader,
+    ToolInput,
+    ToolOutput,
+    BashToolContent,
+    PtcLiveCalls,
+    extractToolImagePayload,
+} from '@/components/ai-elements/tool';
 import { TaskOutputToolBlock, TaskToolBlock } from '@/components/ai-elements/task-tool';
 import { AttemptCompletionBlock } from '@/components/ai-elements/attempt-completion-block';
 import type { SubagentMessage } from '@/types/streaming';
@@ -862,6 +871,7 @@ interface CollapsedToolGroupProps {
     subagentMessages?: Map<string, SubagentMessage>;
     acpChildrenByTask?: AcpChildrenByTask;
     onResumeInterruptedTask?: (taskId: string) => Promise<void> | void;
+    threadId?: string;
 }
 
 const CollapsedToolGroup = memo(function CollapsedToolGroup({
@@ -876,6 +886,7 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
     subagentMessages,
     acpChildrenByTask,
     onResumeInterruptedTask,
+    threadId,
 }: CollapsedToolGroupProps) {
     const stateKey = `${messageId}-toolgroup-${startIndex}`;
 
@@ -1021,6 +1032,7 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
                     <div key={`${messageId}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
                         <ToolCallBlock
                             part={toolPart}
+                            threadId={threadId}
                             approval={
                                 pendingApprovalByToolCallId.get(toolPart.toolCallId) ??
                                 pendingApprovalByToolCallId.get(canonicalizeToolCallId(toolPart.toolCallId))
@@ -1041,17 +1053,20 @@ interface ToolCallBlockProps {
     part: ToolUIPart | DynamicToolUIPart;
     approval?: PendingToolApproval;
     optimisticApprovalDecision?: PersistedApprovalDecision;
+    /** Enables annotate-to-edit in the lightbox for inline image results. */
+    threadId?: string;
 }
 
 function areToolCallBlockPropsEqual(left: ToolCallBlockProps, right: ToolCallBlockProps): boolean {
     return (
+        left.threadId === right.threadId &&
         areToolPartsRenderEqual(left.part as unknown as Record<string, unknown>, right.part as unknown as Record<string, unknown>) &&
         shallowEqualObjectValues(left.approval, right.approval) &&
         shallowEqualObjectValues(left.optimisticApprovalDecision, right.optimisticApprovalDecision)
     );
 }
 
-const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticApprovalDecision }: ToolCallBlockProps) {
+const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticApprovalDecision, threadId }: ToolCallBlockProps) {
     const rawToolName = extractRawToolName(part);
     const toolName = formatToolNameWithRelativePath(rawToolName);
     const persistedApprovalDecision = getPersistedApprovalDecision(part);
@@ -1121,6 +1136,11 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
     // in-thread record of the user's choice.
     const isAskUserQuestion = normalizeToolName(rawToolName) === 'ask_user_question';
 
+    // Image results (Read on an image file, screenshots, MCP image content)
+    // render inline below the card so the user sees them without expanding.
+    const partOutput = 'output' in part ? part.output : undefined;
+    const inlineImages = useMemo(() => extractToolImagePayload(partOutput), [partOutput]);
+
     return (
         <div className="space-y-2 min-w-[300px] max-w-xl">
             {isAskUserQuestion ? (
@@ -1161,6 +1181,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
                                 output={'output' in part ? part.output : undefined}
                                 errorText={'errorText' in part ? part.errorText : undefined}
                                 toolName={toolName}
+                                suppressImages={!!inlineImages}
                                 defaultCollapsed={toolName === 'Edit' || toolName === 'Write'}
                                 streamingOutput={
                                     'streamingOutput' in part ? (part as { streamingOutput?: { stdout: string; stderr: string } }).streamingOutput : undefined
@@ -1179,6 +1200,30 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
                         </ToolContent>
                     )}
                 </ToolCollapsible>
+            )}
+            {inlineImages && (
+                <div className="space-y-2">
+                    {inlineImages.images.map((img, idx) => {
+                        const dataUrl = `data:${img.mime};base64,${img.base64}`;
+                        return (
+                            <img
+                                key={idx}
+                                src={dataUrl}
+                                alt={inlineImages.caption || 'Tool image result'}
+                                className="max-w-full max-h-[60vh] cursor-pointer rounded-lg border object-contain transition-opacity hover:opacity-90"
+                                loading="lazy"
+                                onClick={() => {
+                                    window.lightboxWindow
+                                        ?.open({
+                                            images: [{ id: `${part.toolCallId}-img-${idx}`, mediaType: img.mime, url: dataUrl, threadId }],
+                                            currentIndex: 0,
+                                        })
+                                        .catch(error => console.error('Failed to open tool image in lightbox:', error));
+                                }}
+                            />
+                        );
+                    })}
+                </div>
             )}
             {approval && !effectiveApprovalDecision && (
                 <div
@@ -2302,6 +2347,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                             subagentMessages={subagentMessages}
                                             acpChildrenByTask={groupedParts.acpChildrenByTask}
                                             onResumeInterruptedTask={onResumeInterruptedTask}
+                                            threadId={threadId}
                                         />
                                     );
                                 }
@@ -2378,6 +2424,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                         <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
                                             <ToolCallBlock
                                                 part={part}
+                                                threadId={threadId}
                                                 approval={
                                                     pendingApprovalByToolCallId.get(part.toolCallId) ??
                                                     pendingApprovalByToolCallId.get(canonicalizeToolCallId(part.toolCallId))

@@ -834,6 +834,51 @@ export type ToolOutputProps = ComponentProps<'div'> & {
     streamingOutput?: { stdout: string; stderr: string };
     isStreaming?: boolean;
     toolName?: string;
+    /** The caller renders the image(s) itself (e.g. inline under the card), so the Result section should skip them. */
+    suppressImages?: boolean;
+};
+
+export interface ToolImagePayload {
+    images: Array<{ base64: string; mime: string }>;
+    caption?: string;
+}
+
+// Detect image output so callers can render thumbnails instead of dumping the
+// base64 string as JSON. Two shapes:
+//   (1) Alma's built-in Read / Screenshot: flat { image_base64, mime_type }
+//   (2) MCP spec: { content: [{type:'text',text}, {type:'image',data,mimeType}, ...] }
+//       — computer-use MCP server, Playwright MCP, etc.
+// eslint-disable-next-line react-refresh/only-export-components
+export const extractToolImagePayload = (output: unknown): ToolImagePayload | null => {
+    if (!isPlainObject(output)) return null;
+
+    // Flat shape (built-in tools).
+    const flatB64 = (output.image_base64 ?? output.thumbBase64) as unknown;
+    const flatMime = (output.mime_type as unknown) ?? (output.mediaType as unknown) ?? (output.mimeType as unknown) ?? 'image/jpeg';
+    if (typeof flatB64 === 'string' && flatB64.length >= 16 && typeof flatMime === 'string') {
+        const caption = typeof output.content === 'string' ? output.content : undefined;
+        return { images: [{ base64: flatB64, mime: flatMime }], caption };
+    }
+
+    // MCP content-array shape.
+    if (Array.isArray(output.content)) {
+        const images: Array<{ base64: string; mime: string }> = [];
+        const texts: string[] = [];
+        for (const part of output.content as unknown[]) {
+            if (!isPlainObject(part)) continue;
+            if (part.type === 'image' && typeof part.data === 'string' && part.data.length >= 16) {
+                const mime = typeof part.mimeType === 'string' ? part.mimeType : 'image/jpeg';
+                images.push({ base64: part.data, mime });
+            } else if (part.type === 'text' && typeof part.text === 'string') {
+                texts.push(part.text);
+            }
+        }
+        if (images.length > 0) {
+            return { images, caption: texts.join('\n\n') || undefined };
+        }
+    }
+
+    return null;
 };
 
 // Skill tool returns a markdown string (skill heading + directory + instructions).
@@ -1068,6 +1113,7 @@ export const ToolOutput = ({
     streamingOutput,
     isStreaming = false,
     toolName,
+    suppressImages = false,
     ...props
 }: ToolOutputProps) => {
     const isToolOpen = useContext(ToolOpenContext);
@@ -1094,41 +1140,8 @@ export const ToolOutput = ({
     const webSearchResult = useMemo(() => (isWebSearchToolName(toolName) ? parseWebSearchOutput(output) : null), [output, toolName]);
 
     // Detect image output so we can render thumbnails instead of dumping the
-    // base64 string as JSON. Two shapes:
-    //   (1) Alma's built-in Read / Screenshot: flat { image_base64, mime_type }
-    //   (2) MCP spec: { content: [{type:'text',text}, {type:'image',data,mimeType}, ...] }
-    //       — computer-use MCP server, Playwright MCP, etc.
-    const imagePayload = useMemo(() => {
-        if (!isPlainObject(output)) return null;
-
-        // Flat shape (built-in tools).
-        const flatB64 = (output.image_base64 ?? output.thumbBase64) as unknown;
-        const flatMime = (output.mime_type as unknown) ?? (output.mediaType as unknown) ?? (output.mimeType as unknown) ?? 'image/jpeg';
-        if (typeof flatB64 === 'string' && flatB64.length >= 16 && typeof flatMime === 'string') {
-            const caption = typeof output.content === 'string' ? output.content : undefined;
-            return { images: [{ base64: flatB64, mime: flatMime }], caption };
-        }
-
-        // MCP content-array shape.
-        if (Array.isArray(output.content)) {
-            const images: Array<{ base64: string; mime: string }> = [];
-            const texts: string[] = [];
-            for (const part of output.content as unknown[]) {
-                if (!isPlainObject(part)) continue;
-                if (part.type === 'image' && typeof part.data === 'string' && part.data.length >= 16) {
-                    const mime = typeof part.mimeType === 'string' ? part.mimeType : 'image/jpeg';
-                    images.push({ base64: part.data, mime });
-                } else if (part.type === 'text' && typeof part.text === 'string') {
-                    texts.push(part.text);
-                }
-            }
-            if (images.length > 0) {
-                return { images, caption: texts.join('\n\n') || undefined };
-            }
-        }
-
-        return null;
-    }, [output]);
+    // base64 string as JSON (see extractToolImagePayload for the shapes).
+    const imagePayload = useMemo(() => extractToolImagePayload(output), [output]);
 
     // Only compute formatted output when tool has been opened (lazy)
     const formattedOutput = useMemo(() => {
@@ -1205,6 +1218,18 @@ export const ToolOutput = ({
                         <EditToolDiff oldString={diff.oldText || ''} newString={diff.newText} filePath={diff.path} />
                     </div>
                 ))}
+            </div>
+        );
+    }
+
+    // Image output whose image is already rendered by the caller (inline under
+    // the card): keep the Result section to the text caption only.
+    if (imagePayload && suppressImages && !errorText) {
+        if (!imagePayload.caption) return null;
+        return (
+            <div className={cn('space-y-2 p-4', className)} {...props}>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+                <p className="whitespace-pre-wrap rounded-md border border-muted bg-muted/40 px-4 py-3 text-xs text-muted-foreground">{imagePayload.caption}</p>
             </div>
         );
     }

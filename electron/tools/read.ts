@@ -43,7 +43,7 @@ const readOutputSchema = z.object({
 });
 
 export const readTool = tool({
-    description: `Read a file. Text files: output is truncated to ${MAX_LINES} lines or ${MAX_BYTES / 1024}KB (whichever is hit first). Use offset/limit for large files. Image files (jpg/png/gif/webp/bmp/tiff/heic): returned as visual content for multimodal models — resized to fit ${MAX_IMAGE_LONGEST_SIDE}px on the longest side.`,
+    description: `Read a file. Text files: output is truncated to ${MAX_LINES} lines or ${MAX_BYTES / 1024}KB (whichever is hit first). Use offset/limit for large files. Image files (jpg/png/gif/webp/bmp/tiff/heic): returned as visual content for multimodal models — resized to fit ${MAX_IMAGE_LONGEST_SIDE}px on the longest side. In the desktop GUI, an image you Read is also rendered inline in the chat, so the user sees it too — reading an image file is a quick way to show one to the user while discussing it. This is a GUI-only side effect: to actually DELIVER a file or image to the user (they asked you to send it, or you are in a channel chat like Telegram/Discord where tool results are invisible), use the send-file skill (alma send) instead.`,
     inputSchema: zodSchema(readInputSchema),
     outputSchema: zodSchema(readOutputSchema),
     execute: async ({ file_path, offset = 1, limit }) => {
