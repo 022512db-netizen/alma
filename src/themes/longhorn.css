@@ -185,36 +185,43 @@
 }
 
 /* ---------------------------------------------------------------------------
- * In-app window controls — glassy Plex-blue tiles; red close.
+ * In-app window controls — per the Plex reference screenshot: small frosted
+ * white tiles with a slim blue outline and BLUE glyphs; all three identical
+ * (the close is a blue cross, not red).
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='longhorn'] .win98-window-controls button {
-    background: linear-gradient(180deg, #cfe3fb, #8db9ef 45%, #70a5e8);
-    border: 1px solid rgba(255, 255, 255, 0.75);
-    box-shadow: inset 0 1px rgba(255, 255, 255, 0.6);
-    color: #ffffff;
+    background: linear-gradient(180deg, #ffffff, #e7eefb 60%, #d8e4f8);
+    border: 1px solid #7e9cc9;
+    box-shadow: inset 0 1px #ffffff;
+    color: #3b6db8;
 }
 
 :root[data-base46-theme='longhorn'] .win98-window-controls button svg,
 :root[data-base46-theme='longhorn'] .win98-window-controls button svg * {
-    color: #ffffff;
-    fill: #ffffff;
-    stroke: #ffffff;
+    color: #3b6db8;
+    fill: #3b6db8;
+    stroke: #3b6db8;
 }
 
 :root[data-base46-theme='longhorn'] .win98-window-controls button:hover {
-    filter: brightness(1.1);
+    box-shadow:
+        inset 0 1px #ffffff,
+        inset 0 0 3px 2px #d0e2ff;
+    filter: none;
 }
 
 :root[data-base46-theme='longhorn'] .win98-window-controls button:active {
-    filter: brightness(0.88);
+    background: linear-gradient(180deg, #d5e0f2, #e4ecf9);
+    box-shadow: none;
+    filter: none;
 }
 
 :root[data-base46-theme='longhorn'] .win98-window-controls .win98-close {
-    background: linear-gradient(180deg, #f4b3ab, #e06355 45%, #c94437);
+    background: linear-gradient(180deg, #ffffff, #e7eefb 60%, #d8e4f8);
 }
 
 :root[data-base46-theme='longhorn'][data-win98-blurred] .win98-window-controls button {
-    filter: saturate(0.4) brightness(1.08);
+    filter: saturate(0.5) opacity(0.75);
 }
 
 /* ---------------------------------------------------------------------------
@@ -241,6 +248,14 @@
     border: 1px solid #a5b2cf;
     box-shadow: none;
     border-radius: 3px;
+}
+
+/* One field, one border: the well above draws it; the textarea inside
+   must not draw its own. */
+:root[data-base46-theme='longhorn'] .composer-shared [data-slot='textarea'] {
+    border: none;
+    box-shadow: none;
+    background: transparent;
 }
 
 /* Submit + scroll-to-bottom: re-declare in @layer theme (later in the same
