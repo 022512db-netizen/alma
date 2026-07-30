@@ -168,6 +168,11 @@
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='longhorn'] .desktop-title-bar,
 :root[data-base46-theme='longhorn'] .sidebar-titlebar-strip,
+/* Divider starts below the Longhorn band (2px margin + 28px band). */
+:root[data-base46-theme='longhorn'] [data-right-dock] > .h-full.flex.flex-col::after {
+    top: 30px;
+}
+
 :root[data-base46-theme='longhorn'] [data-right-dock] .win98-dock-band {
     background-image: linear-gradient(180deg, #5a6774 0%, #3a4650 25%, #2a343d 62%, #1e262e 100%);
     background-attachment: scroll;

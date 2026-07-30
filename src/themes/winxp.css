@@ -139,6 +139,13 @@
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='winxp'] .desktop-title-bar,
 :root[data-base46-theme='winxp'] .sidebar-titlebar-strip,
+/* The dock's left divider overlay starts below the band — the XP band is
+   29px (vs win98's 2+26), so the inherited 28px start poked 1px of the
+   divider up into the title bar. */
+:root[data-base46-theme='winxp'] [data-right-dock] > .h-full.flex.flex-col::after {
+    top: 29px;
+}
+
 :root[data-base46-theme='winxp'] [data-right-dock] .win98-dock-band {
     background-image: linear-gradient(180deg, #0997ff, #0053ee 8%, #0050ee 40%, #0066ff 88%, #0066ff 93%, #005bff 95%, #003dd7 96%, #003dd7);
     background-attachment: scroll;
