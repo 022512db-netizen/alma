@@ -63,6 +63,17 @@
     --scrollbar-track: #efefef;
 }
 
+/* The title strips carry their own rounded-corner utilities in the mac
+   layout. win98 kills every radius globally; XP/Longhorn keep control
+   radii, so the CHROME hosts are squared explicitly for the family. */
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .desktop-title-bar,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .sidebar-titlebar-strip,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .main-titlebar-frame,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [class*='dark:bg-sidebar'][class*='m-2'],
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-right-dock] .win98-dock-band {
+    border-radius: 0 !important;
+}
+
 /* A little silver breathing room between the title bar and the content,
    like the real 98 window frame. */
 :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .sidebar-titlebar-strip {

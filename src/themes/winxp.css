@@ -1,26 +1,27 @@
 /* ---------------------------------------------------------------------------
- * Windows XP (Luna Blue) — PAINT ONLY. The entire chrome structure (unified
+ * Windows XP (Luna Blue) — PAINT ONLY, faithful to XP.css
+ * (https://botoxparty.github.io/XP.css/): every gradient/border/shadow value
+ * below is lifted from its dist stylesheet. The chrome STRUCTURE (unified
  * title strips, flat docked sidebar, toolbar, dock band, tabs, in-app window
  * controls, property-sheet settings, Explorer tree) is inherited from
- * win98.css, whose rules are scoped to the whole retro family. This file is
- * imported AFTER it, so equal-specificity rules here win the cascade and
- * repaint that structure in Luna's language: warm #ECE9D8 faces, the blue
- * title gradient, gradient buttons with the orange hover glow, and gentle
- * 3px corners instead of hard right angles.
+ * win98.css via the retro-family scoping; this file is imported after it, so
+ * equal-specificity rules here win the cascade.
  * ------------------------------------------------------------------------- */
 
 :root[data-base46-theme='winxp'] {
-    /* Retint every inherited bevel: the w98-* tokens feed all border shadows */
+    /* Retint the inherited bevel tokens into the Luna face */
     --w98-surface: #ece9d8;
     --w98-button-highlight: #ffffff;
     --w98-button-face: #f5f4ea;
     --w98-button-shadow: #aca899;
-    --w98-window-frame: #716f64;
+    --w98-window-frame: #1a1815;
     --w98-navy: #0053ee;
 
-    /* Luna corners: gently rounded, not square (the win98 radius:0 nuke is
-       scoped to win98 only) */
-    --radius: 4px;
+    /* XP.css control corners are 3px */
+    --radius: 3px;
+
+    /* XP shipped Tahoma as the UI face */
+    font-family: Tahoma, 'Segoe UI', Arial, sans-serif;
 
     /* Luna scrollbars: powder blue */
     --scrollbar-thumb: #c7d8f6;
@@ -36,33 +37,74 @@
 }
 
 /* ---------------------------------------------------------------------------
- * Title bars — the Luna blue vertical gradient replaces the navy horizontal
- * one on every strip the win98 structure paints (sidebar strip, content
- * strip, dock band). Vertical gradients need no viewport anchoring.
+ * Window frame — XP.css .window: the blue inset border stack with 8px top
+ * corners. The Electron window is borderless (square, transparent) for the
+ * whole retro family, so the shell paints the XP window shape itself; the
+ * clip rounds the shell's own top corners to match the painted frame.
+ * ------------------------------------------------------------------------- */
+/* body-level: the persistent sidebar layer is a SIBLING of the app shell,
+   stacked above it — a shell-hosted overlay can never paint over the
+   sidebar (win98's silver frame has the same blind spot, invisibly).
+   body contains both layers; :has() keeps popup windows (more-menu,
+   notification panel) unframed. */
+:root[data-base46-theme='winxp'] body:has(.app-window-shell),
+:root[data-base46-theme='winxp'] body:has(.settings-shell) {
+    clip-path: inset(0 round 8px 8px 0 0);
+}
+
+:root[data-base46-theme='winxp'] body:has(.app-window-shell)::after,
+:root[data-base46-theme='winxp'] body:has(.settings-shell)::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 2147483647;
+    border-radius: 8px 8px 0 0;
+    /* XP.css .window box-shadow, verbatim */
+    box-shadow:
+        inset -1px -1px #00138c,
+        inset 1px 1px #0831d9,
+        inset -2px -2px #001ea0,
+        inset 2px 2px #166aee,
+        inset -3px -3px #003bda,
+        inset 3px 3px #0855dd;
+}
+
+/* ---------------------------------------------------------------------------
+ * Title bars — XP.css .title-bar gradient, verbatim; Trebuchet MS bold like
+ * the real thing. No extra rim highlight (the frame's #166aee edge is the
+ * highlight). The content strip overlaps the sidebar strip by 1px to close
+ * the subpixel seam between the two columns.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='winxp'] .desktop-title-bar,
 :root[data-base46-theme='winxp'] .sidebar-titlebar-strip,
 :root[data-base46-theme='winxp'] [data-right-dock] .win98-dock-band {
-    background-image: linear-gradient(180deg, #2586f3 0%, #0f6ae8 8%, #0857dd 55%, #0348c8 92%, #0340b4 100%);
+    background-image: linear-gradient(180deg, #0997ff, #0053ee 8%, #0050ee 40%, #0066ff 88%, #0066ff 93%, #005bff 95%, #003dd7 96%, #003dd7);
     background-attachment: scroll;
     background-size: auto;
-    text-shadow: 0 1px 1px rgba(0, 24, 84, 0.55);
+    font-family: 'Trebuchet MS', Tahoma, sans-serif;
+    text-shadow: 1px 1px #0f1089;
 }
 
-/* Blurred (unfocused) window: Luna fades to a desaturated slate blue */
+:root[data-base46-theme='winxp'] .desktop-title-bar {
+    margin-left: -1px;
+    padding-left: 1px;
+}
+
+/* Blurred (unfocused) window: the washed-out Luna gradient */
 :root[data-base46-theme='winxp'][data-win98-blurred] .desktop-title-bar,
 :root[data-base46-theme='winxp'][data-win98-blurred] .sidebar-titlebar-strip,
 :root[data-base46-theme='winxp'][data-win98-blurred] [data-right-dock] .win98-dock-band {
-    background-image: linear-gradient(180deg, #9db9e8 0%, #7d9fd8 55%, #6b8cc4 100%);
+    background-image: linear-gradient(180deg, #7697e7, #7e9ee3 8%, #94afe8 40%, #97b4e9 88%, #82a5e4 93%, #7087d6 95%, #5872cb 96%, #5872cb);
 }
 
 /* ---------------------------------------------------------------------------
- * Buttons — Luna's raised face: soft vertical gradient inside a 1px navy
- * frame, 3px corners; the inherited silver bevels are replaced wholesale.
- * Hover rims the famous orange glow; active presses to the darker gradient.
+ * Buttons — XP.css button, verbatim: 1px #003C74 frame, the white→beige
+ * vertical gradient, 3px corners; hover = the orange inset stack; active =
+ * the pressed gradient; focus = dotted marquee.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='winxp'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']) {
-    background: linear-gradient(180deg, #ffffff, #ecebe5 86%, #d8d0c4);
+    background: linear-gradient(180deg, #fff, #ecebe5 86%, #d8d0c4);
     color: #1a1815;
     border: 1px solid #003c74;
     border-radius: 3px;
@@ -70,31 +112,49 @@
 }
 
 :root[data-base46-theme='winxp'] [data-slot='button'][data-button-variant='default'] {
-    box-shadow: inset 0 0 0 1px #7da4d8;
+    /* XP default button focus ring (XP.css button:focus shadow stack) */
+    box-shadow:
+        inset -1px 1px #cee7ff,
+        inset 1px 2px #98b8ea,
+        inset -2px 2px #bcd4f6,
+        inset 1px -1px #89ade4,
+        inset 2px -2px #89ade4;
+}
+
+:root[data-base46-theme='winxp'] [data-slot='button'][data-button-variant='destructive'] {
+    color: #cc3300;
 }
 
 :root[data-base46-theme='winxp'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):not(:disabled):hover {
-    background: linear-gradient(180deg, #ffffff, #ecebe5 86%, #d8d0c4);
+    background: linear-gradient(180deg, #fff, #ecebe5 86%, #d8d0c4);
     box-shadow:
-        inset 0 0 0 1px #fff1cf,
-        inset 0 0 0 2px rgba(248, 179, 52, 0.75);
+        inset -1px 1px #fff0cf,
+        inset 1px 2px #fdd889,
+        inset -2px 2px #fbc761,
+        inset 2px -2px #e5a01a;
 }
 
 :root[data-base46-theme='winxp'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):not(:disabled):active {
-    background: linear-gradient(180deg, #cdcac3, #e3e0d5 60%, #f0eee6);
+    background: linear-gradient(180deg, #cdcac3, #e3e3db 8%, #e5e5de 94%, #f2f2f1);
     box-shadow: none;
     padding-top: 0;
 }
 
+:root[data-base46-theme='winxp'] [data-slot='button']:focus-visible {
+    outline: 1px dotted #000000;
+    outline-offset: -4px;
+}
+
 /* ---------------------------------------------------------------------------
- * In-app window controls (structure from win98.css): Luna's glass squares —
- * blue tiles, white glyphs, the red close tile.
+ * In-app window controls — XP.css .title-bar-controls: 3px-rounded #0050EE
+ * tiles with a light rim, white glyphs; the red close tile.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='winxp'] .win98-window-controls button {
-    background: linear-gradient(180deg, #7ba7e8, #3d6fd0 45%, #2a5bb4);
-    border: 1px solid rgba(255, 255, 255, 0.55);
+    background: #0050ee;
+    background-image: radial-gradient(circle at 90% 90%, #0026b3 0%, transparent 55%), radial-gradient(circle at 12% 12%, #60a7ff 0%, transparent 60%);
+    border: 1px solid #f4f6fd;
     border-radius: 3px;
-    box-shadow: inset 0 1px rgba(255, 255, 255, 0.5);
+    box-shadow: none;
     color: #ffffff;
 }
 
@@ -105,36 +165,82 @@
     stroke: #ffffff;
 }
 
+:root[data-base46-theme='winxp'] .win98-window-controls button:hover {
+    filter: brightness(1.2);
+}
+
 :root[data-base46-theme='winxp'] .win98-window-controls button:active {
-    background: linear-gradient(180deg, #2a5bb4, #3d6fd0);
-    box-shadow: none;
+    filter: brightness(0.85);
 }
 
 :root[data-base46-theme='winxp'] .win98-window-controls .win98-close {
-    background: linear-gradient(180deg, #f0a08a, #e35648 45%, #c13b2a);
-}
-
-:root[data-base46-theme='winxp'] .win98-window-controls .win98-close:active {
-    background: linear-gradient(180deg, #c13b2a, #e35648);
+    background: #e35648;
+    background-image: radial-gradient(circle at 90% 90%, #92150c 0%, transparent 55%), radial-gradient(circle at 12% 12%, #ff9a8c 0%, transparent 60%);
 }
 
 /* ---------------------------------------------------------------------------
- * Form fields — flat white wells with the classic #7F9DB9 hairline instead
- * of the sunken bevel.
+ * Form fields — XP.css input: flat white, 1px #7F9DB9, square. The composer
+ * well drops the inherited sunken bevel (the "dark strip" above the
+ * textarea) for the same flat hairline field.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='winxp'] [data-slot='input'],
 :root[data-base46-theme='winxp'] [data-slot='textarea'],
 :root[data-base46-theme='winxp'] [data-slot='select-trigger'] {
     background: #ffffff;
     border: 1px solid #7f9db9;
-    border-radius: 2px;
+    border-radius: 0;
     box-shadow: none;
 }
 
-/* The user bubble inherits the win98 sunken-field treatment — swap it for
-   the Luna hairline well. */
+:root[data-base46-theme='winxp'] .composer-shared form > div.relative.overflow-hidden {
+    background: #ffffff;
+    border: 1px solid #7f9db9;
+    box-shadow: none;
+    border-radius: 0;
+}
+
+:root[data-base46-theme='winxp'] .composer-shared [data-slot='textarea'] {
+    border: none;
+}
+
+/* Submit + scroll-to-bottom buttons: the shared @layer theme rule paints
+   them flat silver; re-declare later in the SAME layer (this file loads
+   after win98.css, later-in-layer wins among !important) with the Luna
+   button face. */
+@layer theme {
+    :root[data-base46-theme='winxp'] .prompt-submit-button,
+    :root[data-base46-theme='winxp'] .prompt-submit-btn,
+    :root[data-base46-theme='winxp'] .scroll-to-bottom-button {
+        border-radius: 3px !important;
+        background: linear-gradient(180deg, #fff, #ecebe5 86%, #d8d0c4) !important;
+    }
+}
+
+:root[data-base46-theme='winxp'] .prompt-submit-button[data-slot='button'],
+:root[data-base46-theme='winxp'] .prompt-submit-btn[data-slot='button'],
+:root[data-base46-theme='winxp'] .scroll-to-bottom-button[data-slot='button'] {
+    border: 1px solid #003c74;
+    border-radius: 3px !important;
+    box-shadow: none;
+    color: #1a1815;
+}
+
+:root[data-base46-theme='winxp'] .prompt-submit-button[data-slot='button']:not(:disabled):active,
+:root[data-base46-theme='winxp'] .prompt-submit-btn[data-slot='button']:not(:disabled):active {
+    box-shadow: none;
+    background: linear-gradient(180deg, #cdcac3, #e3e3db 8%, #e5e5de 94%, #f2f2f1);
+}
+
+:root[data-base46-theme='winxp'] .prompt-submit-button[data-slot='button'] [class*='text-primary-foreground'],
+:root[data-base46-theme='winxp'] .prompt-submit-btn[data-slot='button'] [class*='text-primary-foreground'] {
+    color: #1a1815;
+}
+
+/* ---------------------------------------------------------------------------
+ * Chat — the user bubble as a flat Luna field.
+ * ------------------------------------------------------------------------- */
 :root[data-base46-theme='winxp'] .is-user [class*='24px_4px'] {
-    border-radius: 4px;
+    border-radius: 3px;
     background: #ffffff;
     border: 1px solid #7f9db9;
     box-shadow: none;
@@ -148,8 +254,8 @@
 :root[data-base46-theme='winxp'] [class*='dark:bg-sidebar'][class*='m-2'] .group > [data-slot='button'][data-button-variant='secondary']:hover,
 :root[data-base46-theme='winxp'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active],
 :root[data-base46-theme='winxp'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active]:hover {
-    background: linear-gradient(180deg, #4a86d8, #316ac5 55%, #2a5bb4);
-    background-image: linear-gradient(180deg, #4a86d8, #316ac5 55%, #2a5bb4);
+    background: #316ac5;
+    background-image: none;
     border: 1px solid #2a5bb4;
     border-radius: 3px;
     box-shadow: none;
@@ -163,21 +269,17 @@
     color: #ffffff;
 }
 
-/* Explorer tree active row marquee: not a Luna concept */
-:root[data-base46-theme='winxp'] .project-thread-row [data-slot='button'][data-active] {
-    outline: none;
-}
-
 /* ---------------------------------------------------------------------------
- * Tabs (settings property sheet + dock tab bar): Luna tabs are white-faced
- * with the orange active accent along the top edge.
+ * Tabs — XP.css menu[role=tablist]: white gradient faces, #91A7B4 frame,
+ * 3px top corners.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='winxp'] .win98-tab-strip .win98-tab {
-    background: linear-gradient(180deg, #ffffff, #f1efe2);
+    background: linear-gradient(180deg, #fff, #fafaf9 26%, #f0f0ea 95%, #ecebe5);
     border: 1px solid #91a7b4;
     border-bottom: none;
     border-radius: 3px 3px 0 0 !important;
     box-shadow: none;
+    color: #1a1815;
 }
 
 :root[data-base46-theme='winxp'] .win98-tab-strip .win98-tab-active {
@@ -189,8 +291,9 @@
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='winxp'] [role='menu'],
 :root[data-base46-theme='winxp'] [data-slot='popover-content'] {
-    border: 1px solid #7f9db9;
-    border-radius: 3px;
+    background: #ffffff;
+    border: 1px solid #aca899;
+    border-radius: 0;
     box-shadow: 2px 2px 3px rgba(0, 24, 84, 0.25);
 }
 
@@ -205,7 +308,7 @@
 }
 
 /* ---------------------------------------------------------------------------
- * Switches / progress — Luna blue states, softly rounded.
+ * Switches / progress — Luna blue states.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='winxp'] [role='switch'] {
     border-radius: 9999px;

@@ -28,6 +28,72 @@
     --scrollbar-track: #232930;
 }
 
+/* ---------------------------------------------------------------------------
+ * Window frame — Slate glass: soft dark frame with a rim light, 6px top
+ * corners painted on the borderless (square, transparent) Electron window.
+ * ------------------------------------------------------------------------- */
+/* body-level: the persistent sidebar layer is a SIBLING of the app shell,
+   stacked above it — a shell-hosted overlay can never paint over the
+   sidebar (win98's silver frame has the same blind spot, invisibly).
+   body contains both layers; :has() keeps popup windows (more-menu,
+   notification panel) unframed. */
+:root[data-base46-theme='longhorn'] body:has(.app-window-shell),
+:root[data-base46-theme='longhorn'] body:has(.settings-shell) {
+    clip-path: inset(0 round 6px 6px 0 0);
+}
+
+:root[data-base46-theme='longhorn'] body:has(.app-window-shell)::after,
+:root[data-base46-theme='longhorn'] body:has(.settings-shell)::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 2147483647;
+    border-radius: 6px 6px 0 0;
+    box-shadow:
+        inset 0 0 0 1px #12171c,
+        inset 0 1px rgba(255, 255, 255, 0.22),
+        inset 0 0 0 2px #3a4650;
+}
+
+/* Close the subpixel seam between the sidebar and content title strips. */
+:root[data-base46-theme='longhorn'] .desktop-title-bar {
+    margin-left: -1px;
+    padding-left: 1px;
+}
+
+/* Composer well: flat dark field instead of the inherited sunken bevel. */
+:root[data-base46-theme='longhorn'] .composer-shared form > div.relative.overflow-hidden {
+    background: #232930;
+    border: 1px solid #46515a;
+    box-shadow: none;
+}
+
+/* Submit + scroll-to-bottom: re-declare in @layer theme (later in the same
+   layer wins among !important) with the glass tile face. */
+@layer theme {
+    :root[data-base46-theme='longhorn'] .prompt-submit-button,
+    :root[data-base46-theme='longhorn'] .prompt-submit-btn,
+    :root[data-base46-theme='longhorn'] .scroll-to-bottom-button {
+        border-radius: 5px !important;
+        background: linear-gradient(180deg, #4a555f, #39434c 45%, #333d46) !important;
+    }
+}
+
+:root[data-base46-theme='longhorn'] .prompt-submit-button[data-slot='button'],
+:root[data-base46-theme='longhorn'] .prompt-submit-btn[data-slot='button'],
+:root[data-base46-theme='longhorn'] .scroll-to-bottom-button[data-slot='button'] {
+    border: 1px solid #171c21;
+    border-radius: 5px !important;
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.14);
+    color: #e8edf2;
+}
+
+:root[data-base46-theme='longhorn'] .prompt-submit-button[data-slot='button'] [class*='text-primary-foreground'],
+:root[data-base46-theme='longhorn'] .prompt-submit-btn[data-slot='button'] [class*='text-primary-foreground'] {
+    color: #e8edf2;
+}
+
 /* Status bar cells: the shared rule inks them #333 for silver — unreadable
    on slate. */
 :root[data-base46-theme='longhorn'] .win98-status-bar .win98-status-cell {

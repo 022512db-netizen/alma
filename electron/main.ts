@@ -783,7 +783,7 @@ function createTray() {
  * Windows 98 theme: macOS masks transparent hidden-titlebar windows to the
  * system corner radius, which CSS cannot undo — sharp rectangular windows
  * need roundedCorners: false at CREATION time. Only disabled when the user
- * has the win98 theme selected (either appearance mode), so every other
+ * has a retro-Windows theme selected (either appearance mode), so every other
  * theme keeps the stock window shape. A theme switch takes effect for newly
  * created windows (settings recreates per open; the main window on relaunch).
  */
@@ -799,7 +799,7 @@ function readThemeConfig(): { themeConfig: { darkTheme?: string | null; lightThe
 }
 
 /**
- * win98 present in EITHER mode slot. The MAIN window goes borderless
+ * a retro theme present in EITHER mode slot. The MAIN window goes borderless
  * (roundedCorners:false) on this looser condition: it is transparent, so its
  * visible silhouette is whatever CSS paints — rounded for modern themes,
  * square for win98 — letting theme switches flip the corner shape LIVE with
@@ -807,21 +807,24 @@ function readThemeConfig(): { themeConfig: { darkTheme?: string | null; lightThe
  * fullscreen borderless windows.) The main window never shows native
  * traffic lights, so borderless costs it nothing else.
  */
+const RETRO_BORDERLESS_THEMES = ['win98', 'winxp', 'longhorn'];
+
 function isWin98ConfiguredAnywhere(): boolean {
     const { themeConfig } = readThemeConfig();
-    return themeConfig?.lightTheme === 'win98' || themeConfig?.darkTheme === 'win98';
+    return RETRO_BORDERLESS_THEMES.includes(themeConfig?.lightTheme ?? '') || RETRO_BORDERLESS_THEMES.includes(themeConfig?.darkTheme ?? '');
 }
 
 /**
- * win98 as the ACTIVE mode's theme. The SETTINGS window needs the strict
+ * a retro-Windows theme as the ACTIVE mode's theme. The SETTINGS window needs the strict
  * check: it keeps native traffic lights, which only exist on titled windows,
  * so it may only go borderless when the win98 UI is actually showing.
  */
-function isWin98ActiveMode(): boolean {
+/** The named theme is the ACTIVE mode's theme (exact match, not the family). */
+function isThemeActiveMode(name: string): boolean {
     const { themeConfig, mode } = readThemeConfig();
     if (!themeConfig) return false;
     const dark = mode === 'dark' || (mode !== 'light' && nativeTheme.shouldUseDarkColors);
-    return (dark ? themeConfig.darkTheme : themeConfig.lightTheme) === 'win98';
+    return (dark ? themeConfig.darkTheme : themeConfig.lightTheme) === name;
 }
 
 /**
@@ -936,7 +939,9 @@ async function createWindow() {
     // ghost trail. No-op unless the win98 theme is configured; the
     // themeConfig.win98Trail switch (default on) can turn it off.
     attachWin98Trail(win, () => {
-        if (!isWin98ActiveMode()) return false;
+        // The drag-trail easter egg belongs to win98 alone — not the whole
+        // retro family that shares the borderless window machinery.
+        if (!isThemeActiveMode('win98')) return false;
         try {
             const saved = databaseService.getSettings();
             if (!saved) return true;
