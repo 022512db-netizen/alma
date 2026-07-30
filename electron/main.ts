@@ -189,6 +189,14 @@ function getLiquidGlass(): LiquidGlassInstance | null {
 }
 
 function applyLiquidGlassEffect(targetWindow: BrowserWindow) {
+    // Retro-Windows themes paint their own window chrome on a borderless
+    // transparent rectangle. The native Liquid Glass layer (cornerRadius 26)
+    // would fill the wedge outside the theme's painted corner arc with glass
+    // material — on screen that reads as a square/bitten corner no CSS can
+    // fix, because the material sits BEHIND the page's transparency.
+    if (isWin98ConfiguredAnywhere()) {
+        return;
+    }
     const glass = getLiquidGlass();
     if (!glass) {
         return;
