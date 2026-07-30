@@ -139,12 +139,19 @@ input[type="text"], input[type="number"], input[type="email"], input[type="searc
 }
 input:focus, textarea:focus, select:focus { box-shadow: inset -1px -1px #ffffff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #0a0a0a; outline: 1px dotted #0a0a0a; outline-offset: -4px; }
 input[type="range"] {
-  height: 8px; background: #ffffff;
-  box-shadow: inset -1px -1px #ffffff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #0a0a0a;
+  -webkit-appearance: none; appearance: none;
+  height: 21px; background: transparent; border: none; box-shadow: none; padding: 0;
+}
+input[type="range"]:focus { outline: none; }
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 2px; background: #000; border-right: 1px solid grey; border-bottom: 1px solid grey;
+  box-shadow: 1px 0 0 #fff, 1px 1px 0 #fff, 0 1px 0 #fff, -1px 0 0 #a9a9a9, -1px -1px 0 #a9a9a9, 0 -1px 0 #a9a9a9, -1px 1px 0 #fff, 1px -1px #a9a9a9;
 }
 input[type="range"]::-webkit-slider-thumb {
-  width: 11px; height: 21px; border-radius: 0; background: #c0c0c0;
-  box-shadow: inset -1px -1px #0a0a0a, inset 1px 1px #ffffff, inset -2px -2px #808080, inset 2px 2px #dfdfdf;
+  -webkit-appearance: none; appearance: none;
+  width: 11px; height: 21px; margin-top: -10px; border: none; border-radius: 0;
+  background: url("data:image/svg+xml;charset=utf-8,%3Csvg width='11' height='21' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath fill-rule='evenodd' clip-rule='evenodd' d='M0 0v16h2v2h2v2h1v-1H3v-2H1V1h9V0z' fill='%23fff'/%3E%3Cpath fill-rule='evenodd' clip-rule='evenodd' d='M1 1v15h1v1h1v1h1v1h2v-1h1v-1h1v-1h1V1z' fill='%23C0C7C8'/%3E%3Cpath fill-rule='evenodd' clip-rule='evenodd' d='M9 1h1v15H8v2H6v2H5v-1h2v-2h2z' fill='%2387888F'/%3E%3Cpath fill-rule='evenodd' clip-rule='evenodd' d='M10 0h1v16H9v2H7v2H5v1h1v-2h2v-2h2z' fill='%23000'/%3E%3C/svg%3E");
+  box-shadow: none;
 }
 input[type="checkbox"], input[type="radio"] { accent-color: #000080; }
 .card { background: #c0c0c0; color: #0a0a0a; border: none;
