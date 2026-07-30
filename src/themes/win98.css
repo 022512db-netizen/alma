@@ -571,9 +571,13 @@
    bar wall-to-wall when the dock is open. */
 :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-right-dock] .win98-dock-band {
     display: block;
-    flex: 0 0 26px;
+    flex: 0 0 29px;
     margin-top: 2px;
-    margin-bottom: 3px;
+    /* The 3px breathing gap must PAINT the surface color — a transparent
+       margin lets the dock's white panel show through as a bright seam. */
+    margin-bottom: 0;
+    border-bottom: 3px solid var(--w98-surface);
+    background-clip: padding-box;
     background-image: linear-gradient(90deg, var(--w98-navy), #1084d0);
     background-attachment: fixed;
     background-position: 0 0;

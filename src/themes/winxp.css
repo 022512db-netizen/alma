@@ -135,9 +135,11 @@
 /* The artifact dock's matching band must sit on the same grid as the
    strips, or the title band shows offset seams when the dock is open. */
 :root[data-base46-theme='winxp'] [data-right-dock] .win98-dock-band {
-    flex: 0 0 28px;
-    height: 28px;
+    flex: 0 0 31px;
+    height: 31px;
     margin-top: 1px;
+    border-bottom: 3px solid #ece9d8;
+    background-clip: padding-box;
 }
 
 :root[data-base46-theme='winxp'] .desktop-title-bar {
