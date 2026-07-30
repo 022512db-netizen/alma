@@ -645,6 +645,23 @@
         inset 1px 1px var(--w98-button-shadow);
 }
 
+/* Clicking a tab: the classic press — content nudges and the focus ring
+   is the dotted marquee (XP.css / 98.css both do this on tablist
+   buttons). */
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip .win98-tab:not(:disabled):active {
+    padding-top: 2px;
+}
+
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip .win98-tab:focus-visible,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip .win98-tab:active,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip .win98-tab-active:focus,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button:focus-visible,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button:active,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button[data-state='active']:focus {
+    outline: 1px dotted var(--w98-window-frame);
+    outline-offset: -4px;
+}
+
 /* Toggled-on toolbar button carries the 98.css 2px dither checker. */
 :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button[data-state='active'] {
     background-color: transparent;

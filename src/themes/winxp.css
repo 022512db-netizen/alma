@@ -65,12 +65,25 @@
  * ------------------------------------------------------------------------- */
 /* body-level: the persistent sidebar layer is a SIBLING of the app shell,
    stacked above it — a shell-hosted overlay can never paint over the
-   sidebar (win98's silver frame has the same blind spot, invisibly).
-   body contains both layers; :has() keeps popup windows (more-menu,
-   notification panel) unframed. */
+   sidebar. body contains both layers; :has() keeps popup windows
+   (more-menu, notification panel) unframed.
+
+   ONE box owns the corner geometry: body itself rounds, clips AND draws
+   the 1px frame lines. border-radius + overflow + border on the SAME
+   element is a single antialiased arc — every two-element combination
+   (clip-path + ring, strip radius + clip) doubled the arc and fringed.
+   position:relative makes body the containing block so absolute layers
+   clip too; fixed elements (window controls, frame overlay) escape but
+   never enter the 8px corner squares. */
 :root[data-base46-theme='winxp'] body:has(.app-window-shell),
 :root[data-base46-theme='winxp'] body:has(.settings-shell) {
-    clip-path: inset(0 round 8px 8px 0 0);
+    position: relative;
+    overflow: hidden;
+    /* !important: the family-wide radius nuke matches body too. */
+    border-radius: 8px 8px 0 0 !important;
+    border-top: 1px solid #0831d9;
+    border-left: 1px solid #0831d9;
+    border-right: 1px solid #001ea0;
 }
 
 :root[data-base46-theme='winxp'] body:has(.app-window-shell)::after,
@@ -122,24 +135,6 @@
     height: 29px !important;
     min-height: 29px !important;
     border: none;
-}
-
-/* ONE arc to rule the corner: the strips stay square and full-bleed (the
-   body clip cuts the gradient along the 8px arc), and a body-level ring
-   with border-radius draws the 1px frame lines — a single antialiased
-   curve, no double-arc fringe. */
-:root[data-base46-theme='winxp'] body:has(.app-window-shell)::before,
-:root[data-base46-theme='winxp'] body:has(.settings-shell)::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    z-index: 2147483647;
-    border-radius: 8px 8px 0 0;
-    border-top: 1px solid #0831d9;
-    border-left: 1px solid #0831d9;
-    border-right: 1px solid #001ea0;
-    border-bottom: none;
 }
 
 /* The artifact dock's matching band must sit on the same grid as the
@@ -599,7 +594,9 @@
     background-color: rgba(49, 106, 197, 0.15);
 }
 
-:root[data-base46-theme='winxp'] [data-slot='command-item'][data-selected='true'] {
+:root[data-base46-theme='winxp'] [data-slot='command-item'][data-selected='true'],
+:root[data-base46-theme='winxp'] [data-slot='command-item'][aria-selected='true'],
+:root[data-base46-theme='winxp'] [data-slot='command-item']:hover {
     background-color: rgba(49, 106, 197, 0.15);
 }
 
