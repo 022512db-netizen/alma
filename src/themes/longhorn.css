@@ -1,81 +1,86 @@
 /* ---------------------------------------------------------------------------
- * Windows Longhorn (Slate) — the 2003–2005 beta glass look: charcoal-blue
- * gradients, soft top highlights, aqua-glow accents. Same mechanism as
- * win98.css: scoped to the mirrored root attribute, UNLAYERED so it beats
- * Tailwind's @layer utilities without !important (see theme-utils.ts).
+ * Windows Longhorn (Slate) — PAINT ONLY. Like winxp.css, the whole chrome
+ * structure (unified title strips, flat docked sidebar, toolbar, dock band,
+ * tabs, in-app window controls, property-sheet settings, Explorer tree) is
+ * inherited from win98.css via the retro-family scoping; this file repaints
+ * it in the 2003–2005 beta glass language: charcoal-blue gradients, 1px rim
+ * lights, aqua accents, soft 6px corners.
  * ------------------------------------------------------------------------- */
 
 :root[data-base46-theme='longhorn'] {
-    /* Slate glass anchors */
-    --lh-face: #2b3238;
-    --lh-frame: #171c21;
-    --lh-edge: rgba(255, 255, 255, 0.14);
-    --lh-title-top: #5a6774;
-    --lh-title-upper: #3a4650;
-    --lh-title-lower: #2a343d;
-    --lh-title-bottom: #1e262e;
-    --lh-aqua: #67b7e8;
-    --lh-selection-top: #3d6e99;
-    --lh-selection-bottom: #2c567e;
+    /* Retint the inherited bevel tokens into slate glass */
+    --w98-surface: #333b42;
+    --w98-button-highlight: #4d5860;
+    --w98-button-face: #3a434b;
+    --w98-button-shadow: #1a2128;
+    --w98-window-frame: #12171c;
+    --w98-navy: #2c567e;
 
-    /* Longhorn chrome is softly rounded — more than XP, less than a pill */
     --radius: 6px;
 
+    /* Longhorn moved to the Segoe lineage */
+    font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+
     /* Slate scrollbars */
-    --scrollbar-size: 13px;
     --scrollbar-thumb: #46515a;
     --scrollbar-thumb-hover: #525e68;
     --scrollbar-thumb-active: #5e6b76;
     --scrollbar-track: #232930;
 }
 
+/* Status bar cells: the shared rule inks them #333 for silver — unreadable
+   on slate. */
+:root[data-base46-theme='longhorn'] .win98-status-bar .win98-status-cell {
+    color: #cfd8df;
+}
+
+/* Selection: aqua-blue glass */
+:root[data-base46-theme='longhorn'] ::selection {
+    background-color: #2c567e;
+    color: #ffffff;
+}
+
 /* ---------------------------------------------------------------------------
- * Title bars — the Slate glass gradient: a bright rim light at the very top,
- * falling through charcoal-blue to near-black. Vertical, so all strips and
- * the dock band line up without viewport anchoring.
+ * Title bars — the Slate glass gradient (bright rim light at the top edge
+ * falling to near-black) on every strip the shared structure paints.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='longhorn'] .desktop-title-bar,
-:root[data-base46-theme='longhorn'] .sidebar-titlebar-strip {
-    background-image: linear-gradient(180deg, var(--lh-title-top) 0%, var(--lh-title-upper) 22%, var(--lh-title-lower) 60%, var(--lh-title-bottom) 100%);
-    border-bottom: 1px solid var(--lh-frame);
-    box-shadow: inset 0 1px rgba(255, 255, 255, 0.28) !important;
-    color: #f2f6f9;
+:root[data-base46-theme='longhorn'] .sidebar-titlebar-strip,
+:root[data-base46-theme='longhorn'] [data-right-dock] .win98-dock-band {
+    background-image: linear-gradient(180deg, #5a6774 0%, #3a4650 25%, #2a343d 62%, #1e262e 100%);
+    background-attachment: scroll;
+    background-size: auto;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
 }
 
-:root[data-base46-theme='longhorn'] .desktop-title-bar *,
-:root[data-base46-theme='longhorn'] .sidebar-titlebar-strip * {
-    color: #f2f6f9;
-}
-
-:root[data-base46-theme='longhorn'] [data-right-dock] .win98-dock-band {
-    display: block;
-    flex: 0 0 28px;
-    background-image: linear-gradient(180deg, var(--lh-title-top) 0%, var(--lh-title-upper) 22%, var(--lh-title-lower) 60%, var(--lh-title-bottom) 100%);
-    border-bottom: 1px solid var(--lh-frame);
+:root[data-base46-theme='longhorn'][data-win98-blurred] .desktop-title-bar,
+:root[data-base46-theme='longhorn'][data-win98-blurred] .sidebar-titlebar-strip,
+:root[data-base46-theme='longhorn'][data-win98-blurred] [data-right-dock] .win98-dock-band {
+    background-image: linear-gradient(180deg, #4a525a 0%, #363e45 55%, #2a3138 100%);
 }
 
 /* ---------------------------------------------------------------------------
- * Buttons — dark glass tiles: subtle vertical gradient, hairline frame, a
- * one-pixel rim light along the top edge. Hover glows aqua (the Longhorn
- * accent), active presses into a darker inset. Ghost/link stay flat.
+ * Buttons — dark glass tiles with a one-pixel rim light; hover glows aqua;
+ * active presses into a darker inset. Replaces the inherited silver bevels.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='longhorn'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']) {
     background: linear-gradient(180deg, #4a555f, #39434c 45%, #333d46);
     color: #e8edf2;
-    border: 1px solid var(--lh-frame);
+    border: 1px solid #171c21;
     border-radius: 5px;
-    box-shadow: inset 0 1px var(--lh-edge);
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.14);
 }
 
-:root[data-base46-theme='longhorn'] [data-slot='button'][data-button-variant='destructive'] {
-    color: #f08a7a;
+:root[data-base46-theme='longhorn'] [data-slot='button'][data-button-variant='default'] {
+    box-shadow:
+        inset 0 1px rgba(255, 255, 255, 0.14),
+        0 0 0 1px rgba(103, 183, 232, 0.35);
 }
 
 :root[data-base46-theme='longhorn'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):not(:disabled):hover {
     background: linear-gradient(180deg, #55616c, #414c56 45%, #3a444e);
     box-shadow:
-        inset 0 1px var(--lh-edge),
+        inset 0 1px rgba(255, 255, 255, 0.14),
         0 0 0 1px rgba(103, 183, 232, 0.45),
         0 0 6px rgba(103, 183, 232, 0.35);
 }
@@ -83,15 +88,42 @@
 :root[data-base46-theme='longhorn'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):not(:disabled):active {
     background: linear-gradient(180deg, #262e35, #303941);
     box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
-}
-
-:root[data-base46-theme='longhorn'] [data-slot='button']:focus-visible {
-    outline: 1px solid var(--lh-aqua);
-    outline-offset: -3px;
+    padding-top: 0;
 }
 
 /* ---------------------------------------------------------------------------
- * Form fields — dark wells with a hairline frame; focus rims aqua.
+ * In-app window controls: glass tiles, aqua-tinted; red glass close.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='longhorn'] .win98-window-controls button {
+    background: linear-gradient(180deg, #55616c, #3a444e);
+    border: 1px solid #12171c;
+    border-radius: 4px;
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.25);
+    color: #e8edf2;
+}
+
+:root[data-base46-theme='longhorn'] .win98-window-controls button svg,
+:root[data-base46-theme='longhorn'] .win98-window-controls button svg * {
+    color: #e8edf2;
+    fill: #e8edf2;
+    stroke: #e8edf2;
+}
+
+:root[data-base46-theme='longhorn'] .win98-window-controls button:active {
+    background: linear-gradient(180deg, #262e35, #303941);
+    box-shadow: none;
+}
+
+:root[data-base46-theme='longhorn'] .win98-window-controls .win98-close {
+    background: linear-gradient(180deg, #b8574a, #8f3527);
+}
+
+:root[data-base46-theme='longhorn'] .win98-window-controls .win98-close:active {
+    background: linear-gradient(180deg, #8f3527, #b8574a);
+}
+
+/* ---------------------------------------------------------------------------
+ * Form fields — dark wells, hairline frame, aqua focus rim.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='longhorn'] [data-slot='input'],
 :root[data-base46-theme='longhorn'] [data-slot='textarea'],
@@ -102,62 +134,64 @@
     box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
-:root[data-base46-theme='longhorn'] [data-slot='input']:focus-visible,
-:root[data-base46-theme='longhorn'] [data-slot='textarea']:focus-visible {
-    border-color: var(--lh-aqua);
-    outline: none;
-    box-shadow:
-        inset 0 1px 2px rgba(0, 0, 0, 0.35),
-        0 0 0 1px rgba(103, 183, 232, 0.4);
+:root[data-base46-theme='longhorn'] .is-user [class*='24px_4px'] {
+    border-radius: 6px;
+    background: linear-gradient(180deg, #3d4750, #343d46);
+    border: 1px solid #171c21;
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.14);
 }
 
 /* ---------------------------------------------------------------------------
- * Sidebar — the Longhorn sidebar panel: darker glass pane with an inner rim
- * light; the active row is the aqua-blue selection gradient.
+ * Sidebar — the active row: aqua-blue glass selection instead of the dither.
  * ------------------------------------------------------------------------- */
-:root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] {
-    background-color: #232930;
-    box-shadow: inset 0 1px var(--lh-edge);
-}
-
 :root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] .group > [data-slot='button'][data-button-variant='secondary'],
 :root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] .group > [data-slot='button'][data-button-variant='secondary']:hover,
 :root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active],
 :root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active]:hover {
-    background: linear-gradient(180deg, var(--lh-selection-top), var(--lh-selection-bottom));
+    background: linear-gradient(180deg, #3d6e99, #2c567e);
+    background-image: linear-gradient(180deg, #3d6e99, #2c567e);
     border: 1px solid #1f4260;
     border-radius: 4px;
     box-shadow: inset 0 1px rgba(255, 255, 255, 0.22);
+    outline: none;
     color: #ffffff;
+    font-weight: 700;
 }
 
 /* ---------------------------------------------------------------------------
- * Chat — the user bubble as a glass tile.
+ * Tabs: glass tabs with the aqua active edge.
  * ------------------------------------------------------------------------- */
-:root[data-base46-theme='longhorn'] .is-user [class*='24px_4px'] {
-    border-radius: 8px 8px 3px 8px;
-    background: linear-gradient(180deg, #3d4750, #343d46);
-    border: 1px solid var(--lh-frame);
-    box-shadow: inset 0 1px var(--lh-edge);
+:root[data-base46-theme='longhorn'] .win98-tab-strip .win98-tab {
+    background: linear-gradient(180deg, #46515a, #39434c);
+    border: 1px solid #171c21;
+    border-bottom: none;
+    border-radius: 4px 4px 0 0 !important;
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.14);
+    color: #e8edf2;
+}
+
+:root[data-base46-theme='longhorn'] .win98-tab-strip .win98-tab-active {
+    box-shadow:
+        inset 0 1px rgba(255, 255, 255, 0.14),
+        inset 0 3px #67b7e8;
 }
 
 /* ---------------------------------------------------------------------------
- * Menus / popovers — glass sheets: dark, hairline frame, rim light, aqua
- * selection gradient on highlight.
+ * Menus / popovers — glass sheets with drop shadows; aqua selection.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='longhorn'] [role='menu'],
 :root[data-base46-theme='longhorn'] [data-slot='popover-content'] {
     background: #2e363d;
-    border: 1px solid var(--lh-frame);
+    border: 1px solid #171c21;
     border-radius: 6px;
     box-shadow:
-        inset 0 1px var(--lh-edge),
+        inset 0 1px rgba(255, 255, 255, 0.14),
         0 8px 20px rgba(0, 0, 0, 0.5);
 }
 
 :root[data-base46-theme='longhorn'] [role='menuitem']:not([data-disabled])[data-highlighted],
 :root[data-base46-theme='longhorn'] [role='menuitem']:not([data-disabled]):focus {
-    background: linear-gradient(180deg, var(--lh-selection-top), var(--lh-selection-bottom));
+    background: linear-gradient(180deg, #3d6e99, #2c567e);
     color: #ffffff;
 }
 
@@ -166,10 +200,18 @@
 }
 
 /* ---------------------------------------------------------------------------
- * Switches / progress — aqua states.
+ * Switches / progress — aqua glass states.
  * ------------------------------------------------------------------------- */
+:root[data-base46-theme='longhorn'] [role='switch'] {
+    border-radius: 9999px;
+}
+
+:root[data-base46-theme='longhorn'] [role='switch'] > span {
+    border-radius: 9999px;
+}
+
 :root[data-base46-theme='longhorn'] [role='switch'][data-state='checked'] {
-    background: linear-gradient(180deg, var(--lh-selection-top), var(--lh-selection-bottom));
+    background: linear-gradient(180deg, #3d6e99, #2c567e);
     border-color: #1f4260;
 }
 

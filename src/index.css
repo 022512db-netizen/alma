@@ -838,7 +838,7 @@
 
     /* Layered !important beats the win98 theme's unlayered square-corner
        rule, so the pill radius must exempt that theme here. */
-    :root:not([data-base46-theme='win98']) .scroll-to-bottom-button[data-slot='button'] {
+    :root:not([data-base46-theme='win98']):not([data-base46-theme='winxp']):not([data-base46-theme='longhorn']) .scroll-to-bottom-button[data-slot='button'] {
         border-radius: 999px !important;
     }
 
@@ -851,8 +851,8 @@
         padding: 0 !important;
     }
 
-    :root:not([data-base46-theme='win98']) .prompt-submit-button[data-slot='button'],
-    :root:not([data-base46-theme='win98']) .prompt-submit-btn[data-slot='button'] {
+    :root:not([data-base46-theme='win98']):not([data-base46-theme='winxp']):not([data-base46-theme='longhorn']) .prompt-submit-button[data-slot='button'],
+    :root:not([data-base46-theme='win98']):not([data-base46-theme='winxp']):not([data-base46-theme='longhorn']) .prompt-submit-btn[data-slot='button'] {
         border-radius: 9999px !important;
     }
 
