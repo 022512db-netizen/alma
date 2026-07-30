@@ -100,6 +100,44 @@
     color: #cfd8df;
 }
 
+/* ---------------------------------------------------------------------------
+ * Sanctioned corners — everything else is squared by the family-wide radius
+ * kill in win98.css.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='longhorn'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']),
+:root[data-base46-theme='longhorn'] .prompt-submit-button,
+:root[data-base46-theme='longhorn'] .prompt-submit-btn,
+:root[data-base46-theme='longhorn'] .scroll-to-bottom-button {
+    border-radius: 5px !important;
+}
+
+:root[data-base46-theme='longhorn'] .win98-window-controls button,
+:root[data-base46-theme='longhorn'] [data-slot='input'],
+:root[data-base46-theme='longhorn'] [data-slot='textarea'],
+:root[data-base46-theme='longhorn'] [data-slot='select-trigger'] {
+    border-radius: 4px !important;
+}
+
+:root[data-base46-theme='longhorn'] .win98-tab-strip .win98-tab {
+    border-radius: 4px 4px 0 0 !important;
+}
+
+:root[data-base46-theme='longhorn'] .is-user [class*='24px_4px'],
+:root[data-base46-theme='longhorn'] [role='menu'],
+:root[data-base46-theme='longhorn'] [data-slot='popover-content'] {
+    border-radius: 6px !important;
+}
+
+:root[data-base46-theme='longhorn'] [role='switch'],
+:root[data-base46-theme='longhorn'] [role='switch'] > span {
+    border-radius: 9999px !important;
+}
+
+:root[data-base46-theme='longhorn'] body:has(.app-window-shell)::after,
+:root[data-base46-theme='longhorn'] body:has(.settings-shell)::after {
+    border-radius: 6px 6px 0 0 !important;
+}
+
 /* Selection: aqua-blue glass */
 :root[data-base46-theme='longhorn'] ::selection {
     background-color: #2c567e;

@@ -63,9 +63,8 @@
     --scrollbar-track: #efefef;
 }
 
-/* The title strips carry their own rounded-corner utilities in the mac
-   layout. win98 kills every radius globally; XP/Longhorn keep control
-   radii, so the CHROME hosts are squared explicitly for the family. */
+/* Chrome hosts squared explicitly as well (belt over the family-wide
+   radius kill above). */
 :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .desktop-title-bar,
 :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .sidebar-titlebar-strip,
 :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .main-titlebar-frame,
@@ -124,9 +123,13 @@
  * radius rules, arbitrary rounded-[..] utilities, inline styles). The window
  * itself goes sharp-rectangular too, which is exactly period-correct.
  * ------------------------------------------------------------------------- */
-:root[data-base46-theme='win98'] *,
-:root[data-base46-theme='win98'] *::before,
-:root[data-base46-theme='win98'] *::after {
+/* Family-wide: stray mac-layout radii keep resurfacing on chrome and
+   content alike ("莫名其妙的圆角都是有问题的"). Kill every radius for the
+   whole retro family; each theme re-rounds its own sanctioned corners
+   AFTER this (later !important at equal specificity wins). */
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) *,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) *::before,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) *::after {
     border-radius: 0 !important;
 }
 
