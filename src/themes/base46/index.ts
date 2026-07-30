@@ -45,7 +45,7 @@ export const THEME_LIST: ThemeInfo[] = [
     { name: 'jabuti', displayName: 'Jabuti', type: 'dark', previewColors: [] },
     { name: 'jellybeans', displayName: 'Jellybeans', type: 'dark', previewColors: [] },
     { name: 'kanagawa', displayName: 'Kanagawa', type: 'dark', previewColors: [] },
-    { name: 'longhorn', displayName: 'Windows Longhorn', type: 'dark', previewColors: [] },
+    { name: 'longhorn', displayName: 'Windows Longhorn', type: 'light', previewColors: [] },
     { name: 'material-darker', displayName: 'Material Darker', type: 'dark', previewColors: [] },
     { name: 'material-lighter', displayName: 'Material Lighter', type: 'light', previewColors: [] },
     { name: 'melange', displayName: 'Melange', type: 'dark', previewColors: [] },

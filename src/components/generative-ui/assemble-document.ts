@@ -216,48 +216,45 @@ pre, code { background: #ffffff; border: 1px solid #7f9db9; box-shadow: none; }
 tr:hover td { background: #316ac5; color: #ffffff; }
 `;
 
-// Windows Longhorn (Slate) skin — mirrors src/themes/longhorn.css.
+// Windows Longhorn (Plex) skin — mirrors src/themes/longhorn.css (B00merang
+// Longhorn 4039 Plex III reference).
 const LONGHORN_WIDGET_CSS = `
 body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
-::selection { background: #2c567e; color: #fff; }
+::selection { background: #86b2e3; color: #fff; }
 button {
-  background: linear-gradient(180deg, #4a555f, #39434c 45%, #333d46); color: #e8edf2;
-  border: 1px solid #171c21; border-radius: 5px; box-shadow: inset 0 1px rgba(255,255,255,0.14);
+  background: linear-gradient(180deg, #f4fcfc 20%, #d7e4fb 35%); color: #3a3f4a;
+  border: 1px solid #9aa5c0; border-radius: 3px; box-shadow: none;
 }
-button:hover {
-  background: linear-gradient(180deg, #55616c, #414c56 45%, #3a444e);
-  box-shadow: inset 0 1px rgba(255,255,255,0.14), 0 0 0 1px rgba(103,183,232,0.45), 0 0 6px rgba(103,183,232,0.35);
-  opacity: 1;
-}
-button:active { transform: none; background: linear-gradient(180deg, #262e35, #303941); box-shadow: inset 0 1px 3px rgba(0,0,0,0.55); }
+button:hover { background: linear-gradient(180deg, #f4fcfc 20%, #d7e4fb 35%); box-shadow: inset 0 0 3px 4px #d0e2ff; opacity: 1; }
+button:active { transform: none; background: linear-gradient(180deg, #d5e0f2, #e4ecf9); box-shadow: none; }
 button.primary {
-  background: linear-gradient(180deg, #4a555f, #39434c 45%, #333d46); color: #e8edf2;
-  box-shadow: inset 0 1px rgba(255,255,255,0.14), 0 0 0 1px rgba(103,183,232,0.35);
+  background: linear-gradient(180deg, #f4fcfc 20%, #d7e4fb 35%); color: #3a3f4a;
+  border-color: #7e9cc9; box-shadow: inset 0 0 3px 2px #d0e2ff;
 }
 button.primary:hover { opacity: 1; }
 input[type="text"], input[type="number"], input[type="email"], input[type="search"], textarea, select {
-  background: #232930; color: #e8edf2; border: 1px solid #46515a; border-radius: 4px;
-  box-shadow: inset 0 1px 2px rgba(0,0,0,0.35);
+  background: #ffffff; color: #3a3f4a; border: 1px solid #a5b2cf; border-radius: 3px; box-shadow: none;
 }
-input:focus, textarea:focus, select:focus { outline: none; border-color: #67b7e8; box-shadow: inset 0 1px 2px rgba(0,0,0,0.35), 0 0 0 1px rgba(103,183,232,0.4); }
+input:focus, textarea:focus, select:focus { outline: none; border-color: #86b2e3; box-shadow: 0 0 0 1px rgba(134,178,227,0.45); }
 input[type="range"] {
   -webkit-appearance: none; appearance: none;
   height: 18px; background: transparent; border: none; box-shadow: none; padding: 0;
 }
+input[type="range"]:focus { outline: none; }
 input[type="range"]::-webkit-slider-runnable-track {
-  height: 4px; background: #232930; border: 1px solid #12171c; border-radius: 2px;
+  height: 4px; background: #ffffff; border: 1px solid #a5b2cf; border-radius: 2px;
 }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none; appearance: none;
   width: 12px; height: 18px; margin-top: -8px; border-radius: 3px;
-  background: linear-gradient(180deg, #55616c, #3a444e); border: 1px solid #12171c;
-  box-shadow: inset 0 1px rgba(255,255,255,0.25);
+  background: linear-gradient(180deg, #cfe3fb, #8db9ef 45%, #70a5e8); border: 1px solid #6b9cd6;
+  box-shadow: inset 0 1px rgba(255,255,255,0.6);
 }
-input[type="checkbox"], input[type="radio"] { accent-color: #3d6e99; }
-.card { background: linear-gradient(180deg, #3d4750, #343d46); color: #e8edf2; border: 1px solid #171c21; border-radius: 6px; box-shadow: inset 0 1px rgba(255,255,255,0.14); }
-.badge { background: #2c567e; color: #ffffff; border-radius: 4px; }
-pre, code { background: #232930; border: 1px solid #46515a; }
-tr:hover td { background: #2c567e; color: #ffffff; }
+input[type="checkbox"], input[type="radio"] { accent-color: #4f88d6; }
+.card { background: #ffffff; color: #3a3f4a; border: 1px solid #c9d4ea; border-radius: 3px; box-shadow: none; }
+.badge { background: #86b2e3; color: #ffffff; border-radius: 3px; }
+pre, code { background: #f5f8fd; border: 1px solid #c9d4ea; }
+tr:hover td { background: #86b2e3; color: #ffffff; }
 `;
 
 function buildThemeOverrideCss(theme: WidgetThemeSnapshot): string {

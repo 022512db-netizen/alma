@@ -1,49 +1,50 @@
 /* ---------------------------------------------------------------------------
- * Windows Longhorn (Slate) — PAINT ONLY. Like winxp.css, the whole chrome
- * structure (unified title strips, flat docked sidebar, toolbar, dock band,
- * tabs, in-app window controls, property-sheet settings, Explorer tree) is
- * inherited from win98.css via the retro-family scoping; this file repaints
- * it in the 2003–2005 beta glass language: charcoal-blue gradients, 1px rim
- * lights, aqua accents, soft 6px corners.
+ * Windows Longhorn (Plex) — PAINT ONLY, faithful to the B00merang-Project
+ * Windows-Longhorn reference (Longhorn 4039 Plex III, gtk-3.0 values):
+ * icy #EEF2FB windows, the horizontal blue title gradient (#4F88D6 edges →
+ * #70B0F3 center), frosted white buttons with the #D0E2FF hover glow, the
+ * #86B2E3 selection, and the classic green #06B025 progress bar. The chrome
+ * STRUCTURE is inherited from win98.css via the retro-family scoping; this
+ * file is imported after it, so equal-specificity rules here win.
  * ------------------------------------------------------------------------- */
 
 :root[data-base46-theme='longhorn'] {
-    /* Retint the inherited bevel tokens into slate glass */
-    --w98-surface: #333b42;
-    --w98-button-highlight: #4d5860;
-    --w98-button-face: #3a434b;
-    --w98-button-shadow: #1a2128;
-    --w98-window-frame: #12171c;
-    --w98-navy: #2c567e;
+    /* Retint the inherited bevel tokens into Plex */
+    --w98-surface: #eef2fb;
+    --w98-button-highlight: #ffffff;
+    --w98-button-face: #f5f8fd;
+    --w98-button-shadow: #b9c4da;
+    --w98-window-frame: #4c5468;
+    --w98-navy: #4f88d6;
 
-    --radius: 6px;
+    --radius: 3px;
 
     /* Longhorn moved to the Segoe lineage */
     font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
 
-    /* Slate scrollbars */
-    --scrollbar-thumb: #46515a;
-    --scrollbar-thumb-hover: #525e68;
-    --scrollbar-thumb-active: #5e6b76;
-    --scrollbar-track: #232930;
+    /* Icy scrollbars */
+    --scrollbar-thumb: #d3ddf0;
+    --scrollbar-thumb-hover: #c2cfe8;
+    --scrollbar-thumb-active: #aebfe0;
+    --scrollbar-track: #f5f8fd;
+}
+
+/* Selection: the Plex soft blue */
+:root[data-base46-theme='longhorn'] ::selection {
+    background-color: #86b2e3;
+    color: #ffffff;
 }
 
 /* ---------------------------------------------------------------------------
- * Window frame — Slate glass: soft dark frame with a rim light, 6px top
- * corners painted on the borderless (square, transparent) Electron window.
+ * Window geometry — single-arc principle (see winxp.css): body clips and the
+ * fixed ring draws the frame line along the same 8px top round (the Plex
+ * titlebar radius).
  * ------------------------------------------------------------------------- */
-/* body-level: the persistent sidebar layer is a SIBLING of the app shell,
-   stacked above it — a shell-hosted overlay can never paint over the
-   sidebar (win98's silver frame has the same blind spot, invisibly).
-   body contains both layers; :has() keeps popup windows (more-menu,
-   notification panel) unframed. */
 :root[data-base46-theme='longhorn'] body:has(.app-window-shell),
 :root[data-base46-theme='longhorn'] body:has(.settings-shell) {
-    /* Single-arc corner geometry: body rounds, clips and draws the frame
-       line itself (see winxp.css). !important beats the radius nuke. */
     position: relative;
-    clip-path: inset(0 round 6px 6px 0 0);
-    border-radius: 6px 6px 0 0 !important;
+    clip-path: inset(0 round 8px 8px 0 0);
+    border-radius: 8px 8px 0 0 !important;
     border: none;
 }
 
@@ -54,10 +55,10 @@
     inset: 0;
     pointer-events: none;
     z-index: 2147483647;
-    border-radius: 6px 6px 0 0 !important;
-    box-shadow: inset 0 0 0 1px #12171c;
-    -webkit-mask-image: linear-gradient(180deg, #000 0, #000 29px, transparent 29px);
-    mask-image: linear-gradient(180deg, #000 0, #000 29px, transparent 29px);
+    border-radius: 8px 8px 0 0 !important;
+    box-shadow: inset 0 0 0 1px #3b6db8;
+    -webkit-mask-image: linear-gradient(180deg, #000 0, #000 30px, transparent 30px);
+    mask-image: linear-gradient(180deg, #000 0, #000 30px, transparent 30px);
 }
 
 :root[data-base46-theme='longhorn'] body:has(.app-window-shell)::after,
@@ -67,11 +68,34 @@
     inset: 0;
     pointer-events: none;
     z-index: 2147483647;
-    border-radius: 6px 6px 0 0;
+    border-radius: 8px 8px 0 0;
     box-shadow:
-        inset 0 0 0 1px #12171c,
-        inset 0 1px rgba(255, 255, 255, 0.22),
-        inset 0 0 0 2px #3a4650;
+        inset 0 0 0 1px #3b6db8,
+        inset 0 0 0 2px #a9c6ef;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, transparent 30px, #000 30px);
+    mask-image: linear-gradient(180deg, transparent 0, transparent 30px, #000 30px);
+}
+
+/* ---------------------------------------------------------------------------
+ * Title bars — the Plex HORIZONTAL gradient (dark edges, bright center),
+ * verbatim from the reference. Horizontal means the strips need the win98
+ * viewport-anchoring trick so the sidebar/content/dock segments read as one
+ * continuous bar.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='longhorn'] .desktop-title-bar,
+:root[data-base46-theme='longhorn'] .sidebar-titlebar-strip,
+:root[data-base46-theme='longhorn'] [data-right-dock] .win98-dock-band {
+    background-image: linear-gradient(90deg, #4f88d6 2%, #64a1e8 13.8%, #70b0f3 27%, #70b0f3 73%, #64a1e8 86.2%, #4f88d6 98%);
+    background-attachment: fixed;
+    background-position: 0 0;
+    background-size: 100vw 100%;
+    color: #ffffff;
+    text-shadow: 0 1px 1px rgba(31, 60, 110, 0.55);
+}
+
+:root[data-base46-theme='longhorn'] .desktop-title-bar *,
+:root[data-base46-theme='longhorn'] .sidebar-titlebar-strip * {
+    color: #ffffff;
 }
 
 /* Close the subpixel seam between the sidebar and content title strips. */
@@ -80,70 +104,42 @@
     padding-left: 1px;
 }
 
-/* Composer well: flat dark field instead of the inherited sunken bevel. */
-:root[data-base46-theme='longhorn'] .composer-shared form > div.relative.overflow-hidden {
-    background: #232930;
-    border: 1px solid #46515a;
-    box-shadow: none;
+/* Blurred window: the gradient washes out */
+:root[data-base46-theme='longhorn'][data-win98-blurred] .desktop-title-bar,
+:root[data-base46-theme='longhorn'][data-win98-blurred] .sidebar-titlebar-strip,
+:root[data-base46-theme='longhorn'][data-win98-blurred] [data-right-dock] .win98-dock-band {
+    background-image: linear-gradient(90deg, #93a9cd 2%, #a7bcdd 27%, #b3c7e6 50%, #a7bcdd 73%, #93a9cd 98%);
 }
 
-/* Submit + scroll-to-bottom: re-declare in @layer theme (later in the same
-   layer wins among !important) with the glass tile face. */
-@layer theme {
-    :root[data-base46-theme='longhorn'] .prompt-submit-button,
-    :root[data-base46-theme='longhorn'] .prompt-submit-btn,
-    :root[data-base46-theme='longhorn'] .scroll-to-bottom-button {
-        border-radius: 5px !important;
-        background: linear-gradient(180deg, #4a555f, #39434c 45%, #333d46) !important;
-    }
+/* Divider starts below the Longhorn band (2px margin + 28px band). */
+:root[data-base46-theme='longhorn'] [data-right-dock] > .h-full.flex.flex-col::after {
+    top: 30px;
 }
 
-:root[data-base46-theme='longhorn'] .prompt-submit-button[data-slot='button'],
-:root[data-base46-theme='longhorn'] .prompt-submit-btn[data-slot='button'],
-:root[data-base46-theme='longhorn'] .scroll-to-bottom-button[data-slot='button'] {
-    border: 1px solid #171c21;
-    border-radius: 5px !important;
-    box-shadow: inset 0 1px rgba(255, 255, 255, 0.14);
-    color: #e8edf2;
-}
-
-:root[data-base46-theme='longhorn'] .prompt-submit-button[data-slot='button'] [class*='text-primary-foreground'],
-:root[data-base46-theme='longhorn'] .prompt-submit-btn[data-slot='button'] [class*='text-primary-foreground'] {
-    color: #e8edf2;
-}
-
-/* Status bar cells: the shared rule inks them #333 for silver — unreadable
-   on slate. */
-:root[data-base46-theme='longhorn'] .win98-status-bar .win98-status-cell {
-    color: #cfd8df;
+:root[data-base46-theme='longhorn'] [data-right-dock] .win98-dock-band {
+    display: block;
+    flex: 0 0 28px;
+    border: none;
 }
 
 /* ---------------------------------------------------------------------------
  * Sanctioned corners — everything else is squared by the family-wide radius
- * kill in win98.css.
+ * kill in win98.css. Plex rounds buttons 3px and the window top 8px.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='longhorn'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']),
+:root[data-base46-theme='longhorn'] .win98-window-controls button,
 :root[data-base46-theme='longhorn'] .prompt-submit-button,
 :root[data-base46-theme='longhorn'] .prompt-submit-btn,
-:root[data-base46-theme='longhorn'] .scroll-to-bottom-button {
-    border-radius: 5px !important;
-}
-
-:root[data-base46-theme='longhorn'] .win98-window-controls button,
+:root[data-base46-theme='longhorn'] .scroll-to-bottom-button,
 :root[data-base46-theme='longhorn'] [data-slot='input'],
 :root[data-base46-theme='longhorn'] [data-slot='textarea'],
-:root[data-base46-theme='longhorn'] [data-slot='select-trigger'] {
-    border-radius: 4px !important;
+:root[data-base46-theme='longhorn'] [data-slot='select-trigger'],
+:root[data-base46-theme='longhorn'] .is-user [class*='24px_4px'] {
+    border-radius: 3px !important;
 }
 
 :root[data-base46-theme='longhorn'] .win98-tab-strip .win98-tab {
-    border-radius: 4px 4px 0 0 !important;
-}
-
-:root[data-base46-theme='longhorn'] .is-user [class*='24px_4px'],
-:root[data-base46-theme='longhorn'] [role='menu'],
-:root[data-base46-theme='longhorn'] [data-slot='popover-content'] {
-    border-radius: 6px !important;
+    border-radius: 3px 3px 0 0 !important;
 }
 
 :root[data-base46-theme='longhorn'] [role='switch'],
@@ -151,174 +147,204 @@
     border-radius: 9999px !important;
 }
 
-:root[data-base46-theme='longhorn'] body:has(.app-window-shell)::after,
-:root[data-base46-theme='longhorn'] body:has(.settings-shell)::after {
-    border-radius: 6px 6px 0 0 !important;
-}
-
-/* Selection: aqua-blue glass */
-:root[data-base46-theme='longhorn'] ::selection {
-    background-color: #2c567e;
-    color: #ffffff;
-}
-
 /* ---------------------------------------------------------------------------
- * Title bars — the Slate glass gradient (bright rim light at the top edge
- * falling to near-black) on every strip the shared structure paints.
- * ------------------------------------------------------------------------- */
-:root[data-base46-theme='longhorn'] .desktop-title-bar,
-:root[data-base46-theme='longhorn'] .sidebar-titlebar-strip,
-/* Divider starts below the Longhorn band (2px margin + 28px band). */
-:root[data-base46-theme='longhorn'] [data-right-dock] > .h-full.flex.flex-col::after {
-    top: 30px;
-}
-
-:root[data-base46-theme='longhorn'] [data-right-dock] .win98-dock-band {
-    background-image: linear-gradient(180deg, #5a6774 0%, #3a4650 25%, #2a343d 62%, #1e262e 100%);
-    background-attachment: scroll;
-    background-size: auto;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
-}
-
-:root[data-base46-theme='longhorn'][data-win98-blurred] .desktop-title-bar,
-:root[data-base46-theme='longhorn'][data-win98-blurred] .sidebar-titlebar-strip,
-:root[data-base46-theme='longhorn'][data-win98-blurred] [data-right-dock] .win98-dock-band {
-    background-image: linear-gradient(180deg, #4a525a 0%, #363e45 55%, #2a3138 100%);
-}
-
-/* ---------------------------------------------------------------------------
- * Buttons — dark glass tiles with a one-pixel rim light; hover glows aqua;
- * active presses into a darker inset. Replaces the inherited silver bevels.
+ * Buttons — Plex frosted face: #F4FCFC → #D7E4FB gradient inside a slim
+ * slate border; hover glows #D0E2FF from within (reference: inset 0 0 3px
+ * 4px); active flattens darker.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='longhorn'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']) {
-    background: linear-gradient(180deg, #4a555f, #39434c 45%, #333d46);
-    color: #e8edf2;
-    border: 1px solid #171c21;
-    border-radius: 5px;
-    box-shadow: inset 0 1px rgba(255, 255, 255, 0.14);
+    background: linear-gradient(180deg, #f4fcfc 20%, #d7e4fb 35%);
+    color: #3a3f4a;
+    border: 1px solid #9aa5c0;
+    box-shadow: none;
 }
 
 :root[data-base46-theme='longhorn'] [data-slot='button'][data-button-variant='default'] {
-    box-shadow:
-        inset 0 1px rgba(255, 255, 255, 0.14),
-        0 0 0 1px rgba(103, 183, 232, 0.35);
+    box-shadow: inset 0 0 3px 2px #d0e2ff;
+    border-color: #7e9cc9;
+}
+
+:root[data-base46-theme='longhorn'] [data-slot='button'][data-button-variant='destructive'] {
+    color: #cc3344;
 }
 
 :root[data-base46-theme='longhorn'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):not(:disabled):hover {
-    background: linear-gradient(180deg, #55616c, #414c56 45%, #3a444e);
-    box-shadow:
-        inset 0 1px rgba(255, 255, 255, 0.14),
-        0 0 0 1px rgba(103, 183, 232, 0.45),
-        0 0 6px rgba(103, 183, 232, 0.35);
+    background: linear-gradient(180deg, #f4fcfc 20%, #d7e4fb 35%);
+    box-shadow: inset 0 0 3px 4px #d0e2ff;
 }
 
 :root[data-base46-theme='longhorn'] [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):not(:disabled):active {
-    background: linear-gradient(180deg, #262e35, #303941);
-    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+    background: linear-gradient(180deg, #d5e0f2, #e4ecf9);
+    box-shadow: none;
     padding-top: 0;
 }
 
+:root[data-base46-theme='longhorn'] [data-slot='button']:focus-visible {
+    outline: 1px dotted #4c5468;
+    outline-offset: -4px;
+}
+
 /* ---------------------------------------------------------------------------
- * In-app window controls: glass tiles, aqua-tinted; red glass close.
+ * In-app window controls — glassy Plex-blue tiles; red close.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='longhorn'] .win98-window-controls button {
-    background: linear-gradient(180deg, #55616c, #3a444e);
-    border: 1px solid #12171c;
-    border-radius: 4px;
-    box-shadow: inset 0 1px rgba(255, 255, 255, 0.25);
-    color: #e8edf2;
+    background: linear-gradient(180deg, #cfe3fb, #8db9ef 45%, #70a5e8);
+    border: 1px solid rgba(255, 255, 255, 0.75);
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.6);
+    color: #ffffff;
 }
 
 :root[data-base46-theme='longhorn'] .win98-window-controls button svg,
 :root[data-base46-theme='longhorn'] .win98-window-controls button svg * {
-    color: #e8edf2;
-    fill: #e8edf2;
-    stroke: #e8edf2;
+    color: #ffffff;
+    fill: #ffffff;
+    stroke: #ffffff;
+}
+
+:root[data-base46-theme='longhorn'] .win98-window-controls button:hover {
+    filter: brightness(1.1);
 }
 
 :root[data-base46-theme='longhorn'] .win98-window-controls button:active {
-    background: linear-gradient(180deg, #262e35, #303941);
-    box-shadow: none;
+    filter: brightness(0.88);
 }
 
 :root[data-base46-theme='longhorn'] .win98-window-controls .win98-close {
-    background: linear-gradient(180deg, #b8574a, #8f3527);
+    background: linear-gradient(180deg, #f4b3ab, #e06355 45%, #c94437);
 }
 
-:root[data-base46-theme='longhorn'] .win98-window-controls .win98-close:active {
-    background: linear-gradient(180deg, #8f3527, #b8574a);
+:root[data-base46-theme='longhorn'][data-win98-blurred] .win98-window-controls button {
+    filter: saturate(0.4) brightness(1.08);
 }
 
 /* ---------------------------------------------------------------------------
- * Form fields — dark wells, hairline frame, aqua focus rim.
+ * Form fields — white wells with a slim slate hairline.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='longhorn'] [data-slot='input'],
 :root[data-base46-theme='longhorn'] [data-slot='textarea'],
 :root[data-base46-theme='longhorn'] [data-slot='select-trigger'] {
-    background: #232930;
-    border: 1px solid #46515a;
-    border-radius: 4px;
-    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+    background: #ffffff;
+    border: 1px solid #a5b2cf;
+    box-shadow: none;
 }
 
-:root[data-base46-theme='longhorn'] .is-user [class*='24px_4px'] {
-    border-radius: 6px;
-    background: linear-gradient(180deg, #3d4750, #343d46);
-    border: 1px solid #171c21;
-    box-shadow: inset 0 1px rgba(255, 255, 255, 0.14);
+:root[data-base46-theme='longhorn'] [data-slot='input']:focus-visible,
+:root[data-base46-theme='longhorn'] [data-slot='textarea']:focus-visible {
+    border-color: #86b2e3;
+    outline: none;
+    box-shadow: 0 0 0 1px rgba(134, 178, 227, 0.45);
+}
+
+/* Composer well: flat white field instead of the inherited sunken bevel. */
+:root[data-base46-theme='longhorn'] .composer-shared form > div.relative.overflow-hidden {
+    background: #ffffff;
+    border: 1px solid #a5b2cf;
+    box-shadow: none;
+    border-radius: 3px;
+}
+
+/* Submit + scroll-to-bottom: re-declare in @layer theme (later in the same
+   layer wins among !important) with the frosted Plex face. */
+@layer theme {
+    :root[data-base46-theme='longhorn'] .prompt-submit-button,
+    :root[data-base46-theme='longhorn'] .prompt-submit-btn,
+    :root[data-base46-theme='longhorn'] .scroll-to-bottom-button {
+        border-radius: 3px !important;
+        background: linear-gradient(180deg, #f4fcfc 20%, #d7e4fb 35%) !important;
+    }
+}
+
+:root[data-base46-theme='longhorn'] .prompt-submit-button[data-slot='button'],
+:root[data-base46-theme='longhorn'] .prompt-submit-btn[data-slot='button'],
+:root[data-base46-theme='longhorn'] .scroll-to-bottom-button[data-slot='button'] {
+    border: 1px solid #9aa5c0;
+    box-shadow: none;
+    color: #3a3f4a;
+}
+
+:root[data-base46-theme='longhorn'] .prompt-submit-button[data-slot='button']:not(:disabled):active,
+:root[data-base46-theme='longhorn'] .prompt-submit-btn[data-slot='button']:not(:disabled):active {
+    background: linear-gradient(180deg, #d5e0f2, #e4ecf9);
+    box-shadow: none;
+}
+
+:root[data-base46-theme='longhorn'] .prompt-submit-button[data-slot='button'] [class*='text-primary-foreground'],
+:root[data-base46-theme='longhorn'] .prompt-submit-btn[data-slot='button'] [class*='text-primary-foreground'] {
+    color: #3a3f4a;
 }
 
 /* ---------------------------------------------------------------------------
- * Sidebar — the active row: aqua-blue glass selection instead of the dither.
+ * Chat — the user bubble as a Plex panel.
+ * ------------------------------------------------------------------------- */
+:root[data-base46-theme='longhorn'] .is-user [class*='24px_4px'] {
+    background: #ffffff;
+    border: 1px solid #a9c6ef;
+    box-shadow: none;
+}
+
+/* ---------------------------------------------------------------------------
+ * Sidebar — the active row is the #86B2E3 selection bar.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] .group > [data-slot='button'][data-button-variant='secondary'],
 :root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] .group > [data-slot='button'][data-button-variant='secondary']:hover,
 :root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active],
 :root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active]:hover {
-    background: linear-gradient(180deg, #3d6e99, #2c567e);
-    background-image: linear-gradient(180deg, #3d6e99, #2c567e);
-    border: 1px solid #1f4260;
-    border-radius: 4px;
-    box-shadow: inset 0 1px rgba(255, 255, 255, 0.22);
+    background: #86b2e3;
+    background-image: none;
+    border: 1px solid #6b9cd6;
+    border-radius: 3px;
+    box-shadow: none;
     outline: none;
     color: #ffffff;
     font-weight: 700;
 }
 
+:root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-active] *,
+:root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] .group > [data-slot='button'][data-button-variant='secondary'] * {
+    color: #ffffff;
+}
+
+:root[data-base46-theme='longhorn'] [class*='dark:bg-sidebar'][class*='m-2'] [data-slot='button'][data-button-variant='ghost']:not([data-active]):hover {
+    background: rgba(134, 178, 227, 0.22);
+    box-shadow: none;
+}
+
 /* ---------------------------------------------------------------------------
- * Tabs: glass tabs with the aqua active edge.
+ * Tabs — frosted faces, Plex-blue active edge.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='longhorn'] .win98-tab-strip .win98-tab {
-    background: linear-gradient(180deg, #46515a, #39434c);
-    border: 1px solid #171c21;
+    background: linear-gradient(180deg, #f4fcfc 20%, #d7e4fb 35%);
+    border: 1px solid #9aa5c0;
     border-bottom: none;
-    border-radius: 4px 4px 0 0 !important;
-    box-shadow: inset 0 1px rgba(255, 255, 255, 0.14);
-    color: #e8edf2;
+    box-shadow: none;
+    color: #3a3f4a;
 }
 
 :root[data-base46-theme='longhorn'] .win98-tab-strip .win98-tab-active {
-    box-shadow:
-        inset 0 1px rgba(255, 255, 255, 0.14),
-        inset 0 3px #67b7e8;
+    background: #ffffff;
+    border-color: #9aa5c0;
+    border-top: 1px solid #4f88d6;
+    box-shadow: inset 0 2px #a9c6ef;
+    position: relative;
+    z-index: 8;
+    margin-top: -2px;
+    padding-bottom: 6px;
 }
 
 /* ---------------------------------------------------------------------------
- * Menus / popovers — glass sheets with drop shadows; aqua selection.
+ * Menus / popovers — Plex menu sheets: white, hairline, soft shadow; the
+ * #86B2E3 selection.
  * ------------------------------------------------------------------------- */
 :root[data-base46-theme='longhorn'] [role='menu'],
 :root[data-base46-theme='longhorn'] [data-slot='popover-content'] {
-    background: #2e363d;
-    border: 1px solid #171c21;
-    border-radius: 6px;
-    box-shadow:
-        inset 0 1px rgba(255, 255, 255, 0.14),
-        0 8px 20px rgba(0, 0, 0, 0.5);
+    background: #ffffff;
+    border: 1px solid #c9d4ea;
+    box-shadow: 2px 3px 6px rgba(60, 80, 120, 0.25);
 }
 
 :root[data-base46-theme='longhorn'] [role='menuitem']:not([data-disabled])[data-highlighted],
 :root[data-base46-theme='longhorn'] [role='menuitem']:not([data-disabled]):focus {
-    background: linear-gradient(180deg, #3d6e99, #2c567e);
+    background: #86b2e3;
     color: #ffffff;
 }
 
@@ -326,23 +352,43 @@
     color: #ffffff;
 }
 
+:root[data-base46-theme='longhorn'] .more-menu-bubble {
+    background: #ffffff !important;
+    color: #3a3f4a;
+    border: 1px solid #c9d4ea !important;
+    box-shadow: 2px 3px 6px rgba(60, 80, 120, 0.25) !important;
+}
+
+:root[data-base46-theme='longhorn'] .more-menu-bubble [data-slot='button'][data-button-variant='ghost']:hover {
+    background: #86b2e3 !important;
+    color: #ffffff;
+    box-shadow: none;
+}
+
+:root[data-base46-theme='longhorn'] .more-menu-bubble [data-slot='button'][data-button-variant='ghost']:hover * {
+    color: #ffffff;
+}
+
 /* ---------------------------------------------------------------------------
- * Switches / progress — aqua glass states.
+ * Switches / progress — the reference's classic GREEN progress (#06B025).
  * ------------------------------------------------------------------------- */
-:root[data-base46-theme='longhorn'] [role='switch'] {
-    border-radius: 9999px;
-}
-
-:root[data-base46-theme='longhorn'] [role='switch'] > span {
-    border-radius: 9999px;
-}
-
 :root[data-base46-theme='longhorn'] [role='switch'][data-state='checked'] {
-    background: linear-gradient(180deg, #3d6e99, #2c567e);
-    border-color: #1f4260;
+    background: #86b2e3;
+    border-color: #6b9cd6;
+}
+
+:root[data-base46-theme='longhorn'] [role='progressbar'] {
+    background: #ffffff;
+    border: 1px solid #a5b2cf;
+    box-shadow: none;
 }
 
 :root[data-base46-theme='longhorn'] [role='progressbar'] > * {
-    background: linear-gradient(180deg, #7ec3ec, #3d84b8);
-    border-radius: 3px;
+    background: linear-gradient(180deg, #5fe37c, #06b025 45%, #05961f);
+    border-radius: 2px !important;
+}
+
+/* Status bar cells: dark ink on the icy face. */
+:root[data-base46-theme='longhorn'] .win98-status-bar .win98-status-cell {
+    color: #4c5468;
 }
