@@ -45,7 +45,6 @@ export const THEME_LIST: ThemeInfo[] = [
     { name: 'jabuti', displayName: 'Jabuti', type: 'dark', previewColors: [] },
     { name: 'jellybeans', displayName: 'Jellybeans', type: 'dark', previewColors: [] },
     { name: 'kanagawa', displayName: 'Kanagawa', type: 'dark', previewColors: [] },
-    { name: 'longhorn', displayName: 'Windows Longhorn', type: 'light', previewColors: [] },
     { name: 'material-darker', displayName: 'Material Darker', type: 'dark', previewColors: [] },
     { name: 'material-lighter', displayName: 'Material Lighter', type: 'light', previewColors: [] },
     { name: 'melange', displayName: 'Melange', type: 'dark', previewColors: [] },
@@ -86,6 +85,7 @@ export const THEME_LIST: ThemeInfo[] = [
     { name: 'vscode_dark', displayName: 'VS Code Dark', type: 'dark', previewColors: [] },
     { name: 'win98', displayName: 'Windows 98', type: 'light', previewColors: [] },
     { name: 'winxp', displayName: 'Windows XP', type: 'light', previewColors: [] },
+    { name: 'longhorn', displayName: 'Windows Longhorn', type: 'light', previewColors: [] },
     { name: 'wombat', displayName: 'Wombat', type: 'dark', previewColors: [] },
     { name: 'yoru', displayName: 'Yoru', type: 'dark', previewColors: [] },
 ];
