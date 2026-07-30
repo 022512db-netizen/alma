@@ -1,4 +1,6 @@
 import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import * as tls from 'node:tls';
 
 /**
@@ -13,11 +15,19 @@ import * as tls from 'node:tls';
  * option REPLACES defaults, so we always prepend tls.rootCertificates).
  */
 
+/** `~` / `~/...` → the user's home directory (settings values come from a text
+ * input where shell-style paths are natural; nothing else expands them). */
+export function expandTilde(p: string, homedir: string = os.homedir()): string {
+    if (p === '~') return homedir;
+    if (p.startsWith('~/') || p.startsWith('~\\')) return path.join(homedir, p.slice(2));
+    return p;
+}
+
 /** Settings.caCertPath first, then the conventional environment variables. */
 export function resolveCaCertPath(caCertPath: string | undefined, env: NodeJS.ProcessEnv = process.env): string | undefined {
     const candidates = [caCertPath, env.SSL_CERT_FILE, env.REQUESTS_CA_BUNDLE, env.NODE_EXTRA_CA_CERTS];
     for (const c of candidates) {
-        if (typeof c === 'string' && c.trim().length > 0) return c.trim();
+        if (typeof c === 'string' && c.trim().length > 0) return expandTilde(c.trim());
     }
     return undefined;
 }

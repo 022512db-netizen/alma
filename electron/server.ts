@@ -6910,6 +6910,9 @@ export class APIServer {
             }
 
             let modelsWithCapabilities: ModelWithCapabilities[] = [];
+            // Set when live fetching failed and we silently fell back to stored/manual
+            // models — surfaced to the UI so "Fetch did nothing" has an explanation.
+            let fetchWarning: string | undefined;
 
             switch (provider.type) {
                 case 'openai': {
@@ -7499,31 +7502,51 @@ export class APIServer {
                     // Custom/OpenAI-compatible providers often do not implement /models.
                     // Treat model listing as optional: if it fails, return stored manual models instead of erroring.
                     try {
-                        const response = await networkFetch(`${provider.baseURL}/models`, {
-                            headers: {
-                                Authorization: `Bearer ${provider.apiKey}`,
-                                'Content-Type': 'application/json',
-                                ...customHeadersObj,
-                            },
-                        });
+                        // Gateways (e.g. Bedrock access gateways, LiteLLM) mount the API surface
+                        // under varying prefixes, so `${baseURL}/models` alone is a bad assumption:
+                        // normalize trailing slashes and also try the conventional /v1/models.
+                        const customBase = provider.baseURL.replace(/\/+$/, '');
+                        const candidateUrls = [`${customBase}/models`];
+                        if (!/\/v\d+[a-z]*$/i.test(customBase)) {
+                            candidateUrls.push(`${customBase}/v1/models`);
+                        }
+                        // Anthropic-format providers authenticate with x-api-key, not Bearer.
+                        const authHeaders: Record<string, string> =
+                            provider.apiFormat === 'anthropic'
+                                ? { 'x-api-key': provider.apiKey, 'anthropic-version': '2023-06-01' }
+                                : { Authorization: `Bearer ${provider.apiKey}` };
 
-                        if (response.ok) {
+                        let response: Awaited<ReturnType<typeof networkFetch>> | undefined;
+                        for (const url of candidateUrls) {
+                            response = await networkFetch(url, {
+                                headers: {
+                                    ...authHeaders,
+                                    'Content-Type': 'application/json',
+                                    ...customHeadersObj,
+                                },
+                            });
+                            if (response.ok) break;
+                            console.warn(`[Models] Custom provider ${url} returned ${response.status} ${response.statusText}.`);
+                        }
+
+                        if (response?.ok) {
                             const data = await response.json();
+                            // Both OpenAI and Anthropic list endpoints return { data: [{ id }] }.
                             const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
                             modelsWithCapabilities = await Promise.all(
                                 modelIds.map(async (id: string) => ({
                                     id,
                                     name: id,
-                                    capabilities: await getModelCapabilitiesForApi(id, 'custom'),
+                                    capabilities: await getModelCapabilitiesForApi(id, provider.apiFormat === 'anthropic' ? 'anthropic' : 'custom'),
                                 }))
                             );
                         } else {
-                            console.warn(`[Models] Custom provider /models returned ${response.status} ${response.statusText}. Falling back to stored models.`);
                             // Fall through to stored models fallback below
-                            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                            throw new Error(response ? `HTTP ${response.status}: ${response.statusText}` : 'no response');
                         }
                     } catch (error) {
                         console.warn('[Models] Error fetching custom provider models, falling back to stored models:', error);
+                        fetchWarning = `Could not list models from the provider (${error instanceof Error ? error.message : String(error)}). Showing previously stored models — add model names manually if the list is incomplete.`;
 
                         const stored = ((provider.availableModels || []) as StoredProviderModel[]).filter(
                             m => m && typeof m.id === 'string' && m.id.length > 0
@@ -8141,6 +8164,7 @@ export class APIServer {
             // Return the updated models with merged capabilities (auto-detected + user overrides)
             // Include autoDetectedCapabilities for the frontend Model Options dialog
             res.json({
+                ...(fetchWarning ? { warning: fetchWarning } : {}),
                 data: modelsToStore.map(m => m.id),
                 models: await Promise.all(
                     modelsToStore.map(async m => {

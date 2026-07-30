@@ -6,7 +6,21 @@ import * as path from 'node:path';
 import * as https from 'node:https';
 import * as tls from 'node:tls';
 import { Agent, fetch as undiciFetch } from 'undici';
-import { resolveCaCertPath, loadCaBundle } from './customCa';
+import { resolveCaCertPath, loadCaBundle, expandTilde } from './customCa';
+
+describe('expandTilde', () => {
+    it('expands ~ and ~/ against the home directory', () => {
+        expect(expandTilde('~', '/home/u')).toBe('/home/u');
+        expect(expandTilde('~/certs/ca.pem', '/home/u')).toBe(path.join('/home/u', 'certs/ca.pem'));
+    });
+
+    it('leaves absolute and relative paths untouched', () => {
+        expect(expandTilde('/etc/ssl/ca.pem', '/home/u')).toBe('/etc/ssl/ca.pem');
+        expect(expandTilde('certs/ca.pem', '/home/u')).toBe('certs/ca.pem');
+        // ~user expansion is a shell feature we deliberately don't emulate
+        expect(expandTilde('~other/ca.pem', '/home/u')).toBe('~other/ca.pem');
+    });
+});
 
 describe('resolveCaCertPath', () => {
     it('prefers the explicit setting over environment variables', () => {
@@ -19,6 +33,11 @@ describe('resolveCaCertPath', () => {
         expect(resolveCaCertPath(undefined, { NODE_EXTRA_CA_CERTS: '/env/extra.pem' } as NodeJS.ProcessEnv)).toBe('/env/extra.pem');
         expect(resolveCaCertPath(undefined, {} as NodeJS.ProcessEnv)).toBeUndefined();
         expect(resolveCaCertPath('   ', {} as NodeJS.ProcessEnv)).toBeUndefined();
+    });
+
+    it('expands ~ in both the setting and env var candidates', () => {
+        expect(resolveCaCertPath('~/certs/ca.pem', {} as NodeJS.ProcessEnv)).toBe(path.join(os.homedir(), 'certs/ca.pem'));
+        expect(resolveCaCertPath(undefined, { SSL_CERT_FILE: '~/env-ca.pem' } as NodeJS.ProcessEnv)).toBe(path.join(os.homedir(), 'env-ca.pem'));
     });
 });
 

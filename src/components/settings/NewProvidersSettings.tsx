@@ -1076,6 +1076,11 @@ export function NewProvidersSettings() {
 
         try {
             const response = await apiClient.fetchProviderModels(providerId);
+            if (response.warning) {
+                // e.g. custom provider without a /models endpoint: the fetch "succeeded"
+                // by falling back to stored models — tell the user instead of a silent no-op.
+                toast.warning(response.warning);
+            }
             const modelsWithCapabilities: ModelWithCapabilities[] =
                 response.models ||
                 // `data` is typed string[], but some providers actually return an
