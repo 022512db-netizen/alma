@@ -121,24 +121,25 @@
     margin-top: 0 !important;
     height: 29px !important;
     min-height: 29px !important;
-    border-top: 1px solid #0831d9;
+    border: none;
 }
 
-/* XP.css .title-bar corners, verbatim: the bar itself rounds and borders. */
-:root[data-base46-theme='winxp'] .sidebar-titlebar-strip {
+/* ONE arc to rule the corner: the strips stay square and full-bleed (the
+   body clip cuts the gradient along the 8px arc), and a body-level ring
+   with border-radius draws the 1px frame lines — a single antialiased
+   curve, no double-arc fringe. */
+:root[data-base46-theme='winxp'] body:has(.app-window-shell)::before,
+:root[data-base46-theme='winxp'] body:has(.settings-shell)::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 2147483647;
+    border-radius: 8px 8px 0 0;
+    border-top: 1px solid #0831d9;
     border-left: 1px solid #0831d9;
-    border-top-left-radius: 8px !important;
-}
-
-:root[data-base46-theme='winxp']:not(:has([data-right-dock])) .desktop-title-bar {
     border-right: 1px solid #001ea0;
-    border-top-right-radius: 8px !important;
-}
-
-:root[data-base46-theme='winxp'] [data-right-dock] .win98-dock-band {
-    border-top: 1px solid #0831d9;
-    border-right: 1px solid #001ea0;
-    border-top-right-radius: 8px !important;
+    border-bottom: none;
 }
 
 /* The artifact dock's matching band must sit on the same grid as the
@@ -148,6 +149,7 @@
     flex: 0 0 29px;
     height: 29px;
     margin-top: 0;
+    border: none;
 }
 
 :root[data-base46-theme='winxp'] .desktop-title-bar {
