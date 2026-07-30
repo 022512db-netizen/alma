@@ -416,6 +416,18 @@
     padding-bottom: 4px;
 }
 
+/* Reference video: hovering ANY tab lights the orange top edge. */
+:root[data-base46-theme='winxp'] .win98-tab-strip .win98-tab:hover {
+    border-top: 1px solid #e68b2c;
+    box-shadow: inset 0 2px #ffc73c;
+}
+
+/* Pressing darkens the face (the generic XP pressed gradient) while the
+   dotted marquee (family rule) shows. */
+:root[data-base46-theme='winxp'] .win98-tab-strip .win98-tab:not(:disabled):active {
+    background: linear-gradient(180deg, #cdcac3, #e3e3db 8%, #e5e5de 94%, #f2f2f1);
+}
+
 :root[data-base46-theme='winxp'] .win98-tab-strip .win98-tab-active {
     background: #fcfcfe;
     border-color: #919b9c;
@@ -614,7 +626,13 @@
 
 :root[data-base46-theme='winxp'] [data-slot='command-item'][data-selected='true'],
 :root[data-base46-theme='winxp'] [data-slot='command-item'][aria-selected='true'],
-:root[data-base46-theme='winxp'] [data-slot='command-item']:hover {
+:root[data-base46-theme='winxp'] [data-slot='command-item']:hover,
+/* List-row highlights written as bg-muted/NN alpha utilities are invisible
+   here (muted maps to white) — e.g. the composer model picker rows. */
+:root[data-base46-theme='winxp'] [class*='bg-muted/50'],
+:root[data-base46-theme='winxp'] [class*='bg-muted/60'],
+:root[data-base46-theme='winxp'] [class*='bg-muted/40'],
+:root[data-base46-theme='winxp'] [class*='bg-muted/30'] {
     background-color: rgba(49, 106, 197, 0.15);
 }
 
