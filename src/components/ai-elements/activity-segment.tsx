@@ -31,6 +31,7 @@ import { cn } from '@/lib/utils';
 import { Response } from '@/components/ai-elements/response';
 import { useI18n } from '@/hooks/useI18n';
 import { useToolGroupSummary, pickToolGroupTitle } from '@/hooks/useToolGroupSummary';
+import '@/../public/loading/bite-loader/bite-loader.css';
 
 type UIPart = UIMessage['parts'][number];
 
@@ -239,10 +240,11 @@ function phaseSettled(phase: ActivityPhase): boolean {
     });
 }
 
-/** The soft iridescent liveness orb — same 32px slot as a phase avatar. */
+/** The liveness marker: the bite-loader (184-frame sprite mask, tinted via currentColor). */
 export const ActivityOrb = ({ label }: { label: string }) => (
-    <div className="flex h-8 items-center gap-2.5">
-        <span className="activity-orb size-6 shrink-0 rounded-full" aria-hidden />
+    <div className="flex h-8 items-center gap-2.5 text-muted-foreground">
+        {/* Nudge left so the donut's visual center sits on the rail line (x=12, avatar center). */}
+        <span className="bite-loader -ml-[6px] shrink-0" style={{ '--bite-loader-size': '30px' } as React.CSSProperties} aria-hidden />
         <span className="shimmer-text shimmer-text-active text-sm font-medium">{label}</span>
     </div>
 );

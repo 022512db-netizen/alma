@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bite Loader · Background Test</title>
+    <link rel="stylesheet" href="./bite-loader.css?v=2" />
+    <style>
+      :root {
+        color: #19202b;
+        background: #f4f1eb;
+        font-family:
+          Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
+          sans-serif;
+        font-synthesis: none;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        min-height: 100vh;
+        margin: 0;
+        padding: clamp(24px, 5vw, 72px);
+      }
+
+      main {
+        width: min(1120px, 100%);
+        margin: 0 auto;
+      }
+
+      header {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 32px;
+        align-items: end;
+        margin-bottom: 32px;
+      }
+
+      h1 {
+        max-width: 760px;
+        margin: 0 0 12px;
+        font-size: clamp(40px, 7vw, 84px);
+        font-weight: 690;
+        letter-spacing: -0.065em;
+        line-height: 0.95;
+      }
+
+      p {
+        max-width: 650px;
+        margin: 0;
+        color: #626874;
+        font-size: 16px;
+        line-height: 1.6;
+      }
+
+      .spec {
+        display: grid;
+        grid-template-columns: repeat(2, auto);
+        gap: 6px 24px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        color: #626874;
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .spec strong {
+        display: block;
+        margin-top: 2px;
+        color: #19202b;
+        font-size: 16px;
+        letter-spacing: -0.02em;
+        text-transform: none;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .stage {
+        position: relative;
+        display: grid;
+        min-height: 260px;
+        place-items: center;
+        overflow: hidden;
+        border: 1px solid rgb(20 25 35 / 8%);
+        border-radius: 28px;
+      }
+
+      .stage::after {
+        position: absolute;
+        right: 18px;
+        bottom: 16px;
+        padding: 6px 9px;
+        border: 1px solid currentColor;
+        border-radius: 999px;
+        content: attr(data-label);
+        font-size: 10px;
+        font-weight: 650;
+        letter-spacing: 0.08em;
+        opacity: 0.55;
+        text-transform: uppercase;
+      }
+
+      .stage--paper {
+        color: #202735;
+        background: #fffdf8;
+      }
+
+      .stage--ink {
+        color: #fffdf8;
+        background: #17191e;
+      }
+
+      .stage--coral {
+        color: #fff9ef;
+        background: #f4653f;
+      }
+
+      .stage--sun {
+        color: #342a19;
+        background: #f5bd44;
+      }
+
+      .stage--violet {
+        color: #b9ffd8;
+        background: #5e3fd6;
+      }
+
+      .stage--gradient {
+        color: #fff;
+        background:
+          radial-gradient(circle at 20% 10%, #ff8a75 0, transparent 42%),
+          linear-gradient(145deg, #1b1b32 12%, #384f96 55%, #4a9b8c);
+      }
+
+      .sizes {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      footer {
+        display: flex;
+        justify-content: space-between;
+        gap: 24px;
+        margin-top: 20px;
+        color: #7c818a;
+        font-size: 12px;
+      }
+
+      code {
+        color: #353b47;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+
+      @media (max-width: 820px) {
+        header {
+          grid-template-columns: 1fr;
+        }
+
+        .grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      @media (max-width: 560px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+
+        .stage {
+          min-height: 220px;
+        }
+
+        footer {
+          flex-direction: column;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>Bite, loop, repeat.</h1>
+          <p>
+            从原始 GIF 的 184 帧提取动作与透明遮罩，并由 CSS 逐帧播放。同一个
+            Loading 依靠 <code>currentColor</code> 适配任何网页背景，不再携带原图的橙色底。
+          </p>
+        </div>
+        <ul class="spec" aria-label="动画规格">
+          <li>Cycle<strong>3.68 s</strong></li>
+          <li>Frames<strong>184</strong></li>
+          <li>Canvas<strong>400 × 300</strong></li>
+          <li>Timing<strong>20 ms</strong></li>
+        </ul>
+      </header>
+
+      <section class="grid" aria-label="多背景适配预览">
+        <div class="stage stage--paper" data-label="Light">
+          <span class="bite-loader" role="status" aria-label="正在加载"></span>
+        </div>
+        <div class="stage stage--ink" data-label="Dark">
+          <span class="bite-loader" role="status" aria-label="正在加载"></span>
+        </div>
+        <div class="stage stage--coral" data-label="Brand">
+          <span class="bite-loader" role="status" aria-label="正在加载"></span>
+        </div>
+        <div class="stage stage--sun" data-label="Warm">
+          <span class="bite-loader" role="status" aria-label="正在加载"></span>
+        </div>
+        <div class="stage stage--violet" data-label="Custom color">
+          <span class="bite-loader" role="status" aria-label="正在加载"></span>
+        </div>
+        <div class="stage stage--gradient" data-label="Gradient">
+          <div class="sizes" aria-label="多尺寸预览">
+            <span
+              class="bite-loader"
+              style="--bite-loader-size: 32px"
+              aria-hidden="true"
+            ></span>
+            <span
+              class="bite-loader"
+              style="--bite-loader-size: 48px"
+              aria-hidden="true"
+            ></span>
+            <span
+              class="bite-loader"
+              style="--bite-loader-size: 72px"
+              aria-hidden="true"
+            ></span>
+          </div>
+        </div>
+      </section>
+
+      <footer>
+        <span>184-frame CSS sprite · currentColor tinting</span>
+        <span>WebP · APNG fallback</span>
+      </footer>
+    </main>
+  </body>
+</html>

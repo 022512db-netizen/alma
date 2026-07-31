@@ -1,0 +1,222 @@
+.bite-loader {
+  --bite-loader-size: 4rem;
+  --bite-loader-color: currentColor;
+
+  display: inline-block;
+  inline-size: var(--bite-loader-size);
+  aspect-ratio: 4 / 3;
+  flex: none;
+  vertical-align: middle;
+  color: inherit;
+  background-color: var(--bite-loader-color);
+  -webkit-mask-image: url("./bite-loader-sprite.png");
+  -webkit-mask-position: 0% 0%;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: 1600% 1200%;
+  mask-image: url("./bite-loader-sprite.png");
+  mask-position: 0% 0%;
+  mask-repeat: no-repeat;
+  mask-size: 1600% 1200%;
+  animation: bite-loader-frames 3.68s steps(1, end) infinite;
+  pointer-events: none;
+  will-change: -webkit-mask-position, mask-position;
+}
+
+.bite-loader--static {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bite-loader--respect-reduced-motion {
+    animation: none;
+  }
+}
+
+@keyframes bite-loader-frames {
+  0% { -webkit-mask-position: 0% 0%; mask-position: 0% 0%; }
+  0.543478% { -webkit-mask-position: 6.666667% 0%; mask-position: 6.666667% 0%; }
+  1.086957% { -webkit-mask-position: 13.333333% 0%; mask-position: 13.333333% 0%; }
+  1.630435% { -webkit-mask-position: 20% 0%; mask-position: 20% 0%; }
+  2.173913% { -webkit-mask-position: 26.666667% 0%; mask-position: 26.666667% 0%; }
+  2.717391% { -webkit-mask-position: 33.333333% 0%; mask-position: 33.333333% 0%; }
+  3.26087% { -webkit-mask-position: 40% 0%; mask-position: 40% 0%; }
+  3.804348% { -webkit-mask-position: 46.666667% 0%; mask-position: 46.666667% 0%; }
+  4.347826% { -webkit-mask-position: 53.333333% 0%; mask-position: 53.333333% 0%; }
+  4.891304% { -webkit-mask-position: 60% 0%; mask-position: 60% 0%; }
+  5.434783% { -webkit-mask-position: 66.666667% 0%; mask-position: 66.666667% 0%; }
+  5.978261% { -webkit-mask-position: 73.333333% 0%; mask-position: 73.333333% 0%; }
+  6.521739% { -webkit-mask-position: 80% 0%; mask-position: 80% 0%; }
+  7.065217% { -webkit-mask-position: 86.666667% 0%; mask-position: 86.666667% 0%; }
+  7.608696% { -webkit-mask-position: 93.333333% 0%; mask-position: 93.333333% 0%; }
+  8.152174% { -webkit-mask-position: 100% 0%; mask-position: 100% 0%; }
+  8.695652% { -webkit-mask-position: 0% 9.090909%; mask-position: 0% 9.090909%; }
+  9.23913% { -webkit-mask-position: 6.666667% 9.090909%; mask-position: 6.666667% 9.090909%; }
+  9.782609% { -webkit-mask-position: 13.333333% 9.090909%; mask-position: 13.333333% 9.090909%; }
+  10.326087% { -webkit-mask-position: 20% 9.090909%; mask-position: 20% 9.090909%; }
+  10.869565% { -webkit-mask-position: 26.666667% 9.090909%; mask-position: 26.666667% 9.090909%; }
+  11.413043% { -webkit-mask-position: 33.333333% 9.090909%; mask-position: 33.333333% 9.090909%; }
+  11.956522% { -webkit-mask-position: 40% 9.090909%; mask-position: 40% 9.090909%; }
+  12.5% { -webkit-mask-position: 46.666667% 9.090909%; mask-position: 46.666667% 9.090909%; }
+  13.043478% { -webkit-mask-position: 53.333333% 9.090909%; mask-position: 53.333333% 9.090909%; }
+  13.586957% { -webkit-mask-position: 60% 9.090909%; mask-position: 60% 9.090909%; }
+  14.130435% { -webkit-mask-position: 66.666667% 9.090909%; mask-position: 66.666667% 9.090909%; }
+  14.673913% { -webkit-mask-position: 73.333333% 9.090909%; mask-position: 73.333333% 9.090909%; }
+  15.217391% { -webkit-mask-position: 80% 9.090909%; mask-position: 80% 9.090909%; }
+  15.76087% { -webkit-mask-position: 86.666667% 9.090909%; mask-position: 86.666667% 9.090909%; }
+  16.304348% { -webkit-mask-position: 93.333333% 9.090909%; mask-position: 93.333333% 9.090909%; }
+  16.847826% { -webkit-mask-position: 100% 9.090909%; mask-position: 100% 9.090909%; }
+  17.391304% { -webkit-mask-position: 0% 18.181818%; mask-position: 0% 18.181818%; }
+  17.934783% { -webkit-mask-position: 6.666667% 18.181818%; mask-position: 6.666667% 18.181818%; }
+  18.478261% { -webkit-mask-position: 13.333333% 18.181818%; mask-position: 13.333333% 18.181818%; }
+  19.021739% { -webkit-mask-position: 20% 18.181818%; mask-position: 20% 18.181818%; }
+  19.565217% { -webkit-mask-position: 26.666667% 18.181818%; mask-position: 26.666667% 18.181818%; }
+  20.108696% { -webkit-mask-position: 33.333333% 18.181818%; mask-position: 33.333333% 18.181818%; }
+  20.652174% { -webkit-mask-position: 40% 18.181818%; mask-position: 40% 18.181818%; }
+  21.195652% { -webkit-mask-position: 46.666667% 18.181818%; mask-position: 46.666667% 18.181818%; }
+  21.73913% { -webkit-mask-position: 53.333333% 18.181818%; mask-position: 53.333333% 18.181818%; }
+  22.282609% { -webkit-mask-position: 60% 18.181818%; mask-position: 60% 18.181818%; }
+  22.826087% { -webkit-mask-position: 66.666667% 18.181818%; mask-position: 66.666667% 18.181818%; }
+  23.369565% { -webkit-mask-position: 73.333333% 18.181818%; mask-position: 73.333333% 18.181818%; }
+  23.913043% { -webkit-mask-position: 80% 18.181818%; mask-position: 80% 18.181818%; }
+  24.456522% { -webkit-mask-position: 86.666667% 18.181818%; mask-position: 86.666667% 18.181818%; }
+  25% { -webkit-mask-position: 93.333333% 18.181818%; mask-position: 93.333333% 18.181818%; }
+  25.543478% { -webkit-mask-position: 100% 18.181818%; mask-position: 100% 18.181818%; }
+  26.086957% { -webkit-mask-position: 0% 27.272727%; mask-position: 0% 27.272727%; }
+  26.630435% { -webkit-mask-position: 6.666667% 27.272727%; mask-position: 6.666667% 27.272727%; }
+  27.173913% { -webkit-mask-position: 13.333333% 27.272727%; mask-position: 13.333333% 27.272727%; }
+  27.717391% { -webkit-mask-position: 20% 27.272727%; mask-position: 20% 27.272727%; }
+  28.26087% { -webkit-mask-position: 26.666667% 27.272727%; mask-position: 26.666667% 27.272727%; }
+  28.804348% { -webkit-mask-position: 33.333333% 27.272727%; mask-position: 33.333333% 27.272727%; }
+  29.347826% { -webkit-mask-position: 40% 27.272727%; mask-position: 40% 27.272727%; }
+  29.891304% { -webkit-mask-position: 46.666667% 27.272727%; mask-position: 46.666667% 27.272727%; }
+  30.434783% { -webkit-mask-position: 53.333333% 27.272727%; mask-position: 53.333333% 27.272727%; }
+  30.978261% { -webkit-mask-position: 60% 27.272727%; mask-position: 60% 27.272727%; }
+  31.521739% { -webkit-mask-position: 66.666667% 27.272727%; mask-position: 66.666667% 27.272727%; }
+  32.065217% { -webkit-mask-position: 73.333333% 27.272727%; mask-position: 73.333333% 27.272727%; }
+  32.608696% { -webkit-mask-position: 80% 27.272727%; mask-position: 80% 27.272727%; }
+  33.152174% { -webkit-mask-position: 86.666667% 27.272727%; mask-position: 86.666667% 27.272727%; }
+  33.695652% { -webkit-mask-position: 93.333333% 27.272727%; mask-position: 93.333333% 27.272727%; }
+  34.23913% { -webkit-mask-position: 100% 27.272727%; mask-position: 100% 27.272727%; }
+  34.782609% { -webkit-mask-position: 0% 36.363636%; mask-position: 0% 36.363636%; }
+  35.326087% { -webkit-mask-position: 6.666667% 36.363636%; mask-position: 6.666667% 36.363636%; }
+  35.869565% { -webkit-mask-position: 13.333333% 36.363636%; mask-position: 13.333333% 36.363636%; }
+  36.413043% { -webkit-mask-position: 20% 36.363636%; mask-position: 20% 36.363636%; }
+  36.956522% { -webkit-mask-position: 26.666667% 36.363636%; mask-position: 26.666667% 36.363636%; }
+  37.5% { -webkit-mask-position: 33.333333% 36.363636%; mask-position: 33.333333% 36.363636%; }
+  38.043478% { -webkit-mask-position: 40% 36.363636%; mask-position: 40% 36.363636%; }
+  38.586957% { -webkit-mask-position: 46.666667% 36.363636%; mask-position: 46.666667% 36.363636%; }
+  39.130435% { -webkit-mask-position: 53.333333% 36.363636%; mask-position: 53.333333% 36.363636%; }
+  39.673913% { -webkit-mask-position: 60% 36.363636%; mask-position: 60% 36.363636%; }
+  40.217391% { -webkit-mask-position: 66.666667% 36.363636%; mask-position: 66.666667% 36.363636%; }
+  40.76087% { -webkit-mask-position: 73.333333% 36.363636%; mask-position: 73.333333% 36.363636%; }
+  41.304348% { -webkit-mask-position: 80% 36.363636%; mask-position: 80% 36.363636%; }
+  41.847826% { -webkit-mask-position: 86.666667% 36.363636%; mask-position: 86.666667% 36.363636%; }
+  42.391304% { -webkit-mask-position: 93.333333% 36.363636%; mask-position: 93.333333% 36.363636%; }
+  42.934783% { -webkit-mask-position: 100% 36.363636%; mask-position: 100% 36.363636%; }
+  43.478261% { -webkit-mask-position: 0% 45.454545%; mask-position: 0% 45.454545%; }
+  44.021739% { -webkit-mask-position: 6.666667% 45.454545%; mask-position: 6.666667% 45.454545%; }
+  44.565217% { -webkit-mask-position: 13.333333% 45.454545%; mask-position: 13.333333% 45.454545%; }
+  45.108696% { -webkit-mask-position: 20% 45.454545%; mask-position: 20% 45.454545%; }
+  45.652174% { -webkit-mask-position: 26.666667% 45.454545%; mask-position: 26.666667% 45.454545%; }
+  46.195652% { -webkit-mask-position: 33.333333% 45.454545%; mask-position: 33.333333% 45.454545%; }
+  46.73913% { -webkit-mask-position: 40% 45.454545%; mask-position: 40% 45.454545%; }
+  47.282609% { -webkit-mask-position: 46.666667% 45.454545%; mask-position: 46.666667% 45.454545%; }
+  47.826087% { -webkit-mask-position: 53.333333% 45.454545%; mask-position: 53.333333% 45.454545%; }
+  48.369565% { -webkit-mask-position: 60% 45.454545%; mask-position: 60% 45.454545%; }
+  48.913043% { -webkit-mask-position: 66.666667% 45.454545%; mask-position: 66.666667% 45.454545%; }
+  49.456522% { -webkit-mask-position: 73.333333% 45.454545%; mask-position: 73.333333% 45.454545%; }
+  50% { -webkit-mask-position: 80% 45.454545%; mask-position: 80% 45.454545%; }
+  50.543478% { -webkit-mask-position: 86.666667% 45.454545%; mask-position: 86.666667% 45.454545%; }
+  51.086957% { -webkit-mask-position: 93.333333% 45.454545%; mask-position: 93.333333% 45.454545%; }
+  51.630435% { -webkit-mask-position: 100% 45.454545%; mask-position: 100% 45.454545%; }
+  52.173913% { -webkit-mask-position: 0% 54.545455%; mask-position: 0% 54.545455%; }
+  52.717391% { -webkit-mask-position: 6.666667% 54.545455%; mask-position: 6.666667% 54.545455%; }
+  53.26087% { -webkit-mask-position: 13.333333% 54.545455%; mask-position: 13.333333% 54.545455%; }
+  53.804348% { -webkit-mask-position: 20% 54.545455%; mask-position: 20% 54.545455%; }
+  54.347826% { -webkit-mask-position: 26.666667% 54.545455%; mask-position: 26.666667% 54.545455%; }
+  54.891304% { -webkit-mask-position: 33.333333% 54.545455%; mask-position: 33.333333% 54.545455%; }
+  55.434783% { -webkit-mask-position: 40% 54.545455%; mask-position: 40% 54.545455%; }
+  55.978261% { -webkit-mask-position: 46.666667% 54.545455%; mask-position: 46.666667% 54.545455%; }
+  56.521739% { -webkit-mask-position: 53.333333% 54.545455%; mask-position: 53.333333% 54.545455%; }
+  57.065217% { -webkit-mask-position: 60% 54.545455%; mask-position: 60% 54.545455%; }
+  57.608696% { -webkit-mask-position: 66.666667% 54.545455%; mask-position: 66.666667% 54.545455%; }
+  58.152174% { -webkit-mask-position: 73.333333% 54.545455%; mask-position: 73.333333% 54.545455%; }
+  58.695652% { -webkit-mask-position: 80% 54.545455%; mask-position: 80% 54.545455%; }
+  59.23913% { -webkit-mask-position: 86.666667% 54.545455%; mask-position: 86.666667% 54.545455%; }
+  59.782609% { -webkit-mask-position: 93.333333% 54.545455%; mask-position: 93.333333% 54.545455%; }
+  60.326087% { -webkit-mask-position: 100% 54.545455%; mask-position: 100% 54.545455%; }
+  60.869565% { -webkit-mask-position: 0% 63.636364%; mask-position: 0% 63.636364%; }
+  61.413043% { -webkit-mask-position: 6.666667% 63.636364%; mask-position: 6.666667% 63.636364%; }
+  61.956522% { -webkit-mask-position: 13.333333% 63.636364%; mask-position: 13.333333% 63.636364%; }
+  62.5% { -webkit-mask-position: 20% 63.636364%; mask-position: 20% 63.636364%; }
+  63.043478% { -webkit-mask-position: 26.666667% 63.636364%; mask-position: 26.666667% 63.636364%; }
+  63.586957% { -webkit-mask-position: 33.333333% 63.636364%; mask-position: 33.333333% 63.636364%; }
+  64.130435% { -webkit-mask-position: 40% 63.636364%; mask-position: 40% 63.636364%; }
+  64.673913% { -webkit-mask-position: 46.666667% 63.636364%; mask-position: 46.666667% 63.636364%; }
+  65.217391% { -webkit-mask-position: 53.333333% 63.636364%; mask-position: 53.333333% 63.636364%; }
+  65.76087% { -webkit-mask-position: 60% 63.636364%; mask-position: 60% 63.636364%; }
+  66.304348% { -webkit-mask-position: 66.666667% 63.636364%; mask-position: 66.666667% 63.636364%; }
+  66.847826% { -webkit-mask-position: 73.333333% 63.636364%; mask-position: 73.333333% 63.636364%; }
+  67.391304% { -webkit-mask-position: 80% 63.636364%; mask-position: 80% 63.636364%; }
+  67.934783% { -webkit-mask-position: 86.666667% 63.636364%; mask-position: 86.666667% 63.636364%; }
+  68.478261% { -webkit-mask-position: 93.333333% 63.636364%; mask-position: 93.333333% 63.636364%; }
+  69.021739% { -webkit-mask-position: 100% 63.636364%; mask-position: 100% 63.636364%; }
+  69.565217% { -webkit-mask-position: 0% 72.727273%; mask-position: 0% 72.727273%; }
+  70.108696% { -webkit-mask-position: 6.666667% 72.727273%; mask-position: 6.666667% 72.727273%; }
+  70.652174% { -webkit-mask-position: 13.333333% 72.727273%; mask-position: 13.333333% 72.727273%; }
+  71.195652% { -webkit-mask-position: 20% 72.727273%; mask-position: 20% 72.727273%; }
+  71.73913% { -webkit-mask-position: 26.666667% 72.727273%; mask-position: 26.666667% 72.727273%; }
+  72.282609% { -webkit-mask-position: 33.333333% 72.727273%; mask-position: 33.333333% 72.727273%; }
+  72.826087% { -webkit-mask-position: 40% 72.727273%; mask-position: 40% 72.727273%; }
+  73.369565% { -webkit-mask-position: 46.666667% 72.727273%; mask-position: 46.666667% 72.727273%; }
+  73.913043% { -webkit-mask-position: 53.333333% 72.727273%; mask-position: 53.333333% 72.727273%; }
+  74.456522% { -webkit-mask-position: 60% 72.727273%; mask-position: 60% 72.727273%; }
+  75% { -webkit-mask-position: 66.666667% 72.727273%; mask-position: 66.666667% 72.727273%; }
+  75.543478% { -webkit-mask-position: 73.333333% 72.727273%; mask-position: 73.333333% 72.727273%; }
+  76.086957% { -webkit-mask-position: 80% 72.727273%; mask-position: 80% 72.727273%; }
+  76.630435% { -webkit-mask-position: 86.666667% 72.727273%; mask-position: 86.666667% 72.727273%; }
+  77.173913% { -webkit-mask-position: 93.333333% 72.727273%; mask-position: 93.333333% 72.727273%; }
+  77.717391% { -webkit-mask-position: 100% 72.727273%; mask-position: 100% 72.727273%; }
+  78.26087% { -webkit-mask-position: 0% 81.818182%; mask-position: 0% 81.818182%; }
+  78.804348% { -webkit-mask-position: 6.666667% 81.818182%; mask-position: 6.666667% 81.818182%; }
+  79.347826% { -webkit-mask-position: 13.333333% 81.818182%; mask-position: 13.333333% 81.818182%; }
+  79.891304% { -webkit-mask-position: 20% 81.818182%; mask-position: 20% 81.818182%; }
+  80.434783% { -webkit-mask-position: 26.666667% 81.818182%; mask-position: 26.666667% 81.818182%; }
+  80.978261% { -webkit-mask-position: 33.333333% 81.818182%; mask-position: 33.333333% 81.818182%; }
+  81.521739% { -webkit-mask-position: 40% 81.818182%; mask-position: 40% 81.818182%; }
+  82.065217% { -webkit-mask-position: 46.666667% 81.818182%; mask-position: 46.666667% 81.818182%; }
+  82.608696% { -webkit-mask-position: 53.333333% 81.818182%; mask-position: 53.333333% 81.818182%; }
+  83.152174% { -webkit-mask-position: 60% 81.818182%; mask-position: 60% 81.818182%; }
+  83.695652% { -webkit-mask-position: 66.666667% 81.818182%; mask-position: 66.666667% 81.818182%; }
+  84.23913% { -webkit-mask-position: 73.333333% 81.818182%; mask-position: 73.333333% 81.818182%; }
+  84.782609% { -webkit-mask-position: 80% 81.818182%; mask-position: 80% 81.818182%; }
+  85.326087% { -webkit-mask-position: 86.666667% 81.818182%; mask-position: 86.666667% 81.818182%; }
+  85.869565% { -webkit-mask-position: 93.333333% 81.818182%; mask-position: 93.333333% 81.818182%; }
+  86.413043% { -webkit-mask-position: 100% 81.818182%; mask-position: 100% 81.818182%; }
+  86.956522% { -webkit-mask-position: 0% 90.909091%; mask-position: 0% 90.909091%; }
+  87.5% { -webkit-mask-position: 6.666667% 90.909091%; mask-position: 6.666667% 90.909091%; }
+  88.043478% { -webkit-mask-position: 13.333333% 90.909091%; mask-position: 13.333333% 90.909091%; }
+  88.586957% { -webkit-mask-position: 20% 90.909091%; mask-position: 20% 90.909091%; }
+  89.130435% { -webkit-mask-position: 26.666667% 90.909091%; mask-position: 26.666667% 90.909091%; }
+  89.673913% { -webkit-mask-position: 33.333333% 90.909091%; mask-position: 33.333333% 90.909091%; }
+  90.217391% { -webkit-mask-position: 40% 90.909091%; mask-position: 40% 90.909091%; }
+  90.76087% { -webkit-mask-position: 46.666667% 90.909091%; mask-position: 46.666667% 90.909091%; }
+  91.304348% { -webkit-mask-position: 53.333333% 90.909091%; mask-position: 53.333333% 90.909091%; }
+  91.847826% { -webkit-mask-position: 60% 90.909091%; mask-position: 60% 90.909091%; }
+  92.391304% { -webkit-mask-position: 66.666667% 90.909091%; mask-position: 66.666667% 90.909091%; }
+  92.934783% { -webkit-mask-position: 73.333333% 90.909091%; mask-position: 73.333333% 90.909091%; }
+  93.478261% { -webkit-mask-position: 80% 90.909091%; mask-position: 80% 90.909091%; }
+  94.021739% { -webkit-mask-position: 86.666667% 90.909091%; mask-position: 86.666667% 90.909091%; }
+  94.565217% { -webkit-mask-position: 93.333333% 90.909091%; mask-position: 93.333333% 90.909091%; }
+  95.108696% { -webkit-mask-position: 100% 90.909091%; mask-position: 100% 90.909091%; }
+  95.652174% { -webkit-mask-position: 0% 100%; mask-position: 0% 100%; }
+  96.195652% { -webkit-mask-position: 6.666667% 100%; mask-position: 6.666667% 100%; }
+  96.73913% { -webkit-mask-position: 13.333333% 100%; mask-position: 13.333333% 100%; }
+  97.282609% { -webkit-mask-position: 20% 100%; mask-position: 20% 100%; }
+  97.826087% { -webkit-mask-position: 26.666667% 100%; mask-position: 26.666667% 100%; }
+  98.369565% { -webkit-mask-position: 33.333333% 100%; mask-position: 33.333333% 100%; }
+  98.913043% { -webkit-mask-position: 40% 100%; mask-position: 40% 100%; }
+  99.456522% { -webkit-mask-position: 46.666667% 100%; mask-position: 46.666667% 100%; }
+  100% { -webkit-mask-position: 0% 0%; mask-position: 0% 0%; }
+}
+

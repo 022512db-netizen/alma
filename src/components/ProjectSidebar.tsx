@@ -1788,14 +1788,12 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                                     setTimeout(() => {
                                                                                                         if (!editingThreadIdRef.current) return;
                                                                                                         const el = renameInputRef.current;
+                                                                                                        // Still (re)focused: spurious blur from the virtualizer / context-menu focus dance.
                                                                                                         if (document.activeElement === el) return;
-                                                                                                        if (el && isRenameFocusedRef.current) {
-                                                                                                            el.focus();
-                                                                                                            return;
-                                                                                                        }
-                                                                                                        if (isRenameFocusedRef.current) {
-                                                                                                            void handleRenameSubmit();
-                                                                                                        }
+                                                                                                        // Focus never established yet: the setup effect will claim it; don't save or cancel.
+                                                                                                        if (!isRenameFocusedRef.current) return;
+                                                                                                        // A real unfocus after editing: save.
+                                                                                                        void handleRenameSubmit();
                                                                                                     }, 150);
                                                                                                 }}
                                                                                                 onClick={e => e.stopPropagation()}

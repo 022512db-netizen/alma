@@ -374,7 +374,10 @@ const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLA
     return (
         <a
             href={href}
-            className={cn('wrap-anywhere font-medium text-primary underline', className)}
+            className={cn(
+                'wrap-anywhere font-medium text-primary/90 underline decoration-primary/30 decoration-1 underline-offset-[3px] transition-colors hover:text-primary hover:decoration-primary/70',
+                className
+            )}
             data-incomplete={isIncomplete}
             data-streamdown="link"
             rel="noreferrer"
