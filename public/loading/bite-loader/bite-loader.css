@@ -9,11 +9,11 @@
   vertical-align: middle;
   color: inherit;
   background-color: var(--bite-loader-color);
-  -webkit-mask-image: url("./bite-loader-sprite.png");
+  -webkit-mask-image: url("./bite-loader-sprite-v2.png");
   -webkit-mask-position: 0% 0%;
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-size: 1600% 1200%;
-  mask-image: url("./bite-loader-sprite.png");
+  mask-image: url("./bite-loader-sprite-v2.png");
   mask-position: 0% 0%;
   mask-repeat: no-repeat;
   mask-size: 1600% 1200%;
@@ -219,4 +219,3 @@
   99.456522% { -webkit-mask-position: 46.666667% 100%; mask-position: 46.666667% 100%; }
   100% { -webkit-mask-position: 0% 0%; mask-position: 0% 0%; }
 }
-
