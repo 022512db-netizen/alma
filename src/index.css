@@ -1704,3 +1704,42 @@
         animation: none;
     }
 }
+
+/* ── Activity segment (agent inner-monologue rail) ─────────────────── */
+
+/* Iridescent liveness orb: soft rotating conic wash inside a 24px disc. */
+.activity-orb {
+    background:
+        radial-gradient(circle at 32% 30%, rgba(255, 255, 255, 0.85), transparent 55%),
+        conic-gradient(from 0deg, #b9c8f5, #d8b9f0, #f5c9d8, #f7e3bd, #c2ecd3, #b9c8f5);
+    filter: saturate(0.85) blur(0.3px);
+    animation: activity-orb-spin 3.2s linear infinite;
+}
+
+@keyframes activity-orb-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+/* The live phase avatar breathes — the single "visibly alive" cue. */
+.activity-avatar-alive {
+    animation: activity-avatar-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes activity-avatar-breathe {
+    0%,
+    100% {
+        box-shadow: 0 0 0 0 rgba(148, 163, 184, 0.35);
+    }
+    50% {
+        box-shadow: 0 0 0 4px rgba(148, 163, 184, 0.12);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .activity-orb,
+    .activity-avatar-alive {
+        animation: none;
+    }
+}

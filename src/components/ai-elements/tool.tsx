@@ -420,6 +420,8 @@ export type BashToolContentProps = {
     errorText?: string;
     streamingOutput?: { stdout: string; stderr: string };
     isStreaming?: boolean;
+    /** Segment rail context: one compact `$ command` + output block, no section headings. */
+    bare?: boolean;
 };
 
 // Helper to extract Bash command from input
@@ -523,9 +525,34 @@ const BashOutputDisplay = ({
     );
 };
 
-export const BashToolContent = ({ input, output, errorText, streamingOutput, isStreaming }: BashToolContentProps) => {
+export const BashToolContent = ({ input, output, errorText, streamingOutput, isStreaming, bare }: BashToolContentProps) => {
     const command = getBashCommand(input);
     const bashOutput = getBashOutput(output);
+
+    // Compact rail rendering: one quiet block — `$ command`, then the output
+    // below a hairline. No COMMAND/OUTPUT headings, no nested boxes.
+    if (bare) {
+        const hasStreamingOutput = !!(streamingOutput?.stdout || streamingOutput?.stderr);
+        const displayOutput =
+            isStreaming && hasStreamingOutput
+                ? [streamingOutput!.stdout, streamingOutput!.stderr].filter(Boolean).join('\n')
+                : bashOutput
+                  ? [bashOutput.stdout, bashOutput.stderr].filter(Boolean).join('\n')
+                  : '';
+        return (
+            <ToolContent>
+                <div className="my-1 overflow-hidden rounded-md border border-border/60 bg-muted/30 font-mono text-xs">
+                    {command && <div className="px-3 py-2 whitespace-pre-wrap break-all text-foreground/90">$ {command}</div>}
+                    {displayOutput && (
+                        <div className="max-h-72 overflow-auto border-t border-border/50 px-3 py-2 whitespace-pre-wrap text-muted-foreground">
+                            {displayOutput}
+                        </div>
+                    )}
+                    {errorText && <div className="border-t border-border/50 px-3 py-2 whitespace-pre-wrap text-red-600 dark:text-red-400">{errorText}</div>}
+                </div>
+            </ToolContent>
+        );
+    }
 
     return (
         <ToolContent>
@@ -550,6 +577,8 @@ export type ToolInputProps = ComponentProps<'div'> & {
     input?: ToolUIPart['input'] | unknown;
     output?: unknown;
     toolName?: string;
+    /** Segment rail context: render the Edit/Write diff with no heading or file-path bar. */
+    bareDiff?: boolean;
 };
 
 // Type guard for Edit tool input
@@ -680,9 +709,9 @@ const ToolArgumentsView = ({ input, toolName }: { input: Record<string, unknown>
     );
 };
 
-export const ToolInput = ({ className, input: rawInput, output, toolName, ...props }: ToolInputProps) => {
+export const ToolInput = ({ className, input: rawInput, output, toolName, bareDiff, ...props }: ToolInputProps) => {
     const isToolOpen = useContext(ToolOpenContext);
-    const [hasBeenOpened, setHasBeenOpened] = useState(false);
+    const [hasBeenOpened, setHasBeenOpened] = useState(isToolOpen);
     const { settings } = useSettings();
     // Full diff rendering can jank on low-end hardware — a settings toggle swaps it
     // for a lightweight summary (issue alma-releases#35).
@@ -747,14 +776,20 @@ export const ToolInput = ({ className, input: rawInput, output, toolName, ...pro
         );
     }
 
-    // Render Edit tool with diff view
+    // Render Edit tool with diff view. bareDiff (segment rail context): the
+    // terse row already names the file — just the diff, no heading, no path bar.
     if (isEditTool) {
         const editInput = input as EditToolInput;
         const startLine = isEditToolOutput(output) ? output.start_line : undefined;
         return (
-            <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
-                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Changes</h4>
-                <EditToolDiff oldString={editInput.old_string} newString={editInput.new_string} filePath={editInput.file_path} startLine={startLine} />
+            <div className={cn('space-y-2 overflow-hidden', bareDiff ? 'py-1' : 'p-4', className)} {...props}>
+                {!bareDiff && <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Changes</h4>}
+                <EditToolDiff
+                    oldString={editInput.old_string}
+                    newString={editInput.new_string}
+                    filePath={bareDiff ? undefined : editInput.file_path}
+                    startLine={startLine}
+                />
             </div>
         );
     }
@@ -763,9 +798,9 @@ export const ToolInput = ({ className, input: rawInput, output, toolName, ...pro
     if (isWriteTool) {
         const writeInput = input as WriteToolInput;
         return (
-            <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
-                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Content</h4>
-                <EditToolDiff oldString="" newString={writeInput.content} filePath={writeInput.file_path} />
+            <div className={cn('space-y-2 overflow-hidden', bareDiff ? 'py-1' : 'p-4', className)} {...props}>
+                {!bareDiff && <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Content</h4>}
+                <EditToolDiff oldString="" newString={writeInput.content} filePath={bareDiff ? undefined : writeInput.file_path} />
             </div>
         );
     }
@@ -1120,7 +1155,7 @@ export const ToolOutput = ({
     const hasOutput = output !== undefined && output !== null;
     const hasStreamingOutput = !!(streamingOutput?.stdout || streamingOutput?.stderr);
     const [showFullOutput, setShowFullOutput] = useState(false);
-    const [hasBeenOpened, setHasBeenOpened] = useState(false);
+    const [hasBeenOpened, setHasBeenOpened] = useState(isToolOpen);
     const [isCollapsed, setIsCollapsed] = useState(defaultCollapsed);
 
     // Track if the tool has been opened at least once (for lazy rendering)

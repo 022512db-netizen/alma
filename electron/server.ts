@@ -14040,7 +14040,7 @@ English only. Match the storage format. No quotes around output.`,
             if (name && toolCallId) byId.set(toolCallId, { name, input: part.input });
         }
         const tools = toolCallIds.map(id => byId.get(id)).filter((t): t is ToolGroupCall => !!t);
-        if (tools.length < 2) return null;
+        if (tools.length < 1) return null;
         const adjacentText = this.extractTextFromUIMessage(row.message).trim().slice(0, 400) || undefined;
         return { threadId: row.threadId, tools, adjacentText };
     }

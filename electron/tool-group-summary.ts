@@ -105,7 +105,7 @@ Return ONLY a JSON object with three localized strings, no prose:
  * the caller then keeps the deterministic client-side phrase.
  */
 export async function generateToolGroupSummary(tools: ToolGroupCall[], adjacentText?: string): Promise<GeneratedToolGroupSummary | null> {
-    if (tools.length < 2) return null;
+    if (tools.length < 1) return null;
 
     const toolModelResult = await getEffectiveToolModel();
     if (!toolModelResult.model) return null;

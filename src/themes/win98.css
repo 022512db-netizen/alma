@@ -1388,3 +1388,35 @@
 :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) ::-webkit-scrollbar-corner {
     background: var(--w98-surface);
 }
+
+/* Activity segment: the timeline-view toggle. Tailwind's bg-muted maps to
+   near-white in the retro palettes (the invisible-muted family) — restyle the
+   active state as a proper pressed 98 button instead of a white slab. */
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) button[aria-label='Timeline view'] {
+    background: transparent;
+}
+
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) button[aria-label='Timeline view']:hover {
+    background: color-mix(in srgb, var(--w98-navy) 14%, transparent);
+}
+
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) button[aria-label='Timeline view'].bg-muted {
+    background: var(--w98-button-face);
+    box-shadow:
+        inset 1px 1px 0 var(--w98-button-shadow),
+        inset -1px -1px 0 var(--w98-button-highlight);
+}
+
+/* Activity segment: phase avatars. Same invisible-muted fix — the selected
+   avatar becomes a pressed 98 button, not a white disc. */
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) button[aria-label$=' phase'] {
+    background: var(--w98-surface);
+}
+
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) button[aria-label$=' phase'].bg-muted {
+    background: var(--w98-button-face);
+    border-color: transparent;
+    box-shadow:
+        inset 1px 1px 0 var(--w98-button-shadow),
+        inset -1px -1px 0 var(--w98-button-highlight);
+}

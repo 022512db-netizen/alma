@@ -28,7 +28,7 @@ export function useToolGroupSummary({ messageId, toolCallIds, sealed, enabled }:
     const [summaries, setSummaries] = useState<ToolGroupSummaryText | null>(() => summaryCache.get(segmentKey) ?? null);
 
     useEffect(() => {
-        if (!enabled || !sealed || toolCallIds.length < 2) return;
+        if (!enabled || !sealed || toolCallIds.length < 1) return;
 
         const cached = summaryCache.get(segmentKey);
         if (cached) {

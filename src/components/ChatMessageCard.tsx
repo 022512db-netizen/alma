@@ -18,6 +18,7 @@ import {
     PtcLiveCalls,
     extractToolImagePayload,
 } from '@/components/ai-elements/tool';
+import { ActivitySegment, ActivityOrb } from '@/components/ai-elements/activity-segment';
 import { TaskOutputToolBlock, TaskToolBlock } from '@/components/ai-elements/task-tool';
 import { AttemptCompletionBlock } from '@/components/ai-elements/attempt-completion-block';
 import type { SubagentMessage } from '@/types/streaming';
@@ -286,7 +287,11 @@ type UIPart = NonNullable<ChatMessage['message']['parts']>[number];
 type GroupedPart =
     | { type: 'single'; part: UIPart; index: number }
     | { type: 'reasoning-with-images'; reasoningPart: ReasoningUIPart; imageParts: FileUIPart[]; startIndex: number }
-    | { type: 'tool-group'; toolParts: Array<{ part: UIPart; index: number }>; startIndex: number };
+    | { type: 'tool-group'; toolParts: Array<{ part: UIPart; index: number }>; startIndex: number }
+    // A run of reasoning + plain tool calls rendered as one ActivitySegment
+    // (the collapsed inner-monologue redesign). Interactive/standalone tools
+    // (Task, AskUserQuestion, GenerativeUI, …) never join a segment.
+    | { type: 'activity'; items: Array<{ part: UIPart; index: number }>; startIndex: number };
 
 // Threshold: when a message has more than this many consecutive tool calls, auto-collapse them
 
@@ -415,9 +420,17 @@ function buildAcpSubagentMessages(
  * collapsed "N tool calls" group), so the answer summary the user submitted stays
  * visible in the thread instead of hiding behind a group header.
  */
-function isAskUserQuestionPart(part: UIPart): boolean {
+/**
+ * Tools that render as their own standalone block and never fold into an
+ * ActivitySegment: subagent cards, interactive question cards, generative UI,
+ * completion summaries.
+ */
+function isStandaloneToolPart(part: UIPart): boolean {
     if (!(isToolUIPart(part) || isDynamicToolPart(part))) return false;
-    return normalizeToolName(extractRawToolName(part as ToolUIPart | DynamicToolUIPart)) === 'ask_user_question';
+    const raw = extractRawToolName(part as ToolUIPart | DynamicToolUIPart);
+    if (raw === 'Task' || raw === 'AttemptCompletion') return true;
+    if (isGenerativeUITool(raw)) return true;
+    return normalizeToolName(raw) === 'ask_user_question';
 }
 
 function groupPartsForRendering(originalParts: NonNullable<ChatMessage['message']['parts']>): {
@@ -427,6 +440,19 @@ function groupPartsForRendering(originalParts: NonNullable<ChatMessage['message'
     const parts = parseThinkTags(originalParts);
     const { acpChildrenByTask, childToolCallIds } = buildAcpChildMap(parts);
     const groups: GroupedPart[] = [];
+    // The open activity segment: consecutive reasoning + plain tool calls fold
+    // into one segment; any other part type closes it.
+    let activity: { items: Array<{ part: UIPart; index: number }>; startIndex: number } | null = null;
+    const flushActivity = () => {
+        if (activity && activity.items.length > 0) {
+            groups.push({ type: 'activity', items: activity.items, startIndex: activity.startIndex });
+        }
+        activity = null;
+    };
+    const pushActivityItem = (part: UIPart, index: number) => {
+        if (!activity) activity = { items: [], startIndex: index };
+        activity.items.push({ part, index });
+    };
     let i = 0;
 
     while (i < parts.length) {
@@ -436,6 +462,13 @@ function groupPartsForRendering(originalParts: NonNullable<ChatMessage['message'
         // them here — they must not form their own top-level group / single tool.
         const partToolCallId = isToolUIPart(part) || isDynamicToolPart(part) ? getPartToolCallId(part) : undefined;
         if (partToolCallId && childToolCallIds.has(partToolCallId)) {
+            i++;
+            continue;
+        }
+
+        // step-start markers are invisible separators — they must not split an
+        // activity segment (that's what caused stacks of "1 tool used" rows).
+        if (isRecord(part) && (part as { type?: string }).type === 'step-start') {
             i++;
             continue;
         }
@@ -453,42 +486,29 @@ function groupPartsForRendering(originalParts: NonNullable<ChatMessage['message'
             // If there are 2+ images, first one goes inside reasoning as preview
             // If there's only 1 image, it's the final output - keep it outside
             const thinkingImages: FileUIPart[] = allImageParts.length >= 2 ? [allImageParts[0]] : [];
-            const skipCount = thinkingImages.length;
 
-            groups.push({
-                type: 'reasoning-with-images',
-                reasoningPart: part,
-                imageParts: thinkingImages,
-                startIndex: i,
-            });
-
-            // Skip past reasoning and thinking images only
-            i = i + 1 + skipCount;
-        } else if (isToolUIPart(part) || isDynamicToolPart(part)) {
-            // Collect consecutive tool parts into a group, skipping ACP subagent children
-            // (they render nested inside their Task card, not as top-level siblings).
-            const toolParts: Array<{ part: UIPart; index: number }> = [];
-            const startIndex = i;
-            while (i < parts.length && (isToolUIPart(parts[i]) || isDynamicToolPart(parts[i]))) {
-                const isAuq = isAskUserQuestionPart(parts[i]);
-                // AskUserQuestion is a grouping boundary: stop before one that would join
-                // an existing group, so it always forms its own single-item group.
-                if (isAuq && toolParts.length > 0) break;
-                const cid = getPartToolCallId(parts[i]);
-                if (!(cid && childToolCallIds.has(cid))) {
-                    toolParts.push({ part: parts[i], index: i });
-                }
-                i++;
-                if (isAuq) break; // ...and never absorb following tool calls into its group.
-            }
-            // A group made up entirely of children collapses to nothing.
-            if (toolParts.length > 0) {
+            if (thinkingImages.length > 0) {
+                // Rare image-thinking case keeps the dedicated reasoning block.
+                flushActivity();
                 groups.push({
-                    type: 'tool-group',
-                    toolParts,
-                    startIndex,
+                    type: 'reasoning-with-images',
+                    reasoningPart: part,
+                    imageParts: thinkingImages,
+                    startIndex: i,
                 });
+                i = i + 1 + thinkingImages.length;
+            } else {
+                pushActivityItem(part, i);
+                i++;
             }
+        } else if (isToolUIPart(part) || isDynamicToolPart(part)) {
+            if (isStandaloneToolPart(part)) {
+                flushActivity();
+                groups.push({ type: 'single', part, index: i });
+            } else {
+                pushActivityItem(part, i);
+            }
+            i++;
         } else {
             // Skip interior empty text parts. Multi-step turns emit blank text parts
             // between reasoning/tool steps; each still renders a py-2 wrapper (a ~13px
@@ -498,10 +518,12 @@ function groupPartsForRendering(originalParts: NonNullable<ChatMessage['message'
                 i++;
                 continue;
             }
+            flushActivity();
             groups.push({ type: 'single', part, index: i });
             i++;
         }
     }
+    flushActivity();
 
     return { groups, acpChildrenByTask };
 }
@@ -1055,18 +1077,32 @@ interface ToolCallBlockProps {
     optimisticApprovalDecision?: PersistedApprovalDecision;
     /** Enables annotate-to-edit in the lightbox for inline image results. */
     threadId?: string;
+    /** The parent (ActivitySegment) already renders image results — don't double them here. */
+    suppressInlineImages?: boolean;
+    /** Segment context: render only the tool's CONTENT (input/output/diff), no
+     * card header — the segment's terse row IS the header. Content arrives open. */
+    headless?: boolean;
 }
 
 function areToolCallBlockPropsEqual(left: ToolCallBlockProps, right: ToolCallBlockProps): boolean {
     return (
         left.threadId === right.threadId &&
+        left.suppressInlineImages === right.suppressInlineImages &&
+        left.headless === right.headless &&
         areToolPartsRenderEqual(left.part as unknown as Record<string, unknown>, right.part as unknown as Record<string, unknown>) &&
         shallowEqualObjectValues(left.approval, right.approval) &&
         shallowEqualObjectValues(left.optimisticApprovalDecision, right.optimisticApprovalDecision)
     );
 }
 
-const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticApprovalDecision, threadId }: ToolCallBlockProps) {
+const ToolCallBlock = memo(function ToolCallBlock({
+    part,
+    approval,
+    optimisticApprovalDecision,
+    threadId,
+    suppressInlineImages,
+    headless,
+}: ToolCallBlockProps) {
     const rawToolName = extractRawToolName(part);
     const toolName = formatToolNameWithRelativePath(rawToolName);
     const persistedApprovalDecision = getPersistedApprovalDecision(part);
@@ -1086,7 +1122,8 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
     const toolCardDefaultExpand = settings?.ui?.toolCardDefaultExpand ?? 'auto';
     const isBashTool = toolName === 'Bash';
     const isAutoExpandTool = toolName === 'Edit' || toolName === 'Write' || isBashTool;
-    const shouldAutoExpand = toolCardDefaultExpand === 'always' ? true : toolCardDefaultExpand === 'never' ? false : isAutoExpandTool;
+    const settingsAutoExpand = toolCardDefaultExpand === 'always' ? true : toolCardDefaultExpand === 'never' ? false : isAutoExpandTool;
+    const shouldAutoExpand = headless ? true : settingsAutoExpand;
     const isDangerApproval = approval?.type === 'danger';
     const [isRespondingApproval, setIsRespondingApproval] = useState(false);
     const [showDenyReasonInput, setShowDenyReasonInput] = useState(false);
@@ -1139,7 +1176,8 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
     // Image results (Read on an image file, screenshots, MCP image content)
     // render inline below the card so the user sees them without expanding.
     const partOutput = 'output' in part ? part.output : undefined;
-    const inlineImages = useMemo(() => extractToolImagePayload(partOutput), [partOutput]);
+    const rawInlineImages = useMemo(() => extractToolImagePayload(partOutput), [partOutput]);
+    const inlineImages = suppressInlineImages ? null : rawInlineImages;
 
     return (
         <div className="space-y-2 min-w-[300px] max-w-xl">
@@ -1152,13 +1190,15 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
                 />
             ) : (
                 <ToolCollapsible defaultOpen={shouldAutoExpand}>
-                    <ToolHeader
-                        type={toolName}
-                        state={part.state}
-                        durationLabel={formattedDuration}
-                        toolName={toolName}
-                        input={'input' in part ? part.input : undefined}
-                    />
+                    {!headless && (
+                        <ToolHeader
+                            type={toolName}
+                            state={part.state}
+                            durationLabel={formattedDuration}
+                            toolName={toolName}
+                            input={'input' in part ? part.input : undefined}
+                        />
+                    )}
                     {isBashTool ? (
                         <BashToolContent
                             input={'input' in part ? part.input : undefined}
@@ -1168,6 +1208,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
                                 'streamingOutput' in part ? (part as { streamingOutput?: { stdout: string; stderr: string } }).streamingOutput : undefined
                             }
                             isStreaming={part.state === 'input-available'}
+                            bare={headless}
                         />
                     ) : (
                         <ToolContent>
@@ -1175,27 +1216,37 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
                                 input={'input' in part ? part.input : undefined}
                                 output={'output' in part ? part.output : undefined}
                                 toolName={toolName}
+                                bareDiff={headless}
                             />
                             {toolName === 'run_script' && part.state === 'input-available' && <PtcLiveCalls toolCallId={part.toolCallId} />}
-                            <ToolOutput
-                                output={'output' in part ? part.output : undefined}
-                                errorText={'errorText' in part ? part.errorText : undefined}
-                                toolName={toolName}
-                                suppressImages={!!inlineImages}
-                                defaultCollapsed={toolName === 'Edit' || toolName === 'Write'}
-                                streamingOutput={
-                                    'streamingOutput' in part ? (part as { streamingOutput?: { stdout: string; stderr: string } }).streamingOutput : undefined
-                                }
-                                isStreaming={part.state === 'input-available'}
-                            />
-                            {metadata.length > 0 && (
-                                <div className="flex flex-wrap gap-4 px-4 pb-4 text-xs text-muted-foreground">
-                                    {metadata.map(item => (
-                                        <span key={`${part.toolCallId}-${item.label}`}>
-                                            {item.label}: <span className="font-mono text-foreground">{item.value}</span>
-                                        </span>
-                                    ))}
-                                </div>
+                            {/* Headless Edit/Write shows ONLY the diff (ToolInput above) —
+                                the raw result JSON and call metadata are noise there.
+                                Errors still surface. */}
+                            {!(headless && (toolName === 'Edit' || toolName === 'Write') && !('errorText' in part && part.errorText)) && (
+                                <>
+                                    <ToolOutput
+                                        output={'output' in part ? part.output : undefined}
+                                        errorText={'errorText' in part ? part.errorText : undefined}
+                                        toolName={toolName}
+                                        suppressImages={!!inlineImages}
+                                        defaultCollapsed={(toolName === 'Edit' || toolName === 'Write') && !headless}
+                                        streamingOutput={
+                                            'streamingOutput' in part
+                                                ? (part as { streamingOutput?: { stdout: string; stderr: string } }).streamingOutput
+                                                : undefined
+                                        }
+                                        isStreaming={part.state === 'input-available'}
+                                    />
+                                    {!headless && metadata.length > 0 && (
+                                        <div className="flex flex-wrap gap-4 px-4 pb-4 text-xs text-muted-foreground">
+                                            {metadata.map(item => (
+                                                <span key={`${part.toolCallId}-${item.label}`}>
+                                                    {item.label}: <span className="font-mono text-foreground">{item.value}</span>
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
+                                </>
                             )}
                         </ToolContent>
                     )}
@@ -2166,6 +2217,31 @@ const ChatMessageContent = memo(function ChatMessageContent({
             (autoSelectedSkills && autoSelectedSkills.length > 0) ||
             (displayMemories && displayMemories.length > 0));
 
+    // While a subagent card is the live thing, the activity orb yields (never
+    // two "in progress" cues stacked on top of each other).
+    const hasRunningSubagentTask = useMemo(() => {
+        const parts = message.message.parts;
+        if (!Array.isArray(parts)) return false;
+        return parts.some(p => {
+            if (!(isToolUIPart(p) || isDynamicToolPart(p))) return false;
+            const tp = p as ToolUIPart | DynamicToolUIPart;
+            if (extractRawToolName(tp) !== 'Task') return false;
+            return tp.state === 'input-streaming' || tp.state === 'input-available';
+        });
+    }, [message.message.parts]);
+
+    // Liveness rule: right after submit, before anything renders, the orb is
+    // the one visibly-alive thing.
+    const showSketchingOrb =
+        message.message.role === 'assistant' &&
+        isStreaming &&
+        (!groupedParts ||
+            groupedParts.groups.length === 0 ||
+            (groupedParts.groups.length === 1 &&
+                groupedParts.groups[0].type === 'single' &&
+                isTextPart(groupedParts.groups[0].part) &&
+                !groupedParts.groups[0].part.text.trim()));
+
     // Resolve skill names from IDs
     const selectedSkillNames = useMemo(() => {
         if (!autoSelectedSkills || autoSelectedSkills.length === 0) return [];
@@ -2275,6 +2351,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                             )}
                         </div>
                     )}
+                    {showSketchingOrb && <ActivityOrb label="Sketching things out" />}
                     {groupedParts && (
                         <div className="space-y-2">
                             {groupedParts.groups.map((group, groupIndex) => {
@@ -2327,6 +2404,103 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                                     )}
                                                 </ReasoningContent>
                                             </Reasoning>
+                                        </div>
+                                    );
+                                }
+
+                                // ActivitySegment: a run of reasoning + plain tool calls as one
+                                // collapsed inner-monologue unit (phase avatars + rail).
+                                if (group.type === 'activity') {
+                                    const segLive = isStreaming && isLastGroup && message.message.role === 'assistant';
+                                    const forcedOpen = new Set<string>();
+                                    for (const { part: p } of group.items) {
+                                        if (isToolUIPart(p) || isDynamicToolPart(p)) {
+                                            const id = (p as ToolUIPart | DynamicToolUIPart).toolCallId;
+                                            if (pendingApprovalByToolCallId.get(id) ?? pendingApprovalByToolCallId.get(canonicalizeToolCallId(id))) {
+                                                forcedOpen.add(id);
+                                            }
+                                        }
+                                    }
+                                    const segKey = `${message.id}-activity-${group.startIndex}`;
+                                    // Image tool results (Read on an image, screenshots) stay
+                                    // visible outside the segment — never folded away.
+                                    // Dedup: if the same file also appears as a sent image
+                                    // part in this message (send-file), don't render it twice.
+                                    const sentImageNames = new Set<string>();
+                                    for (const mp of message.message.parts ?? []) {
+                                        if (isImageFilePart(mp) && typeof (mp as FileUIPart).filename === 'string') {
+                                            sentImageNames.add((mp as FileUIPart).filename!.toLowerCase());
+                                        }
+                                    }
+                                    const segmentImages: React.ReactNode[] = [];
+                                    for (const { part: p, index: pi } of group.items) {
+                                        if (!(isToolUIPart(p) || isDynamicToolPart(p))) continue;
+                                        const readPath = (p as { input?: { file_path?: unknown } }).input?.file_path;
+                                        if (typeof readPath === 'string' && sentImageNames.has(readPath.split('/').pop()?.toLowerCase() ?? '')) {
+                                            continue;
+                                        }
+                                        const payload = extractToolImagePayload('output' in p ? p.output : undefined);
+                                        if (!payload) continue;
+                                        payload.images.forEach((img, k) => {
+                                            const dataUrl = `data:${img.mime};base64,${img.base64}`;
+                                            segmentImages.push(
+                                                <img
+                                                    key={`${segKey}-img-${pi}-${k}`}
+                                                    src={dataUrl}
+                                                    alt={payload.caption || 'Tool image result'}
+                                                    className="max-w-full max-h-[60vh] cursor-pointer rounded-lg border object-contain transition-opacity hover:opacity-90"
+                                                    loading="lazy"
+                                                    onClick={() => {
+                                                        window.lightboxWindow
+                                                            ?.open({
+                                                                images: [{ id: `${segKey}-img-${pi}-${k}`, mediaType: img.mime, url: dataUrl, threadId }],
+                                                                currentIndex: 0,
+                                                            })
+                                                            .catch(error => console.error('Failed to open tool image in lightbox:', error));
+                                                    }}
+                                                />
+                                            );
+                                        });
+                                    }
+                                    return (
+                                        <div key={segKey} className="space-y-2">
+                                            <ActivitySegment
+                                                segmentKey={segKey}
+                                                messageId={message.id}
+                                                items={group.items}
+                                                isLive={segLive}
+                                                thinkingSeconds={
+                                                    typeof message.metadata.reasoningDuration === 'number'
+                                                        ? Math.max(1, Math.round(message.metadata.reasoningDuration))
+                                                        : undefined
+                                                }
+                                                suppressOrb={hasRunningSubagentTask}
+                                                forcedOpenToolCallIds={forcedOpen}
+                                                renderFullPart={({ part: p }) => {
+                                                    if (!(isToolUIPart(p) || isDynamicToolPart(p))) return null;
+                                                    const toolPart = p as ToolUIPart | DynamicToolUIPart;
+                                                    if (extractRawToolName(toolPart) === 'TaskOutput') {
+                                                        return <TaskOutputToolBlock part={toolPart as ToolUIPart} />;
+                                                    }
+                                                    return (
+                                                        <ToolCallBlock
+                                                            part={toolPart}
+                                                            threadId={threadId}
+                                                            suppressInlineImages
+                                                            headless
+                                                            approval={
+                                                                pendingApprovalByToolCallId.get(toolPart.toolCallId) ??
+                                                                pendingApprovalByToolCallId.get(canonicalizeToolCallId(toolPart.toolCallId))
+                                                            }
+                                                            optimisticApprovalDecision={
+                                                                optimisticApprovalDecisionByToolCallId.get(toolPart.toolCallId) ??
+                                                                optimisticApprovalDecisionByToolCallId.get(canonicalizeToolCallId(toolPart.toolCallId))
+                                                            }
+                                                        />
+                                                    );
+                                                }}
+                                            />
+                                            {segmentImages.length > 0 && <div className="space-y-2">{segmentImages}</div>}
                                         </div>
                                     );
                                 }
@@ -3319,6 +3493,20 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         console.warn(`[ChatMessageCard] Render took ${renderDuration.toFixed(0)}ms for message ${message.id}`);
     }
 
+    // Total wall-clock for the run ("Worked for 1m 34s") — assistant turns that
+    // actually did agent work. Sits on the action-toolbar row, always visible.
+    const workedForLabel = (() => {
+        if (isUser || messageIsStreaming) return null;
+        const parts = message.message.parts;
+        if (!Array.isArray(parts) || !parts.some(p => isToolUIPart(p) || isDynamicToolPart(p))) return null;
+        const usage = message.metadata.usage;
+        const ms = (usage?.timeToFirstTokenMs ?? 0) + (usage?.streamingDurationMs ?? 0);
+        if (ms < 1000) return null;
+        const totalSeconds = Math.round(ms / 1000);
+        if (totalSeconds < 60) return `${totalSeconds}s`;
+        return `${Math.floor(totalSeconds / 60)}m ${totalSeconds % 60}s`;
+    })();
+
     return (
         <div
             className={`relative flex flex-col min-w-0 ${isUser ? 'justify-end' : 'justify-start'} group/message ${
@@ -3350,20 +3538,22 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                 </div>
             )}
 
-            {/* Hover toolbar below the bubble */}
-            <div
-                className={`mt-3 px-2 ${isUser ? 'flex items-end justify-end' : ''} transition-opacity duration-150 ${
-                    !showHoverToolbar
-                        ? 'opacity-0 pointer-events-none'
-                        : menuOpen || memoryPopoverVisible
-                          ? 'opacity-100 pointer-events-auto'
-                          : 'opacity-0 pointer-events-none group-hover/message:opacity-100'
-                }`}
-            >
+            {/* Toolbar row below the bubble: always-visible run duration + hover-revealed actions */}
+            <div className={`mt-3 px-2 flex ${isUser ? 'items-end justify-end' : 'items-center gap-3'}`}>
+                {workedForLabel && (
+                    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                        <Activity className="size-3.5" />
+                        Worked for {workedForLabel}
+                    </span>
+                )}
                 <div
                     className={cn(
-                        showHoverToolbar && 'pointer-events-auto',
-                        'flex items-center gap-1 text-muted-foreground',
+                        'flex items-center gap-1 text-muted-foreground transition-opacity duration-150',
+                        !showHoverToolbar
+                            ? 'opacity-0 pointer-events-none'
+                            : menuOpen || memoryPopoverVisible
+                              ? 'opacity-100 pointer-events-auto'
+                              : 'opacity-0 pointer-events-none group-hover/message:opacity-100 group-hover/message:pointer-events-auto',
                         memoryPopoverVisible && 'memory-popover-open'
                     )}
                 >
