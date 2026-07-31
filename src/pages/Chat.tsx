@@ -2751,9 +2751,15 @@ export function Chat({
                             {/* Interactive AskUserQuestion cards render pinned above the composer (see below),
                                 not in the scroll footer, so the form always stays tucked against the input. */}
                             {/* Typing indicator */}
+                            {/* The last-role check is NOT short-circuited by retryingMessageId:
+                                when the replacement message lands, retryingMessageId clears one
+                                effect tick later — during that tick the new assistant row and
+                                this indicator would both be on screen (the two-row flash).
+                                While the retry slice is active the last visible message is the
+                                user prompt anyway, so the plain role check covers retry too. */}
                             {((localIsLoading || retryingMessageId) &&
                                 visibleMessages.length > 0 &&
-                                (retryingMessageId || visibleMessages[visibleMessages.length - 1].message.role === 'user')) ||
+                                visibleMessages[visibleMessages.length - 1].message.role === 'user') ||
                             isCompacting ||
                             compactionInfo ? (
                                 <>
