@@ -1373,6 +1373,18 @@ export function Chat({
             }
             setRetryingMessageId(messageId);
             handleIsLoadingChange(true);
+            // The typing indicator mounts immediately on retry (retryingMessageId
+            // short-circuits its visibility) — clear last turn's analysis/memory
+            // state synchronously or it flashes stale "Selected N skills" chips.
+            setToolAnalysisStage(null);
+            setToolAnalysisMessage(null);
+            setToolAnalysisSelectedTools([]);
+            setSkillAnalysisStage(null);
+            setSkillAnalysisMessage(null);
+            setSkillAnalysisSelectedSkills([]);
+            setMemoryRetrievalStage(null);
+            setMemoryRetrievalMessage(null);
+            setRetrievedMemories([]);
         },
         [handleIsLoadingChange]
     );
@@ -2178,6 +2190,19 @@ export function Chat({
     const sendMessage = async () => {
         if (!currentThread) return;
         setGenerationError(null);
+        // Reset last turn's analysis/memory state SYNCHRONOUSLY: the typing
+        // indicator mounts as soon as the optimistic user row lands, and a
+        // stale "Selected N skills + memories" from the previous turn would
+        // flash for a frame until the new generation's broadcasts reset it.
+        setToolAnalysisStage(null);
+        setToolAnalysisMessage(null);
+        setToolAnalysisSelectedTools([]);
+        setSkillAnalysisStage(null);
+        setSkillAnalysisMessage(null);
+        setSkillAnalysisSelectedSkills([]);
+        setMemoryRetrievalStage(null);
+        setMemoryRetrievalMessage(null);
+        setRetrievedMemories([]);
 
         // Use pending prompt content if available (from prompt picker), otherwise use input state
         const rawMessageContent = pendingPromptContentRef.current ?? input;

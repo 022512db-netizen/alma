@@ -2111,13 +2111,6 @@ const ChatMessageContent = memo(function ChatMessageContent({
               )
             : null;
 
-    // Check if message has reasoning parts
-    const hasReasoningPart = useMemo(() => {
-        const parts = message.message.parts;
-        if (!parts) return false;
-        return parts.some(isReasoningPart);
-    }, [message.message.parts]);
-
     // Parse artifacts from assistant messages (with streaming support for incomplete artifacts)
     // Also get cleaned text with artifact code blocks removed
     // NOTE: When enableArtifacts is true, we use the new workspace-based artifact system
@@ -2209,10 +2202,12 @@ const ChatMessageContent = memo(function ChatMessageContent({
         return groupPartsForRendering(originalParts);
     }, [message.message.parts, cleanedTextParts]);
 
-    // Show tools/memories/skills indicator for assistant messages without reasoning
+    // Tools/memories/skills indicator for assistant messages. Stable for the
+    // whole message life — it used to hide once reasoning streamed in (the old
+    // Reasoning header took over), which read as a flash now that reasoning
+    // lives inside ActivitySegment.
     const showToolsMemoriesIndicator =
         message.message.role === 'assistant' &&
-        !hasReasoningPart &&
         ((autoSelectedTools && autoSelectedTools.length > 0) ||
             (autoSelectedSkills && autoSelectedSkills.length > 0) ||
             (displayMemories && displayMemories.length > 0));
@@ -2368,7 +2363,9 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                     const isOriginalFirstPartReasoning = isReasoningPart(originalFirstMeaningfulPart);
                                     const firstReasoningGroupIndex = groupedParts!.groups.findIndex(g => g.type === 'reasoning-with-images');
                                     const isFirstReasoningGroup = groupIndex === firstReasoningGroupIndex;
-                                    const showToolsMemories = isFirstReasoningGroup && isOriginalFirstPartReasoning;
+                                    // The persistent top indicator row now owns this info — passing it
+                                    // again here would render it twice.
+                                    const showToolsMemories = false && isFirstReasoningGroup && isOriginalFirstPartReasoning;
                                     const reasoningIsStreaming = reasoningPart.state === 'streaming' && isStreaming;
                                     // Show streaming cursor after completed reasoning when it's the last group
                                     const showCursorAfterReasoning =

@@ -1713,17 +1713,46 @@
 }
 
 @keyframes activity-avatar-breathe {
+    /* The pulse hugs the circle; the background ring rides OUTSIDE the pulse,
+       masking the card underneath in the poker stack. */
     0%,
     100% {
-        box-shadow: 0 0 0 0 rgba(148, 163, 184, 0.35);
+        box-shadow:
+            0 0 0 0 rgba(148, 163, 184, 0.35),
+            0 0 0 2px var(--background);
     }
     50% {
-        box-shadow: 0 0 0 4px rgba(148, 163, 184, 0.12);
+        box-shadow:
+            0 0 0 4px rgba(148, 163, 184, 0.12),
+            0 0 0 2px var(--background);
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .activity-avatar-alive {
         animation: none;
+    }
+}
+
+/* Activity header hover: one shared color for the row background and the
+   avatar separation rings, so the rings stay invisible while hovered. */
+:root {
+    --activity-hover-bg: color-mix(in oklab, var(--muted) 40%, var(--background));
+}
+
+/* The liveness marker only fades in after a beat: if content arrives quickly
+   the orb never becomes visible, killing the 0.1s flash on fast turns. */
+.activity-orb-appear {
+    /* 0.8s gate: typical first-token latency never surfaces the marker at all;
+       only a genuinely noticeable wait earns the animation. */
+    animation: activity-orb-appear 0.3s ease-out 0.8s both;
+}
+
+@keyframes activity-orb-appear {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
     }
 }

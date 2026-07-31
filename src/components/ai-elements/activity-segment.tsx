@@ -242,7 +242,7 @@ function phaseSettled(phase: ActivityPhase): boolean {
 
 /** The liveness marker: the bite-loader (184-frame sprite mask, tinted via currentColor). */
 export const ActivityOrb = ({ label }: { label: string }) => (
-    <div className="flex h-8 items-center gap-2.5 text-muted-foreground">
+    <div className="activity-orb-appear flex h-8 items-center gap-2.5 text-muted-foreground">
         {/* Nudge left so the donut's visual center sits on the rail line (x=12, avatar center). */}
         <span className="bite-loader -ml-[6px] shrink-0" style={{ '--bite-loader-size': '30px' } as React.CSSProperties} aria-hidden />
         <span className="shimmer-text shimmer-text-active text-sm font-medium">{label}</span>
@@ -414,14 +414,20 @@ export const ActivitySegment = memo(function ActivitySegment({
             data-open-rows={openRowSet.size}
         >
             {/* Header: avatar stack + label (+ chevron in history) */}
-            <div className={cn('flex h-8 items-center gap-2.5', !isLive && '-mx-2 rounded-md px-2 transition-colors duration-150 hover:bg-muted/40')}>
+            <div
+                className={cn(
+                    'group/ahdr flex h-8 items-center gap-2.5',
+                    !isLive && '-mx-2 rounded-md px-2 transition-colors duration-150 hover:bg-[var(--activity-hover-bg)]'
+                )}
+            >
                 <div className="flex items-center">
                     {phases.map((phase, i) => {
                         const Icon = PHASE_ICONS[phase.kind];
                         const isOpen = openPhaseIndex === i;
                         const isAlive = isLive && i === lastPhaseIndex && livePhaseActive;
-                        // Poker-stack always: avatars overlap like dealt cards,
-                        // later on top; the selected or hovered one lifts.
+                        // Poker-stack (per the reference): a light overlap with the
+                        // NEWEST avatar on top — like dealt cards landing on the pile —
+                        // and a ring of page background separating the circles.
                         const stacked = phases.length > 1;
                         return (
                             <button
@@ -433,11 +439,12 @@ export const ActivitySegment = memo(function ActivitySegment({
                                     setTimelineMode(false);
                                     setSelectedPhase(prev => (prev === i ? null : i));
                                 }}
-                                style={stacked ? { marginLeft: i === 0 ? 0 : -10, zIndex: isOpen ? 40 : i } : { marginLeft: i === 0 ? 0 : 4 }}
+                                style={stacked ? { marginLeft: i === 0 ? 0 : -7, zIndex: isOpen || isAlive ? 50 : i + 1 } : { marginLeft: i === 0 ? 0 : 4 }}
                                 className={cn(
                                     'relative flex size-6 shrink-0 items-center justify-center rounded-full border transition-all duration-150',
+                                    stacked && 'ring-2 ring-background group-hover/ahdr:ring-[var(--activity-hover-bg)]',
                                     isOpen ? 'border-foreground/35 bg-muted text-foreground' : 'border-border bg-background text-muted-foreground',
-                                    !isLive && 'hover:z-40 hover:border-muted-foreground/60 hover:text-foreground',
+                                    !isLive && 'hover:z-50 hover:border-muted-foreground/60 hover:text-foreground',
                                     isAlive && 'activity-avatar-alive'
                                 )}
                             >
