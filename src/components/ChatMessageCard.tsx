@@ -2225,17 +2225,19 @@ const ChatMessageContent = memo(function ChatMessageContent({
         });
     }, [message.message.parts]);
 
+    // An empty shell: nothing renderable yet (fresh assistant row whose parts
+    // haven't arrived). Chrome like the stats indicator must not show above it.
+    const messageContentEmpty =
+        !groupedParts ||
+        groupedParts.groups.length === 0 ||
+        (groupedParts.groups.length === 1 &&
+            groupedParts.groups[0].type === 'single' &&
+            isTextPart(groupedParts.groups[0].part) &&
+            !groupedParts.groups[0].part.text.trim());
+
     // Liveness rule: right after submit, before anything renders, the orb is
     // the one visibly-alive thing.
-    const showSketchingOrb =
-        message.message.role === 'assistant' &&
-        isStreaming &&
-        (!groupedParts ||
-            groupedParts.groups.length === 0 ||
-            (groupedParts.groups.length === 1 &&
-                groupedParts.groups[0].type === 'single' &&
-                isTextPart(groupedParts.groups[0].part) &&
-                !groupedParts.groups[0].part.text.trim()));
+    const showSketchingOrb = message.message.role === 'assistant' && isStreaming && messageContentEmpty;
 
     // Resolve skill names from IDs
     const selectedSkillNames = useMemo(() => {
@@ -2259,7 +2261,12 @@ const ChatMessageContent = memo(function ChatMessageContent({
                     }}
                 >
                     {/* Tools/Memories indicator for messages without reasoning */}
-                    {showToolsMemoriesIndicator && (
+                    {/* Hidden while the message is still an empty streaming shell —
+                        rendering stats above nothing (with the typing indicator
+                        still mounted below) is exactly the two-row flash. It
+                        appears together with the first real content and then
+                        stays for the message's whole life. */}
+                    {showToolsMemoriesIndicator && !messageContentEmpty && (
                         <div className="flex items-center gap-2 text-xs text-muted-foreground/70 mb-2">
                             {displayMemories && displayMemories.length > 0 && (
                                 <Tooltip>
