@@ -244,7 +244,7 @@ function phaseSettled(phase: ActivityPhase): boolean {
 export const ActivityOrb = ({ label }: { label: string }) => (
     <div className="activity-orb-appear flex h-8 items-center gap-2.5 text-muted-foreground">
         {/* Nudge left so the ripple's center sits on the rail line (x=12, avatar center). */}
-        <span className="ripple-loader ml-[2px] shrink-0" style={{ '--ripple-loader-size': '20px' } as React.CSSProperties} aria-hidden />
+        <span className="ripple-loader shrink-0" style={{ '--ripple-loader-size': '20px' } as React.CSSProperties} aria-hidden />
         <span className="shimmer-text shimmer-text-active text-sm font-medium">{label}</span>
     </div>
 );
