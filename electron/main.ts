@@ -274,7 +274,10 @@ function getAppIconPath(targetPlatform: NodeJS.Platform = process.platform, icon
 }
 
 function getTrayIconPath(): string {
-    const fileName = 'almaTray.png';
+    // macOS menu-bar icons should be template images so the system can tint
+    // them correctly for light, dark, inactive, and highlighted appearances.
+    // Other platforms keep the existing two-tone portrait asset.
+    const fileName = process.platform === 'darwin' ? 'almaTrayTemplate.png' : 'almaTray.png';
     const iconDir = app.isPackaged ? path.join(process.resourcesPath, 'AppIcons') : path.join(__dirname, '../../public/AppIcons');
     return path.join(iconDir, fileName);
 }
@@ -283,7 +286,10 @@ function loadTrayIcon() {
     const trayIconPath = getTrayIconPath();
     const trayIcon = nativeImage.createFromPath(trayIconPath);
 
-    if (!trayIcon.isEmpty()) return trayIcon;
+    if (!trayIcon.isEmpty()) {
+        if (process.platform === 'darwin') trayIcon.setTemplateImage(true);
+        return trayIcon;
+    }
 
     // Keep startup resilient for development checkouts or incomplete packages.
     console.error('[Tray] Failed to load dedicated tray icon from:', trayIconPath);
@@ -663,8 +669,8 @@ function createTray() {
         return;
     }
 
-    // The generated two-tone mark preserves Alma's normal facial contrast on
-    // both light and dark menu bars without relying on template-image inversion.
+    // loadTrayIcon() returns a native macOS template image on Darwin and the
+    // dedicated two-tone portrait asset on Windows/Linux.
     tray = new Tray(trayIcon);
     tray.setToolTip('Alma');
 
