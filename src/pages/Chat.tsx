@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } from 'react';
+import '@/../public/loading/ripple-loader/ripple-loader.css';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -2804,7 +2805,18 @@ export function Chat({
                     className="scroll-to-bottom-button absolute w-10 h-10 rounded-full left-1/2 -translate-x-1/2 z-10 border border-border/60 bg-background/70 text-foreground/80 shadow-2xl transition-transform duration-200 hover:scale-110 hover:text-foreground supports-[backdrop-filter]:backdrop-blur-lg dark:border-white/10 dark:bg-background/30 dark:text-white/80"
                     style={{ bottom: `${inputHeight + 16 + 10}px` }}
                 >
-                    <ArrowDown />
+                    {/* Codex-style live status: while the thread is generating, the
+                        button carries the ripple liveness animation instead of the
+                        arrow — scrolled-up users still see the thread is alive. */}
+                    {localIsLoading ? (
+                        <span
+                            className="ripple-loader shrink-0"
+                            style={{ '--ripple-loader-size': '24px' } as React.CSSProperties}
+                            aria-label={t('chat.aiThinking')}
+                        />
+                    ) : (
+                        <ArrowDown />
+                    )}
                 </Button>
             )}
 
