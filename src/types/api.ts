@@ -51,6 +51,10 @@ export interface ProviderModel {
     apiFormat?: 'openai-chat' | 'anthropic';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     providerOptions?: Record<string, any>; // AI SDK provider-specific options
+    /** Per-model custom HTTP headers (JSON string) — merged over provider-level customHeaders. */
+    customHeaders?: string | null;
+    /** Per-model extra JSON body fields (JSON string) merged into every request body. */
+    extraBody?: string | null;
 }
 
 export interface ModelWithCapabilities {

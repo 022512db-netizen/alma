@@ -1486,6 +1486,11 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     (0.625rem + 1px) = 1.75rem + 7px. */}
                 <div
                     className="sidebar-titlebar-strip h-[calc(1.75rem+7px)] flex items-center bg-transparent relative z-10 border-b border-border/25 dark:border-white/[0.06]"
+                    onDoubleClick={e => {
+                        const target = e.target as HTMLElement;
+                        if (target.closest('button, input, textarea, select, a, [role="button"], [data-no-zoom]')) return;
+                        window.windowControls?.maximize?.().catch(() => {});
+                    }}
                     style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
                 ></div>
 

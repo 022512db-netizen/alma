@@ -676,6 +676,11 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
         >
             <div
                 className="sidebar-titlebar-strip h-12 flex items-center bg-transparent relative z-10"
+                onDoubleClick={e => {
+                    const target = e.target as HTMLElement;
+                    if (target.closest('button, input, textarea, select, a, [role="button"], [data-no-zoom]')) return;
+                    window.windowControls?.maximize?.().catch(() => {});
+                }}
                 style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
             ></div>
 

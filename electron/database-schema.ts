@@ -512,6 +512,10 @@ export interface StoredProviderModel {
     apiFormat?: 'openai-chat' | 'anthropic';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     providerOptions?: Record<string, any>; // AI SDK provider-specific options (e.g., { thinking: { type: 'disabled' } })
+    /** Per-model custom HTTP headers (JSON string) — merged over the provider-level customHeaders. */
+    customHeaders?: string | null;
+    /** Per-model extra JSON body fields (JSON string) — merged into every request body (model value wins). */
+    extraBody?: string | null;
 }
 
 export const providers = sqliteTable('providers', {

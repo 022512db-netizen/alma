@@ -1059,6 +1059,8 @@ export function NewProvidersSettings() {
     // Model options editing state
     const [editingModelOptions, setEditingModelOptions] = useState<{ providerId: string; model: ProviderModel } | null>(null);
     const [modelOptionsJson, setModelOptionsJson] = useState('');
+    const [modelHeadersJson, setModelHeadersJson] = useState('');
+    const [modelExtraBodyJson, setModelExtraBodyJson] = useState('');
     const [modelOptionsError, setModelOptionsError] = useState<string | null>(null);
     // Model capabilities editing state
     const [editingCapabilities, setEditingCapabilities] = useState<ModelCapabilities>({});
@@ -1585,6 +1587,8 @@ export function NewProvidersSettings() {
         const availableModel = provider?.availableModels.find(m => m.id === model.id);
         const existingOptions = availableModel?.providerOptions || model.providerOptions;
         setModelOptionsJson(existingOptions ? JSON.stringify(existingOptions, null, 2) : '{\n  \n}');
+        setModelHeadersJson(availableModel?.customHeaders ? availableModel.customHeaders : '');
+        setModelExtraBodyJson(availableModel?.extraBody ? availableModel.extraBody : '');
         let modelWithCaps = provider?.availableModelsWithCapabilities.find(m => m.id === model.id);
 
         // If autoDetectedCapabilities is not available locally, fetch from API
@@ -1654,6 +1658,40 @@ export function NewProvidersSettings() {
             }
         }
 
+        // Validate per-model custom headers (JSON object of string values)
+        let headersStr: string | null = null;
+        const trimmedHeaders = modelHeadersJson.trim();
+        if (trimmedHeaders && trimmedHeaders !== '{}' && trimmedHeaders !== '{\n  \n}') {
+            try {
+                const parsedHeaders = JSON.parse(trimmedHeaders);
+                if (typeof parsedHeaders !== 'object' || Array.isArray(parsedHeaders) || parsedHeaders === null) {
+                    setModelOptionsError('Custom headers must be a JSON object');
+                    return;
+                }
+                headersStr = JSON.stringify(parsedHeaders);
+            } catch {
+                setModelOptionsError('Invalid JSON syntax in custom headers');
+                return;
+            }
+        }
+
+        // Validate per-model extra body (JSON object)
+        let extraBodyStr: string | null = null;
+        const trimmedExtraBody = modelExtraBodyJson.trim();
+        if (trimmedExtraBody && trimmedExtraBody !== '{}' && trimmedExtraBody !== '{\n  \n}') {
+            try {
+                const parsedBody = JSON.parse(trimmedExtraBody);
+                if (typeof parsedBody !== 'object' || Array.isArray(parsedBody) || parsedBody === null) {
+                    setModelOptionsError('Extra body must be a JSON object');
+                    return;
+                }
+                extraBodyStr = JSON.stringify(parsedBody);
+            } catch {
+                setModelOptionsError('Invalid JSON syntax in extra body');
+                return;
+            }
+        }
+
         // Update the model with new providerOptions and capabilities
         const provider = providers.find(p => p.id === providerId);
         if (!provider) return;
@@ -1683,7 +1721,13 @@ export function NewProvidersSettings() {
                 // For the edited model, explicitly set capabilityOverrides
                 // null means "reset to default" (clear overrides), object means user customizations
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const updated: any = { ...m, providerOptions: parsedOptions, capabilityOverrides: newCapabilities };
+                const updated: any = {
+                    ...m,
+                    providerOptions: parsedOptions,
+                    capabilityOverrides: newCapabilities,
+                    customHeaders: headersStr,
+                    extraBody: extraBodyStr,
+                };
                 // Remove the old capabilities field to avoid confusion
                 delete updated.capabilities;
                 return updated;
@@ -4455,6 +4499,48 @@ export function NewProvidersSettings() {
                                 Example: <code>{'{ "thinking": { "type": "disabled" } }'}</code> to disable reasoning for models like doubao-seed-1.8
                             </p>
                         </div>
+
+                        {/* Per-model Custom Headers + Extra Body — custom providers only:
+                            that's the request path where they're applied. */}
+                        {providers.find(p => p.id === editingModelOptions?.providerId)?.type === 'custom' && (
+                            <>
+                                <div className="space-y-2">
+                                    <label className="text-sm font-medium">Custom Headers (JSON)</label>
+                                    <textarea
+                                        className="w-full h-24 p-3 text-sm font-mono bg-muted border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-ring"
+                                        value={modelHeadersJson}
+                                        onChange={e => {
+                                            setModelHeadersJson(e.target.value);
+                                            setModelOptionsError(null);
+                                        }}
+                                        placeholder='{\n  "X-Custom-Header": "value"\n}'
+                                        spellCheck={false}
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        Sent with requests for this model only — merged over the provider-level Custom Headers (same key wins here).
+                                    </p>
+                                </div>
+
+                                <div className="space-y-2">
+                                    <label className="text-sm font-medium">Extra Body (JSON)</label>
+                                    <textarea
+                                        className="w-full h-24 p-3 text-sm font-mono bg-muted border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-ring"
+                                        value={modelExtraBodyJson}
+                                        onChange={e => {
+                                            setModelExtraBodyJson(e.target.value);
+                                            setModelOptionsError(null);
+                                        }}
+                                        placeholder='{\n  "chat_template_kwargs": { "enable_thinking": false }\n}'
+                                        spellCheck={false}
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        Merged into every request body for this model. Example:{' '}
+                                        <code>{'{ "chat_template_kwargs": { "enable_thinking": false } }'}</code> or{' '}
+                                        <code>{'{ "reasoning_effort": "none" }'}</code> to turn off &lt;think&gt; output on reasoning models.
+                                    </p>
+                                </div>
+                            </>
+                        )}
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setEditingModelOptions(null)}>

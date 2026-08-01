@@ -175,6 +175,14 @@ export function TitleBar({
                 showBottomShadow && 'shadow-[0_2px_8px_rgba(0,0,0,0.15)] border-b border-border/50'
             )}
             style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+            onDoubleClick={e => {
+                // Transparent frameless windows lose macOS's native
+                // double-click-to-zoom, so restore it in-app. Ignore
+                // double-clicks that land on interactive children.
+                const target = e.target as HTMLElement;
+                if (target.closest('button, input, textarea, select, a, [role="button"], [data-no-zoom]')) return;
+                window.windowControls?.maximize?.().catch(() => {});
+            }}
         >
             {/* Windows 98 theme: the window title pinned to the window's
                 absolute top-left (shows only under the win98 theme; the
