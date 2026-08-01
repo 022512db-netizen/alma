@@ -17,6 +17,7 @@ import { useReveal } from '@/contexts/useRevealContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useUnreadThreads } from '@/contexts/useUnreadThreads';
+import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { cn } from '@/lib/utils';
 import { filePartsToAttachments } from '@/lib/attachmentUtils';
 import type { FileUIPart } from 'ai';
@@ -51,6 +52,17 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
     const { settings, updateSettings } = useSettings();
     const { threads, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated } = useThreads();
     const { collapsed: sidebarCollapsed, toggleCollapsed: toggleSidebar, width: sidebarWidth, isResizing } = useSidebarContext();
+    // When the right dock is dragged to its maximum, the 10px content gutter
+    // would survive as a bare slit between the main sidebar and the dock —
+    // drop it so the dock sits flush.
+    const { isOpen: dockOpen, width: dockWidth } = useArtifactWorkspaceContext();
+    const [layoutWinWidth, setLayoutWinWidth] = useState(() => window.innerWidth);
+    useEffect(() => {
+        const onResize = () => setLayoutWinWidth(window.innerWidth);
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
+    }, []);
+    const dockFlush = dockOpen && !sidebarCollapsed && dockWidth >= layoutWinWidth - sidebarWidth - 12;
     const { unreadCount } = useUnreadThreads();
     const [searchOpen, setSearchOpen] = useState(false);
     const [toolModelReminderDismissed, setToolModelReminderDismissed] = useState(false);
@@ -261,7 +273,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                 // win98: the pane sits flush against the sidebar divider — the
                 // 10px gutter is a floating-card allowance that would otherwise
                 // leave an asymmetric dead band on the left of the content.
-                style={{ marginLeft: isIOS || sidebarCollapsed ? 0 : sidebarWidth + (isWin98Theme ? 0 : 10) }}
+                style={{ marginLeft: isIOS || sidebarCollapsed ? 0 : sidebarWidth + (isWin98Theme || dockFlush ? 0 : 10) }}
             >
                 <div
                     className={cn(

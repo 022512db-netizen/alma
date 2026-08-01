@@ -236,7 +236,9 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         // (~left:74px, ~110px wide); reserve room so the artifact sidebar can't expand over and
         // overlap them.
         const COLLAPSED_CHROME_RESERVE = 190;
-        const leftSidebarSpace = sidebarCollapsed ? COLLAPSED_CHROME_RESERVE : mainSidebarWidth + 10;
+        // No +10 gutter here: at max width the dock sits FLUSH against the main
+        // sidebar (Layout drops its content gutter when the dock is maximized).
+        const leftSidebarSpace = sidebarCollapsed ? COLLAPSED_CHROME_RESERVE : mainSidebarWidth;
         const availableWidth = Math.max(0, window.innerWidth - leftSidebarSpace - artifactPanelOccupiedWidth);
 
         // Track if we started at full width (to allow shrinking past threshold). Use the width
@@ -456,10 +458,14 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // header's right edge can never be pushed off-screen by a stale/persisted width.
     // The legacy artifact panel is a sibling in the same right-panel flex row, so
     // subtract it too; otherwise the two panels can still overflow together.
-    const leftSidebarSpace = sidebarCollapsed ? 0 : mainSidebarWidth + 10;
+    const leftSidebarSpace = sidebarCollapsed ? 0 : mainSidebarWidth;
     const availableWidth = Math.max(0, windowWidth - leftSidebarSpace - artifactPanelOccupiedWidth);
     const effectiveWidth = Math.min(width, availableWidth);
     const effectiveMinWidth = Math.min(ARTIFACT_PANEL_DEFAULTS.minWidth, effectiveWidth);
+    // Flush against the main sidebar (maximized): Layout drops its content
+    // gutter, and the dock drops its own left border — two dividers touching
+    // read as a double line.
+    const isFlushMax = !sidebarCollapsed && effectiveWidth >= windowWidth - mainSidebarWidth - artifactPanelOccupiedWidth - 12;
 
     return (
         <>
@@ -582,8 +588,10 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
             <div
                 ref={containerRef}
                 data-right-dock={effectiveIsOpen ? '' : undefined}
+                data-dock-flush={effectiveIsOpen && isFlushMax ? '' : undefined}
                 className={cn(
-                    'flex-shrink-0 border-l border-border bg-muted/30 relative overflow-hidden',
+                    'flex-shrink-0 bg-muted/30 relative overflow-hidden',
+                    !isFlushMax && 'border-l border-border',
                     !isResizing && 'transition-[width,opacity] ease-out',
                     isResizing && 'select-none'
                 )}

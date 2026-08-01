@@ -1420,3 +1420,10 @@
         inset 1px 1px 0 var(--w98-button-shadow),
         inset -1px -1px 0 var(--w98-button-highlight);
 }
+
+/* Dock dragged flush against the main sidebar: the sidebar's right-edge
+   groove already draws the divider — the dock's own left divider strip on
+   top of it reads as a double line. */
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-right-dock][data-dock-flush] > .h-full.flex.flex-col::after {
+    display: none;
+}
