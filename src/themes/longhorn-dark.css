@@ -13,7 +13,8 @@
     --w98-button-highlight: #34343d;
     --w98-button-face: #26262c;
     --w98-button-shadow: #0a0a0c;
-    --w98-window-frame: #000000;
+    /* Doubles as the family's ink color — must be LIGHT on graphite. */
+    --w98-window-frame: #d5d5de;
     --w98-navy: #8578c7;
 
     --radius: 3px;
