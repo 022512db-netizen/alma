@@ -20,7 +20,7 @@
  * Tailwind's @layer utilities without !important.
  */
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) {
     /* 98.css tokens */
     --w98-surface: #c0c0c0;
     --w98-button-highlight: #ffffff;
@@ -65,37 +65,37 @@
 
 /* Chrome hosts squared explicitly as well (belt over the family-wide
    radius kill above). */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .desktop-title-bar,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .sidebar-titlebar-strip,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .main-titlebar-frame,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [class*='dark:bg-sidebar'][class*='m-2'],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-right-dock] .win98-dock-band {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .desktop-title-bar,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .sidebar-titlebar-strip,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .main-titlebar-frame,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [class*='dark:bg-sidebar'][class*='m-2'],
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-right-dock] .win98-dock-band {
     border-radius: 0 !important;
 }
 
 /* A little silver breathing room between the title bar and the content,
    like the real 98 window frame. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .sidebar-titlebar-strip {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .sidebar-titlebar-strip {
     margin-bottom: 3px !important;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .settings-shell .desktop-title-bar {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .settings-shell .desktop-title-bar {
     margin-bottom: 3px;
 }
 
 /* Composer toolbar: right-align the action cluster with the field above
    (the toolbar's p-1 and the cluster's own pr-0.5 both inset it). */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .prompt-toolbar {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .prompt-toolbar {
     padding-right: 0 !important;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .prompt-toolbar [class*='pr-0.5'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .prompt-toolbar [class*='pr-0.5'] {
     /* 4px: shy of the field edge — dead flush read as "stuck to the border". */
     padding-right: 4px !important;
 }
 
 /* Text selection: classic navy */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) ::selection {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) ::selection {
     background-color: var(--w98-navy);
     color: #ffffff;
 }
@@ -127,9 +127,9 @@
    content alike ("莫名其妙的圆角都是有问题的"). Kill every radius for the
    whole retro family; each theme re-rounds its own sanctioned corners
    AFTER this (later !important at equal specificity wins). */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) *,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) *::before,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) *::after {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) *,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) *::before,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) *::after {
     border-radius: 0 !important;
 }
 
@@ -137,7 +137,7 @@
    silhouette (inline style, see PersistentSidebar.tsx); with the shell now
    square the rounded clip would notch the corners — keep the inset (the
    shadow must still not paint past the window rect) but drop the rounding. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .persistent-sidebar-layer {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .persistent-sidebar-layer {
     clip-path: inset(0 -60px 0 0) !important;
 }
 
@@ -146,7 +146,7 @@
    height, separated from the content by a beveled divider (Explorer-style).
    The [class*='m-2'] guard keeps this off non-card matches like the sticky
    section header that shares the dark:bg-sidebar classes. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [class*='dark:bg-sidebar'][class*='m-2'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [class*='dark:bg-sidebar'][class*='m-2'] {
     margin: 0 !important;
     height: 100vh !important;
     max-height: 100vh !important;
@@ -161,21 +161,21 @@
     backdrop-filter: none;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [class*='dark:bg-sidebar'][class*='m-2']::before,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [class*='dark:bg-sidebar'][class*='m-2']::after {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [class*='dark:bg-sidebar'][class*='m-2']::before,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [class*='dark:bg-sidebar'][class*='m-2']::after {
     display: none;
 }
 
 /* Settings window: silver cards (beats the light-mode --card: #f8fafc
    override, which sits later in the cascade at equal specificity). */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']):not(.dark) .settings-shell {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']):not(.dark) .settings-shell {
     --card: #c0c0c0;
 }
 
 /* Settings nav = the classic multirow property-sheet tab strip
    (98.css menu[role=tablist].multirows), rendered by SettingsWindow only
    under this theme. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-tab-strip {
     display: flex;
     flex-wrap: wrap;
     align-items: stretch;
@@ -185,7 +185,7 @@
     z-index: 2;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip .win98-tab {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-tab-strip .win98-tab {
     flex-grow: 1;
     text-align: center;
     background: var(--w98-surface);
@@ -200,7 +200,7 @@
     font-size: 12px;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip .win98-tab-active {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-tab-strip .win98-tab-active {
     font-weight: 700;
     padding-bottom: 6px;
     margin-top: -2px;
@@ -210,7 +210,7 @@
 
 /* Search field inside the property-sheet tab strip: sunken white 98 field,
    fixed width so tabs keep their multirow flow. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip .win98-tab-search {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-tab-strip .win98-tab-search {
     flex: 0 0 150px;
     height: 22px;
     margin: 0 6px 2px 0;
@@ -223,20 +223,20 @@
     outline: none;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip .win98-tab:focus-visible {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-tab-strip .win98-tab:focus-visible {
     outline: 1px dotted var(--w98-window-frame);
     outline-offset: -4px;
 }
 
 /* With the tab strip carrying the section names, the header's own section
    title would collide with the pinned "Settings" window title. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .settings-shell .desktop-title-bar h2 {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .settings-shell .desktop-title-bar h2 {
     display: none;
 }
 
 /* The thread-meta marquee wrapper (h-[18px] overflow-hidden) top-aligns its
    13px row, floating the text 2.5px above the bar's midline — center it. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .desktop-title-bar [class*='h-[18px]'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .desktop-title-bar [class*='h-[18px]'] {
     display: flex;
     align-items: center;
 }
@@ -245,7 +245,7 @@
  * Buttons — silver face, raised bevel; pressed = inverted bevel.
  * Ghost/link buttons stay flat (toolbar style): they only raise on hover.
  * ------------------------------------------------------------------------- */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']) {
     background: var(--w98-surface);
     color: var(--w98-window-frame);
@@ -255,7 +255,7 @@
 }
 
 /* Primary action keeps the 98.css ".default" double outline */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='button'][data-button-variant='default'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='button'][data-button-variant='default'] {
     box-shadow:
         inset -2px -2px var(--w98-window-frame),
         inset 1px 1px var(--w98-window-frame),
@@ -264,23 +264,23 @@
         inset 3px 3px var(--w98-button-face);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='button'][data-button-variant='destructive'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='button'][data-button-variant='destructive'] {
     color: #aa0000;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):hover {
     background: var(--w98-surface);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):not(:disabled):active {
     box-shadow: var(--w98-border-sunken);
     padding-top: 2px;
 }
 
 /* Keep the bevel under keyboard focus; add the classic dotted marquee */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [data-slot='button']:not([data-button-variant='ghost']):not([data-button-variant='link']):focus-visible {
     outline: 1px dotted var(--w98-window-frame);
     outline-offset: -5px;
@@ -291,11 +291,11 @@
    it — the taskbar's active window button is sunken with the 2px dither and
    bold text. The :hover leg keeps the generic silver-hover rule's
    `background` shorthand from wiping the dither. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [class*='dark:bg-sidebar'][class*='m-2']
     .group
     > [data-slot='button'][data-button-variant='secondary'],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [class*='dark:bg-sidebar'][class*='m-2']
     .group
     > [data-slot='button'][data-button-variant='secondary']:hover {
@@ -310,11 +310,11 @@
 
 /* The focused-pressed 98 button carries a dotted marquee inside — give the
    current-thread row that detail on top of its sunken dither. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [class*='dark:bg-sidebar'][class*='m-2']
     .group
     > [data-slot='button'][data-button-variant='secondary'],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [class*='dark:bg-sidebar'][class*='m-2']
     [data-slot='button'][data-active] {
     outline: 1px dotted rgba(10, 10, 10, 0.55);
@@ -324,7 +324,7 @@
 /* The PROJECTS summary bar reads as Explorer's thin raised info band. Group
    headers do NOT get the band: 98 tree nodes are FLAT rows — a stack of
    raised bars per collapsed project read as ribs, not chrome. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .project-sidebar-band {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .project-sidebar-band {
     background: var(--w98-surface) !important;
     border: none !important;
     box-shadow:
@@ -333,7 +333,7 @@
     border-radius: 0 !important;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .project-group-header {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .project-group-header {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -342,7 +342,7 @@
 
 /* The sticky floating header (carries bg-background) must stay opaque over
    the rows scrolling beneath it — silver, with a thin etched bottom edge. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .project-group-header[class*='bg-background'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .project-group-header[class*='bg-background'] {
     background: var(--w98-surface) !important;
     box-shadow: inset 0 -1px var(--w98-button-shadow) !important;
 }
@@ -350,7 +350,7 @@
 /* \u2460 Explorer tree connectors: dotted rail dropping from the group's
    [+] box, with a dotted stub reaching each thread row; the last row ends
    the rail (\u2514). Rows in project groups carry .project-thread-row. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .project-thread-row {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .project-thread-row {
     position: relative;
     margin-left: 8px;
 }
@@ -358,7 +358,7 @@
 /* .fleeting ships a shimmer mask-image sized to the row box — it masks the
    connector pseudo-elements (outside the box) to nothing. Drop the mask
    while idle; the .highlight shimmer keeps it during its 1s animation. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .project-thread-row:not(.highlight) {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .project-thread-row:not(.highlight) {
     mask-image: none;
 }
 
@@ -367,7 +367,7 @@
    continuous line; the group's true last row (marker class from the
    component — :last-child is meaningless under virtualization) stops at
    the stub, closing the rail like a └. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .project-thread-row::before {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .project-thread-row::before {
     content: '';
     position: absolute;
     left: -14px;
@@ -378,12 +378,12 @@
     pointer-events: none;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .project-thread-row-last::before {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .project-thread-row-last::before {
     bottom: auto;
     height: 26px;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .project-thread-row::after {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .project-thread-row::after {
     content: '';
     position: absolute;
     left: -14px;
@@ -396,7 +396,7 @@
 
 /* \u2461 Bottom status bar (Explorer's "x object(s)"): sunken cells. The
    modern top counts cluster hides — the bar owns the numbers now. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .project-top-counts {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .project-top-counts {
     display: none;
 }
 
@@ -404,7 +404,7 @@
    whose scroller is h-full, so in-flow placement would overflow past it and
    paint over the footer); the scroller gets matching bottom padding via the
    :has rule below so the last row can scroll clear of the bar. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-status-bar {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-status-bar {
     position: absolute;
     left: 0;
     right: 2px;
@@ -416,11 +416,11 @@
     background: var(--w98-surface, #c0c0c0);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) *:has(> .win98-status-bar) > .sidebar-scroll-area {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) *:has(> .win98-status-bar) > .sidebar-scroll-area {
     padding-bottom: 26px;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-status-bar .win98-status-cell {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-status-bar .win98-status-cell {
     font-size: 10px;
     color: #333333;
     padding: 2px 7px;
@@ -431,7 +431,7 @@
     font-variant-numeric: tabular-nums;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-status-bar .win98-status-cell.grow {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-status-bar .win98-status-cell.grow {
     flex: 1;
 }
 
@@ -446,7 +446,7 @@
    hides it; the box + glyph are painted with backgrounds (a horizontal bar
    always, the vertical bar only while collapsed). rotate-90 marks the
    EXPANDED state, whose rotation we cancel — the box never spins. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .project-group-expander {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .project-group-expander {
     width: 11px;
     height: 11px;
     color: transparent;
@@ -463,7 +463,7 @@
     transition: none;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .project-group-expander.rotate-90 {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .project-group-expander.rotate-90 {
     transform: none;
     /* Tailwind v4's rotate-90 is the INDIVIDUAL `rotate` property, not
        transform — clearing transform alone leaves the box spun 90°. */
@@ -475,10 +475,10 @@
 
 /* Project-mode sidebar rows carry data-active instead of the secondary
    variant — same taskbar pressed-in treatment for the current thread. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [class*='dark:bg-sidebar'][class*='m-2']
     [data-slot='button'][data-active],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [class*='dark:bg-sidebar'][class*='m-2']
     [data-slot='button'][data-active]:hover {
     background-color: var(--w98-surface);
@@ -491,28 +491,28 @@
 
 /* Project-sidebar count chips: the modern tinted pills read as foreign
    chrome in 98 — plain text on the silver surface. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [class*='dark:bg-sidebar'][class*='m-2']
     [class*='bg-foreground/[0.045]'],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [class*='dark:bg-sidebar'][class*='m-2']
     [class*='bg-foreground/[0.05]'] {
     background: transparent;
 }
 
 /* Toolbar-style ghost buttons: flat until hover, raised on hover, sunken on press */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='button'][data-button-variant='ghost'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='button'][data-button-variant='ghost'] {
     border-radius: 0;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='button'][data-button-variant='ghost']:hover {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='button'][data-button-variant='ghost']:hover {
     background: var(--w98-surface);
     box-shadow:
         inset -1px -1px var(--w98-button-shadow),
         inset 1px 1px var(--w98-button-highlight);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [data-slot='button'][data-button-variant='ghost']:not(:disabled):active {
     box-shadow:
         inset -1px -1px var(--w98-button-highlight),
@@ -524,8 +524,8 @@
  * text. Applies to the main window's title strip and the settings window's
  * content header (both carry the .desktop-title-bar marker class).
  * ------------------------------------------------------------------------- */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .desktop-title-bar,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .sidebar-titlebar-strip {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .desktop-title-bar,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .sidebar-titlebar-strip {
     /* One continuous left-to-right gradient across the WHOLE window: both
        strips paint the same viewport-anchored gradient (fixed attachment →
        positions resolve against the viewport, so the seam at the sidebar
@@ -550,18 +550,18 @@
     align-items: center;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .desktop-title-bar > *,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .sidebar-titlebar-strip > * {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .desktop-title-bar > *,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .sidebar-titlebar-strip > * {
     flex: none;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .desktop-title-bar > .flex-1,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .sidebar-titlebar-strip > .flex-1 {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .desktop-title-bar > .flex-1,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .sidebar-titlebar-strip > .flex-1 {
     flex: 1;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .desktop-title-bar *,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .sidebar-titlebar-strip * {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .desktop-title-bar *,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .sidebar-titlebar-strip * {
     color: #ffffff;
 }
 
@@ -569,7 +569,7 @@
    at its edge — the dock tops itself with a matching navy band (the fixed
    viewport-anchored gradient makes the seam invisible), keeping the title
    bar wall-to-wall when the dock is open. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-right-dock] .win98-dock-band {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-right-dock] .win98-dock-band {
     display: block;
     /* Flush: a real 98 window attaches the menu bar straight under the
        title bar — no breathing gap. */
@@ -582,25 +582,25 @@
     background-size: 100vw 100%;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])[data-win98-blurred] [data-right-dock] .win98-dock-band {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])[data-win98-blurred] [data-right-dock] .win98-dock-band {
     background-image: linear-gradient(90deg, #808080, #b5b5b5);
 }
 
 /* The dock's own border-left ran straight through the navy band — the
    divider lives on the content wrapper instead, and the band's ::before
    (a child, painted above the wrapper's inset shadow) covers its top run. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-right-dock] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-right-dock] {
     border-left: none !important;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-right-dock] > .h-full.flex.flex-col {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-right-dock] > .h-full.flex.flex-col {
     position: relative;
 }
 
 /* An inset shadow on the wrapper gets painted over by the dock panels'
    opaque backgrounds — the divider is an overlay strip instead, starting
    below the navy band (2px + 26px). */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-right-dock] > .h-full.flex.flex-col::after {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-right-dock] > .h-full.flex.flex-col::after {
     content: '';
     position: absolute;
     left: 0;
@@ -615,7 +615,7 @@
 /* The dock's tab row: the modern segmented-chip strip becomes a 98 toolbar —
    flat silver buttons that raise on hover and sink (with the classic dither
    checker) when toggled on, over an etched groove divider. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .dock-tab-bar {
     border-bottom: none !important;
     background: var(--w98-surface);
     box-shadow:
@@ -623,7 +623,7 @@
         inset 0 -2px var(--w98-button-shadow);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .dock-tab-bar button {
     background: transparent;
     border: none;
     box-shadow: none;
@@ -631,15 +631,15 @@
     transition: none;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button:hover {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .dock-tab-bar button:hover {
     background: transparent;
     box-shadow:
         inset -1px -1px var(--w98-button-shadow),
         inset 1px 1px var(--w98-button-highlight);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button:active,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button[data-state='active'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .dock-tab-bar button:active,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .dock-tab-bar button[data-state='active'] {
     box-shadow:
         inset -1px -1px var(--w98-button-highlight),
         inset 1px 1px var(--w98-button-shadow);
@@ -648,22 +648,22 @@
 /* Clicking a tab: the classic press — content nudges and the focus ring
    is the dotted marquee (XP.css / 98.css both do this on tablist
    buttons). */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip .win98-tab:not(:disabled):active {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-tab-strip .win98-tab:not(:disabled):active {
     padding-top: 2px;
 }
 
 /* :focus, not :focus-visible — a MOUSE click must show the marquee, like
    the reference. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip .win98-tab:focus,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-tab-strip .win98-tab:active,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button:focus,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button:active {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-tab-strip .win98-tab:focus,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-tab-strip .win98-tab:active,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .dock-tab-bar button:focus,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .dock-tab-bar button:active {
     outline: 1px dotted var(--w98-window-frame);
     outline-offset: -4px;
 }
 
 /* Toggled-on toolbar button carries the 98.css 2px dither checker. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .dock-tab-bar button[data-state='active'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .dock-tab-bar button[data-state='active'] {
     background-color: transparent;
     background-image: repeating-conic-gradient(var(--w98-button-highlight) 0% 25%, var(--w98-surface) 0% 50%);
     background-size: 2px 2px;
@@ -672,7 +672,7 @@
 /* The thread breadcrumb centers within the chat pane's title bar, but the
    win98 navy band runs wall-to-wall — center the cluster on the WINDOW
    instead (the .mx-auto guard keeps this to the centered/mac variant). */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-thread-breadcrumb].mx-auto {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-thread-breadcrumb].mx-auto {
     position: fixed;
     left: 50vw;
     /* 8px, not (26-18)/2+2=6: measured text-ink centroid sat ~2px above the
@@ -687,29 +687,29 @@
 }
 
 /* …and the workspace-name span inside it drops its 80px pane-era cap. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-thread-breadcrumb].mx-auto [class*='max-w-[80px]'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-thread-breadcrumb].mx-auto [class*='max-w-[80px]'] {
     max-width: 260px;
 }
 
 /* With the sidebar collapsed the title bar also centers the thread title
    (and the app-name fallback) in the same one-line band the fixed crumb
    occupies — under win98 the crumb is the title bar's only center text. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .desktop-title-bar [class*='max-w-[200px]'],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .desktop-title-bar h1 {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .desktop-title-bar [class*='max-w-[200px]'],
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .desktop-title-bar h1 {
     display: none;
 }
 
 /* The crumb portals to body under win98 (TitleBar.tsx) so it paints above
    the dock's band — re-apply the title-bar white it no longer inherits. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-thread-breadcrumb].mx-auto,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-thread-breadcrumb].mx-auto * {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-thread-breadcrumb].mx-auto,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-thread-breadcrumb].mx-auto * {
     color: #ffffff;
 }
 
 /* The min/max/close cluster pins to the WINDOW's top-right corner via a
    root-level fixed host in Layout (a fixed element inside the title bar
    subtree anchors to a transformed ancestor, not the window). */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-controls-host {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-controls-host {
     position: fixed;
     top: 2px;
     right: 6px;
@@ -724,7 +724,7 @@
 
 /* Ghost buttons that live in the title bar hover as translucent white, not
    the silver toolbar raise — white-on-silver icons would vanish. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     .desktop-title-bar
     [data-slot='button'][data-button-variant='ghost']:hover {
     background: rgba(255, 255, 255, 0.18);
@@ -735,7 +735,7 @@
    an ml-2/mr-2 gutter, and the content pane itself sits 10px right of the
    sidebar card — under win98 the bar must run wall-to-wall: pull it left over
    the gutter+gap up to the sidebar's edge and right to the window edge. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .main-titlebar-frame {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .main-titlebar-frame {
     /* 28px bar + 3px breathing gap below it, like a real 98 frame */
     height: 31px !important;
     /* The pane itself is flush with the sidebar under win98 (Layout.tsx drops
@@ -748,32 +748,32 @@
 
 /* The fixed overlays that float sidebar/nav icons over the title strip are
    sized for the taller default bar — center them in the 28px one. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [class*='fixed'][class*='h-12'][class*='z-[100]'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [class*='fixed'][class*='h-12'][class*='z-[100]'] {
     top: 2px !important;
     height: 26px !important;
 }
 
 /* Icon buttons riding ON the navy bar: flat WHITE glyphs (dark icons vanish
    against navy; the user asked for white here, matching title bar text). */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [class*='fixed'][class*='z-[100]'] button {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [class*='fixed'][class*='z-[100]'] button {
     background: transparent;
     color: #ffffff;
     box-shadow: none;
     border-radius: 0;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [class*='fixed'][class*='z-[100]'] button svg {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [class*='fixed'][class*='z-[100]'] button svg {
     color: #ffffff;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [class*='fixed'][class*='z-[100]'] button:hover {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [class*='fixed'][class*='z-[100]'] button:hover {
     background: rgba(255, 255, 255, 0.18);
     box-shadow: none;
 }
 
 /* Window title pinned to the window's absolute top-left, 98-style. The
    element ships hidden from TitleBar/SettingsWindow and only shows here. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-window-title {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-window-title {
     display: flex !important;
     left: 8px;
     top: 2px !important;
@@ -790,7 +790,7 @@
 
 /* Real 98 title bars lead with the app's 16×16 icon. The img ships inside
    the (otherwise hidden) title element, so it only ever renders here. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-window-title .win98-title-icon {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-window-title .win98-title-icon {
     width: 16px;
     height: 16px;
     margin-right: 5px;
@@ -798,8 +798,8 @@
 }
 
 /* Inactive window: the 98.css .title-bar.inactive gray gradient. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])[data-win98-blurred] .desktop-title-bar,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])[data-win98-blurred] .sidebar-titlebar-strip {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])[data-win98-blurred] .desktop-title-bar,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])[data-win98-blurred] .sidebar-titlebar-strip {
     background-image: linear-gradient(90deg, #808080, #b5b5b5);
 }
 
@@ -807,14 +807,14 @@
    own minimize/maximize/close on the RIGHT, Windows-style. (The settings
    window's NATIVE lights are hidden via setWindowButtonVisibility from
    SettingsWindow.tsx.) */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .mac-traffic-light {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .mac-traffic-light {
     display: none !important;
 }
 
 /* The themed window controls, per the 98.css title-bar-controls spec:
    16×14 silver buttons, minimize/maximize flush together, close separated
    by 2px, black pixel glyphs. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-window-controls {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-window-controls {
     display: flex;
     align-items: center;
     gap: 0;
@@ -823,7 +823,7 @@
     margin-right: 4px;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-window-controls button {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-window-controls button {
     width: 16px;
     height: 14px;
     display: flex;
@@ -839,26 +839,26 @@
 
 /* The glyphs are BLACK — the title bar's blanket white-text rule matches the
    svg AND its inner path/rect elements directly, so cover the subtree. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-window-controls button svg,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-window-controls button svg * {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-window-controls button svg,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-window-controls button svg * {
     color: var(--w98-window-frame);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-window-controls button:active {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-window-controls button:active {
     box-shadow: var(--w98-border-sunken);
     padding-top: 1px;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .win98-window-controls .win98-close {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .win98-window-controls .win98-close {
     margin-left: 2px;
 }
 
 /* ---------------------------------------------------------------------------
  * Fields — white, sunken.
  * ------------------------------------------------------------------------- */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='input'],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='textarea'],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='select-trigger'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='input'],
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='textarea'],
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='select-trigger'] {
     background: #ffffff;
     border: none;
     border-radius: 0;
@@ -867,7 +867,7 @@
 
 /* The composer FORM carries its own border + shadow, which stacks a second
    dark edge on top of the textarea's sunken bevel — one field, one bevel. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .composer-shared form {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .composer-shared form {
     border: none !important;
     box-shadow: none !important;
 }
@@ -877,9 +877,9 @@
    the components-layer pill radii outrank every unlayered rule here. Rules
    appended to the `theme` layer (declared first by Tailwind) outrank both. */
 @layer theme {
-    :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .prompt-submit-button,
-    :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .prompt-submit-btn,
-    :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .scroll-to-bottom-button {
+    :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .prompt-submit-button,
+    :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .prompt-submit-btn,
+    :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .scroll-to-bottom-button {
         border-radius: 0 !important;
         background: var(--w98-surface) !important;
     }
@@ -888,17 +888,17 @@
 /* The send button is the composer's primary action: a proper raised silver
    98 button (its pill radius is exempted for this theme in index.css — the
    layered !important there outranks the unlayered square-corner rule). */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .prompt-submit-button[data-slot='button'],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .prompt-submit-btn[data-slot='button'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .prompt-submit-button[data-slot='button'],
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .prompt-submit-btn[data-slot='button'] {
     background: var(--w98-surface);
     color: var(--w98-window-frame);
     box-shadow: var(--w98-border-raised);
     border-radius: 0 !important;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     .prompt-submit-button[data-slot='button']:not(:disabled):active,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     .prompt-submit-btn[data-slot='button']:not(:disabled):active {
     box-shadow: var(--w98-border-sunken);
 }
@@ -907,16 +907,16 @@
    mapping that resolves to the SILVER surface color, i.e. an invisible
    silver-on-silver icon. Black glyph, like every 98 button. Streaming/error
    states keep their own destructive color classes. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     .prompt-submit-button[data-slot='button']
     [class*='text-primary-foreground'],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     .prompt-submit-btn[data-slot='button']
     [class*='text-primary-foreground'] {
     color: var(--w98-window-frame);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .scroll-to-bottom-button[data-slot='button'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .scroll-to-bottom-button[data-slot='button'] {
     background: var(--w98-surface);
     color: var(--w98-window-frame);
     box-shadow: var(--w98-border-raised);
@@ -929,12 +929,12 @@
    SUNKEN FIELD is drawn on the wrapper instead, absorbing the grip strip as
    clean white space inside the field. The textarea drops its own bevel here
    (one field, one bevel). */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .composer-shared form > div.relative.overflow-hidden {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .composer-shared form > div.relative.overflow-hidden {
     background: var(--w98-button-highlight);
     box-shadow: var(--w98-border-field);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .composer-shared [data-slot='textarea'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .composer-shared [data-slot='textarea'] {
     box-shadow: none;
     background: transparent;
 }
@@ -942,7 +942,7 @@
 /* ---------------------------------------------------------------------------
  * Windows — cards, popovers, menus, dialogs get the raised window bevel.
  * ------------------------------------------------------------------------- */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='card'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='card'] {
     background: var(--w98-surface);
     color: var(--w98-window-frame);
     border: none;
@@ -953,7 +953,7 @@
 /* Settings pages: cards read as 98 GROUP BOXES (etched groove frame), not
    raised window slabs — pages full of raised bevels (MCP, Usage) turned
    into frame-in-frame noise. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .settings-shell [data-slot='card'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .settings-shell [data-slot='card'] {
     box-shadow:
         inset 1px 1px var(--w98-button-shadow),
         inset -1px -1px var(--w98-button-highlight),
@@ -964,11 +964,11 @@
 /* Card-dense regions: cards LISTED inside a scroll container or NESTED in
    another card drop the groove for the thin sunken status-well outline —
    grooves at every level read as frame-in-frame noise. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     .settings-shell
     [data-slot='overflow-container']
     [data-slot='card'],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .settings-shell [data-slot='card'] [data-slot='card'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .settings-shell [data-slot='card'] [data-slot='card'] {
     box-shadow:
         inset 1px 1px var(--w98-button-shadow),
         inset -1px -1px var(--w98-button-highlight);
@@ -977,7 +977,7 @@
 /* Scrollable lists get an explicit sunken frame: without one the scrollport
    boundary is invisible and cards clipped mid-title at the top edge look
    broken instead of "scrolled inside a well". */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .settings-shell [data-slot='overflow-container'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .settings-shell [data-slot='overflow-container'] {
     box-shadow:
         inset 1px 1px var(--w98-button-shadow),
         inset -1px -1px var(--w98-button-highlight);
@@ -985,39 +985,39 @@
 }
 
 /* Usage charts: the modern blue family becomes the classic VGA palette. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .settings-shell [class*='bg-blue-500/20'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .settings-shell [class*='bg-blue-500/20'] {
     background-color: rgba(0, 0, 128, 0.22);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     .settings-shell
     [class*='bg-blue-500']:not([class*='bg-blue-500/']) {
     background-color: var(--w98-navy);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .settings-shell [class*='bg-cyan-500'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .settings-shell [class*='bg-cyan-500'] {
     background-color: #008080;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .settings-shell [class*='bg-indigo-500'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .settings-shell [class*='bg-indigo-500'] {
     background-color: #800080;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .settings-shell [class*='bg-violet-500'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .settings-shell [class*='bg-violet-500'] {
     background-color: #800000;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .settings-shell [class*='bg-fuchsia-500'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .settings-shell [class*='bg-fuchsia-500'] {
     background-color: #808000;
 }
 
 /* Floating surfaces additionally cast the classic hard shadow: solid,
    zero-blur, offset bottom-right. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='popover-content'],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='select-content'],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [role='dialog'],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [role='alertdialog'],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [role='menu'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='popover-content'],
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='select-content'],
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [role='dialog'],
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [role='alertdialog'],
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [role='menu'] {
     background: var(--w98-surface);
     color: var(--w98-window-frame);
     border: none;
@@ -1028,10 +1028,10 @@
 }
 
 /* Menu rows highlight navy-on-white like classic menus */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [role='menuitem']:not([data-disabled]):focus,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [role='menuitem']:not([data-disabled])[data-highlighted],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='select-item']:not([data-disabled]):focus,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [role='menuitem']:not([data-disabled]):focus,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [role='menuitem']:not([data-disabled])[data-highlighted],
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='select-item']:not([data-disabled]):focus,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [data-slot='select-item']:not([data-disabled])[data-highlighted] {
     background: var(--w98-navy);
     color: #ffffff;
@@ -1044,7 +1044,7 @@
  * square it and give it the sunken-field bevel so it reads like classic
  * dialog text entry.
  * ------------------------------------------------------------------------- */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .is-user [class*='24px_4px'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .is-user [class*='24px_4px'] {
     border-radius: 0;
     box-shadow: var(--w98-border-field);
 }
@@ -1052,11 +1052,11 @@
 /* Windows didn't float things in — a sent message just appears. The entry
    animation also animated box-shadow, which (fill-mode both) outranked the
    sunken bevel above until the row remounted on thread switch. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .message-user-entry {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .message-user-entry {
     animation: none;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .message-user-entry::after {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .message-user-entry::after {
     content: none;
     animation: none;
 }
@@ -1065,7 +1065,7 @@
  * Sidebar list fade masks — gradients are not a Windows 98 concept, and the
  * bottom fade paints wider than the pane; drop them.
  * ------------------------------------------------------------------------- */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [class*='bg-gradient-to-t'][class*='dark:from-sidebar'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [class*='bg-gradient-to-t'][class*='dark:from-sidebar'] {
     display: none;
 }
 
@@ -1075,7 +1075,7 @@
  * ------------------------------------------------------------------------- */
 
 /* Checkbox: 13px white sunken box; pressed face turns silver; black check. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='checkbox'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='checkbox'] {
     width: 13px;
     height: 13px;
     border: none;
@@ -1084,16 +1084,16 @@
     color: var(--w98-window-frame);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='checkbox']:active {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='checkbox']:active {
     background: var(--w98-surface);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='checkbox'][data-state='checked'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='checkbox'][data-state='checked'] {
     background: var(--w98-button-highlight);
     color: var(--w98-window-frame);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='checkbox'] svg {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='checkbox'] svg {
     width: 9px;
     height: 9px;
     stroke-width: 3;
@@ -1102,7 +1102,7 @@
 
 /* Radio: 12px white circle (kept round — the one legal circle in 98), sunken
    rim, 4px black dot. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='radio-group-item'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='radio-group-item'] {
     width: 12px;
     height: 12px;
     border: none;
@@ -1115,29 +1115,29 @@
     color: var(--w98-window-frame);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='radio-group-item'][data-state='checked'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='radio-group-item'][data-state='checked'] {
     background: var(--w98-button-highlight);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='radio-group-indicator'] svg,
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='radio-group-indicator'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='radio-group-indicator'] svg,
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='radio-group-indicator'] {
     color: var(--w98-window-frame);
     fill: var(--w98-window-frame);
 }
 
 /* Switch (no native 98 equivalent — drawn as a sunken track with a raised
    silver square thumb, the closest period-correct reading): */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [role='switch'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [role='switch'] {
     background: var(--w98-button-highlight);
     border: none;
     box-shadow: var(--w98-border-field);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [role='switch'][data-state='checked'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [role='switch'][data-state='checked'] {
     background: var(--w98-navy);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [role='switch'] > span {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [role='switch'] > span {
     background: var(--w98-surface);
     box-shadow: var(--w98-border-raised);
 }
@@ -1145,7 +1145,7 @@
 /* Slider: 98.css range = sunken track, raised rectangular thumb, no fill. */
 /* 98.css range, verbatim: the 2px black line track (with the etched white
    offsets) and the pointed silver thumb SVG. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='slider-track'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='slider-track'] {
     height: 2px;
     background: #000;
     border-right: 1px solid grey;
@@ -1161,11 +1161,11 @@
         1px -1px #a9a9a9;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='slider-range'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='slider-range'] {
     background: transparent;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [data-slot='slider-thumb'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [data-slot='slider-thumb'] {
     width: 11px;
     height: 21px;
     border: none;
@@ -1175,13 +1175,13 @@
 }
 
 /* Progress: sunken white trough, navy bar (98.css .progress-indicator). */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [role='progressbar'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [role='progressbar'] {
     background: var(--w98-button-highlight);
     box-shadow: var(--w98-border-field);
     border: none;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [role='progressbar'] > * {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [role='progressbar'] > * {
     background: var(--w98-navy);
 }
 
@@ -1190,7 +1190,7 @@
  * sitting -2px over a raised panel, tabs beveled with --border-tab, the
  * selected tab larger, nudged up-left and covering the panel edge.
  * ------------------------------------------------------------------------- */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [role='tablist'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [role='tablist'] {
     background: transparent;
     box-shadow: none;
     padding: 0 0 0 3px;
@@ -1202,7 +1202,7 @@
 /* Sub-page tab lists (e.g. MCP Marketplace/Installed) ship as modern
    full-width grid segments — half-window slabs once beveled. A 98 tab row
    sizes to its tabs. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [role='tablist'][data-orientation='horizontal']:not(.win98-tab-strip) {
     display: flex;
     width: fit-content;
@@ -1211,7 +1211,7 @@
     align-items: flex-end;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [role='tab'][data-orientation='horizontal'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [role='tab'][data-orientation='horizontal'] {
     background: var(--w98-surface);
     color: var(--w98-window-frame);
     border: none;
@@ -1223,7 +1223,7 @@
     z-index: 1;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [role='tab'][data-orientation='horizontal'][data-state='active'] {
     background: var(--w98-surface);
     box-shadow: var(--w98-border-tab);
@@ -1233,14 +1233,14 @@
     z-index: 8;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [role='tab'][data-orientation='horizontal']:focus-visible {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [role='tab'][data-orientation='horizontal']:focus-visible {
     outline: 1px dotted var(--w98-window-frame);
     outline-offset: -4px;
 }
 
 /* VERTICAL tab lists (e.g. the provider list) are not tab strips — they read
    as 98 list boxes: flat rows, navy selection. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [role='tab'][data-orientation='vertical'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [role='tab'][data-orientation='vertical'] {
     background: transparent;
     box-shadow: none;
     border: none;
@@ -1248,13 +1248,13 @@
     color: var(--w98-window-frame);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [role='tab'][data-orientation='vertical'][data-state='active'] {
     background: var(--w98-navy);
     color: #ffffff;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [role='tab'][data-orientation='vertical'][data-state='active']
     * {
     color: #ffffff;
@@ -1262,17 +1262,17 @@
 
 /* Badges/chips inside the navy selection carry their own light background —
    blanket-white text turns them into empty white boxes; they read navy. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [role='tab'][data-orientation='vertical'][data-state='active']
     [class*='bg-'],
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'])
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark'])
     [role='tab'][data-orientation='vertical'][data-state='active']
     [class*='bg-']
     * {
     color: var(--w98-navy);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [role='tabpanel'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [role='tabpanel'] {
     background: var(--w98-surface);
     box-shadow: var(--w98-border-raised);
     border: none;
@@ -1283,7 +1283,7 @@
    in-app popover on Linux): raised silver menu with the hard shadow, no
    modern caret arrow — 98 menus don't point at things. !important beats the
    inline soft box-shadow. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .more-menu-bubble {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .more-menu-bubble {
     background: var(--w98-surface) !important;
     color: var(--w98-window-frame);
     border: none !important;
@@ -1292,30 +1292,30 @@
         4px 4px 0 rgba(0, 0, 0, 0.25) !important;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .more-menu-bubble .more-menu-arrow {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .more-menu-bubble .more-menu-arrow {
     display: none;
 }
 
 /* Sidebar-mode switcher: the modern segmented pill becomes a contiguous 98
    toolbar — raised buttons, the active mode pressed in with the dither. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .sidebar-mode-switch {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .sidebar-mode-switch {
     background: transparent;
     padding: 0;
     gap: 0;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .sidebar-mode-switch button {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .sidebar-mode-switch button {
     background: var(--w98-surface);
     color: var(--w98-window-frame);
     box-shadow: var(--w98-border-raised);
     border-radius: 0 !important;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .sidebar-mode-switch button:not(:disabled):active {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .sidebar-mode-switch button:not(:disabled):active {
     box-shadow: var(--w98-border-sunken);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .sidebar-mode-switch button[aria-checked='true'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .sidebar-mode-switch button[aria-checked='true'] {
     box-shadow: var(--w98-border-sunken);
     background-color: var(--w98-surface);
     background-image: repeating-conic-gradient(var(--w98-button-highlight) 0% 25%, var(--w98-surface) 0% 50%);
@@ -1325,7 +1325,7 @@
 
 /* The floating artifact rail: glassy card → raised silver 98 toolbar with
    the hard offset shadow. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .artifact-rail {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .artifact-rail {
     background: var(--w98-surface);
     border: none;
     box-shadow:
@@ -1336,7 +1336,7 @@
 
 /* Suggestion chips: the glassy modern pill is not a 1998 design language —
    they read as ordinary raised silver buttons here (field feedback). */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .suggestion-chip {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .suggestion-chip {
     background: var(--w98-surface);
     color: var(--w98-window-frame);
     border: none;
@@ -1344,21 +1344,21 @@
     transform: none;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .suggestion-chip:hover {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .suggestion-chip:hover {
     background: var(--w98-surface);
     color: var(--w98-window-frame);
     box-shadow: var(--w98-border-raised);
     transform: none;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) .suggestion-chip:not(:disabled):active {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .suggestion-chip:not(:disabled):active {
     box-shadow: var(--w98-border-sunken);
     transform: none;
 }
 
 /* Count badges (Outputs button, artifact tabs): the squared-off pill reads
    chunky and the digit kisses the edge — one size down with real padding. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) [class*='min-w-[14px]'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) [class*='min-w-[14px]'] {
     min-width: 12px !important;
     height: 12px !important;
     line-height: 12px !important;
@@ -1373,34 +1373,34 @@
 /* ---------------------------------------------------------------------------
  * Scrollbars — beveled silver thumb on a dithered-ish track.
  * ------------------------------------------------------------------------- */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) ::-webkit-scrollbar-thumb {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) ::-webkit-scrollbar-thumb {
     background: var(--w98-surface);
     border: none;
     border-radius: 0;
     box-shadow: var(--w98-border-raised);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) ::-webkit-scrollbar-track {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) ::-webkit-scrollbar-track {
     background: var(--scrollbar-track);
     border-radius: 0;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) ::-webkit-scrollbar-corner {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) ::-webkit-scrollbar-corner {
     background: var(--w98-surface);
 }
 
 /* Activity segment: the timeline-view toggle. Tailwind's bg-muted maps to
    near-white in the retro palettes (the invisible-muted family) — restyle the
    active state as a proper pressed 98 button instead of a white slab. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) button[aria-label='Timeline view'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) button[aria-label='Timeline view'] {
     background: transparent;
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) button[aria-label='Timeline view']:hover {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) button[aria-label='Timeline view']:hover {
     background: color-mix(in srgb, var(--w98-navy) 14%, transparent);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) button[aria-label='Timeline view'].bg-muted {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) button[aria-label='Timeline view'].bg-muted {
     background: var(--w98-button-face);
     box-shadow:
         inset 1px 1px 0 var(--w98-button-shadow),
@@ -1409,11 +1409,11 @@
 
 /* Activity segment: phase avatars. Same invisible-muted fix — the selected
    avatar becomes a pressed 98 button, not a white disc. */
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) button[aria-label$=' phase'] {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) button[aria-label$=' phase'] {
     background: var(--w98-surface);
 }
 
-:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn']) button[aria-label$=' phase'].bg-muted {
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) button[aria-label$=' phase'].bg-muted {
     background: var(--w98-button-face);
     border-color: transparent;
     box-shadow:

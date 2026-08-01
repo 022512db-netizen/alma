@@ -3,6 +3,7 @@
 @import './themes/win98.css';
 @import './themes/winxp.css';
 @import './themes/longhorn.css';
+@import './themes/longhorn-dark.css';
 
 ::selection {
     background-color: oklch(from var(--primary) calc(l + 0.08) calc(c * 0.82) h / 0.48);
@@ -838,7 +839,7 @@
 
     /* Layered !important beats the win98 theme's unlayered square-corner
        rule, so the pill radius must exempt that theme here. */
-    :root:not([data-base46-theme='win98']):not([data-base46-theme='winxp']):not([data-base46-theme='longhorn']) .scroll-to-bottom-button[data-slot='button'] {
+    :root:not([data-base46-theme='win98']):not([data-base46-theme='winxp']):not([data-base46-theme='longhorn']):not([data-base46-theme='longhorn-dark']) .scroll-to-bottom-button[data-slot='button'] {
         border-radius: 999px !important;
     }
 
@@ -851,8 +852,8 @@
         padding: 0 !important;
     }
 
-    :root:not([data-base46-theme='win98']):not([data-base46-theme='winxp']):not([data-base46-theme='longhorn']) .prompt-submit-button[data-slot='button'],
-    :root:not([data-base46-theme='win98']):not([data-base46-theme='winxp']):not([data-base46-theme='longhorn']) .prompt-submit-btn[data-slot='button'] {
+    :root:not([data-base46-theme='win98']):not([data-base46-theme='winxp']):not([data-base46-theme='longhorn']):not([data-base46-theme='longhorn-dark']) .prompt-submit-button[data-slot='button'],
+    :root:not([data-base46-theme='win98']):not([data-base46-theme='winxp']):not([data-base46-theme='longhorn']):not([data-base46-theme='longhorn-dark']) .prompt-submit-btn[data-slot='button'] {
         border-radius: 9999px !important;
     }
 

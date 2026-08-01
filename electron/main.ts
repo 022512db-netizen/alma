@@ -821,7 +821,7 @@ function readThemeConfig(): { themeConfig: { darkTheme?: string | null; lightThe
  * fullscreen borderless windows.) The main window never shows native
  * traffic lights, so borderless costs it nothing else.
  */
-const RETRO_BORDERLESS_THEMES = ['win98', 'winxp', 'longhorn'];
+const RETRO_BORDERLESS_THEMES = ['win98', 'winxp', 'longhorn', 'longhorn-dark'];
 
 function isWin98ConfiguredAnywhere(): boolean {
     const { themeConfig } = readThemeConfig();

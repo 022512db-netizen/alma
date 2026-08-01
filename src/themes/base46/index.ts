@@ -86,6 +86,7 @@ export const THEME_LIST: ThemeInfo[] = [
     { name: 'win98', displayName: 'Windows 98', type: 'light', previewColors: [] },
     { name: 'winxp', displayName: 'Windows XP', type: 'light', previewColors: [] },
     { name: 'longhorn', displayName: 'Windows Longhorn', type: 'light', previewColors: [] },
+    { name: 'longhorn-dark', displayName: 'Windows Longhorn Dark', type: 'dark', previewColors: [] },
     { name: 'wombat', displayName: 'Wombat', type: 'dark', previewColors: [] },
     { name: 'yoru', displayName: 'Yoru', type: 'dark', previewColors: [] },
 ];

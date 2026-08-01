@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 
 /** The retro-Windows theme family. They share the win98 chrome structure
  *  (win98.css scopes most rules to all three); per-theme stylesheets repaint. */
-export type RetroWindowsTheme = 'win98' | 'winxp' | 'longhorn';
+export type RetroWindowsTheme = 'win98' | 'winxp' | 'longhorn' | 'longhorn-dark';
 
-const RETRO_THEMES: readonly string[] = ['win98', 'winxp', 'longhorn'];
+const RETRO_THEMES: readonly string[] = ['win98', 'winxp', 'longhorn', 'longhorn-dark'];
 
 function readRetroTheme(): RetroWindowsTheme | null {
     const name = document.documentElement.getAttribute('data-base46-theme');

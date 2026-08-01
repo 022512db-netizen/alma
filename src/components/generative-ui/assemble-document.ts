@@ -84,7 +84,7 @@ export interface WidgetThemeSnapshot {
     /** Windows 98 theme: adds bevels/square corners to the built-in controls. */
     win98?: boolean;
     /** Active retro-Windows theme: skins the built-in controls to match. */
-    retroTheme?: 'win98' | 'winxp' | 'longhorn';
+    retroTheme?: 'win98' | 'winxp' | 'longhorn' | 'longhorn-dark';
 }
 
 /** CSS variables mirrored from the host into the widget document. */
@@ -257,6 +257,47 @@ pre, code { background: #f5f8fd; border: 1px solid #c9d4ea; }
 tr:hover td { background: #86b2e3; color: #ffffff; }
 `;
 
+// Windows Longhorn Dark skin — mirrors src/themes/longhorn-dark.css (graphite
+// chrome, lavender accent, protheme "Longhorn Modern Dark" lineage).
+const LONGHORN_DARK_WIDGET_CSS = `
+body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
+::selection { background: #8578c7; color: #fff; }
+button {
+  background: linear-gradient(180deg, #2e2e36 20%, #232329 35%); color: #e4e4ea;
+  border: 1px solid #45454f; border-radius: 3px; box-shadow: none;
+}
+button:hover { background: linear-gradient(180deg, #2e2e36 20%, #232329 35%); box-shadow: inset 0 0 3px 4px rgba(133,120,199,0.45); opacity: 1; }
+button:active { transform: none; background: linear-gradient(180deg, #1a1a20, #24242b); box-shadow: none; }
+button.primary {
+  background: linear-gradient(180deg, #2e2e36 20%, #232329 35%); color: #e4e4ea;
+  border-color: #6f63ad; box-shadow: inset 0 0 3px 2px rgba(133,120,199,0.4);
+}
+button.primary:hover { opacity: 1; }
+input[type="text"], input[type="number"], input[type="email"], input[type="search"], textarea, select {
+  background: #101014; color: #e4e4ea; border: 1px solid #3c3c46; border-radius: 3px; box-shadow: none;
+}
+input:focus, textarea:focus, select:focus { outline: none; border-color: #8578c7; box-shadow: 0 0 0 1px rgba(133,120,199,0.45); }
+input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  height: 18px; background: transparent; border: none; box-shadow: none; padding: 0;
+}
+input[type="range"]:focus { outline: none; }
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px; background: #101014; border: 1px solid #3c3c46; border-radius: 2px;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 12px; height: 18px; margin-top: -8px; border-radius: 3px;
+  background: linear-gradient(180deg, #a99fdb, #8578c7 45%, #6f63ad); border: 1px solid #5c5194;
+  box-shadow: inset 0 1px rgba(255,255,255,0.25);
+}
+input[type="checkbox"], input[type="radio"] { accent-color: #8578c7; }
+.card { background: #1d1d22; color: #e4e4ea; border: 1px solid #33333c; border-radius: 3px; box-shadow: none; }
+.badge { background: #8578c7; color: #ffffff; border-radius: 3px; }
+pre, code { background: #17171a; border: 1px solid #2e2e36; }
+tr:hover td { background: #8578c7; color: #ffffff; }
+`;
+
 function buildThemeOverrideCss(theme: WidgetThemeSnapshot): string {
     let css = '';
     if (theme.cssVars && Object.keys(theme.cssVars).length > 0) {
@@ -273,6 +314,8 @@ function buildThemeOverrideCss(theme: WidgetThemeSnapshot): string {
         css += WINXP_WIDGET_CSS;
     } else if (retro === 'longhorn') {
         css += LONGHORN_WIDGET_CSS;
+    } else if (retro === 'longhorn-dark') {
+        css += LONGHORN_DARK_WIDGET_CSS;
     }
     return css;
 }
