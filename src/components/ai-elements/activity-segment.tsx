@@ -31,7 +31,7 @@ import { cn } from '@/lib/utils';
 import { Response } from '@/components/ai-elements/response';
 import { useI18n } from '@/hooks/useI18n';
 import { useToolGroupSummary, pickToolGroupTitle } from '@/hooks/useToolGroupSummary';
-import '@/../public/loading/bite-loader/bite-loader.css';
+import '@/../public/loading/ripple-loader/ripple-loader.css';
 
 type UIPart = UIMessage['parts'][number];
 
@@ -240,11 +240,11 @@ function phaseSettled(phase: ActivityPhase): boolean {
     });
 }
 
-/** The liveness marker: the bite-loader (184-frame sprite mask, tinted via currentColor). */
+/** The liveness marker: the ripple-loader (62-frame sprite mask, tinted via currentColor). */
 export const ActivityOrb = ({ label }: { label: string }) => (
     <div className="activity-orb-appear flex h-8 items-center gap-2.5 text-muted-foreground">
-        {/* Nudge left so the donut's visual center sits on the rail line (x=12, avatar center). */}
-        <span className="bite-loader -ml-[6px] shrink-0" style={{ '--bite-loader-size': '30px' } as React.CSSProperties} aria-hidden />
+        {/* Nudge left so the ripple's center sits on the rail line (x=12, avatar center). */}
+        <span className="ripple-loader ml-[2px] shrink-0" style={{ '--ripple-loader-size': '20px' } as React.CSSProperties} aria-hidden />
         <span className="shimmer-text shimmer-text-active text-sm font-medium">{label}</span>
     </div>
 );
@@ -346,6 +346,8 @@ export const ActivitySegment = memo(function ActivitySegment({
 
     // Timeline view: every phase in execution order, instead of one selected group.
     const [timelineMode, setTimelineModeRaw] = useState<boolean>(() => segmentTimelineState.get(segmentKey) ?? false);
+    // Hovering a rail entry gently lights up its phase avatar in the stack.
+    const [hoverPhase, setHoverPhase] = useState<number | null>(null);
     const setTimelineMode = (v: boolean) => {
         segmentTimelineState.set(segmentKey, v);
         setTimelineModeRaw(v);
@@ -361,10 +363,14 @@ export const ActivitySegment = memo(function ActivitySegment({
     const railOpen = timelineOpen || !!openPhase;
 
     /** Rows (or thinking text) for one phase — shared by grouped and timeline views. */
-    const renderPhaseBody = (phase: ActivityPhase) => {
+    const renderPhaseBody = (phase: ActivityPhase, phaseIndex: number) => {
+        const hoverProps = {
+            onMouseEnter: () => setHoverPhase(phaseIndex),
+            onMouseLeave: () => setHoverPhase(prev => (prev === phaseIndex ? null : prev)),
+        };
         if (phase.kind === 'thinking') {
             return (
-                <div className="text-muted-foreground [&_p]:my-1 text-sm">
+                <div className="text-muted-foreground [&_p]:my-1 text-sm" {...hoverProps}>
                     <Response>{phase.items.map(({ part }) => (isReasoning(part) ? (part as ReasoningUIPart).text : '')).join('\n\n')}</Response>
                 </div>
             );
@@ -380,7 +386,7 @@ export const ActivitySegment = memo(function ActivitySegment({
             // toggles the headless detail body below it; the row never swaps
             // into a different style.
             return (
-                <div key={rowKey}>
+                <div key={rowKey} {...hoverProps}>
                     <button
                         type="button"
                         onClick={() => !forced && toggleRow(rowKey)}
@@ -444,6 +450,7 @@ export const ActivitySegment = memo(function ActivitySegment({
                                     'relative flex size-6 shrink-0 items-center justify-center rounded-full border transition-all duration-150',
                                     stacked && 'ring-2 ring-background group-hover/ahdr:ring-[var(--activity-hover-bg)]',
                                     isOpen ? 'border-foreground/35 bg-muted text-foreground' : 'border-border bg-background text-muted-foreground',
+                                    !isOpen && hoverPhase === i && 'border-muted-foreground/60 text-foreground',
                                     !isLive && 'hover:z-50 hover:border-muted-foreground/60 hover:text-foreground',
                                     isAlive && 'activity-avatar-alive'
                                 )}
@@ -542,11 +549,11 @@ export const ActivitySegment = memo(function ActivitySegment({
                                         <span className="font-medium text-foreground/85">{label.verb}</span>
                                         {label.rest && <span className="text-muted-foreground"> {label.rest}</span>}
                                     </div>
-                                    {renderPhaseBody(phase)}
+                                    {renderPhaseBody(phase, i)}
                                 </div>
                             );
                         }
-                        return <Fragment key={`${segmentKey}-tl-${i}`}>{renderPhaseBody(phase)}</Fragment>;
+                        return <Fragment key={`${segmentKey}-tl-${i}`}>{renderPhaseBody(phase, i)}</Fragment>;
                     })}
                 </div>
             ) : (
@@ -559,7 +566,7 @@ export const ActivitySegment = memo(function ActivitySegment({
                                 {headerLabel.rest && <span className="text-muted-foreground"> {headerLabel.rest}</span>}
                             </div>
                         )}
-                        {renderPhaseBody(openPhase)}
+                        {openPhaseIndex !== null && renderPhaseBody(openPhase, openPhaseIndex)}
                     </div>
                 )
             )}
