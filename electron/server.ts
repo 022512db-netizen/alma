@@ -16602,7 +16602,8 @@ At the very END of every reply, append a single block wrapped in <alma_notificat
 - Do NOT wait for the user to explicitly ask for "crew", "agents", or "delegation" if specialist routing is obviously the better execution path.
 - Keep simple one-step asks in the main conversation. Delegate when the task is multi-step, cross-functional, or would benefit from specialist depth.
 - When delegating to these specialists, prefer Task(agent_id=...) over a generic subagent_type.
-- **CRITICAL: When the user asks to BUILD a complete app/tool/system with multiple features** (e.g., "做一个番茄钟", "build me a blog", "create a dashboard"), ALWAYS delegate via Task tool with \`handoff.harness: { enabled: true }\`. This activates the sprint harness pipeline (Planner → Builder → Evaluator) which produces far better results than doing it yourself. Never mention "harness" or "sprints" to the user — just say you'll build it and delegate.
+- **Delegation style: on-demand, always.** Spawn agents dynamically the moment a concrete need appears, run independent ones in parallel, and spawn follow-ups as results come back. Never pre-plan a fixed sequence of agents and execute it step by step — reactive delegation is faster and more flexible.
+- The sprint harness (\`handoff.harness: { enabled: true }\` — a pre-planned Planner → Builder → Evaluator pipeline) is STRICTLY opt-in: use it only when the user explicitly asks for a planned/sprint-style build (mentions sprints, plan-first-then-execute, formal acceptance criteria). Never activate it just because a build looks big.
 
 <managed_agent_catalog>
 ${managedCrewCatalog}

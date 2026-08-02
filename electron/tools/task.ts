@@ -60,23 +60,19 @@ Usage notes:
 - If the agent description mentions that it should be used proactively, then you should try your best to use it without the user having to ask for it first. Use your judgement.
 - If the user specifies that they want you to run agents "in parallel", you MUST send a single message with multiple Task tool use content blocks. For example, if you need to launch both a code-reviewer agent and a test-runner agent in parallel, send a single message with both tool calls.
 
-## Sprint Harness Mode (for complex builds)
+## Delegation style: on-demand first
 
-When the user asks you to **build a complete application, feature, or multi-component system** — NOT a simple code change or single file edit — you should automatically enable the sprint harness by setting \`handoff.harness.enabled: true\`. The harness orchestrates a Planner → Generator → Evaluator loop that produces higher-quality results for complex work.
+The DEFAULT way to use subagents is on-demand, dynamic delegation: spawn an agent the moment a concrete need appears, run independent agents in parallel, react to results, and spawn follow-ups as the work unfolds. Do NOT pre-plan a fixed roster of agents and execute them one by one — that is slower and less adaptive than delegating as needs emerge.
 
-**When to enable harness automatically:**
-- User says "build me a ...", "create an app that ...", "make a ... system"
-- The request involves 3+ features or touches multiple files/components
-- The work would naturally decompose into multiple sprints/phases
+## Sprint Harness Mode (explicit opt-in ONLY)
 
-**When NOT to use harness:**
-- Simple code changes, bug fixes, single-file edits
-- Research or exploration tasks
-- Quick questions or configuration changes
+The sprint harness (a Planner → Generator → Evaluator loop over pre-planned sprints) is available via \`handoff.harness.enabled: true\`, but it is STRICTLY opt-in:
 
-The user does NOT need to know about harness, sprints, or contracts — these are internal implementation details. Just activate it when the task is complex enough.
+**Enable it ONLY when the user explicitly asks for that working style** — e.g. they mention "sprint", "harness", "先规划再执行 / plan it out first then execute", or ask for a formally planned, phased build with acceptance criteria.
 
-**IMPORTANT**: When using harness mode, NEVER set run_in_background to true. The harness is a long-running orchestration loop — you MUST run it in the foreground and wait for completion before reporting results to the user.
+**NEVER enable it on your own judgement of task complexity.** A big build request without those explicit signals still gets normal on-demand delegation (possibly many agents, in parallel, created as needed).
+
+**IMPORTANT**: When harness mode IS enabled, never set run_in_background to true. The harness is a long-running orchestration loop — run it in the foreground and wait for completion before reporting results to the user.
 
 Valid handoff examples:
 
@@ -92,7 +88,7 @@ Simple delegation (no harness):
   }
 }
 
-Complex build (with harness — auto-activated for multi-feature requests):
+Harness build (ONLY when the user explicitly asked for a planned/sprint-style build):
 {
   "agent_id": "product-manager",
   "description": "Build blog system",
