@@ -365,7 +365,7 @@ export const ActivitySegment = memo(function ActivitySegment({
     };
     useLayoutEffect(() => {
         if (pendingAnchorRef.current === null) return;
-        const before = pendingAnchorRef.current;
+        const target = pendingAnchorRef.current;
         pendingAnchorRef.current = null;
         const el = rootRef.current;
         if (!el) return;
@@ -376,9 +376,61 @@ export const ActivitySegment = memo(function ActivitySegment({
             scroller = scroller.parentElement;
         }
         if (!scroller) return;
-        const delta = el.getBoundingClientRect().top - before;
-        if (Math.abs(delta) > 1) scroller.scrollTop += delta;
-    }, [selectedPhase, timelineMode]);
+        const fixed = scroller;
+        // Correcting AFTER the virtualizer's compensation paints one wrong
+        // frame per fight round — visible bouncing. Instead, for a short
+        // settle window, SWALLOW programmatic scroll writes on the scroller
+        // (own-property shadow over the prototype accessors, applied before
+        // paint) so the virtualizer's re-anchoring never lands, and keep a
+        // per-frame delta corrector (via the native setter) for passive
+        // layout shifts. Real user scrolling (wheel/touch) aborts instantly.
+        const desc = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
+        const nativeGet = desc?.get;
+        const nativeSet = desc?.set;
+        const origScrollTo = fixed.scrollTo.bind(fixed);
+        if (nativeGet && nativeSet) {
+            Object.defineProperty(fixed, 'scrollTop', {
+                configurable: true,
+                get: () => nativeGet.call(fixed) as number,
+                set: () => {
+                    /* swallowed during settle */
+                },
+            });
+            fixed.scrollTo = (() => {
+                /* swallowed during settle */
+            }) as typeof fixed.scrollTo;
+        }
+        let raf = 0;
+        let cancelled = false;
+        const stop = () => {
+            if (cancelled) return;
+            cancelled = true;
+            cancelAnimationFrame(raf);
+            if (nativeGet && nativeSet) {
+                delete (fixed as { scrollTop?: unknown }).scrollTop;
+                fixed.scrollTo = origScrollTo;
+            }
+            window.removeEventListener('wheel', stop, true);
+            window.removeEventListener('touchmove', stop, true);
+        };
+        window.addEventListener('wheel', stop, true);
+        window.addEventListener('touchmove', stop, true);
+        const deadline = performance.now() + 600;
+        const tick = () => {
+            if (cancelled) return;
+            // Re-query by key every frame: the virtualized list can remount the
+            // segment's DOM node mid-settle, which would strand a stale ref.
+            const live = document.querySelector(`[data-segment-key="${segmentKey}"]`) ?? el;
+            const delta = live.getBoundingClientRect().top - target;
+            if (Math.abs(delta) > 1 && nativeGet && nativeSet) {
+                nativeSet.call(fixed, (nativeGet.call(fixed) as number) + delta);
+            }
+            if (performance.now() < deadline) raf = requestAnimationFrame(tick);
+            else stop();
+        };
+        tick();
+        return stop;
+    }, [selectedPhase, timelineMode, segmentKey]);
     const setTimelineMode = (v: boolean) => {
         segmentTimelineState.set(segmentKey, v);
         setTimelineModeRaw(v);
