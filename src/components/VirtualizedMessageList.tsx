@@ -384,6 +384,16 @@ export const VirtualizedMessageList = memo(
             // Any upward gesture disengages pinning entirely; reaching the
             // bottom again (scroll-to-bottom button or manual) re-engages it.
             const pinDisengagedRef = useRef(false);
+            // Expanding an activity segment is a reading gesture: treat it like an
+            // upward wheel tick and disengage pinning, or the content observer
+            // snaps the view to the bottom the moment the rail grows.
+            useEffect(() => {
+                const onActivityToggle = () => {
+                    pinDisengagedRef.current = true;
+                };
+                window.addEventListener('alma-activity-toggle', onActivityToggle);
+                return () => window.removeEventListener('alma-activity-toggle', onActivityToggle);
+            }, []);
             // Timestamp of the user's last downward gesture (wheel down / scrollbar
             // drag) — reaching the bottom only re-engages pinning within a short
             // window after one of these, so programmatic pull-backs never re-arm

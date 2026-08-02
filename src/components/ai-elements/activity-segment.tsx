@@ -23,7 +23,7 @@
  *    gaps), never two (the orb yields to any active phase).
  */
 
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DynamicToolUIPart, ReasoningUIPart, ToolUIPart, UIMessage } from 'ai';
 import { BrainIcon, SearchIcon, PencilIcon, TerminalSquareIcon, WrenchIcon, ChevronDownIcon, XCircleIcon, ListTreeIcon } from 'lucide-react';
@@ -348,6 +348,37 @@ export const ActivitySegment = memo(function ActivitySegment({
     const [timelineMode, setTimelineModeRaw] = useState<boolean>(() => segmentTimelineState.get(segmentKey) ?? false);
     // Hovering a rail entry gently lights up its phase avatar in the stack.
     const [hoverPhase, setHoverPhase] = useState<number | null>(null);
+    // The "+N" capsule splits into its droplets on hover (and merges back).
+    const [overflowExpanded, setOverflowExpanded] = useState(false);
+
+    // Scroll anchoring: expanding/collapsing inserts big blocks into the
+    // thread — without compensation the scroller (or its follow-bottom
+    // logic) yanks the clicked header away. Capture the header's viewport
+    // position before a toggle and restore it in the same frame after.
+    const rootRef = useRef<HTMLDivElement | null>(null);
+    const pendingAnchorRef = useRef<number | null>(null);
+    const anchorBeforeToggle = () => {
+        pendingAnchorRef.current = rootRef.current?.getBoundingClientRect().top ?? null;
+        // Expanding is a reading gesture: disengage the chat's follow-bottom so
+        // the growing rail below can't yank the view to the thread's end.
+        window.dispatchEvent(new CustomEvent('alma-activity-toggle'));
+    };
+    useLayoutEffect(() => {
+        if (pendingAnchorRef.current === null) return;
+        const before = pendingAnchorRef.current;
+        pendingAnchorRef.current = null;
+        const el = rootRef.current;
+        if (!el) return;
+        let scroller: HTMLElement | null = el.parentElement;
+        while (scroller) {
+            const style = getComputedStyle(scroller);
+            if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && scroller.scrollHeight > scroller.clientHeight) break;
+            scroller = scroller.parentElement;
+        }
+        if (!scroller) return;
+        const delta = el.getBoundingClientRect().top - before;
+        if (Math.abs(delta) > 1) scroller.scrollTop += delta;
+    }, [selectedPhase, timelineMode]);
     const setTimelineMode = (v: boolean) => {
         segmentTimelineState.set(segmentKey, v);
         setTimelineModeRaw(v);
@@ -414,6 +445,7 @@ export const ActivitySegment = memo(function ActivitySegment({
 
     return (
         <div
+            ref={rootRef}
             className="min-w-[300px] max-w-xl text-sm"
             data-segment-key={segmentKey}
             data-selected-phase={String(selectedPhase)}
@@ -427,38 +459,137 @@ export const ActivitySegment = memo(function ActivitySegment({
                 )}
             >
                 <div className="flex items-center">
-                    {phases.map((phase, i) => {
-                        const Icon = PHASE_ICONS[phase.kind];
-                        const isOpen = openPhaseIndex === i;
-                        const isAlive = isLive && i === lastPhaseIndex && livePhaseActive;
-                        // Poker-stack (per the reference): a light overlap with the
-                        // NEWEST avatar on top — like dealt cards landing on the pile —
-                        // and a ring of page background separating the circles.
+                    {/* Long runs collapse their tail: only the newest few avatars
+                        stack; everything older folds into a "+N" chip (click →
+                        timeline shows the whole run). Keeps the header one line
+                        no matter how many tools the turn burned. */}
+                    {(() => {
+                        const MAX_VISIBLE_PHASES = 8;
+                        const hiddenCount = Math.max(0, phases.length - MAX_VISIBLE_PHASES);
                         const stacked = phases.length > 1;
-                        return (
-                            <button
-                                key={`${segmentKey}-avatar-${i}`}
-                                type="button"
-                                disabled={isLive}
-                                aria-label={`${phase.kind} phase`}
-                                onClick={() => {
-                                    setTimelineMode(false);
-                                    setSelectedPhase(prev => (prev === i ? null : i));
-                                }}
-                                style={stacked ? { marginLeft: i === 0 ? 0 : -7, zIndex: isOpen || isAlive ? 50 : i + 1 } : { marginLeft: i === 0 ? 0 : 4 }}
-                                className={cn(
-                                    'relative flex size-6 shrink-0 items-center justify-center rounded-full border transition-all duration-150',
-                                    stacked && 'ring-2 ring-background group-hover/ahdr:ring-[var(--activity-hover-bg)]',
-                                    isOpen ? 'border-foreground/35 bg-muted text-foreground' : 'border-border bg-background text-muted-foreground',
-                                    !isOpen && hoverPhase === i && 'border-muted-foreground/60 text-foreground',
-                                    !isLive && 'hover:z-50 hover:border-muted-foreground/60 hover:text-foreground',
-                                    isAlive && 'activity-avatar-alive'
-                                )}
-                            >
-                                <Icon className="size-3" />
-                            </button>
-                        );
-                    })}
+                        const nodes: ReactNode[] = [];
+                        if (hiddenCount > 0) {
+                            const overflowHovered = hoverPhase !== null && hoverPhase < hiddenCount;
+                            // Tighter droplet overlap for very long runs so the split stays on screen.
+                            const dropletOverlap = hiddenCount > 12 ? -16 : -7;
+                            // A selected droplet pins the split open — it only merges
+                            // back once the selection leaves the hidden range.
+                            const expanded = overflowExpanded || (selectedPhase !== null && selectedPhase < hiddenCount);
+                            nodes.push(
+                                <span
+                                    key={`${segmentKey}-avatar-overflow`}
+                                    className="relative z-0 flex items-center"
+                                    onMouseEnter={() => !isLive && setOverflowExpanded(true)}
+                                    onMouseLeave={() => setOverflowExpanded(false)}
+                                >
+                                    {/* The capsule: holds the count; melts away as its droplets split out. */}
+                                    <button
+                                        type="button"
+                                        disabled={isLive}
+                                        aria-label={`${hiddenCount} earlier phases`}
+                                        title={`${hiddenCount} earlier phases`}
+                                        onClick={() => {
+                                            anchorBeforeToggle();
+                                            setTimelineMode(true);
+                                            setSelectedPhase(null);
+                                        }}
+                                        style={{ zIndex: hiddenCount + 2 }}
+                                        className={cn(
+                                            'relative flex h-6 shrink-0 items-center justify-center overflow-hidden rounded-full border text-[10px] font-semibold tabular-nums',
+                                            'transition-all duration-300 ease-out',
+                                            'ring-2 ring-background group-hover/ahdr:ring-[var(--activity-hover-bg)]',
+                                            expanded ? 'pointer-events-none max-w-0 border-transparent px-0 opacity-0 ring-0' : 'max-w-14 px-2 opacity-100',
+                                            overflowHovered && !expanded
+                                                ? 'border-muted-foreground/60 bg-background text-foreground'
+                                                : 'border-border bg-background text-muted-foreground'
+                                        )}
+                                    >
+                                        +{hiddenCount}
+                                    </button>
+                                    {/* The droplets: tucked fully beneath their neighbour when merged,
+                                        sliding apart on hover — a drop splitting, then re-merging. */}
+                                    {phases.slice(0, hiddenCount).map((phase, hi) => {
+                                        const Icon = PHASE_ICONS[phase.kind];
+                                        const isOpen = openPhaseIndex === hi;
+                                        return (
+                                            <button
+                                                key={`${segmentKey}-avatar-h-${hi}`}
+                                                type="button"
+                                                disabled={isLive}
+                                                aria-label={`${phase.kind} phase`}
+                                                onClick={() => {
+                                                    anchorBeforeToggle();
+                                                    setTimelineMode(false);
+                                                    setSelectedPhase(prev => (prev === hi ? null : hi));
+                                                }}
+                                                style={{
+                                                    marginLeft: expanded ? (hi === 0 ? 2 : dropletOverlap) : 0,
+                                                    zIndex: isOpen ? 50 : hi + 1,
+                                                    transitionDelay: expanded ? `${hi * 18}ms` : `${(hiddenCount - hi) * 12}ms`,
+                                                }}
+                                                className={cn(
+                                                    'relative flex h-6 shrink-0 items-center justify-center overflow-hidden rounded-full',
+                                                    // Class-based width: inline px would dodge the app's UI
+                                                    // zoom and render ellipses next to the h-6 circles.
+                                                    expanded ? 'w-6' : 'w-0',
+                                                    'transition-[width,margin,opacity,border-color,transform] duration-300 ease-out',
+                                                    expanded
+                                                        ? 'border ring-2 ring-background group-hover/ahdr:ring-[var(--activity-hover-bg)]'
+                                                        : 'pointer-events-none border-transparent opacity-0 ring-0',
+                                                    isOpen
+                                                        ? 'border-foreground/35 bg-muted text-foreground'
+                                                        : 'border-border bg-background text-muted-foreground',
+                                                    !isOpen && hoverPhase === hi && 'border-muted-foreground/60 text-foreground',
+                                                    !isLive &&
+                                                        (dropletOverlap === -16 ? 'activity-avatar-flip hover:z-50!' : 'hover:z-50') +
+                                                            ' hover:border-muted-foreground/60 hover:text-foreground'
+                                                )}
+                                            >
+                                                <Icon className="size-3" />
+                                            </button>
+                                        );
+                                    })}
+                                </span>
+                            );
+                        }
+                        phases.slice(hiddenCount).forEach((phase, vi) => {
+                            const i = hiddenCount + vi;
+                            const Icon = PHASE_ICONS[phase.kind];
+                            const isOpen = openPhaseIndex === i;
+                            const isAlive = isLive && i === lastPhaseIndex && livePhaseActive;
+                            // Poker-stack (per the reference): a light overlap with the
+                            // NEWEST avatar on top — like dealt cards landing on the pile —
+                            // and a ring of page background separating the circles.
+                            nodes.push(
+                                <button
+                                    key={`${segmentKey}-avatar-${i}`}
+                                    type="button"
+                                    disabled={isLive}
+                                    aria-label={`${phase.kind} phase`}
+                                    onClick={() => {
+                                        setTimelineMode(false);
+                                        setSelectedPhase(prev => (prev === i ? null : i));
+                                    }}
+                                    style={
+                                        stacked
+                                            ? { marginLeft: vi === 0 && hiddenCount === 0 ? 0 : -7, zIndex: isOpen || isAlive ? 50 : vi + 1 }
+                                            : { marginLeft: vi === 0 ? 0 : 4 }
+                                    }
+                                    className={cn(
+                                        'relative flex size-6 shrink-0 items-center justify-center rounded-full border transition-all duration-150',
+                                        stacked && 'ring-2 ring-background group-hover/ahdr:ring-[var(--activity-hover-bg)]',
+                                        isOpen ? 'border-foreground/35 bg-muted text-foreground' : 'border-border bg-background text-muted-foreground',
+                                        !isOpen && hoverPhase === i && 'border-muted-foreground/60 text-foreground',
+                                        !isLive && 'hover:z-50 hover:border-muted-foreground/60 hover:text-foreground',
+                                        isAlive && 'activity-avatar-alive'
+                                    )}
+                                >
+                                    <Icon className="size-3" />
+                                </button>
+                            );
+                        });
+                        return nodes;
+                    })()}
                 </div>
                 {isLive && headerLabel ? (
                     <span className={cn('truncate', livePhaseActive && 'shimmer-text shimmer-text-active')}>
@@ -474,6 +605,7 @@ export const ActivitySegment = memo(function ActivitySegment({
                             type="button"
                             className="group flex min-w-0 flex-1 items-center gap-2 text-left"
                             onClick={() => {
+                                anchorBeforeToggle();
                                 if (railOpen) {
                                     setTimelineMode(false);
                                     setSelectedPhase(null);
@@ -501,6 +633,7 @@ export const ActivitySegment = memo(function ActivitySegment({
                                 aria-label="Timeline view"
                                 title="Timeline view"
                                 onClick={() => {
+                                    anchorBeforeToggle();
                                     const next = !timelineMode;
                                     setTimelineMode(next);
                                     // Entering timeline clears phase selection; leaving it
@@ -519,6 +652,7 @@ export const ActivitySegment = memo(function ActivitySegment({
                             type="button"
                             aria-label={railOpen ? 'Collapse activity' : 'Expand activity'}
                             onClick={() => {
+                                anchorBeforeToggle();
                                 if (railOpen) {
                                     setTimelineMode(false);
                                     setSelectedPhase(null);
@@ -571,8 +705,16 @@ export const ActivitySegment = memo(function ActivitySegment({
                 )
             )}
 
-            {/* Liveness gap: everything settled but the turn is still going — the orb keeps one thing alive. */}
-            {isLive && !livePhaseActive && !suppressOrb && <ActivityOrb label="Following the thread" />}
+            {/* Liveness gap row: mounted for the WHOLE live turn so its
+                appearance never changes the thread height (bottom-anchored
+                threads bounced on every tool-gap otherwise). Only opacity
+                flips: visible in gaps, faded while a phase is actively
+                running (the breathing avatar is the alive cue then). */}
+            {isLive && !suppressOrb && (
+                <div className={cn('transition-opacity duration-300', livePhaseActive ? 'opacity-0' : 'opacity-100')} aria-hidden={livePhaseActive}>
+                    <ActivityOrb label="Following the thread" />
+                </div>
+            )}
         </div>
     );
 });

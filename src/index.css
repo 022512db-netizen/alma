@@ -1757,3 +1757,34 @@
         opacity: 1;
     }
 }
+
+/* Poker-stack avatars: a real card-flip on hover — the buried card turns up
+   out of the pile (3D rotateY with a slight overshoot), then settles face-up. */
+.activity-avatar-flip {
+    transition:
+        transform 0.2s ease-out,
+        border-color 0.15s,
+        color 0.15s;
+    transform-style: preserve-3d;
+}
+
+.activity-avatar-flip:hover {
+    /* One clean turn, no overshoot — restrained and quick. */
+    animation: activity-avatar-flip-in 0.22s cubic-bezier(0.25, 0.6, 0.3, 1) both;
+}
+
+@keyframes activity-avatar-flip-in {
+    0% {
+        transform: perspective(300px) rotateY(-55deg) scale(1.03);
+    }
+    100% {
+        transform: perspective(300px) rotateY(0deg) scale(1.06);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .activity-avatar-flip:hover {
+        animation: none;
+        transform: scale(1.06);
+    }
+}

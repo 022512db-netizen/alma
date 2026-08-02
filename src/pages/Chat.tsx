@@ -327,6 +327,15 @@ export function Chat({
         setFollowBottom(next);
     }, []);
 
+    // Expanding an activity segment is a reading gesture — release follow-bottom
+    // so the inserted rail can't yank the view to the thread's end (the segment
+    // anchors its own header position; this stops the auto-stick from fighting it).
+    useEffect(() => {
+        const onActivityToggle = () => updateFollowBottom(false);
+        window.addEventListener('alma-activity-toggle', onActivityToggle);
+        return () => window.removeEventListener('alma-activity-toggle', onActivityToggle);
+    }, [updateFollowBottom]);
+
     // Conversation Timeline state. The current-visible-message highlight lives in
     // an isolated store (visibleMessageStore) — NOT here — so scroll-driven updates
     // don't re-render Chat. Only the timeline (via ChatTimeline) subscribes to it.
