@@ -328,6 +328,22 @@ async function* withInactivityTimeout<T>(
     let inToolExecution = false;
     const toolTimeout = options?.toolTimeoutMs ?? TOOL_EXECUTION_TIMEOUT_MS;
 
+    // Interrupt latch: resolved the moment the watchdog fires OR the generation
+    // is aborted externally (user Stop, global watchdog). The pump below races
+    // the source's next() against this so a WEDGED source can never park the
+    // stream loop forever. Before this existed, `abortController.abort()` only
+    // took effect at the NEXT yield — a provider stream that stalled mid-tool-call
+    // (or an SDK stream that kept buffering after an error) never yielded again,
+    // so the conversation sat "generating" for hours (run_script hang family:
+    // the tool's own timeout was irrelevant because its result could never
+    // surface through a parked loop) and only an app restart recovered it.
+    let interruptResolve!: () => void;
+    const interrupted = new Promise<void>(resolve => {
+        interruptResolve = resolve;
+    });
+    const onExternalAbort = () => interruptResolve();
+    abortController.signal.addEventListener('abort', onExternalAbort, { once: true });
+
     const clearTimer = () => {
         if (timer) {
             clearTimeout(timer);
@@ -344,6 +360,7 @@ async function* withInactivityTimeout<T>(
             }
             console.error(`[StreamTimeout] ${label}: ${reason} (${ms}ms), aborting stream`);
             abortController.abort();
+            interruptResolve();
         }, ms);
     };
 
@@ -379,9 +396,32 @@ async function* withInactivityTimeout<T>(
         };
     }
 
+    const iterator = source[Symbol.asyncIterator]();
     try {
-        for await (const item of source) {
-            if (timedOut) break;
+        while (true) {
+            const nextPromise = iterator.next();
+            const winner = await Promise.race([
+                nextPromise.then(result => ({ kind: 'next' as const, result })),
+                interrupted.then(() => ({ kind: 'interrupted' as const })),
+            ]);
+
+            if (winner.kind === 'interrupted' || timedOut) {
+                // The abandoned next() may settle (or reject) much later once the
+                // wedged source finally dies — swallow it so it can't surface as
+                // an unhandled rejection.
+                nextPromise.catch(() => {});
+                // Ask the source to close, but DO NOT await it — a wedged source
+                // may never settle, and waiting on it would recreate the hang.
+                try {
+                    void Promise.resolve(iterator.return?.(undefined as never)).catch(() => {});
+                } catch {
+                    /* source cleanup is best-effort */
+                }
+                break;
+            }
+
+            if (winner.result.done) break;
+            const item = winner.result.value;
 
             // Switch between streaming timeout and tool-execution timeout
             if (options?.shouldPauseTimer?.(item)) {
@@ -399,6 +439,7 @@ async function* withInactivityTimeout<T>(
         }
     } finally {
         clearTimer();
+        abortController.signal.removeEventListener('abort', onExternalAbort);
         if (options?.externalResetRef) {
             options.externalResetRef.current = null;
         }
@@ -9452,11 +9493,25 @@ export class APIServer {
             emitInnerCall({ id: innerCallId, name, args: serializeForUiPreview(effectiveArgs, 600), status: 'running', startedAt: new Date().toISOString() });
 
             const started = performance.now();
+            // When the caller vanishes (the run_script sandbox hit its timeout and
+            // was killed, closing this socket), abort the inner tool execution —
+            // otherwise a wedged tool (e.g. stuck browser navigation) keeps running
+            // orphaned in the main process forever.
+            const innerAbort = new AbortController();
+            // NOTE: must be res 'close', not req 'close' — the request stream
+            // closes as soon as its body is fully consumed (immediately), while
+            // the response only closes early if the client actually went away.
+            const onResClose = () => {
+                if (!res.writableEnded) {
+                    innerAbort.abort();
+                }
+            };
+            res.on('close', onResClose);
             let result: unknown;
             try {
                 const runTool = () =>
                     toolHooksContext.runWithContext({ threadId: ctx.threadId, messageId: ctx.messageId, source: ctx.source }, () =>
-                        toolObj.execute(effectiveArgs, { toolCallId: innerCallId })
+                        toolObj.execute(effectiveArgs, { toolCallId: innerCallId, abortSignal: innerAbort.signal })
                     );
                 result = invokeWorkspacePath ? await runWithWorkspaceAsync(invokeWorkspacePath, runTool) : await runTool();
             } catch (execErr) {

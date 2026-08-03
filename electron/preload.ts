@@ -849,7 +849,7 @@ interface ToolApprovalDialogRequest {
 interface ToolApprovalDialogResolution {
     requestId: string;
     approved: boolean;
-    reason: 'approved' | 'rejected' | 'timeout' | 'no-window';
+    reason: 'approved' | 'rejected' | 'timeout' | 'no-window' | 'aborted';
     action?: 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason';
     denyReason?: string;
 }
@@ -871,6 +871,10 @@ contextBridge.exposeInMainWorld('toolApprovalDialog', {
         return () => ipcRenderer.removeListener('tool-approval-dialog-resolved', handler);
     },
     respond: (requestId: string, response: boolean | ToolApprovalDialogResponse) => ipcRenderer.invoke('tool-approval-dialog-respond', requestId, response),
+    // Pull-sync: fetch every approval still pending in the main process. A
+    // (re)loaded window has lost its in-memory pending state — without this,
+    // an approval delivered before the reload would wait invisibly forever.
+    getPending: (): Promise<ToolApprovalDialogRequest[]> => ipcRenderer.invoke('tool-approval-dialog-pending'),
 });
 
 // --- AskUserQuestion interactive question card ---

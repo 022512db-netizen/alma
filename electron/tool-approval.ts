@@ -3,7 +3,7 @@ import { channelMappingService } from './channels/channel-mapping';
 import { databaseService } from './database-sqlite';
 
 export type ToolApprovalSource = 'bash' | 'acp' | 'ptc';
-export type ToolApprovalDecisionReason = 'approved' | 'rejected' | 'timeout' | 'no-window';
+export type ToolApprovalDecisionReason = 'approved' | 'rejected' | 'timeout' | 'no-window' | 'aborted';
 export type ToolApprovalAction = 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason';
 
 export interface ToolApprovalRequestInput {
@@ -16,6 +16,8 @@ export interface ToolApprovalRequestInput {
     timeoutMs?: number;
     threadId?: string;
     metadata?: Record<string, unknown>;
+    /** Unblocks the pending approval (auto-deny) when the caller's generation is stopped. */
+    abortSignal?: AbortSignal;
 }
 
 export interface ToolApprovalDialogRequest {
@@ -43,32 +45,32 @@ export interface ToolApprovalDecision {
     denyReason?: string;
 }
 
-interface QueuedRequest {
-    input: ToolApprovalRequestInput;
-    resolve: (decision: ToolApprovalDecision) => void;
-}
-
 interface ActiveRequest {
     request: ToolApprovalDialogRequest;
     resolve: (decision: ToolApprovalDecision) => void;
     timeoutHandle: ReturnType<typeof setTimeout> | null;
     allowPolicyKeys: string[];
+    abortCleanup: (() => void) | null;
 }
 
 const MAX_APPROVAL_TIMEOUT_MS = 120_000;
+// Approvals must NEVER be unbounded: a request the renderer lost (window reload,
+// dialog never rendered) used to park its tool call — and, with the old global
+// serialization, EVERY later approval — forever. See the run_script hang family:
+// timeout_ms only guards the sandbox, so an un-answered approval made the whole
+// conversation sit "running" for hours. Unanswered requests auto-deny after this.
+const DEFAULT_APPROVAL_TIMEOUT_MS = 10 * 60_000;
 
-const queue: QueuedRequest[] = [];
-const pendingResponses = new Map<string, (response: ToolApprovalDialogResponse) => void>();
+// All pending approvals, delivered to windows immediately and concurrently.
+// (The old design serialized through a single active request; one dropped
+// response silently wedged the entire approval pipeline until app restart.)
+const activeRequests = new Map<string, ActiveRequest>();
 const alwaysAllowPolicyKeys = new Set<string>();
-let activeRequest: ActiveRequest | null = null;
 let approvalHandlerRegistered = false;
 
-function normalizeTimeoutMs(timeoutMs?: number): number | null {
-    if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs)) {
-        return null;
-    }
-    if (timeoutMs <= 0) {
-        return null;
+function normalizeTimeoutMs(timeoutMs?: number): number {
+    if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+        return DEFAULT_APPROVAL_TIMEOUT_MS;
     }
     return Math.min(timeoutMs, MAX_APPROVAL_TIMEOUT_MS);
 }
@@ -131,6 +133,12 @@ function buildAlwaysAllowPolicyKeys(input: ToolApprovalRequestInput): string[] {
         if (acpScope) {
             keys.push(`${input.source}:${threadScope}:tool:${acpScope}`);
         }
+        keys.push(`${input.source}:${threadScope}:all`);
+        return keys;
+    }
+
+    if (input.source === 'ptc') {
+        // "Always Allow" applies to subsequent run_script calls in this thread.
         keys.push(`${input.source}:${threadScope}:all`);
         return keys;
     }
@@ -203,37 +211,61 @@ function ensureToolApprovalHandler(): void {
     }
 
     ipcMain.handle('tool-approval-dialog-respond', (_event, requestId: string, response: boolean | ToolApprovalDialogResponse) => {
-        const resolveResponse = pendingResponses.get(requestId);
-        if (!resolveResponse) {
-            return { ok: false };
-        }
-        pendingResponses.delete(requestId);
-        resolveResponse(normalizeDialogResponse(response));
-        return { ok: true };
+        const handled = respondToRequest(requestId, normalizeDialogResponse(response));
+        return { ok: handled };
+    });
+
+    // Renderer pull-sync: a freshly (re)loaded window has lost its in-memory
+    // pending-approval state — let it re-fetch everything still waiting so a
+    // reload can never orphan an approval request.
+    ipcMain.handle('tool-approval-dialog-pending', () => {
+        return Array.from(activeRequests.values()).map(active => active.request);
     });
 }
 
-function finalizeActiveRequest(requestId: string, outcome: Omit<ToolApprovalDecision, 'requestId'>): void {
-    if (!activeRequest || activeRequest.request.requestId !== requestId) {
+function respondToRequest(requestId: string, response: ToolApprovalDialogResponse): boolean {
+    const active = activeRequests.get(requestId);
+    if (!active) {
+        return false;
+    }
+
+    const action = response.action;
+    const approved = action === 'allow_once' || action === 'allow_always';
+    const denyReason = action === 'deny_with_reason' ? sanitizeReasonText(response.reason) : undefined;
+
+    if (action === 'allow_always') {
+        for (const key of active.allowPolicyKeys) {
+            alwaysAllowPolicyKeys.add(key);
+        }
+    }
+
+    finalizeRequest(requestId, {
+        approved,
+        reason: approved ? 'approved' : 'rejected',
+        action,
+        denyReason,
+    });
+    return true;
+}
+
+function finalizeRequest(requestId: string, outcome: Omit<ToolApprovalDecision, 'requestId'>): void {
+    const active = activeRequests.get(requestId);
+    if (!active) {
         return;
     }
+    activeRequests.delete(requestId);
 
-    if (activeRequest.timeoutHandle) {
-        clearTimeout(activeRequest.timeoutHandle);
+    if (active.timeoutHandle) {
+        clearTimeout(active.timeoutHandle);
     }
-    pendingResponses.delete(requestId);
-
-    const resolve = activeRequest.resolve;
-    activeRequest = null;
+    active.abortCleanup?.();
 
     const decision: ToolApprovalDecision = {
         requestId,
         ...outcome,
     };
-    resolve(decision);
+    active.resolve(decision);
     broadcastApprovalResolution(decision);
-
-    setImmediate(processQueue);
 }
 
 function broadcastApprovalResolution(decision: ToolApprovalDecision): void {
@@ -263,81 +295,6 @@ function sendApprovalRequestToWindows(request: ToolApprovalDialogRequest): boole
         }
     }
     return sent;
-}
-
-function processQueue(): void {
-    if (activeRequest || queue.length === 0) {
-        return;
-    }
-
-    const queued = queue.shift();
-    if (!queued) return;
-
-    const requestId = createRequestId();
-    const timeoutMs = normalizeTimeoutMs(queued.input.timeoutMs);
-
-    const request: ToolApprovalDialogRequest = {
-        requestId,
-        source: queued.input.source,
-        title: queued.input.title,
-        message: queued.input.message,
-        confirmLabel: queued.input.confirmLabel,
-        cancelLabel: queued.input.cancelLabel,
-        type: queued.input.type ?? 'warning',
-        threadId: queued.input.threadId,
-        metadata: queued.input.metadata,
-    };
-
-    const delivered = sendApprovalRequestToWindows(request);
-    if (!delivered) {
-        queued.resolve({
-            requestId,
-            approved: false,
-            reason: 'no-window',
-            action: 'deny',
-        });
-        setImmediate(processQueue);
-        return;
-    }
-
-    const timeoutHandle =
-        timeoutMs !== null
-            ? setTimeout(() => {
-                  finalizeActiveRequest(requestId, {
-                      approved: false,
-                      reason: 'timeout',
-                      action: 'deny',
-                  });
-              }, timeoutMs)
-            : null;
-
-    const allowPolicyKeys = buildAlwaysAllowPolicyKeys(queued.input);
-
-    activeRequest = {
-        request,
-        resolve: queued.resolve,
-        timeoutHandle,
-        allowPolicyKeys,
-    };
-
-    pendingResponses.set(requestId, response => {
-        const action = response.action;
-        const approved = action === 'allow_once' || action === 'allow_always';
-        const denyReason = action === 'deny_with_reason' ? sanitizeReasonText(response.reason) : undefined;
-
-        if (action === 'allow_always') {
-            for (const key of activeRequest?.allowPolicyKeys || []) {
-                alwaysAllowPolicyKeys.add(key);
-            }
-        }
-
-        finalizeActiveRequest(requestId, {
-            approved,
-            reason: approved ? 'approved' : 'rejected',
-            action,
-            denyReason,
-        });
-    });
 }
 
 function shouldSkipApprovalGlobally(): boolean {
@@ -421,8 +378,70 @@ export async function requestToolApproval(input: ToolApprovalRequestInput): Prom
         };
     }
 
-    return new Promise(resolve => {
-        queue.push({ input, resolve });
-        processQueue();
+    if (input.abortSignal?.aborted) {
+        return {
+            requestId: createRequestId(),
+            approved: false,
+            reason: 'aborted',
+            action: 'deny',
+        };
+    }
+
+    const requestId = createRequestId();
+    const timeoutMs = normalizeTimeoutMs(input.timeoutMs);
+
+    const request: ToolApprovalDialogRequest = {
+        requestId,
+        source: input.source,
+        title: input.title,
+        message: input.message,
+        confirmLabel: input.confirmLabel,
+        cancelLabel: input.cancelLabel,
+        type: input.type ?? 'warning',
+        threadId: input.threadId,
+        metadata: input.metadata,
+    };
+
+    const delivered = sendApprovalRequestToWindows(request);
+    if (!delivered) {
+        return {
+            requestId,
+            approved: false,
+            reason: 'no-window',
+            action: 'deny',
+        };
+    }
+
+    return new Promise<ToolApprovalDecision>(resolve => {
+        const timeoutHandle = setTimeout(() => {
+            console.warn(`[ToolApproval] Request ${requestId} (${input.source}) timed out after ${timeoutMs}ms — auto-denying.`);
+            finalizeRequest(requestId, {
+                approved: false,
+                reason: 'timeout',
+                action: 'deny',
+            });
+        }, timeoutMs);
+
+        let abortCleanup: (() => void) | null = null;
+        if (input.abortSignal) {
+            const signal = input.abortSignal;
+            const onAbort = () => {
+                finalizeRequest(requestId, {
+                    approved: false,
+                    reason: 'aborted',
+                    action: 'deny',
+                });
+            };
+            signal.addEventListener('abort', onAbort, { once: true });
+            abortCleanup = () => signal.removeEventListener('abort', onAbort);
+        }
+
+        activeRequests.set(requestId, {
+            request,
+            resolve,
+            timeoutHandle,
+            allowPolicyKeys,
+            abortCleanup,
+        });
     });
 }

@@ -186,7 +186,9 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
         execute: async (input, options) => {
             const { code, language, timeout_ms } = input as z.infer<typeof runScriptInputSchema>;
             const toolCallId = (options as { toolCallId?: string })?.toolCallId || `run_script-${Date.now()}`;
+            const abortSignal = (options as { abortSignal?: AbortSignal })?.abortSignal;
             const ctx = toolHooksContext.getContext();
+            const startedAt = Date.now();
 
             // --- approval (single review point; auto-approved when the setting is on) ---
             const codePreview = code.length > 4000 ? `${code.slice(0, 4000)}\n…(truncated)` : code;
@@ -199,11 +201,22 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
                 type: 'warning',
                 threadId: ctx?.threadId,
                 metadata: { toolCallId, source: ctx?.source },
+                abortSignal,
             });
             if (!approval.approved) {
+                if (approval.reason === 'aborted') {
+                    throw new ToolPermissionDeniedError('[run_script] Generation was stopped while waiting for approval.');
+                }
+                if (approval.reason === 'timeout') {
+                    throw new ToolPermissionDeniedError('[run_script] Approval timed out with no response. Denied automatically.');
+                }
                 throw new ToolPermissionDeniedError(
                     approval.denyReason ? `[run_script] Denied by user: ${approval.denyReason}` : '[run_script] Denied by user.'
                 );
+            }
+            const approvalMs = Date.now() - startedAt;
+            if (approvalMs > 2000) {
+                console.log(`[PTC] run_script ${toolCallId} approval took ${approvalMs}ms`);
             }
 
             // --- session: scope which tools the sandbox may invoke ---
@@ -220,21 +233,29 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
 
             try {
                 const fullCode = `${buildPreamble()}\n${code}\n`;
-                const result = await bunSandbox.executeAndWait({
-                    code: fullCode,
-                    language: language || 'typescript',
-                    timeout: timeout_ms ?? 120_000,
-                    allowNetwork: true,
-                    // Run the sandbox in the thread's workspace so sh()/alma() and
-                    // relative paths resolve there, not in a throwaway temp dir.
-                    workingDirectory: getWorkspaceRoot(),
-                    env: {
-                        ALMA_API_URL: apiBaseUrl,
-                        ALMA_PTC_SESSION: session.id,
-                        ALMA_PTC_TOKEN: session.token,
-                        ALMA_BIN: almaBin,
+                const sandboxStartedAt = Date.now();
+                const result = await bunSandbox.executeAndWait(
+                    {
+                        code: fullCode,
+                        language: language || 'typescript',
+                        timeout: timeout_ms ?? 120_000,
+                        allowNetwork: true,
+                        // Run the sandbox in the thread's workspace so sh()/alma() and
+                        // relative paths resolve there, not in a throwaway temp dir.
+                        workingDirectory: getWorkspaceRoot(),
+                        env: {
+                            ALMA_API_URL: apiBaseUrl,
+                            ALMA_PTC_SESSION: session.id,
+                            ALMA_PTC_TOKEN: session.token,
+                            ALMA_BIN: almaBin,
+                        },
                     },
-                });
+                    // Stop must actually stop: kill the sandbox when the generation aborts.
+                    { abortSignal }
+                );
+                if (!result.success && result.error) {
+                    console.log(`[PTC] run_script ${toolCallId} sandbox ended after ${Date.now() - sandboxStartedAt}ms: ${result.error}`);
+                }
 
                 const live = ptcSessionManager.destroy(session.id);
                 const calls = live?.calls ?? [];

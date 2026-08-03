@@ -292,7 +292,7 @@ interface Window {
         onShow: (
             callback: (request: {
                 requestId: string;
-                source: 'bash' | 'acp';
+                source: 'bash' | 'acp' | 'ptc';
                 title: string;
                 message: string;
                 confirmLabel?: string;
@@ -306,7 +306,7 @@ interface Window {
             callback: (resolution: {
                 requestId: string;
                 approved: boolean;
-                reason: 'approved' | 'rejected' | 'timeout' | 'no-window';
+                reason: 'approved' | 'rejected' | 'timeout' | 'no-window' | 'aborted';
                 action?: 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason';
                 denyReason?: string;
             }) => void
@@ -320,6 +320,19 @@ interface Window {
                       reason?: string;
                   }
         ) => Promise<{ ok: boolean }>;
+        getPending?: () => Promise<
+            {
+                requestId: string;
+                source: 'bash' | 'acp' | 'ptc';
+                title: string;
+                message: string;
+                confirmLabel?: string;
+                cancelLabel?: string;
+                type?: 'info' | 'warning' | 'danger';
+                threadId?: string;
+                metadata?: Record<string, unknown>;
+            }[]
+        >;
     };
     userQuestionDialog?: {
         onShow: (

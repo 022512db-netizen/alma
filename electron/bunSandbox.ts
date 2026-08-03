@@ -155,15 +155,24 @@ class BunSandbox {
         session.status = 'running';
 
         // Set up timeout
+        let exited = false;
         const timeoutId = setTimeout(() => {
             if (activeExecution.session.status === 'running') {
                 activeExecution.session.status = 'timeout';
                 child.kill('SIGTERM');
 
-                // Force kill after 5 seconds
+                // Force kill after 5 seconds. NOTE: `child.killed` only means a
+                // signal was SENT (it flips true on the SIGTERM above), so it can
+                // never be used to detect that the process actually died — that
+                // made this fallback dead code and let SIGTERM-ignoring processes
+                // linger forever. Track real exit instead.
                 setTimeout(() => {
-                    if (!child.killed) {
-                        child.kill('SIGKILL');
+                    if (!exited) {
+                        try {
+                            child.kill('SIGKILL');
+                        } catch {
+                            /* already gone */
+                        }
                     }
                 }, 5000);
             }
@@ -187,6 +196,7 @@ class BunSandbox {
 
         // Handle process exit
         child.on('exit', async (code: number | null, signal: string | null) => {
+            exited = true;
             clearTimeout(timeoutId);
 
             const endTime = Date.now();
@@ -227,6 +237,7 @@ class BunSandbox {
         });
 
         child.on('error', (error: Error) => {
+            exited = true;
             clearTimeout(timeoutId);
 
             session.status = 'error';
@@ -280,10 +291,21 @@ class BunSandbox {
 
         execution.session.status = 'cancelled';
 
-        // Kill the process
-        if (!execution.process.killed) {
-            execution.process.kill('SIGTERM');
+        // Kill the process (SIGTERM first, SIGKILL if it ignores it — exitCode
+        // stays null until the process actually terminates).
+        const child = execution.process;
+        if (!child.killed) {
+            child.kill('SIGTERM');
         }
+        setTimeout(() => {
+            if (child.exitCode === null && child.signalCode === null) {
+                try {
+                    child.kill('SIGKILL');
+                } catch {
+                    /* already gone */
+                }
+            }
+        }, 5000);
 
         return true;
     }
@@ -307,25 +329,62 @@ class BunSandbox {
     }
 
     /**
-     * Execute code and wait for result (synchronous-style)
+     * Execute code and wait for result (synchronous-style).
+     * Guarantees a resolution no matter what: a hard deadline (timeout + kill
+     * grace) resolves even if the child's exit event never fires, and an
+     * optional abort signal (user pressed Stop) kills the child immediately.
      */
-    async executeAndWait(config: BunExecutionConfig): Promise<BunExecutionResult> {
+    async executeAndWait(config: BunExecutionConfig, opts?: { abortSignal?: AbortSignal }): Promise<BunExecutionResult> {
         const executionId = await this.execute(config);
+        const startedAt = Date.now();
+        const timeout = config.timeout ?? 30000;
+        // timeout fires SIGTERM at `timeout`, SIGKILL 5s later — give exit
+        // handling a little extra slack before we stop waiting entirely.
+        const hardDeadline = startedAt + timeout + 15_000;
 
         return new Promise(resolve => {
+            let settled = false;
+            const abortSignal = opts?.abortSignal;
+            const onAbort = () => {
+                this.cancelExecution(executionId);
+            };
+            abortSignal?.addEventListener('abort', onAbort, { once: true });
+
+            const finish = (result: BunExecutionResult) => {
+                if (settled) return;
+                settled = true;
+                abortSignal?.removeEventListener('abort', onAbort);
+                resolve(result);
+            };
+
             const checkResult = () => {
                 const session = this.getSession(executionId);
                 if (session?.result) {
-                    resolve(session.result);
-                } else if (session?.status === 'running' || session?.status === 'pending') {
-                    setTimeout(checkResult, 100);
-                } else {
-                    resolve({
+                    finish(session.result);
+                } else if (Date.now() > hardDeadline) {
+                    // The exit event never arrived (pathological child / wedged
+                    // stdio). Never park the caller forever — report the timeout.
+                    this.cancelExecution(executionId);
+                    finish({
                         success: false,
                         stdout: '',
                         stderr: '',
                         exitCode: -1,
-                        duration: 0,
+                        duration: Date.now() - startedAt,
+                        error: `Execution timed out after ${timeout}ms (process did not exit)`,
+                    });
+                } else if (session?.status === 'running' || session?.status === 'pending' || session?.status === 'timeout' || session?.status === 'cancelled') {
+                    // 'timeout'/'cancelled' without a result yet means the kill
+                    // signal was sent and we're waiting for the exit event to
+                    // build the final result — keep polling until the deadline.
+                    setTimeout(checkResult, 100);
+                } else {
+                    finish({
+                        success: false,
+                        stdout: '',
+                        stderr: '',
+                        exitCode: -1,
+                        duration: Date.now() - startedAt,
                         error: 'Execution failed unexpectedly',
                     });
                 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 export interface PendingToolApproval {
     requestId: string;
-    source: 'bash' | 'acp';
+    source: 'bash' | 'acp' | 'ptc';
     title: string;
     message: string;
     confirmLabel?: string;
@@ -16,7 +16,7 @@ export interface PendingToolApproval {
 interface ToolApprovalResolution {
     requestId: string;
     approved: boolean;
-    reason: 'approved' | 'rejected' | 'timeout' | 'no-window';
+    reason: 'approved' | 'rejected' | 'timeout' | 'no-window' | 'aborted';
     action?: 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason';
     denyReason?: string;
 }
@@ -81,6 +81,28 @@ function ensureInitialized(): void {
         });
         notifyListeners();
     });
+
+    // Pull-sync any approvals that were requested before this window loaded
+    // (fresh launch or reload) — main keeps them pending; without this they
+    // would wait invisibly until their timeout auto-denies them.
+    window.toolApprovalDialog
+        .getPending?.()
+        .then(pending => {
+            if (!Array.isArray(pending) || pending.length === 0) return;
+            let added = false;
+            for (const request of pending) {
+                if (!request?.requestId || pendingByRequestId.has(request.requestId)) continue;
+                pendingByRequestId.set(request.requestId, {
+                    ...request,
+                    createdAt: Date.now(),
+                });
+                added = true;
+            }
+            if (added) notifyListeners();
+        })
+        .catch(() => {
+            // best effort — live onShow events still cover the common path
+        });
 
     window.toolApprovalDialog.onResolved((resolution: ToolApprovalResolution) => {
         const pendingRequest = pendingByRequestId.get(resolution.requestId);
