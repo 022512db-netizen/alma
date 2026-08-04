@@ -136,7 +136,9 @@ const asRecord = (v: unknown): Record<string, unknown> => (v && typeof v === 'ob
 /** One terse rail row per tool call: verb + object (+ diffstat). */
 function rowForToolPart(part: ToolUIPart | DynamicToolUIPart): ActivityRow {
     const name = toolNameOf(part);
-    const input = asRecord('input' in part ? part.input : undefined);
+    const rawInput = asRecord('input' in part ? part.input : undefined);
+    // ACP providers may wrap tool input as {toolCallId, toolName, args} — unwrap.
+    const input = 'args' in rawInput && rawInput.args && typeof rawInput.args === 'object' ? asRecord(rawInput.args) : rawInput;
     const error = part.state === 'output-error' || part.state === 'output-denied';
     const running = part.state === 'input-streaming' || part.state === 'input-available';
     const filePath = typeof input.file_path === 'string' ? shortenPath(input.file_path) : '';
@@ -190,6 +192,44 @@ function rowForToolPart(part: ToolUIPart | DynamicToolUIPart): ActivityRow {
         }
     }
 }
+
+/**
+ * The terse tool row — THE tool header wherever agent activity renders (the
+ * main-agent rail/timeline AND subagent task cards, which reuse this whole
+ * segment). Clicking toggles the headless detail below it.
+ */
+const ActivityToolRow = ({
+    row,
+    detailOpen,
+    onClick,
+    showChevron = true,
+}: {
+    row: ActivityRow;
+    detailOpen: boolean;
+    onClick?: () => void;
+    showChevron?: boolean;
+}) => (
+    <button
+        type="button"
+        onClick={onClick}
+        disabled={!onClick}
+        className={cn('flex w-full items-baseline gap-1.5 rounded px-1.5 -mx-1.5 py-0.5 text-left text-sm transition-colors', onClick && 'hover:bg-muted/60')}
+    >
+        {row.running && <span className="size-1.5 self-center shrink-0 rounded-full bg-amber-500/80 animate-pulse" />}
+        {row.error && <XCircleIcon className="size-3 self-center shrink-0 text-red-500/80" />}
+        <span className={cn('shrink-0 font-medium', row.error ? 'text-red-600 dark:text-red-400' : 'text-foreground/85')}>{row.verb}</span>
+        <span className="min-w-0 flex-1 truncate text-left text-muted-foreground">{row.object}</span>
+        {(row.plus !== undefined || row.minus !== undefined) && (
+            <span className="shrink-0 font-mono text-xs tabular-nums">
+                {row.plus !== undefined && row.plus > 0 && <span className="text-emerald-600 dark:text-emerald-400">+{row.plus}</span>}
+                {row.minus !== undefined && row.minus > 0 && <span className="ml-1 text-red-600 dark:text-red-400">-{row.minus}</span>}
+            </span>
+        )}
+        {showChevron && (
+            <ChevronDownIcon className={cn('size-3.5 shrink-0 self-center text-muted-foreground/50 transition-transform', detailOpen && 'rotate-180')} />
+        )}
+    </button>
+);
 
 /** Header label for a phase — present-progressive while live, past tense in history. */
 function phaseLabel(phase: ActivityPhase, live: boolean, thinkingSeconds?: number): { verb: string; rest: string } {
@@ -259,6 +299,8 @@ export interface ActivitySegmentProps {
     thinkingSeconds?: number;
     /** Suppress the gap orb (e.g. while a sibling subagent card is the live thing — never two). */
     suppressOrb?: boolean;
+    /** Model-generated group summaries are keyed to main-thread messages — subagent cards disable them. */
+    summariesEnabled?: boolean;
     /** Renders the full existing tool block (detail expansion + approval cards). */
     renderFullPart: (item: ActivityItem, opts?: { expanded?: boolean }) => ReactNode;
     /** Tool call ids that must always render their full block (pending approvals). */
@@ -278,6 +320,7 @@ export const ActivitySegment = memo(function ActivitySegment({
     isLive,
     thinkingSeconds,
     suppressOrb,
+    summariesEnabled = true,
     renderFullPart,
     forcedOpenToolCallIds,
 }: ActivitySegmentProps) {
@@ -331,7 +374,7 @@ export const ActivitySegment = memo(function ActivitySegment({
         messageId,
         toolCallIds,
         sealed: !isLive,
-        enabled: !allThinking && toolCallIds.length >= 1,
+        enabled: summariesEnabled && !allThinking && toolCallIds.length >= 1,
     });
     const summaryTitle = pickToolGroupTitle(groupSummaries, getCurrentLanguage());
 
@@ -470,25 +513,7 @@ export const ActivitySegment = memo(function ActivitySegment({
             // into a different style.
             return (
                 <div key={rowKey} {...hoverProps}>
-                    <button
-                        type="button"
-                        onClick={() => !forced && toggleRow(rowKey)}
-                        className={cn('flex w-full items-baseline gap-1.5 rounded px-1.5 -mx-1.5 py-0.5 text-left transition-colors', 'hover:bg-muted/60')}
-                    >
-                        {row.running && <span className="size-1.5 self-center shrink-0 rounded-full bg-amber-500/80 animate-pulse" />}
-                        {row.error && <XCircleIcon className="size-3 self-center shrink-0 text-red-500/80" />}
-                        <span className={cn('shrink-0 font-medium', row.error ? 'text-red-600 dark:text-red-400' : 'text-foreground/85')}>{row.verb}</span>
-                        <span className="min-w-0 flex-1 truncate text-left text-muted-foreground">{row.object}</span>
-                        {(row.plus !== undefined || row.minus !== undefined) && (
-                            <span className="shrink-0 font-mono text-xs tabular-nums">
-                                {row.plus !== undefined && row.plus > 0 && <span className="text-emerald-600 dark:text-emerald-400">+{row.plus}</span>}
-                                {row.minus !== undefined && row.minus > 0 && <span className="ml-1 text-red-600 dark:text-red-400">-{row.minus}</span>}
-                            </span>
-                        )}
-                        <ChevronDownIcon
-                            className={cn('size-3.5 shrink-0 self-center text-muted-foreground/50 transition-transform', detailOpen && 'rotate-180')}
-                        />
-                    </button>
+                    <ActivityToolRow row={row} detailOpen={detailOpen} onClick={() => !forced && toggleRow(rowKey)} />
                     {detailOpen && <div className="pt-1">{renderFullPart(item)}</div>}
                 </div>
             );

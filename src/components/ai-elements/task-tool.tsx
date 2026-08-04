@@ -9,7 +9,8 @@ import type { ToolUIPart } from 'ai';
 import { CheckCircleIcon, ChevronDownIcon, ClockIcon, WrenchIcon, XCircleIcon, BotIcon, Loader2Icon, RotateCcwIcon } from 'lucide-react';
 import type { SubagentMessage } from '@/types/streaming';
 import { Response } from './response';
-import { ToolInput, ToolOutput, BashToolContent, ToolOpenContext } from './tool';
+import { Tool, ToolContent, ToolInput, ToolOutput, BashToolContent } from './tool';
+import { ActivitySegment, type ActivityItem } from './activity-segment';
 import { WorkingDotGrid } from './working-dot-grid';
 
 // ACP coding agents (Claude Code) title their tools differently from Alma's internal
@@ -22,17 +23,6 @@ const ACP_TO_INTERNAL_TOOL_NAME: Record<string, string> = {
     'Edit File': 'Edit',
 };
 const normalizeSubagentToolName = (name: string): string => ACP_TO_INTERNAL_TOOL_NAME[name] ?? name;
-
-// Cheap one-line preview for the COLLAPSED row (no syntax highlighting / heavy work).
-const truncateSummary = (s: string | undefined, max = 60): string | undefined => (s && s.length > max ? s.slice(0, max) + '…' : s);
-const getCollapsedSummary = (toolName: string, input?: Record<string, unknown>): string | undefined => {
-    if (!input) return undefined;
-    const str = (k: string): string | undefined => (typeof input[k] === 'string' ? (input[k] as string) : undefined);
-    if (toolName === 'Bash') return truncateSummary(str('command') ?? str('cmd'));
-    const fp = str('file_path');
-    if (fp) return fp.split('/').pop() || fp;
-    return truncateSummary(str('path') || str('pattern') || str('query') || str('url') || str('command') || str('description'));
-};
 import { useReducedMotion } from 'framer-motion';
 import useSWR from 'swr';
 import { chatApiClient } from '@/services';
@@ -264,90 +254,55 @@ const extractToolName = (partType: string): string => {
     return partType;
 };
 
-// Render a single subagent tool part. The COLLAPSED row is intentionally lightweight
-// (a harness run can produce hundreds of these; mounting the full Tool stack —
-// Collapsible + ToolContent's height-measuring useLayoutEffect — for all of them made
-// scrolling janky). The heavy main-agent content (ToolInput/ToolOutput/BashToolContent)
-// is lazily mounted ONLY when the row is expanded, so the expanded view stays
-// pixel-consistent with the main agent while collapsed rows cost almost nothing.
-const ToolPartInline = memo(function ToolPartInline({
-    part,
-    isStreaming,
-}: {
-    part: { type: string; state?: string; toolCallId?: string; input?: Record<string, unknown>; output?: unknown };
-    isStreaming: boolean;
-}) {
-    const [expanded, setExpanded] = useState(false);
-    let state = (part.state || 'input-streaming') as ToolUIPart['state'];
+type SubagentToolPart = {
+    type: string;
+    state?: string;
+    toolCallId?: string;
+    input?: Record<string, unknown>;
+    output?: unknown;
+    errorText?: string;
+};
 
-    // When subagent is done streaming, treat incomplete tool states as completed
+// Normalize a subagent tool part for the shared ActivitySegment: map ACP tool
+// titles to internal names (so phase icons and terse rows match the main agent)
+// and, once the subagent is done streaming, coerce incomplete tool states to
+// completed.
+const normalizeSubagentToolPart = (p: SubagentToolPart, isStreaming: boolean): SubagentToolPart => {
+    const toolName = normalizeSubagentToolName(extractToolName(p.type));
+    let state = p.state || 'input-streaming';
     if (!isStreaming && (state === 'input-streaming' || state === 'input-available')) {
         state = 'output-available';
     }
+    if (`tool-${toolName}` === p.type && state === p.state) return p;
+    return { ...p, type: `tool-${toolName}`, state };
+};
 
-    const toolName = normalizeSubagentToolName(extractToolName(part.type));
+// Detail body for one subagent tool row, mounted by ActivitySegment when the
+// row is expanded — the SAME headless content the main agent's ToolCallBlock
+// renders in segment context (bare bash block / bare diff / input+output).
+// Collapsed rows never mount this, so hundreds of them stay cheap.
+const SubagentToolDetail = memo(function SubagentToolDetail({ part }: { part: SubagentToolPart }) {
+    const toolName = extractToolName(part.type);
     const isBashTool = toolName === 'Bash';
-    const isRunning = state === 'input-available' || state === 'input-streaming';
-    const summary = getCollapsedSummary(toolName, part.input);
-    const hasDetail = (!!part.input && Object.keys(part.input).length > 0) || (part.output != null && part.output !== '');
+    const isRunning = part.state === 'input-available' || part.state === 'input-streaming';
 
     return (
-        <div className="overflow-hidden rounded-lg">
-            <button
-                type="button"
-                onClick={() => hasDetail && setExpanded(e => !e)}
-                disabled={!hasDetail}
-                className={cn(
-                    'flex w-full items-center gap-2 px-2.5 py-2 text-left transition-colors duration-150',
-                    hasDetail && 'cursor-pointer hover:bg-muted/50'
-                )}
-            >
-                <span
-                    className={cn(
-                        'shrink-0 text-xs',
-                        state === 'output-available'
-                            ? 'text-emerald-500/70 dark:text-emerald-400/60'
-                            : state === 'output-error' || state === 'output-denied'
-                              ? 'text-red-500/80 dark:text-red-400/70'
-                              : 'text-muted-foreground'
+        // The terse row IS the header, content arrives open. Tool provides the open
+        // Collapsible + ToolOpenContext the inner renderers expect.
+        <Tool defaultOpen>
+            {isBashTool ? (
+                <BashToolContent input={part.input} output={part.output} errorText={part.errorText} isStreaming={isRunning} bare />
+            ) : (
+                <ToolContent>
+                    <ToolInput input={part.input} output={part.output} toolName={toolName} bareDiff />
+                    {/* Headless Edit/Write shows ONLY the diff — the raw result JSON
+                        is noise there. Errors still surface. */}
+                    {!((toolName === 'Edit' || toolName === 'Write') && !part.errorText) && (
+                        <ToolOutput output={part.output} errorText={part.errorText} toolName={toolName} isStreaming={isRunning} />
                     )}
-                >
-                    {isRunning ? '◌' : state === 'output-available' ? '✓' : state === 'output-error' || state === 'output-denied' ? '✗' : '○'}
-                </span>
-                <span className="shrink-0 font-mono text-xs font-medium">{toolName}</span>
-                {summary && (
-                    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={summary}>
-                        {summary}
-                    </span>
-                )}
-                {hasDetail && (
-                    <ChevronDownIcon
-                        className={cn('ml-auto size-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200', expanded && 'rotate-180')}
-                    />
-                )}
-            </button>
-            {expanded && hasDetail && (
-                // Provide an OPEN ToolOpenContext so the main-agent renderers reveal their
-                // content; only mounted while expanded, so the cost is paid per open row.
-                <ToolOpenContext.Provider value={true}>
-                    <div className="border-t border-border/40">
-                        {isBashTool ? (
-                            <BashToolContent input={part.input} output={part.output} isStreaming={isRunning} />
-                        ) : (
-                            <>
-                                <ToolInput input={part.input} output={part.output} toolName={toolName} />
-                                <ToolOutput
-                                    output={part.output}
-                                    toolName={toolName}
-                                    defaultCollapsed={toolName === 'Edit' || toolName === 'Write'}
-                                    isStreaming={isRunning}
-                                />
-                            </>
-                        )}
-                    </div>
-                </ToolOpenContext.Provider>
+                </ToolContent>
             )}
-        </div>
+        </Tool>
     );
 });
 
@@ -604,42 +559,58 @@ export const TaskToolBlock = memo(function TaskToolBlock({
     }, [clearHeightAnimation, isOpen, prefersReducedMotion, isStreaming, asyncRunning]);
 
     const renderParts = (subagentMessage: SubagentMessage) => {
-        if (!subagentMessage.message.parts || subagentMessage.message.parts.length === 0) {
+        const parts = subagentMessage.message.parts;
+        if (!parts || parts.length === 0) {
             return null;
         }
 
-        return subagentMessage.message.parts.map((p, idx) => {
-            // Text part
-            if (p.type === 'text') {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const text = (p as any).text;
-                if (!text) return null;
+        // Same grouping the main agent's message renderer uses: consecutive
+        // reasoning + tool parts fold into ONE ActivitySegment bubble (avatar
+        // stack + "N tools used" + terse rows), text parts break the run and
+        // render as prose. Keeps subagent activity pixel-identical to the
+        // main agent's.
+        type RenderGroup = { kind: 'activity'; items: ActivityItem[]; startIndex: number } | { kind: 'text'; text: string; index: number };
+        const groups: RenderGroup[] = [];
+        parts.forEach((p, idx) => {
+            const isTool = p.type.startsWith('tool-');
+            if (isTool || p.type === 'reasoning') {
+                if (p.type === 'reasoning' && !(p as { text?: string }).text) return;
+                const part = (isTool ? normalizeSubagentToolPart(p as SubagentToolPart, subagentMessage.isStreaming) : p) as ActivityItem['part'];
+                const last = groups[groups.length - 1];
+                if (last && last.kind === 'activity') {
+                    last.items.push({ part, index: idx });
+                } else {
+                    groups.push({ kind: 'activity', items: [{ part, index: idx }], startIndex: idx });
+                }
+                return;
+            }
+            if (p.type === 'text' && (p as { text?: string }).text) {
+                groups.push({ kind: 'text', text: (p as { text: string }).text, index: idx });
+            }
+        });
+
+        return groups.map((group, gi) => {
+            if (group.kind === 'text') {
                 return (
-                    <div key={`text-${idx}`} className="text-sm">
-                        <Response>{text}</Response>
+                    <div key={`text-${group.index}`} className="text-sm">
+                        <Response>{group.text}</Response>
                     </div>
                 );
             }
-
-            // Tool part
-            if (p.type.startsWith('tool-')) {
-                const toolPart = p as { type: string; state?: string; toolCallId?: string; input?: Record<string, unknown>; output?: unknown };
-                return <ToolPartInline key={toolPart.toolCallId || `tool-${idx}`} part={toolPart} isStreaming={subagentMessage.isStreaming} />;
-            }
-
-            // Reasoning part (if any)
-            if (p.type === 'reasoning') {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const text = (p as any).text;
-                if (!text) return null;
-                return (
-                    <div key={`reasoning-${idx}`} className="text-sm text-muted-foreground italic border-l-2 border-muted pl-3">
-                        {text}
-                    </div>
-                );
-            }
-
-            return null;
+            const segKey = `${subagentMessage.taskId}-activity-${group.startIndex}`;
+            return (
+                <ActivitySegment
+                    key={segKey}
+                    segmentKey={segKey}
+                    messageId={subagentMessage.message.id}
+                    items={group.items}
+                    isLive={subagentMessage.isStreaming && gi === groups.length - 1}
+                    // The card badge is the alive cue in here — never two.
+                    suppressOrb
+                    summariesEnabled={false}
+                    renderFullPart={({ part }) => <SubagentToolDetail part={part as SubagentToolPart} />}
+                />
+            );
         });
     };
 
