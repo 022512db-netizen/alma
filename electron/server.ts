@@ -9451,7 +9451,16 @@ export class APIServer {
                 }
             }
 
-            const toolObj = tools[name];
+            let toolObj = tools[name];
+            // Plugin tools live in the tool map under their API-safe name
+            // ('plugin--id--tool'); accept the internal id ('pluginId.toolName')
+            // here too so CLI/skills/sandbox callers can use either form.
+            if ((!toolObj || typeof toolObj.execute !== 'function') && isPluginToolId(name)) {
+                const apiName = pluginToolIdToApiName(name);
+                if (tools[apiName] && typeof tools[apiName].execute === 'function') {
+                    toolObj = tools[apiName];
+                }
+            }
             if (!toolObj || typeof toolObj.execute !== 'function') {
                 // In session (sandbox) mode, a tool that exists globally but is not in
                 // the session set was deliberately withheld from run_script (e.g. Task).
@@ -9587,17 +9596,19 @@ export class APIServer {
 
         for (const key of toolKeys) {
             if (typeof key !== 'string') continue;
-            if (key.includes('__')) {
+            // Plugin tools accept both the API name ('plugin--id--tool') and the internal
+            // id ('pluginId.toolName'); checked BEFORE the '__' MCP heuristic because a
+            // plugin tool name containing '__' would otherwise be misclassified as MCP
+            // and silently dropped.
+            // NOTE: OpenAI (and some providers) hard-require tools[].name to match
+            // ^[a-zA-Z0-9_-]+$, so whatever form arrives here is exposed under the API name.
+            if (isPluginToolId(key)) {
+                pluginToolKeys.push(key);
+            } else if (key.includes('__')) {
                 // MCP tool format: serverName__toolName
                 mcpToolKeys.push(key);
             } else if (key in builtInTools) {
                 builtInToolKeys.push(key as keyof BuiltInToolSet);
-            } else if (isPluginToolId(key)) {
-                // Plugin tool internal format: pluginId.toolName
-                // NOTE: OpenAI (and some providers) hard-require tools[].name to match ^[a-zA-Z0-9_-]+$.
-                // We always pass API-safe names to the model, so when callers provide internal ids
-                // we still accept them but convert them to API names.
-                pluginToolKeys.push(key);
             }
         }
 

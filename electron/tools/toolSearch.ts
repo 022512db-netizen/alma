@@ -7,7 +7,7 @@ import { parseModelString } from '../model-utils';
 import { getAIModelByProviderId } from '../ai-model';
 import { builtInTools } from './builtInTools';
 import crypto from 'node:crypto';
-import { getPluginToolsInfo } from './pluginTools';
+import { getPluginToolsInfo, pluginToolIdToApiName } from './pluginTools';
 
 const TOOLSEARCH_CACHE_TTL_MS = 30 * 60 * 1000;
 
@@ -148,9 +148,12 @@ function buildToolSearchPrompt(mcpTools: MCPToolInfo[], pluginTools: PluginToolI
         toolDescriptions += `MCP tools:\n${mcpDescriptions}`;
     }
 
-    // Add plugin tools
+    // Add plugin tools — listed under their CALLABLE (API-safe) name. The internal
+    // id ("pluginId.toolName") is not a valid tool name at runtime; returning it
+    // made ToolSearch results uncallable and broke dynamic activation (which
+    // checks the returned id against the catalog keys).
     if ((searchType === 'plugin' || searchType === 'all') && pluginTools.length > 0) {
-        const pluginDescriptions = pluginTools.map(tool => `- ${tool.id}: [plugin:${tool.pluginId}] ${tool.description}`).join('\n');
+        const pluginDescriptions = pluginTools.map(tool => `- ${pluginToolIdToApiName(tool.id)}: [plugin:${tool.pluginId}] ${tool.description}`).join('\n');
         if (toolDescriptions) {
             toolDescriptions += '\n\n';
         }
@@ -172,7 +175,7 @@ Guidelines:
 3. If the query is broad, include multiple relevant tools
 4. If no tools match, return an empty array
 5. For MCP tools, use the full tool ID (e.g., "serverName__toolName")
-6. For plugin tools, use the full tool ID (e.g., "pluginId.toolName")
+6. For plugin tools, use the full tool ID exactly as listed (e.g., "plugin--pluginId--toolName")
 
 Example responses:
 - Query "file operations": {"tools": ["Read", "Write", "Edit", "Glob"], "reasoning": "These tools handle file reading, writing, editing, and searching"}
@@ -274,9 +277,12 @@ This tool uses AI to understand your query and find matching tools semantically.
             // Build result tools with full info
             const selectedToolIds = parsed.tools || [];
             const mcpToolMap = new Map(mcpTools.map(t => [t.id, t]));
-            const pluginToolMap = new Map(pluginTools.map(t => [t.id, t]));
+            // Index plugin tools by BOTH the callable API name and the internal id —
+            // the search model may echo either form.
+            const pluginToolMap = new Map(pluginTools.flatMap(t => [[pluginToolIdToApiName(t.id), t] as const, [t.id, t] as const]));
             const results: Array<z.infer<typeof toolResultSchema>> = [];
 
+            const seenResultIds = new Set<string>();
             for (const toolId of selectedToolIds) {
                 if (results.length >= limit) break;
 
@@ -310,7 +316,9 @@ This tool uses AI to understand your query and find matching tools semantically.
                     if (type === 'plugin' || type === 'all') {
                         const pluginTool = pluginToolMap.get(toolId)!;
                         results.push({
-                            id: pluginTool.id,
+                            // The CALLABLE name — matches the catalog key, so the model can
+                            // invoke it directly and dynamic activation recognizes it.
+                            id: pluginToolIdToApiName(pluginTool.id),
                             name: pluginTool.name,
                             type: 'plugin',
                             description: pluginTool.description,
@@ -320,10 +328,16 @@ This tool uses AI to understand your query and find matching tools semantically.
                 }
             }
 
+            const dedupedResults = results.filter(r => {
+                if (seenResultIds.has(r.id)) return false;
+                seenResultIds.add(r.id);
+                return true;
+            });
+
             const finalResult = {
                 query,
-                found: results.length,
-                tools: results,
+                found: dedupedResults.length,
+                tools: dedupedResults,
                 reasoning: parsed.reasoning,
             };
 

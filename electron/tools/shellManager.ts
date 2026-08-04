@@ -289,6 +289,56 @@ export interface RunCommandOptions {
     autoPromoteMs?: number;
     /** Thread that launched the command — propagated to the shell if it auto-promotes to background. */
     originThreadId?: string;
+    /**
+     * Abort = the caller is gone (generation stopped, or the run_script sandbox
+     * that requested this command hit its timeout and was killed). Kills the
+     * whole process tree — otherwise the command keeps running orphaned in the
+     * main process and its side effects land after the UI reported failure.
+     */
+    abortSignal?: AbortSignal;
+}
+
+/**
+ * Shells are spawned detached on POSIX so they lead their own process group.
+ * Without this they share Alma's PGID, and a bare child.kill() signals only the
+ * shell itself — grandchildren (sleep, servers, deploy steps) survive and keep
+ * producing side effects after a timeout/abort (the run_script leak family).
+ */
+const SPAWN_DETACHED = process.platform !== 'win32';
+
+/** Kill a spawned shell and its ENTIRE process tree. */
+function killTree(child: import('child_process').ChildProcess, signal: NodeJS.Signals): void {
+    if (process.platform === 'win32') {
+        // taskkill /T terminates the whole tree; SIGTERM has no real equivalent,
+        // so only the force pass uses it — the soft pass signals the shell only.
+        if (signal === 'SIGKILL' && child.pid) {
+            try {
+                spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+                return;
+            } catch {
+                /* fall through to child.kill */
+            }
+        }
+        try {
+            child.kill(signal);
+        } catch {
+            /* already dead */
+        }
+        return;
+    }
+    try {
+        if (SPAWN_DETACHED && child.pid) {
+            process.kill(-child.pid, signal);
+        } else {
+            child.kill(signal);
+        }
+    } catch {
+        try {
+            child.kill(signal);
+        } catch {
+            /* already dead */
+        }
+    }
 }
 
 // Track active foreground processes so they can be killed on generation stop
@@ -300,13 +350,9 @@ const activeForegroundProcesses = new Set<import('child_process').ChildProcess>(
 export function killAllForegroundProcesses(): void {
     for (const child of activeForegroundProcesses) {
         try {
-            child.kill('SIGTERM');
+            killTree(child, 'SIGTERM');
             setTimeout(() => {
-                try {
-                    child.kill('SIGKILL');
-                } catch {
-                    /* ignore */
-                }
+                killTree(child, 'SIGKILL');
             }, 3000);
         } catch {
             /* already dead */
@@ -364,9 +410,9 @@ function registerAsBackground(
     if (remainingTimeoutMs && remainingTimeoutMs > 0) {
         shell.timeoutHandle = setTimeout(() => {
             shell.timedOut = true;
-            child.kill('SIGTERM');
+            killTree(child, 'SIGTERM');
             shell.forceKillHandle = setTimeout(() => {
-                child.kill('SIGKILL');
+                killTree(child, 'SIGKILL');
             }, 5_000);
         }, remainingTimeoutMs);
     }
@@ -395,6 +441,8 @@ export async function runForegroundCommand(
         },
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
+        // Own process group so timeout/abort can kill the WHOLE tree (see killTree).
+        detached: SPAWN_DETACHED,
     });
     // Immediately close stdin so interactive prompts get EOF and fail fast
     child.stdin?.end();
@@ -403,14 +451,15 @@ export async function runForegroundCommand(
     const stderrChunks: string[] = [];
     let timedOut = false;
     let stalled = false;
+    let aborted = false;
     let streamingStopped = false;
     let forceKillTimeout: NodeJS.Timeout | undefined;
     const timeoutHandle = timeoutMs
         ? setTimeout(() => {
               timedOut = true;
-              child.kill('SIGTERM');
+              killTree(child, 'SIGTERM');
               forceKillTimeout = setTimeout(() => {
-                  child.kill('SIGKILL');
+                  killTree(child, 'SIGKILL');
               }, 5_000);
           }, timeoutMs)
         : undefined;
@@ -421,13 +470,28 @@ export async function runForegroundCommand(
     const stallCheck = setInterval(() => {
         if (Date.now() - lastOutputTime > STALL_TIMEOUT_MS) {
             stalled = true;
-            child.kill('SIGTERM');
+            killTree(child, 'SIGTERM');
             forceKillTimeout = setTimeout(() => {
-                child.kill('SIGKILL');
+                killTree(child, 'SIGKILL');
             }, 5_000);
             clearInterval(stallCheck);
         }
     }, 10_000);
+
+    // Abort: the caller vanished (Stop pressed, or the run_script sandbox that
+    // issued this command was killed at its timeout). Kill the tree NOW — the
+    // result no longer matters, but the side effects must stop.
+    const abortSignal = options?.abortSignal;
+    const onAbort = () => {
+        if (aborted) return;
+        aborted = true;
+        killTree(child, 'SIGTERM');
+        forceKillTimeout = setTimeout(() => {
+            killTree(child, 'SIGKILL');
+        }, 5_000);
+    };
+    if (abortSignal?.aborted) onAbort();
+    else abortSignal?.addEventListener('abort', onAbort, { once: true });
 
     return new Promise<RunResult | PromotedResult>((resolve, reject) => {
         let settled = false;
@@ -436,6 +500,7 @@ export async function runForegroundCommand(
         const cleanup = () => {
             activeForegroundProcesses.delete(child);
             clearInterval(stallCheck);
+            abortSignal?.removeEventListener('abort', onAbort);
             if (timeoutHandle) clearTimeout(timeoutHandle);
             if (forceKillTimeout) clearTimeout(forceKillTimeout);
             if (exitGraceTimeout) clearTimeout(exitGraceTimeout);
@@ -456,13 +521,16 @@ export async function runForegroundCommand(
             if (stalled) {
                 stderr += '\n[alma] Process killed: no output for 90s (likely waiting for interactive input that cannot be provided)';
             }
+            if (aborted) {
+                stderr += '\n[alma] Process killed: the caller aborted (generation stopped or the requesting sandbox timed out)';
+            }
 
             resolve({
                 stdout: stdoutChunks.join(''),
                 stderr,
-                exitCode: code ?? (timedOut ? 124 : stalled ? 125 : 1),
+                exitCode: code ?? (timedOut ? 124 : stalled || aborted ? 125 : 1),
                 durationMs: Math.round(performance.now() - start),
-                timedOut: timedOut || stalled,
+                timedOut: timedOut || stalled || aborted,
             });
         };
 
@@ -471,12 +539,16 @@ export async function runForegroundCommand(
         const autoPromoteTimeout = options?.autoPromoteMs
             ? setTimeout(() => {
                   if (settled) return;
+                  // A kill is already in flight — let the exit path resolve; promoting
+                  // a process we just signalled would resurrect it as "running".
+                  if (aborted || timedOut || stalled) return;
                   settled = true;
                   streamingStopped = true;
 
                   // Clean up foreground resources but do NOT kill the process
                   activeForegroundProcesses.delete(child);
                   clearInterval(stallCheck);
+                  abortSignal?.removeEventListener('abort', onAbort);
                   if (timeoutHandle) clearTimeout(timeoutHandle);
                   if (forceKillTimeout) clearTimeout(forceKillTimeout);
 
@@ -556,6 +628,8 @@ export async function startBackgroundCommand(
         },
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
+        // Own process group so KillShell/timeout can kill the WHOLE tree (see killTree).
+        detached: SPAWN_DETACHED,
     });
     // Immediately close stdin so interactive prompts get EOF and fail fast
     child.stdin?.end();
@@ -597,9 +671,9 @@ export async function startBackgroundCommand(
     if (timeoutMs) {
         shell.timeoutHandle = setTimeout(() => {
             shell.timedOut = true;
-            child.kill('SIGTERM');
+            killTree(child, 'SIGTERM');
             shell.forceKillHandle = setTimeout(() => {
-                child.kill('SIGKILL');
+                killTree(child, 'SIGKILL');
             }, 5_000);
         }, timeoutMs);
     }
@@ -622,6 +696,11 @@ export function killShell(id: string): { killed: boolean; signal?: NodeJS.Signal
     if (shell.process.killed) {
         return { killed: false, signal: shell.signal };
     }
-    const success = shell.process.kill('SIGTERM');
-    return { killed: success, signal: 'SIGTERM' };
+    killTree(shell.process, 'SIGTERM');
+    shell.forceKillHandle = setTimeout(() => {
+        if (shell.exitCode === undefined && shell.signal === undefined) {
+            killTree(shell.process, 'SIGKILL');
+        }
+    }, 5_000);
+    return { killed: true, signal: 'SIGTERM' };
 }

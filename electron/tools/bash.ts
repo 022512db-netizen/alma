@@ -130,6 +130,10 @@ export const bashTool = tool({
     execute: async ({ command, description, timeout = 120_000, run_in_background = false }, options) => {
         // Get the tool call ID from options
         const toolCallId = (options as { toolCallId?: string })?.toolCallId || `bash-${Date.now()}`;
+        // Abort = the caller is gone (Stop, or the run_script sandbox that issued
+        // this nested call was killed at its timeout). MUST kill the process tree —
+        // ignoring it leaks side effects that land after the UI reported failure.
+        const abortSignal = (options as { abortSignal?: AbortSignal })?.abortSignal;
 
         // Get the current workspace root (from AsyncLocalStorage context)
         const cwd = getWorkspaceRoot();
@@ -290,6 +294,7 @@ export const bashTool = tool({
                 env: envExtra,
                 autoPromoteMs: AUTO_PROMOTE_MS,
                 originThreadId: resumeThreadId,
+                abortSignal,
             });
             const exitInfo = 'exitCode' in result ? `exitCode=${result.exitCode}` : 'promoted';
             const durInfo = 'durationMs' in result ? `${result.durationMs}ms` : 'N/A';
