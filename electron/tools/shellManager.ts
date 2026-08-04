@@ -332,7 +332,10 @@ function killTree(child: import('child_process').ChildProcess, signal: NodeJS.Si
         } else {
             child.kill(signal);
         }
-    } catch {
+    } catch (err) {
+        console.warn(
+            `[shellManager] group ${signal} for pid ${child.pid} failed (${err instanceof Error ? err.message : err}) — falling back to direct kill`
+        );
         try {
             child.kill(signal);
         } catch {
