@@ -195,6 +195,32 @@ final class FocusStealPreventer {
     /// user's original for the launch window.
     private static var onlyAllowPid: pid_t?
     private static var temporarilyAllowedActivations: [pid_t: Date] = [:]
+
+    // Whether the guard has EVER armed successfully, and how often arming has
+    // failed. Exposed through `permissions` / `status` so the app can tell the
+    // user their focus is unprotected instead of leaving them to discover it by
+    // having their window yanked mid-sentence.
+    private static var armedAtLeastOnce = false
+    private static var armFailures = 0
+
+    static func recordArmSuccess() {
+        lock.lock()
+        defer { lock.unlock() }
+        armedAtLeastOnce = true
+    }
+
+    static func recordArmFailure() {
+        lock.lock()
+        defer { lock.unlock() }
+        armFailures += 1
+    }
+
+    /// Health of the focus guard, for the daemon's `permissions` reply.
+    static func health() -> (armed: Bool, failures: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (armedAtLeastOnce, armFailures)
+    }
     private static let lock = NSLock()
 
     static func addDisallowed(_ pid: pid_t) {
@@ -339,8 +365,22 @@ final class FocusStealPreventer {
                 userInfo: selfPtr
             )
         else {
+            // NEVER fail silently here. Without this tap there is NO focus-steal
+            // prevention at all: every app the agent touches is free to yank the
+            // user's frontmost window and key focus, which is precisely the
+            // "it steals my cursor and focus" experience. The most common cause
+            // is a missing/instale Accessibility grant for THIS binary (TCC is
+            // per-binary-identity, so a rebuilt or re-signed helper starts over).
+            FocusStealPreventer.recordArmFailure()
+            FileHandle.standardError.write(
+                Data(
+                    "[alma-cu] FATAL: focus-steal prevention could NOT be armed (CGEvent.tapCreate returned nil). Actions will steal the user's focus. Check Accessibility permission for this helper binary.\n"
+                        .utf8
+                )
+            )
             return
         }
+        FocusStealPreventer.recordArmSuccess()
         tap = t
         src = CFMachPortCreateRunLoopSource(nil, t, 0)
         if let s = src {

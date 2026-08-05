@@ -293,11 +293,19 @@ final class Daemon {
             return ["pong": true, "version": version, "uptime_s": Int(ProcessInfo.processInfo.systemUptime)]
 
         case "permissions":
+            // focus_guard reports whether focus-steal prevention has actually
+            // armed. It used to fail silently, which is exactly what "Computer
+            // Use steals my cursor and focus" feels like from the outside.
+            let guardHealth = FocusStealPreventer.health()
             return [
                 "accessibility": AXBridge.isTrusted(prompt: false),
                 // Best-effort probe: try listing shareable content; any failure
                 // is assumed to mean screen recording is not granted.
                 "screen_recording": SCPermissionProbe.check(),
+                "focus_guard": [
+                    "armed": guardHealth.armed,
+                    "arm_failures": guardHealth.failures,
+                ],
             ]
 
         case "grant":
