@@ -389,7 +389,11 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
             data-streamdown="code-block"
         >
             <div
-                className="flex items-center justify-between bg-muted pl-3 pr-1 py-1 text-muted-foreground text-xs"
+                // Optical symmetry: icon inset must match on both sides — left is
+                // pl-3 + the label's ml-1 (16px), right is pr-2 + the copy button's
+                // px-2 (16px). Also lines the language icon up with the body's p-4
+                // code indent.
+                className="flex items-center justify-between bg-muted pl-3 pr-2 py-1 text-muted-foreground text-xs"
                 data-language={language}
                 data-streamdown="code-block-header"
             >
