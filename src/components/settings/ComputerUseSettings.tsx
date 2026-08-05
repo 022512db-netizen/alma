@@ -69,7 +69,8 @@ interface Props {
 export function ComputerUseSettings({ settings, onUpdate }: Props) {
     const strict = (settings as unknown as Record<string, unknown>).computerUseStrictApproval === true;
     const logging = (settings as unknown as Record<string, unknown>).computerUseActionLogging === true;
-    const pipEnabled = (settings as unknown as Record<string, unknown>).computerUsePipEnabled === true;
+    // Unset means on — the panel is how you watch the agent work.
+    const pipEnabled = settings.computerUsePipEnabled !== false;
 
     const { data: helper, mutate: refreshHelper } = useSWR<HelperStatus>('cu:status', () => cuFetch('/api/computer-use/status'), {
         revalidateOnFocus: false,
@@ -214,17 +215,23 @@ export function ComputerUseSettings({ settings, onUpdate }: Props) {
                     />
                     <ToggleRow
                         icon={<Eye className="size-3.5" />}
-                        title="Picture-in-picture preview"
-                        desc="Floating, click-through preview of the app Alma is driving. Lets you watch without bringing the target app to front."
+                        title="Picture-in-picture"
+                        desc="A floating panel that mirrors the screen while Alma drives your desktop, so you can watch the whole run from any Space — even while working in another app."
                         checked={pipEnabled}
                         onChange={async v => {
-                            onUpdate({ computerUsePipEnabled: v } as unknown as Partial<AppSettings>);
-                            // Also show/hide the window immediately so the
-                            // toggle is instant-feedback.
-                            try {
-                                await cuFetch(`/api/computer-use/pip/${v ? 'show' : 'hide'}`, { method: 'POST' });
-                            } catch {
-                                /* ignore */
+                            onUpdate({ computerUsePipEnabled: v });
+                            // Switching off retires the live panel immediately
+                            // instead of waiting for the session to idle out.
+                            if (!v) {
+                                try {
+                                    await cuFetch('/api/pip/invalidate', {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ id: 'computer:desktop' }),
+                                    });
+                                } catch {
+                                    /* the next action will respect the setting anyway */
+                                }
                             }
                         }}
                     />

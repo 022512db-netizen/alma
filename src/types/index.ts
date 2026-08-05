@@ -318,6 +318,8 @@ export interface AppSettings {
     // watches the agent navigate in real time. Falls back to the hidden window
     // when no sidebar browser is open. Off by default.
     visibleAgentBrowsing?: boolean;
+    /** Show the floating Picture-in-Picture panel while the agent drives the desktop. Unset = on. */
+    computerUsePipEnabled?: boolean;
 
     // Image generation settings
     imageGen?: {
