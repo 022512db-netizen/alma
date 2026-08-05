@@ -13,12 +13,18 @@
 
 import { upsertPresentation, invalidatePresentation, getPipItem } from './pipStack';
 import { stopComputerPump } from './pipFrameSources';
+import { markComputerUseAction } from './computerUseActivityClock';
 import { databaseService } from '../database-sqlite';
 
 export const COMPUTER_PIP_ITEM_ID = 'computer:desktop';
 
-/** How long after the last action a Computer-Use session is considered over. */
-const IDLE_CLOSE_MS = 25_000;
+/**
+ * How long after the last action a Computer-Use session is considered over.
+ * Generous on purpose: the agent thinks between desktop actions, and a slow or
+ * timing-out action must not retire the panel mid-task (at 25s a single stalled
+ * `get_app_state` tore the session down and lost the app scoping).
+ */
+const IDLE_CLOSE_MS = 90_000;
 
 let idleTimer: NodeJS.Timeout | null = null;
 /** The app the agent is currently working in — the mirror's scope. */
@@ -63,6 +69,7 @@ export function isComputerUsePipEnabled(): boolean {
  * user watches the agent work even while another app is focused.
  */
 export function noteComputerUseActivity(opts: { threadId?: string; label?: string; displayId?: number; bundle?: string; pid?: number } = {}): void {
+    markComputerUseAction();
     if (!isComputerUsePipEnabled()) return;
     // Remember the app across actions: only some calls name a target (a click by
     // `ref` carries neither bundle nor pid), but the agent is still inside that

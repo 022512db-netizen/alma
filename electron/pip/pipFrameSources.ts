@@ -17,12 +17,22 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { getPipItem, onPipClosed, fitPipToContent } from './pipStack';
+import { msSinceLastComputerUseAction } from './computerUseActivityClock';
 // Static import on purpose: a dynamic import inside the capture tick can leave a
 // never-settling promise, which pins `inFlight` and silently freezes the pump.
 import { computerUseManager } from '../tools/computerUseManager';
 
-/** Target cadence for the desktop pump. Fast enough to read as live, cheap enough to ignore. */
-const COMPUTER_FPS = 6;
+/**
+ * Cadence for the desktop pump. Deliberately modest: the pump and the agent's
+ * own automation share ONE Swift daemon, and a fast screenshot loop starves the
+ * AX traversals the agent depends on. 3fps still reads as live.
+ */
+const COMPUTER_FPS = 3;
+/**
+ * Right after an action the agent is doing its own (often heavy) daemon work.
+ * Skip captures inside this window so watching never slows down the actual task.
+ */
+const YIELD_TO_ACTION_MS = 1_200;
 const COMPUTER_MAX_WIDTH = 1024;
 const COMPUTER_QUALITY = 0.5;
 
@@ -74,6 +84,9 @@ export function ensureComputerPump(itemId: string, displayId?: number): void {
                     }
                     return;
                 }
+                // Yield the daemon to the agent's own action; the panel simply
+                // holds its last frame for a beat.
+                if (msSinceLastComputerUseAction() < YIELD_TO_ACTION_MS) return;
                 pump.inFlight = true;
                 pump.inFlightSince = Date.now();
                 try {

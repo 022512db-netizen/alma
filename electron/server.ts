@@ -3667,6 +3667,21 @@ export class APIServer {
                 res.status(500).json({ error: error?.message || 'pip hide failed' });
             }
         });
+        // The Computer-Use MCP server reaches the Swift daemon over its own Unix
+        // socket, so it never passes through the Express action routes. It calls
+        // this instead, once per mutating action, to raise/keep the PIP.
+        this.app.post('/api/pip/computer-use-activity', async (req, res) => {
+            try {
+                const { noteComputerUseActivity } = await import('./pip/computerUsePip');
+                noteComputerUseActivity({
+                    bundle: typeof req.body?.bundle === 'string' ? req.body.bundle : undefined,
+                    pid: typeof req.body?.pid === 'number' ? req.body.pid : undefined,
+                });
+                res.json({ ok: true });
+            } catch (error: any) {
+                res.status(500).json({ error: error?.message || 'pip activity failed' });
+            }
+        });
         // Used by tests/automation to prove the panel is freely movable.
         this.app.post('/api/pip/move', async (req, res) => {
             try {

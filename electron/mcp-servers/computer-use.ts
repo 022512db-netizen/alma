@@ -93,6 +93,24 @@ async function checkApproval(bundle: string | undefined, appName?: string): Prom
     }
 }
 
+/**
+ * Tell Alma to show/refresh the Computer-Use PIP for this action.
+ *
+ * Read-only introspection (list/snap/permissions) deliberately does not call
+ * this — only actions that actually drive the machine put a panel on screen.
+ */
+async function notePipActivity(entry: { toolName: string; bundle?: string; pid?: number }): Promise<void> {
+    try {
+        await fetch(`${ALMA_API}/api/pip/computer-use-activity`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ tool_name: entry.toolName, bundle: entry.bundle, pid: entry.pid }),
+        });
+    } catch {
+        // The PIP is a nicety — never let it affect the action.
+    }
+}
+
 async function logAction(entry: { toolName: string; bundleId?: string; pid?: number; args: unknown; durationMs: number; errorCode?: string }): Promise<void> {
     try {
         await fetch(`${ALMA_API}/api/computer-use/action_log`, {
@@ -130,6 +148,11 @@ async function gated<Args extends { bundle?: string; pid?: number }>(
             ],
         };
     }
+    // Open (and keep alive) the Picture-in-Picture mirror for this session.
+    // This MCP server talks to the Swift daemon over its Unix socket, NOT through
+    // Alma's Express routes — so a middleware there never sees real agent
+    // activity. This is the only choke point every mutating action passes.
+    void notePipActivity({ toolName, bundle: args.bundle, pid: args.pid });
     const t0 = Date.now();
     try {
         const r = await inner();

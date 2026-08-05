@@ -361,8 +361,13 @@ class ComputerUseManager {
         return this.call('raise', args);
     }
 
-    async shot(args: { window_id?: number; bundle?: string; pid?: number; out: string; max_width?: number }) {
-        return this.call('shot', args, SHOT_TIMEOUT_MS);
+    /** Window screenshot (by window id, or the first window of a bundle/pid). */
+    async shot(args: { window_id?: number; bundle?: string; pid?: number; out: string; max_width?: number }): Promise<{
+        path: string;
+        width: number;
+        height: number;
+    }> {
+        return this.call('shot', args, SHOT_TIMEOUT_MS) as Promise<{ path: string; width: number; height: number }>;
     }
 
     /**

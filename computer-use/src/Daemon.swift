@@ -14,7 +14,13 @@ final class Daemon {
     private var listenFd: Int32 = -1
     private var isShuttingDown = false
     private let acceptQueue = DispatchQueue(label: "com.yetone.alma.cu.accept")
-    private let handleQueue = DispatchQueue(label: "com.yetone.alma.cu.handle")
+    // CONCURRENT on purpose. `serve()` is a long-lived per-connection read loop,
+    // so a serial queue lets the FIRST client's connection monopolise it forever:
+    // every later client (the Computer Use MCP server the agent actually calls,
+    // the CLI) would connect, never be served, and time out — while requests over
+    // the already-connected Electron main process kept working. That asymmetry is
+    // exactly the "agent's computer-use calls always time out" bug.
+    private let handleQueue = DispatchQueue(label: "com.yetone.alma.cu.handle", attributes: .concurrent)
     private let idleTimeoutSec: TimeInterval
     private var lastActivity: Date = Date()
     private var idleTimer: DispatchSourceTimer?
