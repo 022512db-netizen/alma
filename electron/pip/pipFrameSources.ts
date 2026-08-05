@@ -139,5 +139,39 @@ export async function pipFrameFor(itemId: string): Promise<PipFrame> {
     }
 
     const { iabManager } = await import('../tools/iabManager');
-    return iabManager.pipFrame(item.workspace);
+    const frame = await iabManager.pipFrame(item.workspace);
+    // The browser source reports no dimensions, so read them off the JPEG —
+    // otherwise a page keeps whatever aspect the previous source left behind.
+    if (frame.success && frame.image_base64) {
+        const size = jpegSize(frame.image_base64);
+        if (size) fitPipToContent(item.id, size.width, size.height);
+    }
+    return frame;
+}
+
+/**
+ * Width/height from a JPEG's first SOF marker. Only the header is decoded (a few
+ * hundred bytes), never the image — this runs on the PIP's poll path.
+ */
+function jpegSize(base64: string): { width: number; height: number } | null {
+    try {
+        const buf = Buffer.from(base64.slice(0, 8192), 'base64');
+        if (buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+        let i = 2;
+        while (i + 9 < buf.length) {
+            if (buf[i] !== 0xff) {
+                i++;
+                continue;
+            }
+            const marker = buf[i + 1];
+            // SOF0..SOF15, skipping the non-frame markers in that range.
+            if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+                return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+            }
+            i += 2 + buf.readUInt16BE(i + 2);
+        }
+    } catch {
+        // malformed / truncated header — leave the panel as it is
+    }
+    return null;
 }
