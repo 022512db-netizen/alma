@@ -1436,7 +1436,11 @@ export const webSearchTool = tool({
 
         // Count results from PRIOR turns (committed history). The per-turn running offset for
         // earlier searches in THIS turn is added after the search, once the count is known.
-        const previousCount = countPreviousWebSearchResults(options.messages as Array<{ role: string; content: unknown }>);
+        // options.messages only exists when the AI SDK drives the call — invocations through
+        // /api/tools/invoke (run_script sandbox, subagent bridges, CLI) pass no messages, and
+        // iterating undefined crashed the whole tool ("e is not iterable").
+        const optionMessages = (options as { messages?: unknown }).messages;
+        const previousCount = countPreviousWebSearchResults(Array.isArray(optionMessages) ? (optionMessages as Array<{ role: string; content: unknown }>) : []);
 
         // Hard timeout to prevent hanging when BrowserWindow is unavailable (e.g. screen locked).
         // We use an AbortController so that when the timeout fires (or the parent generation is

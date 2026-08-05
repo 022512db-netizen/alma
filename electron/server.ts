@@ -18810,7 +18810,15 @@ Never:
                               },
                           })
                         : readUIMessageStream({
-                              stream: toUIMessageStream({ stream: result.stream, tools: selectedTools }),
+                              stream: toUIMessageStream({
+                                  stream: result.stream,
+                                  tools: selectedTools,
+                                  // The SDK's default onError masks every tool/stream error as
+                                  // "An error occurred." (a leak guard for hosted apps). Alma is a
+                                  // local app — the "client" IS the user, and the mask just makes
+                                  // failures undiagnosable. Surface the real message.
+                                  onError: error => (error instanceof Error ? error.message : typeof error === 'string' ? error : JSON.stringify(error)),
+                              }),
                               terminateOnError: false,
                               onError: streamError => {
                                   console.error('UI message stream error:', streamError);
