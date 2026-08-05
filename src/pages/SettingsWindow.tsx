@@ -92,13 +92,12 @@ export function SettingsWindow() {
     const { t } = useI18n();
     const { isMac, isIOS } = usePlatformContext();
 
-    // Windows 98 theme: this window keeps NATIVE macOS traffic lights
-    // (titleBarStyle hiddenInset), so they must be hidden at the window level
-    // while the theme draws its own controls; restored when the theme leaves.
+    // NOTE: this window has no native traffic lights to toggle. It is created
+    // with `transparent: true` on macOS (main.ts), and a transparent window
+    // never renders them — `setWindowButtonVisibility` silently does nothing
+    // there. Believing otherwise is what kept this window shipping without any
+    // window controls: the DOM ones below are the only ones it can have.
     const isWin98Theme = useIsWin98Theme();
-    useEffect(() => {
-        void window.windowControls?.setTrafficLightsVisible?.(!isWin98Theme);
-    }, [isWin98Theme]);
 
     // macOS System Settings-style search: filters the section list (and the
     // win98 property-sheet tab strip) by section name + curated keywords.
@@ -388,7 +387,6 @@ export function SettingsWindow() {
 
     // Use the new jotai + SWR settings hook
     const { settings, isLoading, updateSettings: saveSettings } = useSettings();
-    const win98ConfiguredAnywhere = settings?.themeConfig?.darkTheme === 'win98' || settings?.themeConfig?.lightTheme === 'win98';
     const { effectiveTheme } = useTheme();
 
     // Sync settings when loaded
@@ -717,10 +715,15 @@ export function SettingsWindow() {
                     of its own) — the win98 theme paints it as a classic navy
                     title bar (win98.css). */}
                 <div className="desktop-title-bar relative border-b border-border px-6 py-4" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
-                    {/* win98-in-either-slot makes this window borderless (no native
-                        traffic lights exist) — render the main window's DOM ones for
-                        non-win98 modes; the win98 mode has its own controls. */}
-                    {isMac && win98ConfiguredAnywhere && !isWin98Theme && (
+                    {/* This window is `transparent: true` on macOS, and a transparent
+                        window has NO native traffic lights — `setWindowButtonVisibility`
+                        is a no-op on it (verified: calling it with `true` produces
+                        nothing). So the DOM controls are the ONLY ones this window can
+                        ever have, and they must render for every non-win98 theme, not
+                        just when win98 is configured somewhere. Gating them on the win98
+                        config is what repeatedly left plain-theme users with a settings
+                        window that cannot be closed. The win98 theme draws its own. */}
+                    {isMac && !isWin98Theme && (
                         <div className="fixed left-5 top-5 z-[70]" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                             <WindowControls />
                         </div>
