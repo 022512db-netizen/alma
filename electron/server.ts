@@ -3851,7 +3851,13 @@ export class APIServer {
             void (async () => {
                 try {
                     const { noteComputerUseActivity } = await import('./pip/computerUsePip');
-                    noteComputerUseActivity({ threadId: (req.body?.threadId as string) || undefined });
+                    // bundle/pid scope the mirror to the app being driven. A `ref`
+                    // action names neither; computerUsePip remembers the last one.
+                    noteComputerUseActivity({
+                        threadId: (req.body?.threadId as string) || undefined,
+                        bundle: typeof req.body?.bundle === 'string' ? req.body.bundle : undefined,
+                        pid: typeof req.body?.pid === 'number' ? req.body.pid : undefined,
+                    });
                 } catch {
                     // never block an action on PIP bookkeeping
                 }

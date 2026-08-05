@@ -46,7 +46,16 @@ function pumpOutPath(itemId: string): string {
     return path.join(os.tmpdir(), `alma-pip-${safe}.jpg`);
 }
 
-/** Start (idempotent) the desktop capture pump backing a `computer` presentation. */
+/**
+ * Start (idempotent) the capture pump backing a `computer` presentation.
+ *
+ * Scope follows the operated unit, the way Codex scopes a browser presentation
+ * to the tab being driven: when the agent is working inside a specific app, the
+ * pump captures THAT APP'S window (`shot` with bundle/pid). The whole display is
+ * only captured when no app is targeted yet, or when the app has no capturable
+ * window (minimized, agent working across apps). Besides matching what the user
+ * actually wants to watch, this keeps the rest of their desktop out of the mirror.
+ */
 export function ensureComputerPump(itemId: string, displayId?: number): void {
     if (computerPumps.has(itemId)) return;
     const outPath = pumpOutPath(itemId);
@@ -68,14 +77,38 @@ export function ensureComputerPump(itemId: string, displayId?: number): void {
                 pump.inFlight = true;
                 pump.inFlightSince = Date.now();
                 try {
-                    const shot = await computerUseManager.shotDisplay({
-                        out: outPath,
-                        max_width: COMPUTER_MAX_WIDTH,
-                        quality: COMPUTER_QUALITY,
-                        ...(typeof displayId === 'number' ? { display_id: displayId } : {}),
-                    });
-                    // Reshape the panel to the screen's aspect once — an ultrawide
-                    // desktop letterboxed into the default box is unreadable.
+                    // Re-read the target every tick: the agent can switch apps
+                    // mid-session and the mirror must follow it.
+                    const item = getPipItem(itemId);
+                    const bundle = item?.targetBundle;
+                    const pid = item?.targetPid;
+                    let shot: { width: number; height: number } | null = null;
+                    if (bundle || typeof pid === 'number') {
+                        try {
+                            shot = await computerUseManager.shot({
+                                out: outPath,
+                                max_width: COMPUTER_MAX_WIDTH,
+                                ...(bundle ? { bundle } : {}),
+                                ...(typeof pid === 'number' ? { pid } : {}),
+                            });
+                        } catch {
+                            // No capturable window right now (minimized, just
+                            // launched, no windows) — fall back to the display so
+                            // the panel keeps showing something truthful.
+                            shot = null;
+                        }
+                    }
+                    if (!shot) {
+                        shot = await computerUseManager.shotDisplay({
+                            out: outPath,
+                            max_width: COMPUTER_MAX_WIDTH,
+                            quality: COMPUTER_QUALITY,
+                            ...(typeof displayId === 'number' ? { display_id: displayId } : {}),
+                        });
+                    }
+                    // Reshape the panel to the source's aspect once — an ultrawide
+                    // desktop (or a tall app window) letterboxed into the default
+                    // box is unreadable.
                     fitPipToContent(itemId, shot.width, shot.height);
                     pump.latest = fs.readFileSync(outPath).toString('base64');
                     pump.failures = 0;

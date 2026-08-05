@@ -45,8 +45,16 @@ export interface PipItem {
     label: string;
     /** iabManager workspace id (browser kind) — selects the frame source. */
     workspace?: string;
-    /** Display to capture (computer kind). Undefined = main display. */
+    /** Display to capture (computer kind) when no app is targeted. Undefined = main display. */
     displayId?: number;
+    /**
+     * The app the agent is currently driving (computer kind). When set, the panel
+     * mirrors THAT APP'S WINDOW instead of the whole screen — the presentation is
+     * scoped to the operated unit, the way Codex scopes a browser presentation to
+     * the operated tab. Also keeps the rest of the user's desktop out of the mirror.
+     */
+    targetBundle?: string;
+    targetPid?: number;
     createdAt: number;
     updatedAt: number;
 }
@@ -281,6 +289,8 @@ export interface UpsertPresentationArgs {
     threadId?: string;
     workspace?: string;
     displayId?: number;
+    targetBundle?: string;
+    targetPid?: number;
 }
 
 /**
@@ -296,6 +306,14 @@ export function upsertPresentation(args: UpsertPresentationArgs): void {
         existing.threadId = args.threadId ?? existing.threadId;
         existing.workspace = args.workspace ?? existing.workspace;
         existing.displayId = args.displayId ?? existing.displayId;
+        // Switching to a different app re-scopes the mirror AND refits the panel:
+        // a Terminal window and a browser window are nothing like the same shape.
+        if (args.targetBundle !== undefined || args.targetPid !== undefined) {
+            const changed = existing.targetBundle !== args.targetBundle || existing.targetPid !== args.targetPid;
+            existing.targetBundle = args.targetBundle;
+            existing.targetPid = args.targetPid;
+            if (changed) fittedAspectFor = null;
+        }
         existing.updatedAt = now;
     } else {
         items.set(args.id, { ...args, createdAt: now, updatedAt: now });

@@ -21,6 +21,19 @@ export const COMPUTER_PIP_ITEM_ID = 'computer:desktop';
 const IDLE_CLOSE_MS = 25_000;
 
 let idleTimer: NodeJS.Timeout | null = null;
+/** The app the agent is currently working in — the mirror's scope. */
+let lastTarget: { bundle?: string; pid?: number } | null = null;
+
+/** "com.apple.finder" → "Finder": a readable name for the panel's switcher chip. */
+function appLabel(bundle?: string): string | undefined {
+    if (!bundle) return undefined;
+    const leaf = bundle.split('.').pop();
+    if (!leaf) return undefined;
+    return leaf
+        .replace(/[-_]+/g, ' ')
+        .replace(/([a-z])([A-Z])/g, '$1 $2')
+        .replace(/^./, c => c.toUpperCase());
+}
 
 /**
  * User switch, read live from settings (Codex's `alwaysHidePictureInPicture`).
@@ -49,15 +62,23 @@ export function isComputerUsePipEnabled(): boolean {
  * and keeps it alive; the panel starts mirroring the desktop immediately, so the
  * user watches the agent work even while another app is focused.
  */
-export function noteComputerUseActivity(opts: { threadId?: string; label?: string; displayId?: number } = {}): void {
+export function noteComputerUseActivity(opts: { threadId?: string; label?: string; displayId?: number; bundle?: string; pid?: number } = {}): void {
     if (!isComputerUsePipEnabled()) return;
+    // Remember the app across actions: only some calls name a target (a click by
+    // `ref` carries neither bundle nor pid), but the agent is still inside that
+    // app, so the mirror must stay on it rather than flapping back to the screen.
+    if (opts.bundle || typeof opts.pid === 'number') {
+        lastTarget = { bundle: opts.bundle, pid: opts.pid };
+    }
     try {
         upsertPresentation({
             id: COMPUTER_PIP_ITEM_ID,
             kind: 'computer',
-            label: opts.label || 'Screen',
+            label: opts.label || appLabel(lastTarget?.bundle) || 'Screen',
             threadId: opts.threadId,
             displayId: opts.displayId,
+            targetBundle: lastTarget?.bundle,
+            targetPid: lastTarget?.pid,
         });
     } catch {
         // The PIP is a nicety — never let it break an action.
@@ -75,6 +96,8 @@ export function endComputerUsePipSession(): void {
         clearTimeout(idleTimer);
         idleTimer = null;
     }
+    // The next session starts unscoped — it may drive a different app entirely.
+    lastTarget = null;
     if (!getPipItem(COMPUTER_PIP_ITEM_ID)) return;
     stopComputerPump(COMPUTER_PIP_ITEM_ID);
     invalidatePresentation(COMPUTER_PIP_ITEM_ID);
