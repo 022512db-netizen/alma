@@ -374,7 +374,7 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
         <button
             ref={buttonRef}
             onClick={handleCopy}
-            className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted-foreground/10 hover:text-foreground"
+            className="flex size-6 items-center justify-center rounded transition-colors hover:bg-muted-foreground/10 hover:text-foreground"
             title={copied ? 'Copied!' : 'Copy code'}
         >
             {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
@@ -389,9 +389,10 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
             data-streamdown="code-block"
         >
             <div
-                // Optical symmetry, kept tight: both icons sit 10px from their edge —
-                // left is pl-2.5, right is pr-0.5 + the copy button's own px-2.
-                className="flex items-center justify-between bg-muted pl-2.5 pr-0.5 py-1 text-muted-foreground text-xs"
+                // Optical symmetry, kept tight: the copy button is a SQUARE (size-6,
+                // icon centered) so its hover pill can't hug the right edge; pr-1
+                // plus the button's internal centering ≈ the pl-2 left icon inset.
+                className="flex items-center justify-between bg-muted pl-2 pr-1 py-1 text-muted-foreground text-xs"
                 data-language={language}
                 data-streamdown="code-block-header"
             >
@@ -405,7 +406,7 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
                 createPortal(
                     <button
                         onClick={handleCopy}
-                        className="fixed z-[100] flex items-center gap-1 rounded px-2 py-1 text-muted-foreground transition-colors hover:text-foreground"
+                        className="fixed z-[100] flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground"
                         style={{
                             top: stickyState.top,
                             right: stickyState.right,
