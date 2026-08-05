@@ -1,0 +1,414 @@
+/**
+ * PIP Stack — the floating "watch the agent work" window.
+ *
+ * Modeled on the reverse-engineered ChatGPT/Codex desktop PIP (native
+ * `PIPStackWindow`/`PIPStackController`/`PIPStackItem` in sky.node, driven from
+ * the Electron main process). The concepts we mirror, and how:
+ *
+ *  - **A STACK of presentations, not one window.** Codex keys a presentation per
+ *    browser tab (`browser:[threadID,browserId,tabId]`) and per Computer-Use
+ *    session, then stacks them in a single panel. We keep the same registry
+ *    shape (`upsertPresentation`/`invalidatePresentation`) and render the active
+ *    item full-surface with a switcher for the rest.
+ *  - **Two content kinds.** Codex publishes browser frames as per-action
+ *    screenshots and Computer Use as a live remote CALayer. Alma has no layer
+ *    hosting, so both kinds are frame streams: the browser via the CDP
+ *    screencast already buffered by iabManager, the desktop via the Swift
+ *    computer-use daemon's `shot_display` (the same capture path the Activity
+ *    Recorder uses), pumped only while an agent session is live.
+ *  - **Anchored, not parented.** Codex attaches the panel to the owner window
+ *    for positioning (`attachToOwnerWindowForPositioning`) while keeping it
+ *    floating. A real OS child window would inherit Alma's Space and z-order,
+ *    which defeats "watch it while you work elsewhere" — so we follow the main
+ *    window's moves manually and keep the panel `visibleOnAllWorkspaces`.
+ *  - **Movable anywhere / resizable / remembered.** Drag the surface, drag the
+ *    edges; bounds persist per display and are validated on restore.
+ *  - **Quiet chrome.** Content-first: no title bar. Controls ("control fog" in
+ *    Codex) fade in on hover only.
+ *  - **Completion effect.** When a session ends, its item plays a scale+fade
+ *    out (Codex's `PIPStackItemCompletionEffect`) before leaving the stack.
+ */
+
+import { BrowserWindow, screen, app } from 'electron';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { pipStackHtml } from './pipStackHtml';
+
+export type PipItemKind = 'browser' | 'computer';
+
+export interface PipItem {
+    id: string;
+    kind: PipItemKind;
+    /** Thread that owns this presentation — lets a finished/hidden thread drop its items. */
+    threadId?: string;
+    /** Short label shown in the switcher (page title, app name). */
+    label: string;
+    /** iabManager workspace id (browser kind) — selects the frame source. */
+    workspace?: string;
+    /** Display to capture (computer kind). Undefined = main display. */
+    displayId?: number;
+    createdAt: number;
+    updatedAt: number;
+}
+
+type PipBounds = { x: number; y: number; width: number; height: number; displayId?: number };
+
+const DEFAULT_W = 380;
+const DEFAULT_H = 250;
+const MARGIN = 16;
+const STATE_FILE = () => path.join(app.getPath('userData'), 'pip-stack-state.json');
+
+let win: BrowserWindow | null = null;
+const items = new Map<string, PipItem>();
+let activeItemId: string | null = null;
+/** Item whose aspect the panel is currently shaped to (see fitPipToContent). */
+let fittedAspectFor: string | null = null;
+/** Items whose session ended: kept one render pass so the completion effect can play. */
+const completing = new Set<string>();
+
+// ---------------------------------------------------------------- placement
+
+/** The main Alma window (largest visible window that isn't the PIP itself). */
+function findMainWindow(): BrowserWindow | null {
+    let best: BrowserWindow | null = null;
+    let bestArea = 0;
+    for (const wd of BrowserWindow.getAllWindows()) {
+        if (wd === win || wd.isDestroyed() || !wd.isVisible()) continue;
+        const b = wd.getBounds();
+        const area = b.width * b.height;
+        if (area > bestArea) {
+            bestArea = area;
+            best = wd;
+        }
+    }
+    return best;
+}
+
+function rectsIntersect(a: Electron.Rectangle, b: PipBounds): boolean {
+    return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+function loadSavedBounds(): PipBounds | null {
+    try {
+        const saved = JSON.parse(fs.readFileSync(STATE_FILE(), 'utf8')) as PipBounds;
+        if (!saved || typeof saved.x !== 'number') return null;
+        // A display can vanish (undocked) — never restore off-screen.
+        if (!screen.getAllDisplays().some(d => rectsIntersect(d.workArea, saved))) return null;
+        return saved;
+    } catch {
+        return null;
+    }
+}
+
+function saveBounds(): void {
+    if (!win || win.isDestroyed()) return;
+    try {
+        const b = win.getBounds();
+        fs.writeFileSync(STATE_FILE(), JSON.stringify({ ...b, displayId: screen.getDisplayMatching(b).id }));
+    } catch {
+        // best effort
+    }
+}
+
+/** Bottom-right of the Alma window, clamped to that display's work area. */
+function defaultBounds(): PipBounds {
+    const main = findMainWindow();
+    if (main && !main.isDestroyed()) {
+        const b = main.getBounds();
+        const wa = screen.getDisplayMatching(b).workArea;
+        let x = b.x + b.width - DEFAULT_W - MARGIN;
+        let y = b.y + b.height - DEFAULT_H - MARGIN;
+        x = Math.max(wa.x + MARGIN, Math.min(x, wa.x + wa.width - DEFAULT_W - MARGIN));
+        y = Math.max(wa.y + MARGIN, Math.min(y, wa.y + wa.height - DEFAULT_H - MARGIN));
+        return { x, y, width: DEFAULT_W, height: DEFAULT_H };
+    }
+    const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    return { x: wa.x + wa.width - DEFAULT_W - MARGIN, y: wa.y + wa.height - DEFAULT_H - MARGIN, width: DEFAULT_W, height: DEFAULT_H };
+}
+
+// ------------------------------------------------------------- anchoring
+
+let anchoredMain: BrowserWindow | null = null;
+let mainMoveHandler: (() => void) | null = null;
+let lastMainBounds: Electron.Rectangle | null = null;
+
+function attachToMainWindow(): void {
+    detachFromMainWindow();
+    const main = findMainWindow();
+    if (!main || main.isDestroyed()) return;
+    anchoredMain = main;
+    lastMainBounds = main.getBounds();
+    mainMoveHandler = () => {
+        if (!win || win.isDestroyed() || !anchoredMain || anchoredMain.isDestroyed() || !lastMainBounds) return;
+        const nb = anchoredMain.getBounds();
+        const dx = nb.x - lastMainBounds.x;
+        const dy = nb.y - lastMainBounds.y;
+        lastMainBounds = nb;
+        if (dx === 0 && dy === 0) return;
+        const pb = win.getBounds();
+        win.setBounds({ x: pb.x + dx, y: pb.y + dy, width: pb.width, height: pb.height });
+        saveBounds();
+    };
+    anchoredMain.on('move', mainMoveHandler);
+    anchoredMain.on('moved', mainMoveHandler);
+}
+
+function detachFromMainWindow(): void {
+    if (anchoredMain && !anchoredMain.isDestroyed() && mainMoveHandler) {
+        anchoredMain.off('move', mainMoveHandler);
+        anchoredMain.off('moved', mainMoveHandler);
+    }
+    anchoredMain = null;
+    mainMoveHandler = null;
+    lastMainBounds = null;
+}
+
+// ------------------------------------------------------------ the window
+
+const FOCUS_SENTINEL = 'https://alma.pip.local/focus-main';
+const SELECT_SENTINEL = 'https://alma.pip.local/select/';
+const CLOSE_ITEM_SENTINEL = 'https://alma.pip.local/close-item/';
+
+/** Bring the main Alma window to the front (the PIP's "expand" affordance). */
+function focusMainWindow(): void {
+    for (const w of BrowserWindow.getAllWindows()) {
+        if (w === win || w.isDestroyed()) continue;
+        if (w.isMinimized()) w.restore();
+        w.show();
+        w.focus();
+        break;
+    }
+}
+
+function ensureWindow(): BrowserWindow {
+    if (win && !win.isDestroyed()) return win;
+    const bounds = loadSavedBounds() ?? defaultBounds();
+    win = new BrowserWindow({
+        width: bounds.width,
+        height: bounds.height,
+        minWidth: 220,
+        minHeight: 150,
+        x: bounds.x,
+        y: bounds.y,
+        frame: false,
+        resizable: true,
+        alwaysOnTop: true,
+        skipTaskbar: true,
+        hasShadow: true,
+        roundedCorners: true,
+        // Native frosted material behind the letterboxed frame (Codex uses a
+        // vibrancy panel). Ignored off macOS.
+        vibrancy: 'hud',
+        visualEffectState: 'active',
+        show: false,
+        backgroundColor: '#1c1c1e',
+        title: 'Alma Picture in Picture',
+        webPreferences: { nodeIntegration: false, contextIsolation: true },
+    });
+    // Follow the user across Spaces and over full-screen apps — the whole point
+    // of a PIP is watching the agent while you work in another app.
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    win.setAlwaysOnTop(true, 'floating');
+    // The renderer stays preload-free: its controls "navigate" to sentinel URLs
+    // that we intercept here.
+    win.webContents.on('will-navigate', (e, url) => {
+        if (url.startsWith(FOCUS_SENTINEL)) {
+            e.preventDefault();
+            focusMainWindow();
+        } else if (url.startsWith(SELECT_SENTINEL)) {
+            e.preventDefault();
+            const id = decodeURIComponent(url.slice(SELECT_SENTINEL.length));
+            if (items.has(id)) {
+                activeItemId = id;
+                fittedAspectFor = null; // the newly selected source refits the panel
+                render();
+            }
+        } else if (url.startsWith(CLOSE_ITEM_SENTINEL)) {
+            e.preventDefault();
+            invalidatePresentation(decodeURIComponent(url.slice(CLOSE_ITEM_SENTINEL.length)));
+        }
+    });
+    win.on('moved', saveBounds);
+    win.on('resized', saveBounds);
+    win.on('closed', () => {
+        detachFromMainWindow();
+        win = null;
+        // A user-closed PIP drops the stack: re-showing starts from whatever is
+        // live then (matching Codex, where closing hides the thread's items).
+        items.clear();
+        completing.clear();
+        activeItemId = null;
+        onCloseHooks.forEach(h => {
+            try {
+                h();
+            } catch {
+                // best effort
+            }
+        });
+    });
+    attachToMainWindow();
+    return win;
+}
+
+const onCloseHooks = new Set<() => void>();
+/** Register a teardown hook (e.g. stop a capture pump) for when the PIP closes. */
+export function onPipClosed(hook: () => void): () => void {
+    onCloseHooks.add(hook);
+    return () => onCloseHooks.delete(hook);
+}
+
+function render(): void {
+    if (!win || win.isDestroyed()) return;
+    const list = [...items.values()].sort((a, b) => a.createdAt - b.createdAt);
+    if (!activeItemId || !items.has(activeItemId)) activeItemId = list[list.length - 1]?.id ?? null;
+    const html = pipStackHtml({
+        items: list.map(i => ({ id: i.id, kind: i.kind, label: i.label, completing: completing.has(i.id) })),
+        activeId: activeItemId,
+        apiBase: `http://localhost:${process.env.API_SERVER_PORT || 23001}`,
+        focusSentinel: FOCUS_SENTINEL,
+        selectSentinel: SELECT_SENTINEL,
+        closeItemSentinel: CLOSE_ITEM_SENTINEL,
+    });
+    win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+}
+
+// ------------------------------------------------------- presentation API
+
+export interface UpsertPresentationArgs {
+    id: string;
+    kind: PipItemKind;
+    label: string;
+    threadId?: string;
+    workspace?: string;
+    displayId?: number;
+}
+
+/**
+ * Create or refresh a presentation and make sure the panel is up. Mirrors
+ * Codex's `upsertBrowserPresentationWithID:` / `publishPresentationWithID:` —
+ * the caller (a tool, a session start) owns the lifecycle, not the window.
+ */
+export function upsertPresentation(args: UpsertPresentationArgs): void {
+    const now = Date.now();
+    const existing = items.get(args.id);
+    if (existing) {
+        existing.label = args.label || existing.label;
+        existing.threadId = args.threadId ?? existing.threadId;
+        existing.workspace = args.workspace ?? existing.workspace;
+        existing.displayId = args.displayId ?? existing.displayId;
+        existing.updatedAt = now;
+    } else {
+        items.set(args.id, { ...args, createdAt: now, updatedAt: now });
+        // A brand-new presentation becomes the visible one (newest wins, like a
+        // dealt card landing on the stack).
+        activeItemId = args.id;
+        // A new source reshapes the panel for its own aspect.
+        fittedAspectFor = null;
+    }
+    completing.delete(args.id);
+    const w = ensureWindow();
+    render();
+    if (!w.isVisible()) {
+        // showInactive: never steal focus from what the user is doing.
+        w.once('ready-to-show', () => w.showInactive());
+        w.showInactive();
+    }
+}
+
+/**
+ * Retire a presentation. The item lingers one render pass with `completing` set
+ * so the renderer can play the completion effect (Codex's
+ * PIPStackItemCompletionEffect), then it is dropped; an empty stack closes the
+ * panel.
+ */
+export function invalidatePresentation(id: string): void {
+    if (!items.has(id)) return;
+    completing.add(id);
+    render();
+    setTimeout(() => {
+        items.delete(id);
+        completing.delete(id);
+        if (items.size === 0) {
+            hidePipStack();
+        } else {
+            if (activeItemId === id) activeItemId = null;
+            render();
+        }
+    }, 420);
+}
+
+/** Drop every presentation owned by a thread (turn ended / thread archived). */
+export function invalidateThreadPresentations(threadId: string): void {
+    for (const item of [...items.values()]) {
+        if (item.threadId === threadId) invalidatePresentation(item.id);
+    }
+}
+
+export function hidePipStack(): void {
+    detachFromMainWindow();
+    if (win && !win.isDestroyed()) win.close();
+    win = null;
+    items.clear();
+    completing.clear();
+    activeItemId = null;
+}
+
+export function isPipStackOpen(): boolean {
+    return !!(win && !win.isDestroyed());
+}
+
+export function listPipItems(): PipItem[] {
+    return [...items.values()].sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export function getPipItem(id: string): PipItem | undefined {
+    return items.get(id);
+}
+
+export function getActivePipItemId(): string | null {
+    return activeItemId;
+}
+
+/**
+ * Fit the panel to the aspect ratio of what it is showing.
+ *
+ * A desktop mirror is ultrawide and a page is portrait-ish; a fixed 380×250 box
+ * letterboxes one of them into a useless strip. The source reports its real
+ * dimensions with the first frame, so the panel reshapes once per source (width
+ * is preserved — the user's chosen size stays meaningful — and the height is
+ * clamped so an extreme ratio can't produce a sliver or a wall).
+ */
+export function fitPipToContent(itemId: string, contentWidth: number, contentHeight: number): void {
+    if (!win || win.isDestroyed() || !contentWidth || !contentHeight) return;
+    if (itemId !== activeItemId || fittedAspectFor === itemId) return;
+    fittedAspectFor = itemId;
+    const b = win.getBounds();
+    const wa = screen.getDisplayMatching(b).workArea;
+    const target = Math.round(b.width * (contentHeight / contentWidth));
+    const height = Math.max(120, Math.min(target, Math.round(wa.height * 0.5)));
+    if (Math.abs(height - b.height) < 4) return;
+    // Grow upward from the current bottom edge so a panel parked near the bottom
+    // of the screen doesn't walk off it.
+    let y = b.y + b.height - height;
+    y = Math.max(wa.y + 8, Math.min(y, wa.y + wa.height - height - 8));
+    win.setBounds({ x: b.x, y, width: b.width, height });
+    saveBounds();
+}
+
+/** Forget the fit so the next presentation reshapes the panel for its own content. */
+export function resetPipFit(): void {
+    fittedAspectFor = null;
+}
+
+/** Move the panel to an absolute position (used by tests and "reset position"). */
+export function movePipStack(x: number, y: number): boolean {
+    if (!win || win.isDestroyed()) return false;
+    const b = win.getBounds();
+    win.setBounds({ x: Math.round(x), y: Math.round(y), width: b.width, height: b.height });
+    saveBounds();
+    return true;
+}
+
+export function getPipStackBounds(): Electron.Rectangle | null {
+    return win && !win.isDestroyed() ? win.getBounds() : null;
+}

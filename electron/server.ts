@@ -3609,6 +3609,79 @@ export class APIServer {
             }
         });
 
+        // PIP stack — the floating "watch the agent work" panel. Holds a
+        // presentation per source (in-app browser tab / Computer-Use session),
+        // mirroring Codex's native PIPStack. The panel polls /api/pip/frame.
+        this.app.get('/api/pip/frame', async (req, res) => {
+            try {
+                const { pipFrameFor } = await import('./pip/pipFrameSources');
+                res.json(await pipFrameFor(String(req.query?.item || '')));
+            } catch (error: any) {
+                res.json({ success: false, error: error?.message || 'pip frame failed' });
+            }
+        });
+        this.app.get('/api/pip/state', async (_req, res) => {
+            try {
+                const { listPipItems, isPipStackOpen, getActivePipItemId, getPipStackBounds } = await import('./pip/pipStack');
+                res.json({ open: isPipStackOpen(), activeItemId: getActivePipItemId(), items: listPipItems(), bounds: getPipStackBounds() });
+            } catch (error: any) {
+                res.status(500).json({ error: error?.message || 'pip state failed' });
+            }
+        });
+        this.app.post('/api/pip/present', async (req, res) => {
+            try {
+                const { upsertPresentation } = await import('./pip/pipStack');
+                const { id, kind, label, threadId, workspace, displayId } = req.body || {};
+                if (!id || (kind !== 'browser' && kind !== 'computer')) {
+                    res.status(400).json({ error: 'id and kind ("browser" | "computer") are required' });
+                    return;
+                }
+                upsertPresentation({ id, kind, label: label || (kind === 'computer' ? 'Screen' : 'Browser'), threadId, workspace, displayId });
+                const { listPipItems, getActivePipItemId } = await import('./pip/pipStack');
+                res.json({ ok: true, activeItemId: getActivePipItemId(), items: listPipItems() });
+            } catch (error: any) {
+                res.status(500).json({ error: error?.message || 'pip present failed' });
+            }
+        });
+        this.app.post('/api/pip/invalidate', async (req, res) => {
+            try {
+                const { invalidatePresentation, invalidateThreadPresentations, listPipItems } = await import('./pip/pipStack');
+                const { id, threadId } = req.body || {};
+                if (id) invalidatePresentation(String(id));
+                else if (threadId) invalidateThreadPresentations(String(threadId));
+                else {
+                    res.status(400).json({ error: 'id or threadId is required' });
+                    return;
+                }
+                res.json({ ok: true, items: listPipItems() });
+            } catch (error: any) {
+                res.status(500).json({ error: error?.message || 'pip invalidate failed' });
+            }
+        });
+        this.app.post('/api/pip/hide', async (_req, res) => {
+            try {
+                const { hidePipStack } = await import('./pip/pipStack');
+                hidePipStack();
+                res.json({ ok: true, open: false });
+            } catch (error: any) {
+                res.status(500).json({ error: error?.message || 'pip hide failed' });
+            }
+        });
+        // Used by tests/automation to prove the panel is freely movable.
+        this.app.post('/api/pip/move', async (req, res) => {
+            try {
+                const { movePipStack, getPipStackBounds } = await import('./pip/pipStack');
+                const { x, y } = req.body || {};
+                if (typeof x !== 'number' || typeof y !== 'number') {
+                    res.status(400).json({ error: 'x and y (numbers) are required' });
+                    return;
+                }
+                res.json({ moved: movePipStack(x, y), bounds: getPipStackBounds() });
+            } catch (error: any) {
+                res.status(500).json({ error: error?.message || 'pip move failed' });
+            }
+        });
+
         // Computer Use (macOS desktop automation via AX — see computer-use/)
         //
         // All routes proxy to the local Swift daemon over a Unix socket.
@@ -3755,6 +3828,35 @@ export class APIServer {
             } catch (e) {
                 res.status(500).json({ error: (e as Error).message });
             }
+        });
+        // Every action the agent takes on the desktop opens (and keeps alive) the
+        // Computer-Use presentation in the PIP stack, so the user can watch the
+        // whole run from any Space — the Codex CUA-PIP behavior. Read-only
+        // introspection (windows/snap/status) deliberately does NOT trigger it.
+        const CU_ACTION_PATHS = [
+            '/api/computer-use/get_app_state',
+            '/api/computer-use/click',
+            '/api/computer-use/perform_secondary_action',
+            '/api/computer-use/drag',
+            '/api/computer-use/type',
+            '/api/computer-use/type_text',
+            '/api/computer-use/press',
+            '/api/computer-use/press_key',
+            '/api/computer-use/set_value',
+            '/api/computer-use/scroll',
+            '/api/computer-use/raise',
+            '/api/computer-use/launch_app',
+        ];
+        this.app.use(CU_ACTION_PATHS, (req, _res, next) => {
+            void (async () => {
+                try {
+                    const { noteComputerUseActivity } = await import('./pip/computerUsePip');
+                    noteComputerUseActivity({ threadId: (req.body?.threadId as string) || undefined });
+                } catch {
+                    // never block an action on PIP bookkeeping
+                }
+            })();
+            next();
         });
         this.app.post('/api/computer-use/windows', (req, res) => cuSend(res, () => computerUseManager.windows(req.body || {})));
         this.app.post('/api/computer-use/snap', (req, res) => cuSend(res, () => computerUseManager.snap(req.body || {})));

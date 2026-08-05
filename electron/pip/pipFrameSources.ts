@@ -1,0 +1,143 @@
+/**
+ * Frame sources for the PIP stack.
+ *
+ * Codex publishes two content kinds into its native panel: per-action browser
+ * screenshots, and a live remote CALayer for Computer Use. Alma cannot host a
+ * remote layer, so both kinds are frame streams here:
+ *
+ *  - `browser` reads the CDP screencast iabManager already buffers (frames
+ *    arrive only when the page paints, so the poll is just a memory read).
+ *  - `computer` runs a capture pump against the Swift computer-use daemon's
+ *    `shot_display` — the same capture path the Activity Recorder uses. It runs
+ *    ONLY while a computer presentation is live, and the JPEG never touches the
+ *    main process's event loop for encoding (the daemon encodes).
+ */
+
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { getPipItem, onPipClosed, fitPipToContent } from './pipStack';
+// Static import on purpose: a dynamic import inside the capture tick can leave a
+// never-settling promise, which pins `inFlight` and silently freezes the pump.
+import { computerUseManager } from '../tools/computerUseManager';
+
+/** Target cadence for the desktop pump. Fast enough to read as live, cheap enough to ignore. */
+const COMPUTER_FPS = 6;
+const COMPUTER_MAX_WIDTH = 1024;
+const COMPUTER_QUALITY = 0.5;
+
+interface ComputerPump {
+    timer: NodeJS.Timeout;
+    latest?: string;
+    outPath: string;
+    inFlight: boolean;
+    inFlightSince?: number;
+    /** Consecutive capture failures — drives rate-limited logging. */
+    failures?: number;
+}
+
+/** A single capture must never outlive this — past it the tick is abandoned. */
+const CAPTURE_WATCHDOG_MS = 4_000;
+
+const computerPumps = new Map<string, ComputerPump>();
+
+function pumpOutPath(itemId: string): string {
+    const safe = itemId.replace(/[^a-zA-Z0-9_-]+/g, '_');
+    return path.join(os.tmpdir(), `alma-pip-${safe}.jpg`);
+}
+
+/** Start (idempotent) the desktop capture pump backing a `computer` presentation. */
+export function ensureComputerPump(itemId: string, displayId?: number): void {
+    if (computerPumps.has(itemId)) return;
+    const outPath = pumpOutPath(itemId);
+    const pump: ComputerPump = {
+        outPath,
+        inFlight: false,
+        timer: setInterval(
+            async () => {
+                // Never queue captures — drop frames instead. The watchdog below
+                // makes sure a wedged capture can't pin this flag forever
+                // (that failure mode freezes the PIP with no error at all).
+                if (pump.inFlight) {
+                    if (Date.now() - (pump.inFlightSince ?? 0) > CAPTURE_WATCHDOG_MS) {
+                        console.warn('[PIP] desktop capture wedged past watchdog — dropping it and retrying');
+                        pump.inFlight = false;
+                    }
+                    return;
+                }
+                pump.inFlight = true;
+                pump.inFlightSince = Date.now();
+                try {
+                    const shot = await computerUseManager.shotDisplay({
+                        out: outPath,
+                        max_width: COMPUTER_MAX_WIDTH,
+                        quality: COMPUTER_QUALITY,
+                        ...(typeof displayId === 'number' ? { display_id: displayId } : {}),
+                    });
+                    // Reshape the panel to the screen's aspect once — an ultrawide
+                    // desktop letterboxed into the default box is unreadable.
+                    fitPipToContent(itemId, shot.width, shot.height);
+                    pump.latest = fs.readFileSync(outPath).toString('base64');
+                    pump.failures = 0;
+                } catch (err) {
+                    // A capture can fail transiently (screen locked, permission
+                    // revoked mid-session) — keep the last good frame and retry.
+                    // But NEVER fail silently: a permanently broken pump renders
+                    // as an unexplained empty PIP. Log the first failure and then
+                    // every ~5s so the cause is always in the log.
+                    pump.failures = (pump.failures ?? 0) + 1;
+                    if (pump.failures === 1 || pump.failures % (COMPUTER_FPS * 5) === 0) {
+                        console.warn(`[PIP] desktop capture failed (${pump.failures}x): ${err instanceof Error ? err.message : String(err)}`);
+                    }
+                } finally {
+                    pump.inFlight = false;
+                }
+            },
+            Math.round(1000 / COMPUTER_FPS)
+        ),
+    };
+    computerPumps.set(itemId, pump);
+}
+
+export function stopComputerPump(itemId: string): void {
+    const pump = computerPumps.get(itemId);
+    if (!pump) return;
+    clearInterval(pump.timer);
+    computerPumps.delete(itemId);
+    try {
+        fs.unlinkSync(pump.outPath);
+    } catch {
+        // best effort
+    }
+}
+
+export function stopAllComputerPumps(): void {
+    for (const id of [...computerPumps.keys()]) stopComputerPump(id);
+}
+
+// A closed panel must not leave a capture pump running.
+onPipClosed(() => stopAllComputerPumps());
+
+export interface PipFrame {
+    success: boolean;
+    image_base64?: string;
+    url?: string;
+    title?: string;
+    error?: string;
+}
+
+/** Resolve the current frame for a presentation. Called by `/api/pip/frame`. */
+export async function pipFrameFor(itemId: string): Promise<PipFrame> {
+    const item = getPipItem(itemId);
+    if (!item) return { success: false, error: 'No such PIP item' };
+
+    if (item.kind === 'computer') {
+        ensureComputerPump(item.id, item.displayId);
+        const pump = computerPumps.get(item.id);
+        if (pump?.latest) return { success: true, image_base64: pump.latest, title: item.label };
+        return { success: false, error: 'Waiting for the first desktop frame' };
+    }
+
+    const { iabManager } = await import('../tools/iabManager');
+    return iabManager.pipFrame(item.workspace);
+}
