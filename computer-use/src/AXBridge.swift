@@ -560,6 +560,79 @@ enum AXBridge {
         try throwIfAXError(err, context: "setting AXValue", ref: ref)
     }
 
+    /// Select (or place the cursor around) a run of text inside an editable
+    /// element — Codex's `select_text`, the one verb of its macOS window API
+    /// that Alma was missing. Without it the agent can only replace a field
+    /// wholesale (`set_value`) or fake selection with key chords, both of which
+    /// lose the user's surrounding text.
+    ///
+    /// `prefix`/`suffix` disambiguate when the same text occurs more than once;
+    /// `selectionType` chooses between selecting the match and collapsing the
+    /// cursor to either side of it.
+    static func selectText(
+        ref: String,
+        text: String,
+        prefix: String?,
+        suffix: String?,
+        selectionType: String,
+        store: ElementStore
+    ) throws {
+        let entry = try resolveRef(ref, store: store)
+
+        // The element's full text. AXValue is the norm for text fields/areas —
+        // but a RICH text view (TextEdit in RTF mode, Mail compose, Notes)
+        // returns an NSAttributedString, which is why a plain `as? String` cast
+        // silently fails there. Accept both.
+        var rawValue: CFTypeRef?
+        let vErr = AXUIElementCopyAttributeValue(entry.element, kAXValueAttribute as CFString, &rawValue)
+        let haystackOpt: String? = {
+            guard vErr == .success else { return nil }
+            if let s = rawValue as? String { return s }
+            if let attributed = rawValue as? NSAttributedString { return attributed.string }
+            return nil
+        }()
+        guard let haystack = haystackOpt else {
+            throw CUError.actionUnsupported("select_text (element has no readable AXValue text)")
+        }
+
+        // Locate the match, honouring prefix/suffix when given. Searching for the
+        // decorated string and then offsetting keeps the indices in the SAME
+        // UTF-16 space AX uses for ranges.
+        let needle = (prefix ?? "") + text + (suffix ?? "")
+        guard let r = haystack.range(of: needle) else {
+            throw CUError.internalError("select_text: text not found in this element")
+        }
+        let utf16Start = haystack.utf16.distance(from: haystack.utf16.startIndex, to: r.lowerBound.samePosition(in: haystack.utf16)!)
+        let prefixLen = (prefix ?? "").utf16.count
+        let matchStart = utf16Start + prefixLen
+        let matchLen = text.utf16.count
+
+        let (loc, len): (Int, Int) = {
+            switch selectionType {
+            case "cursor_before": return (matchStart, 0)
+            case "cursor_after": return (matchStart + matchLen, 0)
+            default: return (matchStart, matchLen)
+            }
+        }()
+
+        // Focusing an element can pull the whole app forward — many Cocoa apps
+        // treat "my element became focused" as a cue to activate. So only write
+        // AXFocused when the element is NOT already focused, which is the common
+        // case for an agent that just read the app state and is editing the
+        // field the user (or it) was already in. Never focus just to select.
+        let alreadyFocused = ((try? copyAttr(entry.element, kAXFocusedAttribute)) as? Bool) ?? false
+        if !alreadyFocused {
+            _ = AXUIElementSetAttributeValue(entry.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        }
+
+        var range = CFRange(location: loc, length: len)
+        guard let axRange = AXValueCreate(.cfRange, &range) else {
+            throw CUError.internalError("select_text: could not build an AX range")
+        }
+        let err = AXUIElementSetAttributeValue(entry.element, kAXSelectedTextRangeAttribute as CFString, axRange)
+        try throwIfAXError(err, context: "setting AXSelectedTextRange", ref: ref)
+    }
+
     static func type(ref: String, text: String, replace: Bool, store: ElementStore, showCursor: Bool = true) throws {
         let entry = try resolveRef(ref, store: store)
         let center = boundsRect(entry.element).map { CGPoint(x: $0.midX, y: $0.midY) }

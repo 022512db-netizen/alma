@@ -820,6 +820,39 @@ server.registerTool(
 );
 
 server.registerTool(
+    'select_text',
+    {
+        description:
+            'Select a run of text inside an editable element — or place the cursor immediately before/after it — without touching the rest of the field. ' +
+            "Use this instead of set_value when the user's existing text must survive, and instead of faking a selection with key chords. " +
+            'Pass prefix/suffix when the same text appears more than once.',
+        inputSchema: {
+            ref: z.string().describe('Element index/ref from the latest get_app_state.'),
+            text: z.string().describe('Text to locate within the editable element.'),
+            prefix: z.string().optional().describe('Text immediately before the target, to disambiguate repeats.'),
+            suffix: z.string().optional().describe('Text immediately after the target, to disambiguate repeats.'),
+            selection_type: z
+                .enum(['text', 'cursor_before', 'cursor_after'])
+                .optional()
+                .describe('Select the text itself (default), or collapse the cursor before/after it.'),
+            ...targetShape,
+        },
+    },
+    async (args, _extra) =>
+        gated('select_text', args, async () => {
+            const target = normalizeTarget(args);
+            await daemon.call('select_text', {
+                ref: args.ref,
+                text: args.text,
+                prefix: args.prefix,
+                suffix: args.suffix,
+                selection_type: args.selection_type ?? 'text',
+            });
+            return respond(`selected ${JSON.stringify(args.text)} in ${args.ref}`, target);
+        })
+);
+
+server.registerTool(
     'permissions',
     {
         description: 'Check whether Alma Computer Use has Accessibility + Screen Recording permissions.',

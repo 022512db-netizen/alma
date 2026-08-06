@@ -3905,6 +3905,17 @@ export class APIServer {
         );
         this.app.post('/api/computer-use/press_key', (req, res) => cuSend(res, () => computerUseManager.pressKey(req.body?.key, req.body?.pid)));
         this.app.post('/api/computer-use/set_value', (req, res) => cuSend(res, () => computerUseManager.setValue(req.body?.ref, req.body?.value)));
+        this.app.post('/api/computer-use/select_text', (req, res) =>
+            cuSend(res, () =>
+                computerUseManager.selectText({
+                    ref: req.body?.ref,
+                    text: req.body?.text ?? '',
+                    prefix: req.body?.prefix,
+                    suffix: req.body?.suffix,
+                    selection_type: req.body?.selection_type,
+                })
+            )
+        );
         this.app.post('/api/computer-use/scroll', (req, res) =>
             cuSend(res, () => computerUseManager.scroll(req.body?.ref, req.body?.direction, req.body?.pages ?? 1, req.body?.show_cursor !== false))
         );

@@ -850,6 +850,41 @@ final class Daemon {
             settlePostlude(settleTok, budgetMs: settleMs)
             return ["set": ref]
 
+        case "select_text":
+            // Codex parity: select a run of text (or park the cursor beside it)
+            // inside an editable element without clobbering the rest of it.
+            let ref = try requireStr(req, "ref")
+            let text = try requireStr(req, "text")
+            let selectionType = req.args.str("selection_type") ?? "text"
+            let settleMs = req.args.int("settle_ms") ?? 300
+            let selectPid = resolveSettlePid(req, ref: ref)
+            let settleTok = settlePrelude(pid: selectPid)
+            // Under the same focus guard as the click path: selecting text must
+            // never pull the user's frontmost window away.
+            // No resolvable pid means we cannot arm the per-pid guard; run the
+            // action plainly rather than skipping it (it is AX-only and does not
+            // synthesize events), but never silently pretend it was guarded.
+            let selectStore = store
+            let selectPrefix = req.args.str("prefix")
+            let selectSuffix = req.args.str("suffix")
+            let guardedSelect: () throws -> Void = {
+                try AXBridge.selectText(
+                    ref: ref,
+                    text: text,
+                    prefix: selectPrefix,
+                    suffix: selectSuffix,
+                    selectionType: selectionType,
+                    store: selectStore
+                )
+            }
+            if let pid = selectPid {
+                try EventDispatch.preservingUserFocus(pid: pid, guardedSelect)
+            } else {
+                try guardedSelect()
+            }
+            settlePostlude(settleTok, budgetMs: settleMs)
+            return ["selected": text, "selection_type": selectionType]
+
         case "scroll":
             let ref = try requireStr(req, "ref")
             let dir = try requireStr(req, "direction")

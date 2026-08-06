@@ -176,6 +176,7 @@ type Cmd =
     | 'press'
     | 'press_key'
     | 'set_value'
+    | 'select_text'
     | 'scroll'
     | 'raise'
     | 'shot'
@@ -343,6 +344,11 @@ class ComputerUseManager {
 
     async pressKey(combo: string, pid?: number) {
         return this.call('press_key', { key: combo, pid });
+    }
+
+    /** Codex parity: select text (or place the cursor beside it) in an editable element. */
+    async selectText(args: { ref: string; text: string; prefix?: string; suffix?: string; selection_type?: 'text' | 'cursor_before' | 'cursor_after' }) {
+        return this.call('select_text', args as unknown as Record<string, unknown>);
     }
 
     async setValue(ref: string, value: string | number | boolean) {

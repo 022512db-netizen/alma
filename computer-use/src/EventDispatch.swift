@@ -456,6 +456,14 @@ enum EventDispatch {
     /// AX flags are flipped; in `.bgclick` style only the DEFENSIVE guards
     /// (FocusStealPreventer, PreserveFrontmostWatcher, VictimObserver) are
     /// installed and no activation API is ever invoked.
+    /// Run an AX action with the user's frontmost app and key focus protected —
+    /// same guard the click path uses. Exposed so AX-only verbs (select_text,
+    /// set_value) get the same protection instead of quietly relying on the
+    /// action "probably" not activating anything.
+    static func preservingUserFocus<T>(pid: pid_t, _ body: () throws -> T) throws -> T {
+        try withFocusPreserved(activating: pid, style: .axAction, body)
+    }
+
     private static func withFocusPreserved<T>(
         activating targetPid: pid_t,
         style: DispatchStyle = .axAction,
