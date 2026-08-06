@@ -1066,7 +1066,16 @@ final class Daemon {
                 windowId = first.id
             }
             let result = try runAsync { try await Capture.captureWindow(windowId: windowId, outputPath: out, maxWidth: maxW) }
-            return ["path": result.path, "width": result.width, "height": result.height]
+            // Where the agent last acted, as 0…1 fractions of this capture, so
+            // the PIP can draw the pointer inside its own panel instead of the
+            // user's desktop (Codex's model — see ActionCursor).
+            var reply: [String: Any] = ["path": result.path, "width": result.width, "height": result.height]
+            if let rect = EventDispatch.windowBounds(cgWindowId: windowId),
+               let c = ActionCursor.normalized(in: rect)
+            {
+                reply["cursor"] = ["x": c.x, "y": c.y]
+            }
+            return reply
 
         case "shot_display":
             // Full-display screenshot for the Activity Recorder. Capture + JPEG
@@ -1078,7 +1087,12 @@ final class Daemon {
             let result = try runAsync {
                 try await Capture.captureDisplay(displayID: displayId, outputPath: out, maxWidth: maxW, quality: quality)
             }
-            return ["path": result.path, "width": result.width, "height": result.height]
+            var reply: [String: Any] = ["path": result.path, "width": result.width, "height": result.height]
+            let screenRect = CGDisplayBounds(displayId ?? CGMainDisplayID())
+            if let c = ActionCursor.normalized(in: screenRect) {
+                reply["cursor"] = ["x": c.x, "y": c.y]
+            }
+            return reply
 
         case "stealth_stats":
             // Forensic counters from VictimObserver. Callers can use

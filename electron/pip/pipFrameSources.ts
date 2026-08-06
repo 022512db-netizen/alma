@@ -42,6 +42,8 @@ interface ComputerPump {
     outPath: string;
     inFlight: boolean;
     inFlightSince?: number;
+    /** Agent pointer position reported with the latest frame. */
+    cursor?: { x: number; y: number };
     /** Consecutive capture failures — drives rate-limited logging. */
     failures?: number;
 }
@@ -95,7 +97,7 @@ export function ensureComputerPump(itemId: string, displayId?: number): void {
                     const item = getPipItem(itemId);
                     const bundle = item?.targetBundle;
                     const pid = item?.targetPid;
-                    let shot: { width: number; height: number } | null = null;
+                    let shot: { width: number; height: number; cursor?: { x: number; y: number } } | null = null;
                     if (bundle || typeof pid === 'number') {
                         try {
                             shot = await computerUseManager.shot({
@@ -123,6 +125,9 @@ export function ensureComputerPump(itemId: string, displayId?: number): void {
                     // desktop (or a tall app window) letterboxed into the default
                     // box is unreadable.
                     fitPipToContent(itemId, shot.width, shot.height);
+                    // The agent's pointer is drawn INSIDE this panel rather than
+                    // on the user's desktop — see ActionCursor.swift.
+                    pump.cursor = shot.cursor;
                     pump.latest = fs.readFileSync(outPath).toString('base64');
                     pump.failures = 0;
                 } catch (err) {
@@ -167,6 +172,8 @@ onPipClosed(() => stopAllComputerPumps());
 export interface PipFrame {
     success: boolean;
     image_base64?: string;
+    /** Where the agent last acted, as 0…1 fractions of this frame. */
+    cursor?: { x: number; y: number };
     url?: string;
     title?: string;
     error?: string;
@@ -180,7 +187,7 @@ export async function pipFrameFor(itemId: string): Promise<PipFrame> {
     if (item.kind === 'computer') {
         ensureComputerPump(item.id, item.displayId);
         const pump = computerPumps.get(item.id);
-        if (pump?.latest) return { success: true, image_base64: pump.latest, title: item.label };
+        if (pump?.latest) return { success: true, image_base64: pump.latest, title: item.label, cursor: pump.cursor };
         return { success: false, error: 'Waiting for the first desktop frame' };
     }
 

@@ -629,7 +629,7 @@ enum EventDispatch {
     /// Bounds of `cgWindowId` from CGWindowList, used to translate the
     /// click's screen coordinates into window-local coordinates for
     /// CGEventSetWindowLocation (bgclick-rev invariant #4).
-    private static func windowBounds(cgWindowId: CGWindowID) -> CGRect? {
+    static func windowBounds(cgWindowId: CGWindowID) -> CGRect? {
         let opts: CGWindowListOption = [.optionIncludingWindow]
         guard
             let arr = CGWindowListCopyWindowInfo(opts, cgWindowId) as? [[String: Any]],

@@ -25,6 +25,7 @@ SOURCES=(
     "$SRC_DIR/AXBridge.swift"
     "$SRC_DIR/EventDispatch.swift"
     "$SRC_DIR/FocusStealth.swift"
+    "$SRC_DIR/ActionCursor.swift"
     "$SRC_DIR/VictimObservation.swift"
     "$SRC_DIR/AppCommandRegistry.swift"
     "$SRC_DIR/ForbiddenTargets.swift"

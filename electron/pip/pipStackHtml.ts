@@ -75,6 +75,18 @@ export function pipStackHtml(args: PipStackHtmlArgs): string {
   #stage.done #shot { opacity: 0; transform: scale(.94); transition: opacity .38s ease, transform .38s cubic-bezier(.22,1,.36,1); }
   #stage.done #idle { opacity: 0; }
 
+  /* The agent's pointer, drawn INSIDE this panel — Codex hands its cursor
+     position to the PIP content rather than painting on the user's desktop.
+     A ring over someone's real screen reads as the agent seizing their mouse. */
+  #agent-cursor { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px;
+    border-radius: 50%; pointer-events: none; opacity: 0;
+    border: 2px solid rgba(255,255,255,0.9);
+    box-shadow: 0 0 0 1px rgba(0,0,0,0.35), 0 1px 6px rgba(0,0,0,0.45);
+    transition: left .12s ease, top .12s ease, opacity .2s ease; }
+  #agent-cursor.on { opacity: 1; }
+  #agent-cursor::after { content: ''; position: absolute; inset: 7px; border-radius: 50%;
+    background: rgba(255,255,255,0.95); }
+
   #idle { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     color: rgba(255,255,255,0.5); font-size: 12px; letter-spacing: .1px; transition: opacity .2s ease; }
 
@@ -112,6 +124,7 @@ export function pipStackHtml(args: PipStackHtmlArgs): string {
 <div id="stage"${active?.completing ? ' class="done"' : ''}>
   <div id="idle">${active ? esc(active.kind === 'computer' ? 'Waiting for the screen…' : 'Waiting for the page…') : 'Nothing to show'}</div>
   <img id="shot" />
+  <div id="agent-cursor"></div>
   <div id="ctrls">
     <button class="btn" id="expand" title="Bring Alma to the front">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
@@ -142,6 +155,7 @@ export function pipStackHtml(args: PipStackHtmlArgs): string {
 
   const img = document.getElementById('shot');
   const idle = document.getElementById('idle');
+  const agentCursor = document.getElementById('agent-cursor');
   let alive = true;
   async function poll() {
     if (!alive || !ACTIVE_ID || COMPLETING) return;
@@ -153,6 +167,19 @@ export function pipStackHtml(args: PipStackHtmlArgs): string {
           img.src = 'data:image/jpeg;base64,' + b.image_base64;
           img.classList.add('on');
           idle.style.display = 'none';
+          // Map the 0…1 point onto the letterboxed image box (object-fit: contain),
+          // so the marker sits on the pixel the agent actually touched.
+          if (b.cursor && img.naturalWidth > 0) {
+            const bw = img.clientWidth, bh = img.clientHeight;
+            const scale = Math.min(bw / img.naturalWidth, bh / img.naturalHeight);
+            const dw = img.naturalWidth * scale, dh = img.naturalHeight * scale;
+            const ox = (bw - dw) / 2, oy = 0; // object-position: top center
+            agentCursor.style.left = (ox + b.cursor.x * dw) + 'px';
+            agentCursor.style.top = (oy + b.cursor.y * dh) + 'px';
+            agentCursor.classList.add('on');
+          } else {
+            agentCursor.classList.remove('on');
+          }
         } else {
           img.classList.remove('on');
           idle.style.display = 'flex';

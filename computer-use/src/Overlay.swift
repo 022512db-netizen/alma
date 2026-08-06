@@ -59,7 +59,19 @@ final class LensOverlay {
     /// each action.
     private var targetWindowID: CGWindowID?
 
-    private var enabled = true
+    /// OFF by default, matching Codex.
+    ///
+    /// Codex draws NOTHING on the user's own screen while its agent works —
+    /// `sky.node` has no screen-overlay/lens/cursor symbols at all. Its agent
+    /// cursor is rendered INSIDE the Picture-in-Picture panel
+    /// (`setRemoteHostedPIPContentComputerUseCursorLocationHandler`), where it
+    /// is feedback the user opted into looking at.
+    ///
+    /// Drawing a ring and a fake arrow cursor over the user's real desktop
+    /// reads exactly like the agent grabbing their pointer, which is the
+    /// complaint this default answers. The lens stays available (the `lens`
+    /// command turns it on) for demos and debugging.
+    private var enabled = false
     private let lock = NSLock()
 
     /// Polls target-window visibility while the cursor is on screen.
@@ -142,6 +154,10 @@ final class LensOverlay {
     /// independent viewport and may be visible even when the real target
     /// isn't.
     func showAt(axPoint point: CGPoint, slideMs: Int = 180) {
+        // Publish where the agent is acting even when nothing is drawn here:
+        // the PIP renders the pointer inside its own panel (Codex's model), and
+        // that must keep working with the on-screen lens off.
+        ActionCursor.set(point)
         guard isEnabled else { return }
         NotificationCenter.default.post(
             name: .almaLensMove, object: self,

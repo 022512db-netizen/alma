@@ -366,8 +366,10 @@ class ComputerUseManager {
         path: string;
         width: number;
         height: number;
+        /** Agent's last action point as 0…1 fractions of this capture, when it falls inside. */
+        cursor?: { x: number; y: number };
     }> {
-        return this.call('shot', args, SHOT_TIMEOUT_MS) as Promise<{ path: string; width: number; height: number }>;
+        return this.call('shot', args, SHOT_TIMEOUT_MS) as Promise<{ path: string; width: number; height: number; cursor?: { x: number; y: number } }>;
     }
 
     /**
@@ -381,8 +383,8 @@ class ComputerUseManager {
         max_width?: number;
         display_id?: number;
         quality?: number;
-    }): Promise<{ path: string; width: number; height: number }> {
-        return this.call('shot_display', args, SHOT_TIMEOUT_MS) as Promise<{ path: string; width: number; height: number }>;
+    }): Promise<{ path: string; width: number; height: number; cursor?: { x: number; y: number } }> {
+        return this.call('shot_display', args, SHOT_TIMEOUT_MS) as Promise<{ path: string; width: number; height: number; cursor?: { x: number; y: number } }>;
     }
 
     // --- Appshots --------------------------------------------------------
