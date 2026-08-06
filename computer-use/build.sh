@@ -27,6 +27,7 @@ SOURCES=(
     "$SRC_DIR/FocusStealth.swift"
     "$SRC_DIR/ActionCursor.swift"
     "$SRC_DIR/AppStateDiff.swift"
+    "$SRC_DIR/TypeVerification.swift"
     "$SRC_DIR/VictimObservation.swift"
     "$SRC_DIR/AppCommandRegistry.swift"
     "$SRC_DIR/ForbiddenTargets.swift"

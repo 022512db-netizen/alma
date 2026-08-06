@@ -734,20 +734,48 @@ final class Daemon {
             if inputMethod == "ax" {
                 throw CUError.invalidArg("input_method=ax requires `ref`.")
             }
+
+            // Key events posted to a process with no key window are DISCARDED
+            // silently, so "no exception" proves nothing. Snapshot what has
+            // focus, type, then check whether the text actually landed —
+            // reporting typed:true for keystrokes that reached nobody is the
+            // bug this guards (and AX `focused` cannot be used as the check: it
+            // stays true precisely when the app is inactive).
+            let verifyBaseline = TypeVerification.baseline(pid: pid)
+
+            let method: String
             if ["unicode", "cg_event"].contains(inputMethod) {
                 try EventDispatch.typeUnicodeText(text, pid: pid)
-                settlePostlude(settleTok, budgetMs: settleMs)
-                return ["typed": true, "length": text.count, "method": "unicode_events"]
-            }
-            if ["physical", "keyboard"].contains(inputMethod) {
+                method = "unicode_events"
+            } else if ["physical", "keyboard"].contains(inputMethod) {
                 try EventDispatch.typePhysicalText(text, pid: pid)
-                settlePostlude(settleTok, budgetMs: settleMs)
-                return ["typed": true, "length": text.count, "method": "physical_key_events"]
+                method = "physical_key_events"
+            } else {
+                try EventDispatch.typeText(text, pid: pid)
+                method = "auto_key_events"
             }
-
-            try EventDispatch.typeText(text, pid: pid)
             settlePostlude(settleTok, budgetMs: settleMs)
-            return ["typed": true, "length": text.count, "method": "auto_key_events"]
+
+            switch TypeVerification.check(baseline: verifyBaseline, typed: text, pid: pid) {
+            case .landed:
+                return ["typed": true, "length": text.count, "method": method, "verified": true]
+            case .failed:
+                throw CUError.internalError(
+                    "type_text delivered no text: the target app has no key window, so the keystrokes were discarded "
+                        + "(its AX element still reports focused=true — that only means it is the app's first responder). "
+                        + "Use set_value with the element's ref to write the field directly, or bring the app forward first."
+                )
+            case .unverifiable(let reason):
+                // Do NOT claim success we cannot see: say it was sent and why we
+                // could not confirm, so a caller that cares can re-read state.
+                return [
+                    "typed": true,
+                    "length": text.count,
+                    "method": method,
+                    "verified": false,
+                    "verification_note": "sent, but could not confirm it landed — \(reason)",
+                ]
+            }
 
         case "press":
             // Legacy ref-scoped AX "press Enter/Escape/Increment" — unchanged.
