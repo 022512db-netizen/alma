@@ -90,11 +90,31 @@ async function apiRaw(method, path) {
     }
 }
 
+/**
+ * Split a config path into segments, expanding `[n]` array indices:
+ * "agents.profiles[5].model" → ['agents', 'profiles', 5, 'model'].
+ * Without this, "profiles[5]" used to become a literal object key.
+ */
+function parsePathSegments(path) {
+    const segments = [];
+    for (const part of path.split('.')) {
+        const m = part.match(/^([^[\]]+)((?:\[\d+\])+)$/);
+        if (m) {
+            segments.push(m[1]);
+            for (const idx of m[2].match(/\d+/g)) {
+                segments.push(parseInt(idx, 10));
+            }
+        } else {
+            segments.push(part);
+        }
+    }
+    return segments;
+}
+
 function getNestedValue(obj, path) {
     if (!path) return obj;
-    const parts = path.split('.');
     let val = obj;
-    for (const part of parts) {
+    for (const part of parsePathSegments(path)) {
         if (val && typeof val === 'object') {
             val = val[part];
         } else {
@@ -105,15 +125,24 @@ function getNestedValue(obj, path) {
 }
 
 function setNestedValue(obj, path, value) {
-    const parts = path.split('.');
+    const parts = parsePathSegments(path);
     let target = obj;
     for (let i = 0; i < parts.length - 1; i++) {
-        if (!target[parts[i]] || typeof target[parts[i]] !== 'object') {
-            target[parts[i]] = {};
+        const key = parts[i];
+        const nextIsIndex = typeof parts[i + 1] === 'number';
+        if (typeof key === 'number' && !Array.isArray(target)) {
+            throw new Error(`Path segment [${key}] expects an array, but found ${typeof target}`);
         }
-        target = target[parts[i]];
+        if (!target[key] || typeof target[key] !== 'object') {
+            target[key] = nextIsIndex ? [] : {};
+        }
+        target = target[key];
     }
-    target[parts[parts.length - 1]] = value;
+    const last = parts[parts.length - 1];
+    if (typeof last === 'number' && !Array.isArray(target)) {
+        throw new Error(`Path segment [${last}] expects an array, but found ${typeof target}`);
+    }
+    target[last] = value;
     return obj;
 }
 
@@ -123,6 +152,16 @@ function parseValue(str) {
     if (str === 'null') return null;
     if (/^-?\d+$/.test(str)) return parseInt(str, 10);
     if (/^-?\d+\.\d+$/.test(str)) return parseFloat(str);
+    // JSON objects/arrays: parse so `alma config set agents "$json"` stores a real
+    // object instead of a string (which silently corrupted the settings tree).
+    if (/^[[{]/.test(str.trim())) {
+        try {
+            return JSON.parse(str);
+        } catch (err) {
+            console.error(`❌ Value looks like JSON but failed to parse: ${err.message}`);
+            process.exit(1);
+        }
+    }
     return str;
 }
 
@@ -711,7 +750,12 @@ Environment:
 
             const settings = await api('GET', '/api/settings');
             delete settings.needsEmbeddingRebuild;
-            setNestedValue(settings, path, value);
+            try {
+                setNestedValue(settings, path, value);
+            } catch (err) {
+                console.error(`❌ ${err.message}`);
+                process.exit(1);
+            }
             await api('PUT', '/api/settings', settings);
             console.log(`✅ ${path} = ${JSON.stringify(value)}`);
             return;
@@ -6614,6 +6658,7 @@ stale across turns, so the screenshot is your visual anchor.
         let noStream = false;
         let listModels = false;
         let verbose = false;
+        let timeoutSeconds = 300; // inactivity timeout; 0 disables
         const promptParts = [];
 
         for (let i = 1; i < args.length; i++) {
@@ -6621,6 +6666,12 @@ stale across turns, so the screenshot is your visual anchor.
                 model = args[++i];
             } else if ((args[i] === '-s' || args[i] === '--system') && args[i + 1]) {
                 systemPrompt = args[++i];
+            } else if (args[i] === '--timeout' && args[i + 1]) {
+                timeoutSeconds = parseInt(args[++i], 10);
+                if (isNaN(timeoutSeconds) || timeoutSeconds < 0) {
+                    console.error('Error: --timeout must be a non-negative number of seconds (0 disables)');
+                    process.exit(1);
+                }
             } else if ((args[i] === '-t' || args[i] === '--temperature') && args[i + 1]) {
                 temperature = parseFloat(args[++i]);
                 if (isNaN(temperature) || temperature < 0 || temperature > 2) {
@@ -6707,6 +6758,7 @@ Options:
   -m, --model <provider:model>   Override default model
   -s, --system <prompt>          Prepend a system instruction to message
   -t, --temperature <n>          Set temperature (0-2, via settings)
+  --timeout <seconds>            Inactivity timeout (default 300; 0 = wait forever)
   --raw                          Strip markdown from output
   --no-stream                    Buffer output, print at end
   -l, --list-models              List available models and exit
@@ -6846,6 +6898,8 @@ Options:
         // Track state
         let fullText = '';
         let hadError = false;
+        let timedOut = false;
+        const timeoutMs = timeoutSeconds * 1000;
         let inThinking = false;        // tracks if we're inside a <think> block
         let inNativeReasoning = false; // tracks if we're in a reasoning part
         const showVerbose = verbose || process.stderr.isTTY;
@@ -6862,21 +6916,33 @@ Options:
         const toolInputs = {};  // partIndex → accumulated input
 
         const done = new Promise((resolve, reject) => {
-            // Timeout: 5 minutes max
-            const timeout = setTimeout(() => {
-                console.error('Error: Generation timed out (5 min)');
-                ws.close();
-                resolve();
-            }, 5 * 60 * 1000);
+            // INACTIVITY timeout, not wall-clock: long agentic runs (tool loops, sprint
+            // harness missions) legitimately exceed any fixed total budget while still
+            // streaming progress. Only give up when the stream goes silent. A timeout is
+            // a FAILURE (exit 1) and must not delete the thread — the server-side
+            // generation may well still be running and complete on its own.
+            let timeout = null;
+            const armTimeout = () => {
+                if (timeoutMs <= 0) return;
+                if (timeout) clearTimeout(timeout);
+                timeout = setTimeout(() => {
+                    console.error(`Error: No generation activity for ${Math.round(timeoutMs / 60000)} min — giving up. ` +
+                        `The server may still finish this run; thread ${threadId} is kept for inspection.`);
+                    hadError = true;
+                    timedOut = true;
+                    ws.close();
+                }, timeoutMs);
+            };
+            armTimeout();
 
             ws.on('error', (err) => {
                 console.error(`Error: WebSocket connection failed: ${err.message}`);
-                clearTimeout(timeout);
+                if (timeout) clearTimeout(timeout);
                 reject(err);
             });
 
             ws.on('close', () => {
-                clearTimeout(timeout);
+                if (timeout) clearTimeout(timeout);
                 resolve();
             });
 
@@ -6899,6 +6965,11 @@ Options:
                 try {
                     const msg = JSON.parse(data.toString());
                     const { type, data: payload } = msg;
+
+                    // Any event for our thread counts as activity — re-arm the inactivity timer.
+                    if (payload?.threadId === threadId || payload?.id === threadId) {
+                        armTimeout();
+                    }
 
                     if (type === 'message_delta' && payload?.threadId === threadId) {
                         // Streaming text deltas
@@ -7074,7 +7145,7 @@ Options:
 
                     if (type === 'thread_generating' && payload?.id === threadId && payload?.isGenerating === false) {
                         // Generation is fully done
-                        clearTimeout(timeout);
+                        if (timeout) clearTimeout(timeout);
                         ws.close();
                     }
                 } catch { }
@@ -7098,8 +7169,12 @@ Options:
             process.stdout.write('\n');
         }
 
-        // Clean up: delete temporary thread (fire and forget)
-        try { await api('DELETE', `/api/threads/${threadId}`); } catch { }
+        // Clean up: delete temporary thread (fire and forget). On timeout the server-side
+        // generation may still be running — deleting the thread could kill it mid-flight,
+        // so keep it (the id was printed in the timeout message).
+        if (!timedOut) {
+            try { await api('DELETE', `/api/threads/${threadId}`); } catch { }
+        }
 
         process.exit(hadError ? 1 : 0);
     }

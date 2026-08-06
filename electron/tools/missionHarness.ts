@@ -9,28 +9,12 @@
  * structured evaluation, and iteration.
  */
 
-import type {
-    HarnessPhase,
-    HarnessProgressEvent,
-    MissionSprintRecord,
-    SprintCriterion,
-    SprintGrade,
-} from '../../src/lib/agentCrew';
+import type { HarnessPhase, HarnessProgressEvent, MissionSprintRecord, SprintCriterion, SprintGrade } from '../../src/lib/agentCrew';
 import { databaseService } from '../database-sqlite';
-import {
-    createTask,
-    type TaskRecord,
-    type TaskResult,
-    type SubagentType,
-} from './taskManager';
+import { createTask, type TaskRecord, type TaskResult, type SubagentType } from './taskManager';
 import { executeAgentWithCurrentModel } from './agentExecutor';
 import { syncTaskStatusToCrew, syncTaskResultToCrew } from './agentCrewService';
-import {
-    buildPlannerPrompt,
-    buildGeneratorPrompt,
-    buildEvaluatorPrompt,
-    buildSummaryPrompt,
-} from './harnessPrompts';
+import { buildPlannerPrompt, buildGeneratorPrompt, buildEvaluatorPrompt, buildSummaryPrompt } from './harnessPrompts';
 import {
     getMissionArtifactDir,
     writeSpecArtifact,
@@ -97,27 +81,17 @@ async function executeHarnessAgent(
     abortSignal?: AbortSignal
 ): Promise<{ task: TaskRecord; result: TaskResult }> {
     // Resolve managed agent profile if specified
-    const managedAgent = params.agentProfileId
-        ? resolveManagedAgentProfile(params.agentProfileId)
-        : null;
+    const managedAgent = params.agentProfileId ? resolveManagedAgentProfile(params.agentProfileId) : null;
     const effectiveSubagentType = (managedAgent?.executionMode || params.subagentType) as SubagentType;
 
-    const task = createTask(
-        params.description,
-        params.prompt,
-        effectiveSubagentType,
-        managedAgent?.model,
-        undefined,
-        false,
-        {
-            agentProfileId: managedAgent?.id,
-            agentProfileName: managedAgent?.name,
-            agentExecutionMode: managedAgent?.executionMode as SubagentType | undefined,
-            parentThreadId: config.threadId,
-            parentMessageId: config.rootMessageId,
-            missionId: config.missionId,
-        }
-    );
+    const task = createTask(params.description, params.prompt, effectiveSubagentType, managedAgent?.model, undefined, false, {
+        agentProfileId: managedAgent?.id,
+        agentProfileName: managedAgent?.name,
+        agentExecutionMode: managedAgent?.executionMode as SubagentType | undefined,
+        parentThreadId: config.threadId,
+        parentMessageId: config.rootMessageId,
+        missionId: config.missionId,
+    });
 
     // Register the run with harness metadata
     try {
@@ -172,7 +146,10 @@ function readJsonArtifact<T>(filePath: string): T | null {
         return null;
     }
     // Strip a leading/trailing markdown code fence if the agent wrapped the JSON.
-    text = text.replace(/^\s*```(?:json5?)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
+    text = text
+        .replace(/^\s*```(?:json5?)?\s*/i, '')
+        .replace(/\s*```\s*$/, '')
+        .trim();
     try {
         return JSON.parse(text) as T;
     } catch {
@@ -200,13 +177,17 @@ async function runPlanningPhase(
     const agentCatalog = getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false });
     const plannerPrompt = buildPlannerPrompt(config.userBrief, artifactDir, agentCatalog);
 
-    const { result } = await executeHarnessAgent(config, {
-        description: 'Plan product specification',
-        prompt: plannerPrompt,
-        subagentType: 'Plan',
-        agentProfileId: 'planner',
-        harnessRole: 'planner',
-    }, abortSignal);
+    const { result } = await executeHarnessAgent(
+        config,
+        {
+            description: 'Plan product specification',
+            prompt: plannerPrompt,
+            subagentType: 'Plan',
+            agentProfileId: 'planner',
+            harnessRole: 'planner',
+        },
+        abortSignal
+    );
 
     if (!result.success) {
         throw new Error(`Planner failed: ${result.error || 'Unknown error'}`);
@@ -214,13 +195,15 @@ async function runPlanningPhase(
 
     // Read sprints from the file the planner agent wrote
     const sprintsFilePath = `${artifactDir}/sprints.json`;
-    const sprintList = readJsonArtifact<Array<{
-        number: number;
-        title: string;
-        description: string;
-        agent_id?: string;
-        criteria?: SprintCriterion[];
-    }>>(sprintsFilePath);
+    const sprintList = readJsonArtifact<
+        Array<{
+            number: number;
+            title: string;
+            description: string;
+            agent_id?: string;
+            criteria?: SprintCriterion[];
+        }>
+    >(sprintsFilePath);
 
     if (!sprintList || sprintList.length === 0) {
         const existed = fs.existsSync(sprintsFilePath);
@@ -273,25 +256,27 @@ async function runPlanningPhase(
  * Extract and store criteria for a sprint.
  * Criteria come directly from the planner's sprints.json — no separate negotiation.
  */
-function registerSprintContract(
-    config: MissionHarnessConfig,
-    sprint: MissionSprintRecord,
-    rawCriteria?: SprintCriterion[]
-): SprintCriterion[] {
+function registerSprintContract(config: MissionHarnessConfig, sprint: MissionSprintRecord, rawCriteria?: SprintCriterion[]): SprintCriterion[] {
     // Normalize criteria (or create a fallback)
-    const criteria = rawCriteria && rawCriteria.length > 0
-        ? rawCriteria.map((c, i) => ({
-              id: c.id || `c${i + 1}`,
-              description: c.description,
-              threshold: typeof c.threshold === 'number' ? c.threshold : 70,
-              weight: typeof c.weight === 'number' ? c.weight : 1,
-          }))
-        : [{
-              id: 'c1',
-              description: `Sprint ${sprint.sprintNumber} "${sprint.title}" is fully implemented and working`,
-              threshold: 70,
-              weight: 2,
-          }];
+    const criteria =
+        rawCriteria && rawCriteria.length > 0
+            ? rawCriteria.map((c, i) => ({
+                  id: c.id || `c${i + 1}`,
+                  description: c.description,
+                  threshold: typeof c.threshold === 'number' ? c.threshold : 70,
+                  weight: typeof c.weight === 'number' ? c.weight : 1,
+                  // Provenance survives into the contract so evaluator prompts and
+                  // post-hoc audits can tell user-stated criteria from planner additions.
+                  ...(c.source === 'user' || c.source === 'planner' ? { source: c.source } : {}),
+              }))
+            : [
+                  {
+                      id: 'c1',
+                      description: `Sprint ${sprint.sprintNumber} "${sprint.title}" is fully implemented and working`,
+                      threshold: 70,
+                      weight: 2,
+                  },
+              ];
 
     // Store contract in DB
     databaseService.createSprintContract({
@@ -326,21 +311,23 @@ async function runGeneration(
     const missionDir = getMissionArtifactDir(config.missionId);
     const specPath = `${missionDir}/spec.md`;
     const contractPath = `${missionDir}/sprints/sprint-${sprint.sprintNumber}/contract.json`;
-    const prevEvalPath = priorFeedback
-        ? `${missionDir}/sprints/sprint-${sprint.sprintNumber}/evaluation-${priorFeedback.attemptNumber}.json`
-        : undefined;
+    const prevEvalPath = priorFeedback ? `${missionDir}/sprints/sprint-${sprint.sprintNumber}/evaluation-${priorFeedback.attemptNumber}.json` : undefined;
 
     const generatorPrompt = buildGeneratorPrompt(sprint, criteria, { specPath, contractPath, prevEvalPath }, priorFeedback);
 
-    const { result } = await executeHarnessAgent(config, {
-        description: `Build Sprint ${sprint.sprintNumber} (attempt ${attemptNumber})`,
-        prompt: generatorPrompt,
-        subagentType: 'coder',
-        agentProfileId: sprint.agentId || 'developer',
-        harnessRole: 'generator',
-        sprintId: sprint.id,
-        attemptNumber,
-    }, abortSignal);
+    const { result } = await executeHarnessAgent(
+        config,
+        {
+            description: `Build Sprint ${sprint.sprintNumber} (attempt ${attemptNumber})`,
+            prompt: generatorPrompt,
+            subagentType: 'coder',
+            agentProfileId: sprint.agentId || 'developer',
+            harnessRole: 'generator',
+            sprintId: sprint.id,
+            attemptNumber,
+        },
+        abortSignal
+    );
 
     // Write generator output artifact
     writeGeneratorArtifact(config.missionId, sprint.sprintNumber, attemptNumber, result.result || result.error || '');
@@ -380,15 +367,19 @@ async function runEvaluation(
 
     const evaluatorPrompt = buildEvaluatorPrompt(sprint, criteria, { specPath }, evalFilePath);
 
-    await executeHarnessAgent(config, {
-        description: `Evaluate Sprint ${sprint.sprintNumber} (attempt ${attemptNumber})`,
-        prompt: evaluatorPrompt,
-        subagentType: 'general-purpose',
-        agentProfileId: 'evaluator',
-        harnessRole: 'evaluator',
-        sprintId: sprint.id,
-        attemptNumber,
-    }, abortSignal);
+    await executeHarnessAgent(
+        config,
+        {
+            description: `Evaluate Sprint ${sprint.sprintNumber} (attempt ${attemptNumber})`,
+            prompt: evaluatorPrompt,
+            subagentType: 'general-purpose',
+            agentProfileId: 'evaluator',
+            harnessRole: 'evaluator',
+            sprintId: sprint.id,
+            attemptNumber,
+        },
+        abortSignal
+    );
 
     // Read evaluation from the file the evaluator wrote
     const evalData = readJsonArtifact<EvaluationResult>(evalFilePath);
@@ -469,14 +460,10 @@ async function runSprint(
         }
 
         // Step 2: Generation (output written to artifact file, evaluator reads it)
-        await runGeneration(
-            config, sprint, criteria, attempt, priorFeedback, abortSignal
-        );
+        await runGeneration(config, sprint, criteria, attempt, priorFeedback, abortSignal);
 
         // Step 3: Evaluation
-        const evaluation = await runEvaluation(
-            config, sprint, criteria, attempt, contractId, abortSignal
-        );
+        const evaluation = await runEvaluation(config, sprint, criteria, attempt, contractId, abortSignal);
 
         if (evaluation.overallPassed) {
             databaseService.updateMissionSprint(sprint.id, { status: 'passed' });
@@ -534,18 +521,37 @@ export async function runMissionHarness(config: MissionHarnessConfig): Promise<{
             const artifactDir = getMissionArtifactDir(config.missionId);
             const planList = readJsonArtifact<Array<{ number: number; criteria?: SprintCriterion[] }>>(`${artifactDir}/sprints.json`) || [];
             const criteriaByNumber = new Map<number, SprintCriterion[] | undefined>(planList.map(s => [s.number, s.criteria]));
-            sprints = existingSprints.map(s => ({
-                id: s.id,
-                missionId: s.missionId,
-                sprintNumber: s.sprintNumber,
-                title: s.title,
-                description: s.description,
-                agentId: s.agentId,
-                status: s.status as MissionSprintRecord['status'],
-                createdAt: s.createdAt,
-                updatedAt: s.updatedAt,
-                rawCriteria: criteriaByNumber.get(s.sprintNumber),
-            }));
+            sprints = existingSprints.map(s => {
+                let status = s.status as MissionSprintRecord['status'];
+                // A carried-over "passed" must be backed by evidence: at least one recorded
+                // evaluation with overallPassed. Status alone has lied before (stale rows from
+                // interrupted runs) and let a resume report PASSED without running anything —
+                // no evidence, no skip: re-run the sprint.
+                if (status === 'passed') {
+                    try {
+                        const evals = databaseService.getEvaluationsBySprintId(s.id);
+                        if (!evals.some(e => Boolean(e.overallPassed))) {
+                            console.warn(`[Harness] Sprint ${s.sprintNumber} is marked passed but has no passing evaluation on record — re-running it.`);
+                            databaseService.updateMissionSprint(s.id, { status: 'pending' });
+                            status = 'pending';
+                        }
+                    } catch (err) {
+                        console.warn('[Harness] Failed to verify sprint evaluations, keeping recorded status:', err);
+                    }
+                }
+                return {
+                    id: s.id,
+                    missionId: s.missionId,
+                    sprintNumber: s.sprintNumber,
+                    title: s.title,
+                    description: s.description,
+                    agentId: s.agentId,
+                    status,
+                    createdAt: s.createdAt,
+                    updatedAt: s.updatedAt,
+                    rawCriteria: criteriaByNumber.get(s.sprintNumber),
+                };
+            });
             const passedCount = sprints.filter(s => s.status === 'passed').length;
             const resumeFrom = sprints.find(s => s.status !== 'passed');
             emitProgress(
@@ -598,10 +604,7 @@ export async function runMissionHarness(config: MissionHarnessConfig): Promise<{
 
         // Phase 5: Completion
         const allPassed = sprintResults.every(r => r.passed);
-        const summaryText = buildSummaryPrompt(
-            config.userBrief.slice(0, 200),
-            sprintResults
-        );
+        const summaryText = buildSummaryPrompt(config.userBrief.slice(0, 200), sprintResults);
         writeSummaryArtifact(config.missionId, summaryText);
 
         const finalPhase: HarnessPhase = allPassed ? 'completed' : 'failed';

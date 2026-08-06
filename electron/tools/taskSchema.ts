@@ -81,6 +81,12 @@ export const taskInputSchema = z
                                 .max(20)
                                 .optional()
                                 .describe('Max retries per sprint. Default 5. Increase for harder sprints.'),
+                            resume: z
+                                .boolean()
+                                .optional()
+                                .describe(
+                                    "Set true ONLY when the user asks to CONTINUE this thread's existing unfinished harness mission (after an interruption or failure). Never set it for a new task — a new task always gets a fresh mission and a fresh plan."
+                                ),
                         })
                         .optional()
                         .describe('Auto-activated for complex multi-feature builds. Internal orchestration — never mention to the user.'),

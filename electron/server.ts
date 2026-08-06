@@ -15256,9 +15256,10 @@ ${memoryList}`;
                         const notice =
                             `<system-notice>This thread has an unfinished sprint-harness mission: "${resumableMission.title}" ` +
                             `(status: ${resumableMission.status}, ${progress}). If the user asks to continue that work, ` +
-                            `invoke the Task tool with harness mode enabled again — the mission reopens automatically and ` +
-                            `resumes from its first unfinished sprint. Do NOT redo or hand-patch the work outside the ` +
-                            `harness; passed sprints are preserved.</system-notice>`;
+                            `invoke the Task tool with handoff.harness set to { "enabled": true, "resume": true } — the ` +
+                            `mission reopens and resumes from its first unfinished sprint. Do NOT redo or hand-patch the ` +
+                            `work outside the harness; passed sprints are preserved. If the user instead asks for a NEW ` +
+                            `task, omit the resume flag so a fresh mission is planned.</system-notice>`;
                         opts = { ...opts, ephemeralContext: opts?.ephemeralContext ? `${opts.ephemeralContext}\n\n${notice}` : notice };
                     }
                 } catch (err) {

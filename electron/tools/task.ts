@@ -1,6 +1,8 @@
 import { tool, zodSchema } from 'ai';
 import { taskInputSchema, taskOutputSchema } from './taskSchema';
-import { createTask, resumeTask, getTask, updateTaskMetadata, type SubagentType } from './taskManager';
+import { createTask, resumeTask, getTask, updateTaskMetadata, updateTaskStatus, updateTaskResult, type SubagentType } from './taskManager';
+import { parseModelString } from '../model-utils';
+import { getAIModelByProviderId } from '../ai-model';
 import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel } from './agentExecutor';
 import { getSubagentExecutionInfo } from './subagentContext';
 import { resolveManagedAgentProfile } from './managedAgents';
@@ -155,6 +157,20 @@ export const taskTool = tool({
         const effectiveSubagentType = (managedAgent?.executionMode || subagent_type) as SubagentType;
         const effectiveModel = model || managedAgent?.model;
 
+        // An explicitly requested model must actually exist. The executor used to fall back to
+        // the parent conversation model silently (noted only in the task's JSONL log), so a
+        // typo'd or nonexistent model name still "passed" — the caller never learned their
+        // model choice was ignored.
+        if (model) {
+            const parsed = parseModelString(model);
+            const resolved = parsed ? await getAIModelByProviderId(parsed.providerId, parsed.modelId).catch(() => null) : null;
+            if (!resolved) {
+                throw new Error(
+                    `Model "${model}" is not available. Use "providerId:modelId" with a configured provider/model, or omit the model to inherit the conversation model.`
+                );
+            }
+        }
+
         let task;
 
         if (resume) {
@@ -207,14 +223,18 @@ export const taskTool = tool({
             const harnessThreadId = subagentInfo?.threadId || task.parentThreadId || '';
             const harnessRootMessageId = subagentInfo?.parentMessageId || task.parentMessageId || '';
 
-            // RESUME: if a harness mission for this thread is still in-progress (exited mid-run —
-            // process restart, stop, interruption) OR failed mid-plan (generator/evaluator error,
-            // sprint out of attempts), continue THAT mission instead of starting a fresh one. Its
-            // plan + passed-sprint statuses persist, and the harness's sprint loop already skips
-            // passed sprints, so it picks up from the first unfinished sprint. A continued turn
-            // has a new rootMessageId, so the (threadId, rootMessageId)-keyed getOrCreate below
-            // would otherwise spin up a duplicate mission that re-plans from sprint 1.
-            if (databaseService.getSqlite() && harnessThreadId) {
+            // RESUME (explicit opt-in via handoff.harness.resume): if a harness mission for this
+            // thread is still in-progress (exited mid-run — process restart, stop, interruption)
+            // OR failed mid-plan (generator/evaluator error, sprint out of attempts), continue
+            // THAT mission instead of starting a fresh one. Its plan + passed-sprint statuses
+            // persist, and the harness's sprint loop already skips passed sprints, so it picks up
+            // from the first unfinished sprint.
+            //
+            // The opt-in matters: this used to auto-resume on EVERY harness invocation in the
+            // thread, so a genuinely NEW task silently inherited the previous mission's sprints
+            // and could report "passed" without running anything. Only the model knows whether
+            // the current turn is "continue that work" or "here's a new task" — so it must say so.
+            if (handoff.harness.resume === true && databaseService.getSqlite() && harnessThreadId) {
                 try {
                     const resumable = databaseService.getResumableHarnessMissionForThread(harnessThreadId);
                     if (resumable) {
@@ -238,6 +258,22 @@ export const taskTool = tool({
                     }
                 } catch (err) {
                     console.warn('[Task] Failed to look up resumable harness mission:', err);
+                }
+            }
+
+            // Starting a FRESH mission: any 'running' harness mission left in this thread that
+            // is not actually executing in-process is a stale leftover (crash/restart mid-run).
+            // Mark it failed so its status is truthful — it stays resumable via the explicit
+            // resume flag, but stops looking like live work.
+            if (!harnessMissionId && databaseService.getSqlite() && harnessThreadId) {
+                try {
+                    const stale = databaseService.getResumableHarnessMissionForThread(harnessThreadId);
+                    if (stale && stale.status === 'running' && !isHarnessRunning(stale.id)) {
+                        databaseService.updateAgentMission(stale.id, { status: 'failed' });
+                        console.log(`[Task] Marked stale running harness mission ${stale.id} as failed (new mission starting in thread ${harnessThreadId})`);
+                    }
+                } catch (err) {
+                    console.warn('[Task] Failed to reconcile stale harness mission:', err);
                 }
             }
 
@@ -277,6 +313,12 @@ export const taskTool = tool({
                     'rootMessageId:',
                     harnessRootMessageId
                 );
+                updateTaskResult(task.id, {
+                    success: false,
+                    result: '',
+                    error: 'Failed to create mission for harness mode — no database or thread context available.',
+                    completedAt: new Date().toISOString(),
+                });
                 return {
                     taskId: task.id,
                     status: 'failed',
@@ -304,6 +346,7 @@ export const taskTool = tool({
             }
 
             console.log(`[Task] Harness mode activated for mission ${harnessMissionId}, awaiting completion...`);
+            updateTaskStatus(task.id, 'running');
             const harnessResult = await runMissionHarness({
                 missionId: harnessMissionId,
                 threadId: harnessThreadId,
@@ -312,6 +355,15 @@ export const taskTool = tool({
                 maxIterationsPerSprint: handoff.harness.maxIterationsPerSprint,
                 onStreamProgress: subagentInfo?.onStreamProgress,
                 parentToolCallId,
+            });
+
+            // Persist the outcome so tasks.json reflects reality — without this the outer
+            // task record stayed 'created' forever with no result/error to debug from.
+            updateTaskResult(task.id, {
+                success: harnessResult.success,
+                result: harnessResult.result || '',
+                error: harnessResult.error,
+                completedAt: new Date().toISOString(),
             });
 
             const updatedTask = getTask(task.id) || task;

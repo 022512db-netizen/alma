@@ -21,6 +21,12 @@ export interface SprintCriterion {
     description: string;
     threshold: number;
     weight: number;
+    /**
+     * Provenance: 'user' = stated by the user in the brief (verbatim, immutable,
+     * authoritative for pass/fail); 'planner' = added by the planner agent.
+     * Absent on records written before this field existed.
+     */
+    source?: 'user' | 'planner';
 }
 
 export interface NegotiationTurn {
