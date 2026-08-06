@@ -102,16 +102,24 @@ function logStartup(msg: string) {
 
 // Start the heap watcher first thing — we want growth logs covering the
 // entire app lifetime, including Sentry init, IPC setup, and BrowserWindow
-// boot. Auto-snapshots at 2GB will catch the OOM-precursor state.
-// 250ms ticks + 500MB snapshot threshold so we catch a fast spike
-// BEFORE it explodes into a multi-GB allocation we can't recover from.
-startHeapWatcher({
-    pollMs: 250,
-    snapshotThresholdBytes: 500 * 1024 * 1024,
-    maxSnapshots: 1,
-    snapshotCooldownMs: 30 * 60 * 1000,
-});
-logStartup('Heap watcher armed');
+// boot. The aggressive diagnostics (250ms ticks, snapshot at 500MB) are
+// DEV-ONLY: writing a heap snapshot is stop-the-world for seconds-to-minutes
+// right when the process is under memory pressure, and 500MB is a level a
+// healthy session crosses under parallel generations — in packaged builds
+// that read as "app froze, then died" (the Windows parallel-task reports).
+// Set ALMA_HEAP_DIAG=1 to re-arm full diagnostics in a packaged build.
+const heapDiagnostics = !app.isPackaged || process.env.ALMA_HEAP_DIAG === '1';
+startHeapWatcher(
+    heapDiagnostics
+        ? {
+              pollMs: 250,
+              snapshotThresholdBytes: 500 * 1024 * 1024,
+              maxSnapshots: 1,
+              snapshotCooldownMs: 30 * 60 * 1000,
+          }
+        : { pollMs: 30_000, autoSnapshot: false }
+);
+logStartup(`Heap watcher armed (diagnostics=${heapDiagnostics})`);
 
 // Initialize Sentry as early as possible
 initSentry();
@@ -1042,6 +1050,11 @@ async function createWindow() {
 // for applications and their menu bar to stay active until the user quits
 // explicitly with Cmd + Q.
 app.on('window-all-closed', async () => {
+    // A renderer crash can momentarily leave zero windows while CrashRecovery
+    // is about to recreate one — quitting here would race it and turn the
+    // crash into a full app exit (the Windows "unresponsive then auto-exit"
+    // report). Recovery clears the flag and brings a window back.
+    if (pendingRendererRecovery) return;
     if (process.platform !== 'darwin') {
         // Unregister all global shortcuts
         globalShortcut.unregisterAll();
@@ -4699,31 +4712,59 @@ process.on('uncaughtException', err => logMainGuard('uncaughtException', err));
 
 // Track intentional quit vs crash
 let isIntentionalQuit = false;
+// True while a crashed renderer is awaiting its replacement window, so the
+// Windows/Linux quit-on-last-window path knows not to shut the app down.
+let pendingRendererRecovery = false;
 
 // Auto-relaunch on crash (renderer/GPU process gone)
 app.on('render-process-gone', (_event, _webContents, details) => {
-    console.error(`[CrashRecovery] Render process gone: ${details.reason}`);
+    logMainGuard('render-process-gone', `reason=${details.reason} exitCode=${details.exitCode}`);
     if (!isIntentionalQuit) {
         // Always try to recreate window, even on clean-exit (network service crash causes clean-exit)
         console.log('[CrashRecovery] Render process lost, recreating window in 2s...');
+        // Hold off quit-on-last-window until recovery has run: on Windows/Linux
+        // a crash that also tears the window down would otherwise fire
+        // window-all-closed → app.quit() BEFORE this 2s timer — turning a
+        // recoverable renderer crash into a full app exit.
+        pendingRendererRecovery = true;
         setTimeout(() => {
-            if (!isIntentionalQuit) {
-                createWindow().catch(err => {
+            if (isIntentionalQuit) {
+                pendingRendererRecovery = false;
+                return;
+            }
+            const staleWin = win;
+            createWindow()
+                .then(() => {
+                    // Destroy the crashed shell AFTER the replacement exists so
+                    // the window count never touches zero mid-recovery.
+                    if (staleWin && staleWin !== win && !staleWin.isDestroyed()) {
+                        staleWin.destroy();
+                    }
+                })
+                .catch(err => {
                     console.error('[CrashRecovery] Failed to recreate window, relaunching:', err);
                     app.relaunch();
                     app.exit(0);
+                })
+                .finally(() => {
+                    pendingRendererRecovery = false;
                 });
-            }
         }, 2000);
     }
 });
 
 app.on('child-process-gone', (_event, details) => {
-    console.error(`[CrashRecovery] Child process gone: ${details.type} reason=${details.reason}`);
+    logMainGuard('child-process-gone', `type=${details.type} name=${details.name ?? ''} reason=${details.reason} exitCode=${details.exitCode}`);
     if (!isIntentionalQuit && (details.reason === 'crashed' || details.reason === 'launch-failed' || details.reason === 'abnormal-exit')) {
-        console.log(`[CrashRecovery] ${details.type} process crash, relaunching app...`);
-        app.relaunch();
-        app.exit(0);
+        if (details.type === 'Utility') {
+            // e.g. the network service — the app cannot function without it.
+            console.log(`[CrashRecovery] ${details.type} process crash, relaunching app...`);
+            app.relaunch();
+            app.exit(0);
+        }
+        // GPU (and other) crashes: Chromium restarts the GPU process itself and
+        // falls back to software rendering after repeated crashes. A full app
+        // relaunch here turned that recoverable hiccup into a visible app exit.
     }
 });
 

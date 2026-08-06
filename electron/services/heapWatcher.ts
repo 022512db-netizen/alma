@@ -32,6 +32,14 @@ interface HeapWatcherOpts {
     maxSnapshots?: number;
     /** Minimum time between completed snapshot attempts. Default 30 minutes. */
     snapshotCooldownMs?: number;
+    /**
+     * Master switch for threshold-triggered heap snapshots. Default true.
+     * Writing a snapshot is stop-the-world for the target process (seconds to
+     * minutes on a large heap) and spikes memory at exactly the moment the
+     * process is already under pressure — only enable where a frozen window
+     * is an acceptable price for the diagnostic.
+     */
+    autoSnapshot?: boolean;
 }
 
 let started = false;
@@ -47,6 +55,7 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
     const threshold = opts.snapshotThresholdBytes ?? 2 * 1024 * 1024 * 1024; // 2 GB
     const maxSnapshots = opts.maxSnapshots ?? 1;
     const snapshotCooldownMs = opts.snapshotCooldownMs ?? 30 * 60 * 1000;
+    const autoSnapshot = opts.autoSnapshot ?? true;
 
     const snapshotGuard = new HeapSnapshotGuard({ maxSnapshots, cooldownMs: snapshotCooldownMs });
     let prevUsed = 0;
@@ -98,6 +107,11 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
             }
 
             // Main-process snapshot when used > threshold.
+            if (!autoSnapshot) {
+                prevUsed = used;
+                prevLogged = now;
+                return;
+            }
             if (used <= threshold) {
                 mainThresholdTriggered = false;
             } else if (!mainThresholdTriggered) {
