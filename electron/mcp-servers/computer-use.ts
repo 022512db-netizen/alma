@@ -25,6 +25,16 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import {
+    normalizeMouseButton,
+    normalizeDirection,
+    normalizeKeyChord,
+    renderAppStateText,
+    PlaybookOnce,
+    type SkyMouseButton,
+    type SkyDirection,
+    type SkySelectionType,
+} from './sky-compat';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createConnection, type Socket } from 'node:net';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -849,6 +859,236 @@ server.registerTool(
                 selection_type: args.selection_type ?? 'text',
             });
             return respond(`selected ${JSON.stringify(args.text)} in ${args.ref}`, target);
+        })
+);
+
+// ---------------------------------------------------------------------------
+// Codex-compatible surface ("sky")
+//
+// The same nine verbs Codex exposes to its model, with ITS parameter names and
+// semantics (see sky-compat.ts for where each rule comes from). A model written
+// against Codex's Computer Use runs here unchanged: `app` instead of
+// bundle/pid, `element_index` instead of `e*` refs, app-window coordinates,
+// X keysym chords, and `{app, screenshot, text}` from get_app_state.
+//
+// These go through the same daemon calls as Alma's native tools, so they
+// inherit the identical focus behaviour: no activation, no cursor movement.
+// ---------------------------------------------------------------------------
+
+const playbookOnce = new PlaybookOnce();
+/** element_index -> Alma ref, per app, from that app's most recent state read. */
+const skyIndexMap = new Map<string, string[]>();
+
+function skyRefFor(app: string, index: number): string {
+    const refs = skyIndexMap.get(app);
+    if (!refs || index < 0 || index >= refs.length) {
+        throw new Error(`element_index ${index} is not valid for "${app}" — call sky_get_app_state first, then use an index from its text.`);
+    }
+    return refs[index];
+}
+
+server.registerTool(
+    'sky_list_apps',
+    {
+        description: 'Codex-compatible: list apps that can be targeted by the window API. Returns {id, displayName, isRunning, lastUsedDate, useCount}.',
+        inputSchema: {},
+    },
+    async () => {
+        const res = (await daemon.call('list_apps', {})) as { apps?: Array<Record<string, unknown>> };
+        const apps = (res.apps ?? []).map(a => ({
+            id: (a.bundle as string) || (a.name as string) || 'unknown',
+            displayName: a.name,
+            isRunning: a.running ?? a.active,
+            lastUsedDate: a.last_used_at ?? undefined,
+            useCount: a.use_count ?? undefined,
+        }));
+        return { content: [textBlock(JSON.stringify(apps, null, 2))] };
+    }
+);
+
+server.registerTool(
+    'sky_get_app_state',
+    {
+        description:
+            'Codex-compatible: capture the current state, screenshot and accessibility text for an app window. ' +
+            'Returns {app, screenshot:{url}|null, text}; the text numbers each element so you can pass element_index to the other sky_ verbs.',
+        inputSchema: {
+            app: z.string().describe('App id, display name or process name from sky_list_apps.'),
+            disableDiff: z.boolean().optional().describe('Return the full accessibility tree instead of a diff from the previous tree.'),
+        },
+    },
+    async args =>
+        gated('sky_get_app_state', { bundle: args.app }, async () => {
+            const raw = (await daemon.call('get_app_state', {
+                bundle: args.app,
+                disable_diff: args.disableDiff === true,
+            })) as Record<string, unknown>;
+
+            const elements = (raw.elements as Array<Record<string, unknown>>) ?? [];
+            const bundle = ((raw.app as Record<string, unknown> | undefined)?.bundle as string) || args.app;
+            const instructions = playbookOnce.shouldSend(bundle) ? (playbookFor(bundle) ?? undefined) : undefined;
+            const diffNote =
+                raw.elements_are_diff === true
+                    ? `(diff: ${elements.length} changed, ${raw.unchanged_element_count ?? 0} unchanged — pass disableDiff for the full tree)`
+                    : undefined;
+
+            const { text, refByIndex } = renderAppStateText(elements, { instructions, diffNote });
+            skyIndexMap.set(args.app, refByIndex);
+
+            const shot = raw.screenshot as { data_url?: string; url?: string } | undefined;
+            const url = shot?.data_url ?? shot?.url;
+            return {
+                content: [textBlock(JSON.stringify({ app: args.app, screenshot: url ? { url } : null, text }, null, 2))],
+            };
+        })
+);
+
+server.registerTool(
+    'sky_click',
+    {
+        description: 'Codex-compatible: click an indexed element from the latest sky_get_app_state, or a coordinate in the app window.',
+        inputSchema: {
+            app: z.string(),
+            element_index: z.number().int().optional(),
+            x: z.number().optional().describe('X coordinate in the app-window screenshot.'),
+            y: z.number().optional().describe('Y coordinate in the app-window screenshot.'),
+            click_count: z.number().int().optional(),
+            mouse_button: z.enum(['left', 'right', 'middle', 'l', 'r', 'm']).optional(),
+        },
+    },
+    async args =>
+        gated('sky_click', { bundle: args.app }, async () => {
+            const button = normalizeMouseButton(args.mouse_button as SkyMouseButton | undefined);
+            if (typeof args.element_index === 'number') {
+                await daemon.call('click', { ref: skyRefFor(args.app, args.element_index), button, click_count: args.click_count ?? 1 });
+            } else if (typeof args.x === 'number' && typeof args.y === 'number') {
+                // Codex coordinates are app-window screenshot space, which is
+                // exactly what Alma's "screenshot" coord_space means.
+                await daemon.call('click', { x: args.x, y: args.y, bundle: args.app, coord_space: 'screenshot', button, click_count: args.click_count ?? 1 });
+            } else {
+                throw new Error('sky_click needs element_index, or both x and y.');
+            }
+            return respond('clicked', normalizeTarget({ bundle: args.app }));
+        })
+);
+
+server.registerTool(
+    'sky_press_key',
+    {
+        description: 'Codex-compatible: press a `+`-separated keysym chord (Return, Tab, Control_L+a, Super_L+d) in an app window.',
+        inputSchema: { app: z.string(), key: z.string() },
+    },
+    async args =>
+        gated('sky_press_key', { bundle: args.app }, async () => {
+            await daemon.call('press_key', { key: normalizeKeyChord(args.key), bundle: args.app });
+            return respond(`pressed ${args.key}`, normalizeTarget({ bundle: args.app }));
+        })
+);
+
+server.registerTool(
+    'sky_type_text',
+    {
+        description: 'Codex-compatible: type text into the current focus in an app window.',
+        inputSchema: { app: z.string(), text: z.string() },
+    },
+    async args =>
+        gated('sky_type_text', { bundle: args.app }, async () => {
+            await daemon.call('type_text', { text: args.text, bundle: args.app });
+            return respond(`typed ${args.text.length} chars`, normalizeTarget({ bundle: args.app }));
+        })
+);
+
+server.registerTool(
+    'sky_scroll',
+    {
+        description: 'Codex-compatible: scroll an indexed element in an app window.',
+        inputSchema: {
+            app: z.string(),
+            element_index: z.number().int(),
+            direction: z.enum(['up', 'down', 'left', 'right', 'u', 'd', 'l', 'r']),
+            pages: z.number().optional(),
+        },
+    },
+    async args =>
+        gated('sky_scroll', { bundle: args.app }, async () => {
+            await daemon.call('scroll', {
+                ref: skyRefFor(args.app, args.element_index),
+                direction: normalizeDirection(args.direction as SkyDirection),
+                pages: args.pages ?? 1,
+            });
+            return respond('scrolled', normalizeTarget({ bundle: args.app }));
+        })
+);
+
+server.registerTool(
+    'sky_set_value',
+    {
+        description: 'Codex-compatible: replace the value of an indexed editable element.',
+        inputSchema: { app: z.string(), element_index: z.number().int(), value: z.string() },
+    },
+    async args =>
+        gated('sky_set_value', { bundle: args.app }, async () => {
+            await daemon.call('set_value', { ref: skyRefFor(args.app, args.element_index), value: args.value });
+            return respond('set value', normalizeTarget({ bundle: args.app }));
+        })
+);
+
+server.registerTool(
+    'sky_drag',
+    {
+        description: 'Codex-compatible: drag from one app-window coordinate to another.',
+        inputSchema: { app: z.string(), from_x: z.number(), from_y: z.number(), to_x: z.number(), to_y: z.number() },
+    },
+    async args =>
+        gated('sky_drag', { bundle: args.app }, async () => {
+            await daemon.call('drag', {
+                start_x: args.from_x,
+                start_y: args.from_y,
+                end_x: args.to_x,
+                end_y: args.to_y,
+                bundle: args.app,
+                coord_space: 'screenshot',
+            });
+            return respond('dragged', normalizeTarget({ bundle: args.app }));
+        })
+);
+
+server.registerTool(
+    'sky_perform_secondary_action',
+    {
+        description: 'Codex-compatible: invoke a secondary accessibility action on an indexed element.',
+        inputSchema: { app: z.string(), element_index: z.number().int(), action: z.string() },
+    },
+    async args =>
+        gated('sky_perform_secondary_action', { bundle: args.app }, async () => {
+            await daemon.call('perform_secondary_action', { ref: skyRefFor(args.app, args.element_index), action: args.action });
+            return respond(`performed ${args.action}`, normalizeTarget({ bundle: args.app }));
+        })
+);
+
+server.registerTool(
+    'sky_select_text',
+    {
+        description: 'Codex-compatible: select matching text in an indexed editable element, or place the cursor before/after it.',
+        inputSchema: {
+            app: z.string(),
+            element_index: z.number().int(),
+            text: z.string(),
+            prefix: z.string().optional(),
+            suffix: z.string().optional(),
+            selection_type: z.enum(['text', 'cursor_before', 'cursor_after']).optional(),
+        },
+    },
+    async args =>
+        gated('sky_select_text', { bundle: args.app }, async () => {
+            await daemon.call('select_text', {
+                ref: skyRefFor(args.app, args.element_index),
+                text: args.text,
+                prefix: args.prefix,
+                suffix: args.suffix,
+                selection_type: (args.selection_type as SkySelectionType | undefined) ?? 'text',
+            });
+            return respond(`selected ${JSON.stringify(args.text)}`, normalizeTarget({ bundle: args.app }));
         })
 );
 
