@@ -92,12 +92,24 @@ export function SettingsWindow() {
     const { t } = useI18n();
     const { isMac, isIOS } = usePlatformContext();
 
-    // NOTE: this window has no native traffic lights to toggle. It is created
-    // with `transparent: true` on macOS (main.ts), and a transparent window
-    // never renders them — `setWindowButtonVisibility` silently does nothing
-    // there. Believing otherwise is what kept this window shipping without any
-    // window controls: the DOM ones below are the only ones it can have.
     const isWin98Theme = useIsWin98Theme();
+
+    // This window always draws its OWN controls on macOS — <WindowControls />
+    // below, or <Win98WindowControls /> under the win98 theme. So the native
+    // traffic lights must be explicitly hidden, every time.
+    //
+    // Do not "optimise" this away by reasoning that a `transparent: true`
+    // window has no native traffic lights. That holds on some macOS versions
+    // and not others: on this machine calling setWindowButtonVisibility(true)
+    // produced nothing, while other users got the native set rendered on top of
+    // the DOM set — two overlapping rows of buttons in the corner. Asking for
+    // them to be hidden is cheap and is true everywhere.
+    useEffect(() => {
+        if (!isMac) return;
+        void window.windowControls?.setTrafficLightsVisible?.(false);
+        // Re-assert after paint: the window can be recreated (theme switches
+        // rebuild it) and a fresh window starts with its buttons visible.
+    }, [isMac, isWin98Theme]);
 
     // macOS System Settings-style search: filters the section list (and the
     // win98 property-sheet tab strip) by section name + curated keywords.

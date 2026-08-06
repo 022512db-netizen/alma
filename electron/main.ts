@@ -481,6 +481,19 @@ async function openSettingsWindow(initialTab?: string): Promise<string> {
 
     settingsWin.once('ready-to-show', () => {
         if (settingsWin && !settingsWin.isDestroyed()) {
+            // The settings UI always draws its own window controls (DOM ones, or
+            // the win98 theme's). Hide the native traffic lights HERE, at
+            // creation, so there is never a frame where both sets are on screen —
+            // users reported two overlapping rows of buttons in the corner.
+            // Doing it in the renderer alone is too late and is lost whenever the
+            // window is recreated (theme switches rebuild it).
+            if (process.platform === 'darwin') {
+                try {
+                    settingsWin.setWindowButtonVisibility(false);
+                } catch {
+                    // Not supported for this window style — the DOM controls stand alone.
+                }
+            }
             settingsWin.show();
         }
     });
