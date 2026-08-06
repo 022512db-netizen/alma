@@ -919,9 +919,16 @@ server.registerTool(
     },
     async args =>
         gated('sky_get_app_state', { bundle: args.app }, async () => {
+            // The daemon's diff baseline is shared by every caller (Alma's own
+            // tools, the CLI, this layer), so a first sky read could otherwise
+            // arrive as a delta against a tree the MODEL has never seen. Force
+            // the full tree whenever we hold no index assignment for this app —
+            // the model must always start from a complete picture, and only
+            // then start receiving deltas against it.
+            const haveIndices = (skyIndexMap.get(args.app)?.length ?? 0) > 0;
             const raw = (await daemon.call('get_app_state', {
                 bundle: args.app,
-                disable_diff: args.disableDiff === true,
+                disable_diff: args.disableDiff === true || !haveIndices,
             })) as Record<string, unknown>;
 
             const elements = (raw.elements as Array<Record<string, unknown>>) ?? [];
@@ -929,10 +936,17 @@ server.registerTool(
             const instructions = playbookOnce.shouldSend(bundle) ? (playbookFor(bundle) ?? undefined) : undefined;
             const diffNote =
                 raw.elements_are_diff === true
-                    ? `(diff: ${elements.length} changed, ${raw.unchanged_element_count ?? 0} unchanged — pass disableDiff for the full tree)`
+                    ? `(diff: ${elements.length} changed, ${raw.unchanged_element_count ?? 0} unchanged. Indices below are stable; ` +
+                      `elements not listed are unchanged since your last read. Pass disableDiff for the full tree.)`
                     : undefined;
 
-            const { text, refByIndex } = renderAppStateText(elements, { instructions, diffNote });
+            // Carry the existing index assignment forward so a diffed read never
+            // renumbers what the model is already holding.
+            const { text, refByIndex } = renderAppStateText(elements, {
+                instructions,
+                diffNote,
+                carryOver: raw.elements_are_diff === true ? skyIndexMap.get(args.app) : undefined,
+            });
             skyIndexMap.set(args.app, refByIndex);
 
             const shot = raw.screenshot as { data_url?: string; url?: string } | undefined;

@@ -157,16 +157,29 @@ export interface SkyAppState {
  */
 export function renderAppStateText(
     elements: Array<Record<string, unknown>>,
-    opts: { instructions?: string; diffNote?: string } = {}
+    opts: { instructions?: string; diffNote?: string; carryOver?: string[] } = {}
 ): { text: string; refByIndex: string[] } {
-    const refByIndex: string[] = [];
+    // Indices must mean the same thing across reads. With tree diffing on, a
+    // second read returns only what CHANGED — renumbering that short list would
+    // silently repoint every index the model is holding, and an element_index
+    // that used to be a Save button becomes whatever moved. So indices are
+    // assigned per ref and CARRIED OVER: a diff updates the lines for refs it
+    // contains and appends genuinely new ones, leaving every existing index
+    // pointing where the model last saw it.
+    const refByIndex: string[] = [...(opts.carryOver ?? [])];
+    const indexOfRef = new Map<string, number>();
+    refByIndex.forEach((r, i) => indexOfRef.set(r, i));
     const lines: string[] = [];
 
     for (const el of elements) {
         const ref = typeof el.ref === 'string' ? el.ref : undefined;
         if (!ref) continue;
-        const index = refByIndex.length;
-        refByIndex.push(ref);
+        let index = indexOfRef.get(ref);
+        if (index === undefined) {
+            index = refByIndex.length;
+            refByIndex.push(ref);
+            indexOfRef.set(ref, index);
+        }
 
         const role = String(el.role ?? 'AXUnknown').replace(/^AX/, '');
         const label = [el.title, el.description, el.value, el.role_description].map(v => (typeof v === 'string' ? v.trim() : '')).find(v => v.length > 0);
