@@ -555,7 +555,7 @@ final class Daemon {
                     )) ?? snap
                 }
             }
-            var out = snapToDict(snap)
+            var out = snapToDictDiffed(snap, disableDiff: req.args.bool("disable_diff") ?? false)
 
             // Enumerate menu-bar keyboard shortcuts (Codex-parity):
             // the model can prefer press_key over clicking menus when a
@@ -1569,6 +1569,28 @@ final class Daemon {
             ] as [String: Any?],
             "elements": snap.elements.map { $0.toDict() },
         ]
+    }
+
+    /// `snapToDict` plus Codex's default diffing: only the elements that
+    /// actually changed since the last read of this window, unless the caller
+    /// asked for the full tree. Keeps a repeat read from costing a few hundred
+    /// elements when three of them moved.
+    private func snapToDictDiffed(_ snap: AXBridge.SnapshotResult, disableDiff: Bool) -> [String: Any?] {
+        var dict = snapToDict(snap)
+        let elements = snap.elements.map { $0.toDict() }
+        let key = AppStateDiff.key(pid: Int(snap.app.processIdentifier), windowId: snap.windowId.map { Int($0) })
+        let result = AppStateDiff.apply(elements: elements, key: key, disabled: disableDiff)
+        dict["elements"] = result.elements
+        if result.isDiff {
+            // Say plainly that this is a delta, so an agent never mistakes a
+            // short list for "the window only has three things in it".
+            dict["elements_are_diff"] = true
+            dict["unchanged_element_count"] = result.unchangedCount
+            if !result.removedRefs.isEmpty {
+                dict["removed_refs"] = result.removedRefs
+            }
+        }
+        return dict
     }
 
     private func requireStr(_ req: Request, _ key: String) throws -> String {
