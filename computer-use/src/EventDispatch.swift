@@ -311,12 +311,31 @@ enum EventDispatch {
     /// Examples: "cmd+s", "cmd+shift+t", "Return", "Escape", "ctrl+Left".
     /// Modifiers (case-insensitive): cmd|command|meta, ctrl|control,
     /// shift, opt|option|alt.
-    static func pressKey(_ combo: String, pid: pid_t) throws {
+    /// Returns whether the target could actually be given keyboard focus.
+    ///
+    /// A key event posted to a process with no key window is discarded in
+    /// silence, so this is the only delivery signal available for a keypress —
+    /// unlike typing, a chord has no readable side effect to verify afterwards.
+    /// The caller is expected to pass it on rather than answer a flat "pressed".
+    @discardableResult
+    static func pressKey(_ combo: String, pid: pid_t) throws -> Bool {
         let parsed = try KeyParser.parse(combo)
+        var keyFocusObtained = false
         try withFocusPreserved(activating: pid) {
             guard let src = CGEventSource(stateID: .combinedSessionState) else {
                 throw CUError.internalError("CGEventSource creation failed")
             }
+            // OBSERVE key focus, never take it.
+            //
+            // The typing path opens a 2s hole in the focus guard
+            // (allowActivation) so CPS can hand the target a key window. Doing
+            // the same here pulled the user's frontmost app away — measured:
+            // frontmost went from their terminal to the target app. A keypress
+            // is not worth seizing someone's screen for, so this only reports
+            // whether the app ALREADY owns keyboard focus, and the caller is
+            // told when it does not.
+            keyFocusObtained = TypeVerification.hasKeyWindow(pid: pid)
+
             guard
                 let down = CGEvent(keyboardEventSource: src, virtualKey: parsed.keyCode, keyDown: true),
                 let up = CGEvent(keyboardEventSource: src, virtualKey: parsed.keyCode, keyDown: false)
@@ -330,6 +349,7 @@ enum EventDispatch {
             post(down, toPid: pid)
             post(up, toPid: pid)
         }
+        return keyFocusObtained
     }
 
     /// Type literal text using Codex-style physical key events where possible:

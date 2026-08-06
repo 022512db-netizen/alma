@@ -798,9 +798,24 @@ final class Daemon {
             }
             let settleMs = req.args.int("settle_ms") ?? 600
             let settleTok = settlePrelude(pid: pid)
-            try EventDispatch.pressKey(combo, pid: pid)
+            let keyFocus = try EventDispatch.pressKey(combo, pid: pid)
             settlePostlude(settleTok, budgetMs: settleMs)
-            return ["pressed": combo]
+            // A chord has no readable side effect to verify, so report the one
+            // delivery signal that exists instead of a flat "pressed": whether
+            // the target could be given keyboard focus at all. Without it the
+            // event was discarded in silence, which is how a press could be
+            // answered as successful while nothing happened.
+            if keyFocus || (NSRunningApplication(processIdentifier: pid)?.isActive ?? false) {
+                return ["pressed": combo, "delivered": true]
+            }
+            return [
+                "pressed": combo,
+                "delivered": false,
+                "delivery_note": "the target app does not currently own keyboard focus, so this chord was most likely discarded "
+                    + "(its AX element may still report focused=true — that only means first responder WITHIN the app). "
+                    + "Act on the element directly (click or set_value with a ref), or ask the user to bring the app forward. "
+                    + "Alma will not steal their focus to deliver a keypress.",
+            ]
 
         case "perform_secondary_action":
             // Codex: right-click / AXShowMenu. Accepts either a ref or a point.
