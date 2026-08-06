@@ -28,6 +28,10 @@ async function cuFetch<T>(path: string, init?: RequestInit): Promise<T> {
 interface PermStatus {
     accessibility: boolean;
     screen_recording: boolean;
+    /** Health of the focus-steal guard. When it is not armed, actions can pull
+     *  the user's frontmost window and key focus away — the guard used to fail
+     *  silently, so this is surfaced rather than left to be discovered. */
+    focus_guard?: { armed: boolean; arm_failures: number };
 }
 
 interface PingStatus {
@@ -171,6 +175,22 @@ export function ComputerUseSettings({ settings, onUpdate }: Props) {
                         <PermRow label="Accessibility" ok={perms?.accessibility === true} />
                         <PermRow label="Screen Recording" ok={perms?.screen_recording === true} />
                     </div>
+                    {/* Only shown once it has actually failed: before the first
+                        action the guard is simply not armed yet, which is normal
+                        and must not look like a problem. */}
+                    {(perms?.focus_guard?.arm_failures ?? 0) > 0 && (
+                        <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                            <ShieldAlert className="mt-0.5 size-3.5 shrink-0" />
+                            <div className="space-y-0.5">
+                                <div className="font-medium">Focus protection is not active</div>
+                                <div className="text-destructive/90">
+                                    Alma could not arm the guard that keeps apps from stealing your frontmost window while it works, so actions may pull your
+                                    focus away. This usually means Accessibility needs to be granted again for the helper — macOS resets that for each new
+                                    build. Re-grant it above, then retry.
+                                </div>
+                            </div>
+                        </div>
+                    )}
                     <div className="flex items-center gap-2 pt-1">
                         <Button size="sm" variant="outline" onClick={grantAX} disabled={granting}>
                             {granting ? <Loader2 className="size-3.5 animate-spin mr-1.5" /> : <ShieldCheck className="size-3.5 mr-1.5" />}

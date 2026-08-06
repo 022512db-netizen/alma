@@ -111,6 +111,33 @@ async function notePipActivity(entry: { toolName: string; bundle?: string; pid?:
     }
 }
 
+/**
+ * A user-facing warning when focus-steal prevention is not active, or null when
+ * all is well. Cached briefly — this runs on every action.
+ */
+let focusGuardChecked = 0;
+let focusGuardWarned = false;
+async function focusGuardWarning(): Promise<string | null> {
+    const now = Date.now();
+    if (now - focusGuardChecked < 30_000) {
+        return focusGuardWarned ? FOCUS_GUARD_WARNING : null;
+    }
+    focusGuardChecked = now;
+    try {
+        const res = await fetch(`${ALMA_API}/api/computer-use/permissions`);
+        const body = (await res.json()) as { focus_guard?: { arm_failures?: number } };
+        focusGuardWarned = (body.focus_guard?.arm_failures ?? 0) > 0;
+    } catch {
+        focusGuardWarned = false;
+    }
+    return focusGuardWarned ? FOCUS_GUARD_WARNING : null;
+}
+
+const FOCUS_GUARD_WARNING =
+    'WARNING: focus-steal protection is not active on this Mac, so this action may have pulled the ' +
+    "user's frontmost window or keyboard focus away from what they were doing. Tell the user, and ask them to " +
+    're-grant Accessibility for the Alma Computer Use helper in Settings → Computer Use (macOS resets that grant for each new build).';
+
 async function logAction(entry: { toolName: string; bundleId?: string; pid?: number; args: unknown; durationMs: number; errorCode?: string }): Promise<void> {
     try {
         await fetch(`${ALMA_API}/api/computer-use/action_log`, {
@@ -157,6 +184,12 @@ async function gated<Args extends { bundle?: string; pid?: number }>(
     try {
         const r = await inner();
         void logAction({ toolName, bundleId: args.bundle, pid: args.pid, args, durationMs: Date.now() - t0 });
+        // If the focus guard could not arm, this action may have pulled the
+        // user's frontmost window away. Say so in the result: the model is the
+        // only thing that can tell the user why their focus jumped, and silence
+        // here is what made this feel like the tool randomly hijacking the Mac.
+        const warning = await focusGuardWarning();
+        if (warning) return { content: [...r.content, textBlock(warning)] };
         return r;
     } catch (e) {
         void logAction({
