@@ -86,7 +86,13 @@ export const MessageContent = ({ children, className, isStreaming = false, ...pr
     return (
         <div
             className={cn(
-                'flex flex-col gap-2 overflow-hidden rounded-lg px-4 py-3 text-foreground text-ui-base min-w-0',
+                // `overflow-clip`, not `overflow-hidden`: both clip the same way,
+                // but `hidden` makes this a scroll container, which becomes the
+                // scrollport for any `position: sticky` descendant. Since this box
+                // never scrolls, a sticky subagent-card header would silently do
+                // nothing. `clip` clips without creating that scrollport, so sticky
+                // resolves against the real chat scroller.
+                'flex flex-col gap-2 overflow-clip rounded-lg px-4 py-3 text-foreground text-ui-base min-w-0',
                 'group-[.is-user]:rounded-[24px_4px_24px_24px] group-[.is-user]:bg-[var(--chat-user-bg)] group-[.is-user]:text-[var(--chat-user-foreground)]',
                 'group-[.is-assistant]:bg-secondary group-[.is-assistant]:text-foreground group-[.is-assistant]:py-0',
                 className

@@ -617,7 +617,24 @@ export const TaskToolBlock = memo(function TaskToolBlock({
     return (
         <div className="my-3 w-full max-w-xl rounded-md border">
             <Collapsible open={isOpen} onOpenChange={handleOpenChange}>
-                <CollapsibleTrigger className="flex w-full items-start justify-between gap-4 p-3">
+                {/*
+                 * The header pins to the top of the chat scroller while the card
+                 * is passing through it. A subagent transcript runs far longer
+                 * than a screen, so without this the only label saying WHICH
+                 * subagent is working scrolls away and the reader is left staring
+                 * at unattributed tool calls.
+                 *
+                 * `bg-secondary` is not decoration: a sticky header is drawn over
+                 * the content sliding beneath it, so it needs an opaque fill, and
+                 * secondary is exactly the assistant bubble's own background — the
+                 * card itself is transparent over it, so pinned and unpinned look
+                 * identical.
+                 *
+                 * Requires the message bubble to use `overflow-clip` rather than
+                 * `overflow-hidden` (see MessageContent); `hidden` would make the
+                 * bubble a scrollport and this would never move.
+                 */}
+                <CollapsibleTrigger className="sticky top-0 z-10 flex w-full items-start justify-between gap-4 rounded-t-md bg-secondary p-3">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
                         <div className="flex items-center gap-2 min-w-0">
                             <BotIcon className="size-4 shrink-0 text-muted-foreground" />
