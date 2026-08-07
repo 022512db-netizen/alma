@@ -48,16 +48,123 @@ If one-click launch doesn't work (e.g., Chrome is already running):
 | Tool | Description |
 |------|-------------|
 | **ChromeRelayListTabs** | List all open Chrome tabs with ID, URL, title, and active state |
-| **ChromeRelayNavigate** | Navigate a tab to a URL, or create a new tab |
-| **ChromeRelayClick** | Click an element by CSS selector (auto-scrolls into view) |
-| **ChromeRelayType** | Type text into an input field, optionally press Enter |
+| **ChromeRelayNavigate** | Navigate a tab to a URL, or create a new tab — returns the final URL and title |
+| **ChromeRelayClick** | Click an element by `ref` or CSS selector, and report what was clicked |
+| **ChromeRelayType** | Type text into a field, optionally press Enter — reports the value that landed |
 | **ChromeRelayScreenshot** | Capture a screenshot for visual analysis |
-| **ChromeRelayRead** | Read page content as Markdown (via Readability) |
-| **ChromeRelayReadDom** | List all interactive elements (buttons, links, inputs) with selector hints |
-| **ChromeRelayEval** | Execute JavaScript in the page context |
+| **ChromeRelayRead** | Read visible page content as Markdown (via Readability) |
+| **ChromeRelayReadDom** | Snapshot every interactive element with a `ref`, role, name, and a ready-made selector |
+| **ChromeRelayEval** | Execute JavaScript in the page context, waiting for promises to settle |
 | **ChromeRelayScroll** | Scroll the page up or down |
 | **ChromeRelayBack** | Navigate back in history |
 | **ChromeRelayForward** | Navigate forward in history |
+
+## Pointing at Elements
+
+`ChromeRelayReadDom` is the map the AI works from. Every line carries enough to
+identify an element and act on it — the `ref`, its accessibility role and name,
+the underlying `tag`, plus whatever is useful for that kind of element: `id`,
+`href` for links, `name` and `type` for form controls, and a `sel=` selector
+that can be used as-is.
+
+```
+e11 link "Pull requests" <a#pr-nav> href=/pulls sel=#pr-nav
+e12 textbox "Search or jump to…" <input> type=search name=q sel=input[name="q"]
+e13 button "Sign in" <button> type=submit sel=button[type="submit"]
+```
+
+A `ref` such as `e12` can be passed straight to the `selector` parameter of
+`ChromeRelayClick` or `ChromeRelayType` — there is no need to hand-assemble CSS
+from the description. The `sel=` hint is there for the cases where a stable,
+reusable selector is preferable.
+
+::: warning
+Refs belong to the snapshot they came from. Once the page navigates or re-renders,
+the old refs are stale — the tools say so explicitly rather than clicking the wrong
+thing, and the fix is always to run `ChromeRelayReadDom` again.
+:::
+
+## What Actions Report Back
+
+Every action returns what it actually did, not just whether it returned without
+throwing. This matters because "success" on the wrong element looks identical to
+success on the right one.
+
+### Click
+
+`ChromeRelayClick` reports how many elements the selector matched, which one it
+clicked (`matchedIndex`, the first by default), what that element is, whether the
+click caused a navigation, and whether it spawned new tabs:
+
+```json
+{
+  "success": true,
+  "matchCount": 3,
+  "matchedIndex": 0,
+  "element": { "tag": "a", "id": "repo-link", "text": "yetone/alma", "href": "/yetone/alma" },
+  "navigated": { "from": "https://github.com/search?q=alma", "to": "https://github.com/yetone/alma" },
+  "openedTabs": []
+}
+```
+
+A high `matchCount` is a signal that the selector is too loose — the click landed
+on the first match, which may not be the intended one.
+
+When a click opens a new tab, it appears under `openedTabs` with its `id`, `url`,
+and `title`. That tab is **not** attached to the debugger yet: Chrome requires
+your approval per tab, so the AI can see the new tab exists but cannot act on it
+until you grant access.
+
+### Hidden elements
+
+By default, Click refuses elements a human could not click — `display: none`,
+`visibility: hidden`, or a zero-size box. It returns `success: false` and names
+the reason instead of silently dispatching an event into a void:
+
+```json
+{
+  "success": false,
+  "matchCount": 1,
+  "element": { "tag": "button", "id": "hidden-submit", "visible": false, "hiddenReason": "display:none" },
+  "error": "Element is not visible (display:none) — a real user could not click it. Pass allowHidden: true to click it anyway."
+}
+```
+
+Some pages legitimately drive hidden controls (offscreen file inputs, custom
+widgets). Pass `allowHidden: true` to go ahead — the receipt then records that
+the element clicked was a hidden one.
+
+### Type
+
+`ChromeRelayType` distinguishes its failure modes instead of reporting a generic
+error: the element does not exist, the element is not typable (not an `input`,
+`textarea`, or `contenteditable`), it is `disabled`, it is `readonly`, or the
+write did not stick. On success it echoes the value that actually ended up in the
+field, which is how you confirm a controlled React component accepted the input:
+
+```json
+{ "success": true, "element": { "tag": "input", "name": "q", "type": "search" }, "value": "TypeScript best practices" }
+```
+
+### Eval
+
+`ChromeRelayEval` waits for promises to resolve. `await fetch(...)`,
+`new Promise(...)`, and anything else async return their real value rather than
+an empty `{}`. The result comes back with its JavaScript type so a `"null"`
+string can be told apart from an actual `null`:
+
+```json
+{ "result": "{\"login\":\"yetone\",\"public_repos\":42}", "type": "object" }
+```
+
+### Read and Navigate
+
+`ChromeRelayRead` strips `display: none` and `visibility: hidden` content before
+extracting the article, so it agrees with what `ChromeRelayReadDom` considers
+visible — no more links in the output that do not exist on the screen.
+
+`ChromeRelayNavigate` returns the real final URL and title of the tab, including
+when it creates a new tab.
 
 ## Usage Examples
 
@@ -130,6 +237,24 @@ All Chrome Relay settings are in **Settings** → **Chrome Relay**:
 
 - Mention "my Chrome browser" or "my real browser" explicitly in your prompt
 - The AI distinguishes between ChromeRelay (real Chrome) and Browser (Electron) based on context
+
+### A click reports `success: false` for an element you can see
+
+The element is probably visible somewhere else on the page — check `matchCount`
+in the result. If the selector matched several elements, the first match may be a
+hidden duplicate (menus often render both a desktop and a mobile copy). Re-run
+`ChromeRelayReadDom` and use the `ref` of the specific element instead.
+
+### "Stale ref" errors
+
+The page changed after the snapshot was taken. Run `ChromeRelayReadDom` again to
+get fresh refs; refs are never valid across a navigation.
+
+### A click opened a tab the AI can't use
+
+New tabs start unattached. Approve the tab for debugging (via the extension popup
+or Alma **Settings** → **Chrome Relay** → **Attached Tabs**) and the AI can then
+act on it.
 
 ### Extension disconnects frequently
 

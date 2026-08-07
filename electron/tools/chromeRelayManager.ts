@@ -63,12 +63,106 @@ interface PendingRequest {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type CDPEventListener = (params: any) => void;
 
+/**
+ * Where a `ref` from the last readDom points. Refs are the only handle the
+ * model is given for an element, so they have to survive the trip from
+ * readDom to click/type — previously they did not, and a ref passed back as a
+ * selector was parsed as a tag name and matched nothing.
+ */
+interface RefEntry {
+    backendNodeId: number;
+    role: string;
+    name: string;
+    /** Best-effort CSS selector, for error messages and for the model to reuse. */
+    selector?: string;
+}
+
+interface RefSnapshot {
+    url: string;
+    capturedAt: number;
+    refs: Map<string, RefEntry>;
+}
+
+/** What a click/type actually touched — the part the old `{success:true}` left out. */
+interface ElementFacts {
+    tag: string;
+    id?: string;
+    text?: string;
+    href?: string;
+    type?: string;
+    name?: string;
+    visible: boolean;
+    hiddenReason?: string;
+    disabled?: boolean;
+    readOnly?: boolean;
+    editable?: boolean;
+}
+
+/**
+ * Injected into the page to describe an element. Kept as a string so both the
+ * selector path (querySelectorAll) and the ref path (callFunctionOn with a
+ * resolved node) can share one definition of "what is true about this thing".
+ */
+const ELEMENT_FACTS_FN = `function (el) {
+    const cs = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    let hiddenReason;
+    // A node the page has replaced still answers questions, but it is no
+    // longer part of the document — clicking it does nothing a user would
+    // ever see. Say that, rather than reporting the incidental "opacity:0"
+    // a detached node happens to compute to.
+    if (el.isConnected === false) hiddenReason = 'detached: the page replaced or removed this element after it was read';
+    else if (cs.display === 'none') hiddenReason = 'display:none';
+    else if (cs.visibility === 'hidden' || cs.visibility === 'collapse') hiddenReason = 'visibility:' + cs.visibility;
+    else if (Number(cs.opacity) === 0) hiddenReason = 'opacity:0';
+    else if (rect.width === 0 || rect.height === 0) hiddenReason = 'zero-size';
+    else if (el.hidden) hiddenReason = 'hidden attribute';
+    else if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) hiddenReason = 'not rendered';
+    const tag = el.tagName ? el.tagName.toLowerCase() : '?';
+    const editable = tag === 'input' || tag === 'textarea' || el.isContentEditable === true
+        || el.getAttribute('contenteditable') === 'true' || el.getAttribute('role') === 'textbox';
+    const facts = {
+        tag: tag,
+        visible: !hiddenReason,
+        editable: editable,
+    };
+    if (hiddenReason) facts.hiddenReason = hiddenReason;
+    if (el.id) facts.id = el.id;
+    const text = (el.textContent || el.value || el.getAttribute('aria-label') || '').trim();
+    if (text) facts.text = text.slice(0, 120);
+    if (el.getAttribute && el.getAttribute('href')) facts.href = el.getAttribute('href');
+    if (el.getAttribute && el.getAttribute('type')) facts.type = el.getAttribute('type');
+    if (el.getAttribute && el.getAttribute('name')) facts.name = el.getAttribute('name');
+    if (el.disabled === true) facts.disabled = true;
+    if (el.readOnly === true) facts.readOnly = true;
+    return facts;
+}`;
+
+/** The same description, applied to a node resolved from a ref. */
+const FACTS_ON_THIS = `function () { return (${ELEMENT_FACTS_FN})(this); }`;
+
+/** Escape an id for use in a `#id` selector (ids may contain CSS-special chars). */
+const CSS_ident = (raw: string): string => raw.replace(/([^\w-])/g, '\\$1');
+
+/** One-line description of an element for summaries and errors. */
+const describeElement = (f: ElementFacts | undefined): string => {
+    if (!f) return 'unknown element';
+    let s = `<${f.tag}`;
+    if (f.id) s += `#${f.id}`;
+    s += '>';
+    if (f.text) s += ` "${f.text.slice(0, 60)}"`;
+    if (f.href) s += ` href=${f.href}`;
+    return s;
+};
+
 class ChromeRelayManager {
     private ws: WebSocket | null = null;
     private pendingRequests: Map<string, PendingRequest> = new Map();
     private requestIdCounter = 0;
     private cdpEventListeners: Map<string, Set<CDPEventListener>> = new Map();
     private attachedTabs: number[] = [];
+    /** Per-tab ref → element map from the most recent readDom. */
+    private refSnapshots: Map<number, RefSnapshot> = new Map();
 
     // -------------------------
     // WebSocket connection management
@@ -189,7 +283,37 @@ class ChromeRelayManager {
     }
 
     async createTab(url?: string): Promise<ChromeTab> {
-        return this.sendRequest('tabs.create', url ? { url } : {});
+        const tab: ChromeTab = await this.sendRequest('tabs.create', url ? { url } : {});
+        // chrome.tabs.create answers before the navigation commits, so url and
+        // title are empty at that moment. Reporting those empties as the
+        // result is the same "success with no content" problem: the caller
+        // cannot tell whether the page loaded. Settle, then read the truth.
+        if (tab?.id !== undefined) {
+            const settled = await this.waitForTabMetadata(tab.id);
+            if (settled) return { ...tab, url: settled.url || tab.url, title: settled.title || tab.title };
+        }
+        return tab;
+    }
+
+    /** Poll a tab's url/title until it stops being empty (or we run out of patience). */
+    private async waitForTabMetadata(tabId: number, timeoutMs = 5000): Promise<{ url: string; title: string } | null> {
+        const deadline = Date.now() + timeoutMs;
+        let last: { url: string; title: string } | null = null;
+        while (Date.now() < deadline) {
+            try {
+                const tabs = await this.listTabs();
+                const t = tabs.find(x => x.id === tabId);
+                if (t) {
+                    last = { url: t.url || '', title: t.title || '' };
+                    const settled = last.url && last.url !== 'about:blank' && !/^chrome:\/\/newtab/.test(last.url);
+                    if (settled && last.title) return last;
+                }
+            } catch {
+                return last;
+            }
+            await new Promise(r => setTimeout(r, 250));
+        }
+        return last;
     }
 
     async navigate(tabId: number, url: string): Promise<{ url: string; title: string }> {
@@ -242,27 +366,323 @@ class ChromeRelayManager {
     // High-level operations
     // -------------------------
 
-    async click(tabId: number, selector: string): Promise<{ success: boolean; error?: string }> {
+    /**
+     * Is this a ref from the last readDom (`e12`) rather than a CSS selector?
+     * `e12` is also a valid tag selector, so a plain querySelector would match
+     * nothing and report "element not found" — the confusion this resolves.
+     */
+    private isRef(selector: string): boolean {
+        return /^e\d+$/.test(selector.trim());
+    }
+
+    /** Resolve a ref to a CDP objectId via the snapshot that minted it. */
+    private async resolveRef(tabId: number, ref: string): Promise<{ objectId?: string; error?: string; entry?: RefEntry }> {
+        const snap = this.refSnapshots.get(tabId);
+        if (!snap) {
+            return { error: `Ref "${ref}" is not known for this tab — call ChromeRelayReadDom first, then pass a ref it printed.` };
+        }
+        const entry = snap.refs.get(ref.trim());
+        if (!entry) {
+            return {
+                error: `Ref "${ref}" was not in the last ChromeRelayReadDom of this tab (it listed ${snap.refs.size} refs). Re-read the DOM and use a ref from that output.`,
+            };
+        }
         try {
-            const result = await this.sendCDP(tabId, 'Runtime.evaluate', {
-                expression: `(function() {
-                    const el = document.querySelector(${JSON.stringify(selector)});
-                    if (!el) return { success: false, error: 'Element not found: ' + ${JSON.stringify(selector)} };
-                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    el.click();
-                    return { success: true };
-                })()`,
-                returnByValue: true,
-            });
-            return result?.result?.value ?? { success: false, error: 'No result from evaluate' };
+            const resolved = await this.sendCDP(tabId, 'DOM.resolveNode', { backendNodeId: entry.backendNodeId });
+            const objectId = resolved?.object?.objectId;
+            if (!objectId) {
+                return {
+                    entry,
+                    error: `Ref "${ref}" (${entry.role} "${entry.name}") no longer exists in the page — it was captured ${Math.round((Date.now() - snap.capturedAt) / 1000)}s ago and the DOM has changed since. Re-run ChromeRelayReadDom.`,
+                };
+            }
+            return { objectId, entry };
         } catch (e) {
-            return { success: false, error: e instanceof Error ? e.message : String(e) };
+            return { entry, error: `Ref "${ref}" could not be resolved: ${e instanceof Error ? e.message : String(e)}` };
         }
     }
 
-    async type(tabId: number, selector: string, text: string, pressEnter = false): Promise<{ success: boolean; error?: string }> {
+    /** Call a function on a resolved node and return its by-value result. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    private async callOnNode(tabId: number, objectId: string, fnDecl: string, args: any[] = []): Promise<any> {
+        const res = await this.sendCDP(tabId, 'Runtime.callFunctionOn', {
+            objectId,
+            functionDeclaration: fnDecl,
+            arguments: args.map(v => ({ value: v })),
+            returnByValue: true,
+            awaitPromise: true,
+        });
+        return res?.result?.value;
+    }
+
+    private async currentUrl(tabId: number): Promise<string> {
         try {
-            // Step 1: Focus the element and detect if it's contenteditable
+            const r = await this.sendCDP(tabId, 'Runtime.evaluate', { expression: 'window.location.href', returnByValue: true });
+            return r?.result?.value ?? '';
+        } catch {
+            return '';
+        }
+    }
+
+    private async tabIdSet(): Promise<Map<number, ChromeTab>> {
+        try {
+            const tabs = await this.listTabs();
+            return new Map(tabs.map(t => [t.id, t]));
+        } catch {
+            return new Map();
+        }
+    }
+
+    /**
+     * Click an element, and report what was actually clicked.
+     *
+     * `{success: true}` on its own is a receipt with no content: it cannot tell
+     * a model that the selector matched four elements and it got the first,
+     * that the element was invisible to the user, that the page swapped the
+     * element out since the last read, or that the click opened a tab nobody
+     * is attached to. All of that is reported here.
+     */
+    async click(
+        tabId: number,
+        selector: string,
+        opts: { allowHidden?: boolean; index?: number } = {}
+    ): Promise<{
+        success: boolean;
+        error?: string;
+        clicked?: ElementFacts;
+        selector?: string;
+        matchCount?: number;
+        matchedIndex?: number;
+        navigated?: { from: string; to: string };
+        openedTabs?: { id: number; url: string; title: string }[];
+        note?: string;
+    }> {
+        try {
+            const urlBefore = await this.currentUrl(tabId);
+            const tabsBefore = await this.tabIdSet();
+
+            let facts: ElementFacts | undefined;
+            let matchCount: number | undefined;
+            let matchedIndex: number | undefined;
+            let objectId: string | undefined;
+
+            if (this.isRef(selector)) {
+                const resolved = await this.resolveRef(tabId, selector);
+                if (resolved.error) return { success: false, error: resolved.error, selector };
+                objectId = resolved.objectId!;
+                facts = await this.callOnNode(tabId, objectId, FACTS_ON_THIS);
+                matchCount = 1;
+                matchedIndex = 0;
+            } else {
+                const index = opts.index ?? 0;
+                const probe = await this.sendCDP(tabId, 'Runtime.evaluate', {
+                    expression: `(function() {
+                        const facts = ${ELEMENT_FACTS_FN};
+                        const all = Array.from(document.querySelectorAll(${JSON.stringify(selector)}));
+                        if (!all.length) return { matchCount: 0 };
+                        const idx = ${index};
+                        const el = all[idx];
+                        if (!el) return { matchCount: all.length, outOfRange: true };
+                        return { matchCount: all.length, matchedIndex: idx, facts: facts(el) };
+                    })()`,
+                    returnByValue: true,
+                });
+                const p = probe?.result?.value;
+                if (!p) return { success: false, error: 'The page did not answer the element query.', selector };
+                matchCount = p.matchCount;
+                if (!p.matchCount) {
+                    return {
+                        success: false,
+                        selector,
+                        matchCount: 0,
+                        error: `No element matches ${selector}. If this came from ChromeRelayReadDom, pass the ref itself (e.g. "e4") — refs are accepted here.`,
+                    };
+                }
+                if (p.outOfRange) {
+                    return { success: false, selector, matchCount, error: `index ${index} is out of range: ${selector} matches ${matchCount} element(s).` };
+                }
+                facts = p.facts;
+                matchedIndex = p.matchedIndex;
+            }
+
+            if (facts && !facts.visible && !opts.allowHidden) {
+                const detached = facts.hiddenReason?.startsWith('detached');
+                return {
+                    success: false,
+                    selector,
+                    matchCount,
+                    matchedIndex,
+                    element: facts,
+                    error: detached
+                        ? `${describeElement(facts)} is no longer in the page — it was replaced or removed after ChromeRelayReadDom captured it. Read the DOM again and use a fresh ref; clicking this would have had no effect on anything the user can see.`
+                        : `Refusing to click ${describeElement(facts)}: it is not visible to the user (${facts.hiddenReason}). ` +
+                          `A person could not click this. If the page really does drive this element from script, retry with allowHidden: true.`,
+                };
+            }
+
+            // userGesture matters: without it Chrome treats a programmatic
+            // click on target="_blank" as an unsolicited popup and blocks it,
+            // so the link silently does nothing — indistinguishable, from the
+            // outside, from a click that worked.
+            const clickFn = `function () {
+                this.scrollIntoView({ behavior: 'instant', block: 'center' });
+                this.click();
+                return true;
+            }`;
+            if (objectId) {
+                await this.sendCDP(tabId, 'Runtime.callFunctionOn', {
+                    objectId,
+                    functionDeclaration: clickFn,
+                    returnByValue: true,
+                    awaitPromise: true,
+                    userGesture: true,
+                });
+            } else {
+                await this.sendCDP(tabId, 'Runtime.evaluate', {
+                    expression: `(function() {
+                        const el = document.querySelectorAll(${JSON.stringify(selector)})[${matchedIndex ?? 0}];
+                        if (!el) return false;
+                        el.scrollIntoView({ behavior: 'instant', block: 'center' });
+                        el.click();
+                        return true;
+                    })()`,
+                    returnByValue: true,
+                    userGesture: true,
+                });
+            }
+
+            // Let the consequences settle. A target=_blank tab does not exist
+            // the instant click() returns, and a tab that has just been
+            // created reports an empty url until it commits — poll instead of
+            // sampling once, or "opened a new tab" is silently lost.
+            const opened: { id: number; url: string; title: string }[] = [];
+            const seenNew = new Set<number>();
+            const deadline = Date.now() + 2500;
+            let tabListReadable = tabsBefore.size > 0;
+            while (Date.now() < deadline) {
+                await new Promise(r => setTimeout(r, 400));
+                const snapshot = await this.tabIdSet();
+                if (!snapshot.size) continue;
+                tabListReadable = true;
+                for (const t of snapshot.values()) {
+                    if (tabsBefore.has(t.id) || seenNew.has(t.id)) continue;
+                    seenNew.add(t.id);
+                    opened.push({ id: t.id, url: t.url || '(loading)', title: t.title || '' });
+                }
+                // Fill in metadata for tabs caught mid-load.
+                for (const rec of opened) {
+                    const live = snapshot.get(rec.id);
+                    if (live?.url) rec.url = live.url;
+                    if (live?.title) rec.title = live.title;
+                }
+                if (opened.length && opened.every(o => o.url !== '(loading)' && o.title)) break;
+            }
+            const urlAfter = await this.currentUrl(tabId);
+
+            const out: Awaited<ReturnType<ChromeRelayManager['click']>> = {
+                success: true,
+                selector,
+                element: facts,
+                matchCount,
+                matchedIndex,
+            };
+            if (urlAfter && urlBefore && urlAfter !== urlBefore) out.navigated = { from: urlBefore, to: urlAfter };
+            if (opened.length) {
+                out.openedTabs = opened;
+                out.note =
+                    `This click opened ${opened.length} new tab(s). They are NOT attached to Alma — ` +
+                    `ask the user to attach one via the Alma extension before trying to read or drive it.`;
+            } else if (!tabListReadable) {
+                out.note = 'Could not read the tab list, so it is unknown whether this click opened a new tab.';
+            } else if (facts?.href && /^https?:/i.test(facts.href) && !out.navigated) {
+                // A link that goes somewhere but changed nothing visible here
+                // is worth flagging: it usually means the page opened it in a
+                // tab, or handled the click itself.
+                out.note = `The page did not navigate and no new tab appeared, even though this element links to ${facts.href}. The page likely handled the click in script.`;
+            }
+            if (facts && !facts.visible) {
+                out.note = `${out.note ? out.note + ' ' : ''}Clicked an element the user cannot see (${facts.hiddenReason}), because allowHidden was set.`;
+            }
+            if (matchCount && matchCount > 1) {
+                out.note = `${out.note ? out.note + ' ' : ''}${selector} matched ${matchCount} elements; clicked index ${matchedIndex ?? 0}. Pass index to choose another, or use a ref from ChromeRelayReadDom.`;
+            }
+            return out;
+        } catch (e) {
+            return { success: false, selector, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    /**
+     * Type into an element, and say exactly why when it doesn't work.
+     *
+     * "No result" told a caller nothing: missing element, wrong kind of
+     * element, disabled and readonly fields all produced the same string —
+     * and a readonly field reported success while silently discarding the
+     * text. Each of those is now a distinct, named outcome, and success is
+     * confirmed by reading the value back.
+     */
+    async type(
+        tabId: number,
+        selector: string,
+        text: string,
+        pressEnter = false
+    ): Promise<{ success: boolean; error?: string; reason?: string; target?: ElementFacts; value?: string; note?: string }> {
+        try {
+            let refObjectId: string | undefined;
+            if (this.isRef(selector)) {
+                const resolved = await this.resolveRef(tabId, selector);
+                if (resolved.error) return { success: false, reason: 'ref_unresolved', error: resolved.error };
+                refObjectId = resolved.objectId!;
+            }
+
+            // Step 1: describe the target and decide whether it can take text at all.
+            const facts: ElementFacts | undefined = refObjectId
+                ? await this.callOnNode(tabId, refObjectId, FACTS_ON_THIS)
+                : (
+                      await this.sendCDP(tabId, 'Runtime.evaluate', {
+                          expression: `(function() {
+                            const el = document.querySelector(${JSON.stringify(selector)});
+                            return el ? (${ELEMENT_FACTS_FN})(el) : null;
+                        })()`,
+                          returnByValue: true,
+                      })
+                  )?.result?.value;
+
+            if (!facts) {
+                return {
+                    success: false,
+                    reason: 'not_found',
+                    error: `No element matches ${selector}. If this came from ChromeRelayReadDom, pass its ref (e.g. "e10") — refs are accepted here.`,
+                };
+            }
+            if (!facts.editable) {
+                return {
+                    success: false,
+                    reason: 'not_editable',
+                    target: facts,
+                    error: `${describeElement(facts)} cannot accept typing: it is a <${facts.tag}>, not an input, textarea, or contenteditable element. Find the actual field with ChromeRelayReadDom (look for role "textbox").`,
+                };
+            }
+            if (facts.disabled) {
+                return { success: false, reason: 'disabled', target: facts, error: `${describeElement(facts)} is disabled, so it cannot receive text.` };
+            }
+            if (facts.readOnly) {
+                return {
+                    success: false,
+                    reason: 'readonly',
+                    target: facts,
+                    error: `${describeElement(facts)} is readonly — text written here is discarded by the page, which is why this used to look like success.`,
+                };
+            }
+            if (!facts.visible) {
+                return {
+                    success: false,
+                    reason: 'not_visible',
+                    target: facts,
+                    error: `${describeElement(facts)} is not visible to the user (${facts.hiddenReason}); a person could not type into it.`,
+                };
+            }
+
             const focusResult = await this.sendCDP(tabId, 'Runtime.evaluate', {
                 expression: `(function() {
                     const el = document.querySelector(${JSON.stringify(selector)});
@@ -276,20 +696,52 @@ class ChromeRelayManager {
                 returnByValue: true,
             });
 
-            const focusEval = focusResult?.result?.value ?? { success: false, error: 'No result from focus' };
-            if (!focusEval.success) return focusEval;
+            const focusEval = refObjectId
+                ? {
+                      success: true,
+                      isContentEditable: !!(facts.tag !== 'input' && facts.tag !== 'textarea'),
+                      isInput: facts.tag === 'input' || facts.tag === 'textarea',
+                  }
+                : (focusResult?.result?.value ?? { success: false, error: 'The page did not answer the focus call.' });
+            if (!focusEval.success) return { success: false, reason: 'focus_failed', target: facts, error: focusEval.error };
+            if (refObjectId) {
+                await this.callOnNode(
+                    tabId,
+                    refObjectId,
+                    `function () { this.focus(); this.scrollIntoView({ behavior: 'instant', block: 'center' }); return true; }`
+                );
+            }
 
             if (focusEval.isContentEditable) {
                 // For contenteditable elements (React apps like Twitter/X):
                 // Use CDP Input.insertText which triggers proper input events
                 // that React's synthetic event system can pick up
                 await this.sendCDP(tabId, 'Input.insertText', { text });
+            } else if (refObjectId) {
+                // Ref path: write through the resolved node. Re-querying by
+                // `selector` here would look up "e10" as a CSS tag name and
+                // fail — the same confusion refs exist to remove.
+                const wrote = await this.callOnNode(
+                    tabId,
+                    refObjectId,
+                    `function (text) {
+                        const proto = this.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                        const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+                        if (nativeSetter) nativeSetter.call(this, text);
+                        else this.value = text;
+                        this.dispatchEvent(new Event('input', { bubbles: true }));
+                        this.dispatchEvent(new Event('change', { bubbles: true }));
+                        return true;
+                    }`,
+                    [text]
+                );
+                if (!wrote) return { success: false, reason: 'write_failed', target: facts, error: 'The page did not accept the write.' };
             } else {
                 // For regular input/textarea elements: set value + dispatch events
                 const result = await this.sendCDP(tabId, 'Runtime.evaluate', {
                     expression: `(function() {
                         const el = document.querySelector(${JSON.stringify(selector)});
-                        if (!el) return { success: false, error: 'Element not found' };
+                        if (!el) return { success: false, error: 'Element vanished between the check and the write' };
                         // Use native setter to bypass React's controlled component override
                         const nativeSetter = Object.getOwnPropertyDescriptor(
                             el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype,
@@ -306,8 +758,8 @@ class ChromeRelayManager {
                     })()`,
                     returnByValue: true,
                 });
-                const inputResult = result?.result?.value ?? { success: false, error: 'No result' };
-                if (!inputResult.success) return inputResult;
+                const inputResult = result?.result?.value ?? { success: false, error: 'The page did not answer the write call.' };
+                if (!inputResult.success) return { success: false, reason: 'write_failed', target: facts, error: inputResult.error };
             }
 
             if (pressEnter) {
@@ -328,9 +780,34 @@ class ChromeRelayManager {
                 });
             }
 
-            return { success: true };
+            // Read the value back. A controlled component can reject or rewrite
+            // what was typed, and pressing Enter may have submitted and cleared
+            // the field — either way the caller should see what is actually
+            // there rather than a bare success.
+            const after = refObjectId
+                ? await this.callOnNode(tabId, refObjectId, `function () { return this.value !== undefined ? this.value : this.textContent; }`)
+                : (
+                      await this.sendCDP(tabId, 'Runtime.evaluate', {
+                          expression: `(function() {
+                            const el = document.querySelector(${JSON.stringify(selector)});
+                            if (!el) return null;
+                            return el.value !== undefined ? el.value : el.textContent;
+                        })()`,
+                          returnByValue: true,
+                      })
+                  )?.result?.value;
+
+            const value = typeof after === 'string' ? after : undefined;
+            const out: { success: boolean; target?: ElementFacts; value?: string; note?: string } = { success: true, target: facts, value };
+            if (value !== undefined && value !== text && !pressEnter) {
+                out.note = value.includes(text)
+                    ? `The field now reads "${value.slice(0, 120)}" — the text was appended to existing content rather than replacing it.`
+                    : `The field now reads "${value.slice(0, 120)}", which is not what was typed. The page may be reformatting or rejecting the input.`;
+            }
+            if (pressEnter) out.note = `${out.note ? out.note + ' ' : ''}Enter was pressed; the field may have been submitted and cleared.`;
+            return out;
         } catch (e) {
-            return { success: false, error: e instanceof Error ? e.message : String(e) };
+            return { success: false, reason: 'exception', error: e instanceof Error ? e.message : String(e) };
         }
     }
 
@@ -341,15 +818,38 @@ class ChromeRelayManager {
             returnByValue: true,
         });
 
-        // Parse page with Readability
+        // Parse page with Readability.
+        //
+        // Prune invisible content BEFORE parsing: a cloned document has no
+        // computed styles, so Readability would happily include a collapsed
+        // menu or a display:none block, and the model would read links that
+        // ChromeRelayReadDom (which filters by visibility) never listed. Two
+        // tools describing the same page differently is how an agent ends up
+        // confidently acting on something that is not on screen.
         const articleResult = await this.sendCDP(tabId, 'Runtime.evaluate', {
             expression: `(function() {
                 const Readability = window.Readability;
                 if (typeof Readability !== 'function') return null;
-                const reader = new Readability(document.cloneNode(true));
+                const MARK = 'data-alma-invisible';
+                const marked = [];
+                for (const el of document.body ? document.body.querySelectorAll('*') : []) {
+                    const cs = getComputedStyle(el);
+                    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse' || el.hidden) {
+                        el.setAttribute(MARK, '1');
+                        marked.push(el);
+                    }
+                }
+                const clone = document.cloneNode(true);
+                let pruned = 0;
+                for (const el of clone.querySelectorAll('[' + MARK + ']')) {
+                    el.remove();
+                    pruned++;
+                }
+                for (const el of marked) el.removeAttribute(MARK);
+                const reader = new Readability(clone);
                 const parsed = reader.parse();
                 if (!parsed) return null;
-                return { title: parsed.title, content: parsed.content };
+                return { title: parsed.title, content: parsed.content, prunedHiddenNodes: pruned };
             })()`,
             returnByValue: true,
         });
@@ -360,14 +860,31 @@ class ChromeRelayManager {
         if (article?.content) {
             html = article.content;
         } else {
+            // Same visibility rule on the fallback path — otherwise a page
+            // Readability cannot parse silently goes back to leaking hidden
+            // content.
             const fallbackResult = await this.sendCDP(tabId, 'Runtime.evaluate', {
                 expression: `(function() {
-                    const selectors = ['main', 'article', '[role="main"]', '.content', '#content', '.post', '.article'];
-                    for (const sel of selectors) {
-                        const el = document.querySelector(sel);
-                        if (el && el.innerHTML.length > 500) return el.innerHTML;
+                    const pick = () => {
+                        const selectors = ['main', 'article', '[role="main"]', '.content', '#content', '.post', '.article'];
+                        for (const sel of selectors) {
+                            const el = document.querySelector(sel);
+                            if (el && el.innerHTML.length > 500) return el;
+                        }
+                        return document.body;
+                    };
+                    const src = pick();
+                    if (!src) return '';
+                    const clone = src.cloneNode(true);
+                    const live = src.querySelectorAll('*');
+                    const copies = clone.querySelectorAll('*');
+                    for (let i = live.length - 1; i >= 0; i--) {
+                        const cs = getComputedStyle(live[i]);
+                        if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse' || live[i].hidden) {
+                            copies[i] && copies[i].remove();
+                        }
                     }
-                    return document.body ? document.body.innerHTML : '';
+                    return clone.innerHTML;
                 })()`,
                 returnByValue: true,
             });
@@ -394,7 +911,7 @@ class ChromeRelayManager {
         return { url, title, markdown: sliced, truncated };
     }
 
-    async readDom(tabId: number, filter: 'all' | 'interactive' = 'interactive'): Promise<{ url: string; title: string; elements: string }> {
+    async readDom(tabId: number, filter: 'all' | 'interactive' = 'interactive'): Promise<{ url: string; title: string; elements: string; usage?: string }> {
         // Use CDP Accessibility.getFullAXTree for a compact, token-efficient DOM representation
         // Inspired by actionbook/pinchtab approach
         const SKIP_ROLES = new Set(['none', 'generic', 'InlineTextBox', 'ignored']);
@@ -509,6 +1026,36 @@ class ChromeRelayManager {
                 });
             }
 
+            // Attach the DOM-side facts a caller needs in order to act: tag,
+            // id, href, form-control name/type, and a selector that actually
+            // works. Without them the model was handed refs it could not use
+            // and identical link texts it could not tell apart, and had to
+            // dump outerHTML through Eval just to find an id.
+            //
+            // ONE DOM.getDocument for the whole page — per-node resolution
+            // would mean hundreds of round trips over the relay WebSocket.
+            const domFacts = new Map<number, { tag: string; attrs: Record<string, string> }>();
+            try {
+                const doc = await this.sendCDP(tabId, 'DOM.getDocument', { depth: -1, pierce: true });
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const walkDom = (node: any) => {
+                    if (!node) return;
+                    const backendId = node.backendNodeId;
+                    if (backendId && node.nodeName && node.nodeType === 1) {
+                        const attrs: Record<string, string> = {};
+                        const flat: string[] = node.attributes || [];
+                        for (let i = 0; i + 1 < flat.length; i += 2) attrs[flat[i]] = flat[i + 1];
+                        domFacts.set(backendId, { tag: String(node.nodeName).toLowerCase(), attrs });
+                    }
+                    for (const child of node.children || []) walkDom(child);
+                    if (node.contentDocument) walkDom(node.contentDocument);
+                    for (const root of node.shadowRoots || []) walkDom(root);
+                };
+                walkDom(doc?.root);
+            } catch {
+                /* enrichment only — the tree is still usable without it */
+            }
+
             // Compact tree: remove empty structural nodes without meaningful descendants
             const hasDescendant = new Array(entries.length).fill(false);
             for (let i = entries.length - 1; i >= 0; i--) {
@@ -530,21 +1077,44 @@ class ChromeRelayManager {
 
             // Format as compact one-line-per-node (60-70% fewer tokens than JSON)
             // Max 4000 chars output
-            const MAX_CHARS = 4000;
+            const MAX_CHARS = 6000;
             let output = '';
+            const refs = new Map<string, RefEntry>();
 
             for (const e of compacted) {
+                const dom = domFacts.get(e.backendNodeId);
+                const attrs = dom?.attrs ?? {};
+                // A selector the caller can reuse verbatim. id wins; then a
+                // distinguishing attribute; tag alone is a last resort and is
+                // marked as such by being omitted when it cannot disambiguate.
+                let selector: string | undefined;
+                if (attrs.id) selector = `#${CSS_ident(attrs.id)}`;
+                else if (dom && attrs.name) selector = `${dom.tag}[name="${attrs.name}"]`;
+                else if (dom && attrs['aria-label']) selector = `${dom.tag}[aria-label="${attrs['aria-label']}"]`;
+                else if (dom && attrs['data-testid']) selector = `${dom.tag}[data-testid="${attrs['data-testid']}"]`;
+
+                refs.set(e.ref, { backendNodeId: e.backendNodeId, role: e.role, name: e.name, selector });
+
                 let line = `${'  '.repeat(Math.min(e.depth, 6))}${e.ref} ${e.role}`;
                 if (e.name) line += ` "${e.name.substring(0, 80)}"`;
                 if (e.value) line += ` val="${e.value.substring(0, 40)}"`;
+                if (dom) {
+                    line += ` <${dom.tag}`;
+                    if (attrs.id) line += `#${attrs.id}`;
+                    line += '>';
+                    if (attrs.href) line += ` href=${attrs.href.substring(0, 60)}`;
+                    if (attrs.type) line += ` type=${attrs.type}`;
+                    if (attrs.name) line += ` name=${attrs.name}`;
+                    if (attrs.target) line += ` target=${attrs.target}`;
+                }
+                if (selector) line += ` sel=${selector}`;
                 const flags: string[] = [];
                 if (e.focused) flags.push('focused');
                 if (e.disabled) flags.push('disabled');
                 if (flags.length) line += ` [${flags.join(',')}]`;
                 line += '\n';
                 if (output.length + line.length > MAX_CHARS) {
-                    output += '... (truncated)\n';
-
+                    output += `... (truncated — ${compacted.length} elements found, ${refs.size} shown)\n`;
                     break;
                 }
                 output += line;
@@ -557,7 +1127,18 @@ class ChromeRelayManager {
             const title = titleResult?.result?.value ?? '';
             const url = urlResult?.result?.value ?? '';
 
-            return { url, title, elements: output || '(no interactive elements found)' };
+            this.refSnapshots.set(tabId, { url, capturedAt: Date.now(), refs });
+
+            return {
+                url,
+                title,
+                elements: output || '(no interactive elements found)',
+                usage:
+                    'Pass a ref (e.g. "e4") straight to ChromeRelayClick/ChromeRelayType as the selector — no need to build CSS. ' +
+                    'Refs belong to THIS snapshot: after the page navigates or re-renders, read the DOM again rather than reusing them ' +
+                    '(a stale ref is reported as such instead of silently hitting the wrong element). ' +
+                    'Only elements the user can actually see are listed.',
+            };
         } catch (err) {
             // Fallback: use simple JS extraction if AX tree fails
             console.warn('[ChromeRelay] AX tree failed, falling back to JS extraction:', err);
@@ -588,11 +1169,34 @@ class ChromeRelayManager {
         }
     }
 
-    async evaluate(tabId: number, code: string): Promise<{ result: string; error?: string }> {
+    /**
+     * Evaluate code in the page and wait for the answer.
+     *
+     * `awaitPromise` is the whole point: without it a Promise serialises to
+     * `{}` and the caller gets an empty object instead of the value —
+     * `await fetch(...)` silently produced nothing. Top-level `await` is
+     * wrapped in an async IIFE so it parses, and the JS type of the result is
+     * reported so `{}` can be told apart from "an object with no own
+     * enumerable properties".
+     */
+    async evaluate(tabId: number, code: string): Promise<{ result: string; type?: string; error?: string }> {
         try {
-            const evalResult = await this.sendCDP(tabId, 'Runtime.evaluate', {
+            // replMode gives DevTools-console semantics: top-level `await`
+            // parses, and the value of the last expression comes back even
+            // when the snippet is a series of statements. Without it,
+            // `const r = await fetch(...); await r.text()` evaluated to
+            // undefined and the caller saw nothing.
+            //
+            // Evaluate by reference first: in replMode the `awaitPromise` flag
+            // does not settle a promise the snippet *returns*, so a bare
+            // `new Promise(...)` would serialise to `{}` — the exact bug this
+            // is fixing. Settle it explicitly when we see one.
+            let evalResult = await this.sendCDP(tabId, 'Runtime.evaluate', {
                 expression: code,
-                returnByValue: true,
+                returnByValue: false,
+                awaitPromise: true,
+                replMode: true,
+                userGesture: true,
             });
 
             if (evalResult?.exceptionDetails) {
@@ -600,9 +1204,35 @@ class ChromeRelayManager {
                 return { result: '', error: errorText };
             }
 
+            const objectId = evalResult?.result?.objectId;
+            if (evalResult?.result?.subtype === 'promise' && objectId) {
+                const settled = await this.sendCDP(tabId, 'Runtime.awaitPromise', { promiseObjectId: objectId, returnByValue: true });
+                if (settled?.exceptionDetails) {
+                    const errorText = settled.exceptionDetails.exception?.description || settled.exceptionDetails.text || 'The promise rejected';
+                    return { result: '', error: errorText };
+                }
+                evalResult = settled;
+            } else if (objectId) {
+                // Non-promise object: fetch it by value in one more hop.
+                const byValue = await this.sendCDP(tabId, 'Runtime.callFunctionOn', {
+                    objectId,
+                    functionDeclaration: 'function () { return this; }',
+                    returnByValue: true,
+                });
+                if (byValue?.result) evalResult = byValue;
+            }
+
             const value = evalResult?.result?.value;
+            const type = evalResult?.result?.subtype || evalResult?.result?.type;
+            if (value === undefined && type === 'undefined') {
+                return {
+                    result: '',
+                    type,
+                    error: 'The code ran and evaluated to undefined — end the snippet with the expression whose value you want back.',
+                };
+            }
             const resultStr = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
-            return { result: resultStr ?? '' };
+            return { result: resultStr ?? '', type };
         } catch (e) {
             return { result: '', error: e instanceof Error ? e.message : String(e) };
         }

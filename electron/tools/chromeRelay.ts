@@ -60,23 +60,54 @@ export const chromeRelayNavigateTool = tool({
 
 // ---- ChromeRelayClick ----
 
+const chromeRelayElementFacts = z.object({
+    tag: z.string(),
+    id: z.string().optional(),
+    text: z.string().optional(),
+    href: z.string().optional(),
+    type: z.string().optional(),
+    name: z.string().optional(),
+    visible: z.boolean(),
+    hiddenReason: z.string().optional(),
+    disabled: z.boolean().optional(),
+    readOnly: z.boolean().optional(),
+    editable: z.boolean().optional(),
+});
+
 const chromeRelayClickInput = z.object({
     tabId: z.number().describe('Tab ID'),
-    selector: z.string().describe('CSS selector of the element to click'),
+    selector: z.string().describe('A ref from ChromeRelayReadDom (e.g. "e4") or a CSS selector. Prefer the ref — it points at exactly the element you read.'),
+    index: z.number().optional().describe('Which match to click when a CSS selector matches several. Default 0 (the first).'),
+    allowHidden: z
+        .boolean()
+        .optional()
+        .describe('Click even if the element is invisible to the user (display:none, zero-size…). Default false — a person could not click such an element.'),
 });
 
 const chromeRelayClickOutput = z.object({
     success: z.boolean(),
     error: z.string().optional(),
+    selector: z.string().optional(),
+    element: chromeRelayElementFacts.optional().describe('What was actually clicked'),
+    matchCount: z.number().optional().describe('How many elements the selector matched'),
+    matchedIndex: z.number().optional().describe('Which of those was clicked'),
+    navigated: z.object({ from: z.string(), to: z.string() }).optional().describe('Set when the click changed the page URL'),
+    openedTabs: z
+        .array(z.object({ id: z.number(), url: z.string(), title: z.string() }))
+        .optional()
+        .describe('Tabs the click opened. They are NOT attached to Alma.'),
+    note: z.string().optional(),
 });
 
 export const chromeRelayClickTool = tool({
     description:
-        'Click an element in a Chrome browser tab by CSS selector. The element is scrolled into view before clicking. Use ChromeRelayReadDom or ChromeRelayScreenshot first to identify elements.',
+        'Click an element in a Chrome browser tab. Pass a ref from ChromeRelayReadDom (e.g. "e4") or a CSS selector. ' +
+        'The receipt says what was actually clicked: how many elements matched, which one was used, its tag/id/text/href, ' +
+        'whether the page navigated, and whether new tabs were opened. Invisible elements are refused unless allowHidden is set.',
     inputSchema: zodSchema(chromeRelayClickInput),
     outputSchema: zodSchema(chromeRelayClickOutput),
-    execute: async ({ tabId, selector }) => {
-        return chromeRelayManager.click(tabId, selector);
+    execute: async ({ tabId, selector, index, allowHidden }) => {
+        return chromeRelayManager.click(tabId, selector, { index, allowHidden });
     },
 });
 
@@ -84,7 +115,7 @@ export const chromeRelayClickTool = tool({
 
 const chromeRelayTypeInput = z.object({
     tabId: z.number().describe('Tab ID'),
-    selector: z.string().describe('CSS selector of input element'),
+    selector: z.string().describe('A ref from ChromeRelayReadDom (e.g. "e10") or a CSS selector for the field.'),
     text: z.string().describe('Text to type'),
     pressEnter: z.boolean().optional().default(false).describe('Press Enter after typing'),
 });
@@ -92,10 +123,16 @@ const chromeRelayTypeInput = z.object({
 const chromeRelayTypeOutput = z.object({
     success: z.boolean(),
     error: z.string().optional(),
+    reason: z.string().optional().describe('Why it failed: not_found | not_editable | disabled | readonly | not_visible | write_failed | ref_unresolved'),
+    target: chromeRelayElementFacts.optional(),
+    value: z.string().optional().describe('What the field actually contains afterwards'),
+    note: z.string().optional(),
 });
 
 export const chromeRelayTypeTool = tool({
-    description: 'Type text into an input field in a Chrome browser tab. Optionally press Enter after typing.',
+    description:
+        'Type text into a field in a Chrome browser tab. Accepts a ChromeRelayReadDom ref or a CSS selector. ' +
+        'Reports the value the field actually holds afterwards, and on failure names the cause (missing, not a text field, disabled, readonly, invisible).',
     inputSchema: zodSchema(chromeRelayTypeInput),
     outputSchema: zodSchema(chromeRelayTypeOutput),
     execute: async ({ tabId, selector, text, pressEnter }) => {
@@ -242,12 +279,15 @@ const chromeRelayReadDomInput = z.object({
 const chromeRelayReadDomOutput = z.object({
     url: z.string(),
     title: z.string(),
-    elements: z.string().describe('Compact accessibility tree of interactive elements (one per line, format: ref role "name" [flags])'),
+    elements: z.string().describe('One visible interactive element per line: ref role "name" <tag#id> href=… sel=… [flags]'),
+    usage: z.string().optional().describe('How to use the refs in this snapshot'),
 });
 
 export const chromeRelayReadDomTool = tool({
     description:
-        'Read all interactive DOM elements (links, buttons, inputs, selects, etc.) in a Chrome browser tab. Returns element details with CSS selector hints for use with ChromeRelayClick and ChromeRelayType.',
+        'List the visible interactive elements (links, buttons, inputs, selects…) of a Chrome tab. Each line carries a ref plus the ' +
+        "element's tag, id, href and a ready-made CSS selector, so you never have to guess a selector or dump HTML to find one. " +
+        'Pass a ref straight to ChromeRelayClick / ChromeRelayType. Refs belong to this snapshot — re-read after the page changes.',
     inputSchema: zodSchema(chromeRelayReadDomInput),
     outputSchema: zodSchema(chromeRelayReadDomOutput),
     execute: async ({ tabId }) => {
@@ -264,12 +304,14 @@ const chromeRelayEvalInput = z.object({
 
 const chromeRelayEvalOutput = z.object({
     result: z.string(),
+    type: z.string().optional().describe('JS type/subtype of the result'),
     error: z.string().optional(),
 });
 
 export const chromeRelayEvalTool = tool({
     description:
-        "Execute JavaScript code in a Chrome browser tab's page context. Returns the stringified result. Use for advanced interactions like scrolling, extracting specific data, or querying DOM.",
+        "Execute JavaScript in a Chrome tab's page context and return the stringified result. Promises are awaited, so `await fetch(...)` " +
+        'and `new Promise(...)` return their resolved value. Prefer ChromeRelayReadDom for finding elements — it already reports ids, hrefs and selectors.',
     inputSchema: zodSchema(chromeRelayEvalInput),
     outputSchema: zodSchema(chromeRelayEvalOutput),
     execute: async ({ tabId, code }) => {

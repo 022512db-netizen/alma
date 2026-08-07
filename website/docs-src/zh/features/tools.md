@@ -64,15 +64,18 @@ Alma 包含 20+ 内置工具，让 AI 能够执行超越文本生成的操作。
 | 工具 | 描述 |
 |------|------|
 | **ChromeRelayListTabs** | 列出所有打开的 Chrome 标签页 |
-| **ChromeRelayNavigate** | 导航 Chrome 标签页到指定 URL |
-| **ChromeRelayClick** | 在 Chrome 标签页中点击元素 |
-| **ChromeRelayType** | 在 Chrome 标签页中输入文字 |
+| **ChromeRelayNavigate** | 导航 Chrome 标签页到指定 URL，返回最终的 URL 与标题 |
+| **ChromeRelayClick** | 用 `ref` 或选择器点击元素，回报点到了什么、页面发生了什么变化 |
+| **ChromeRelayType** | 在输入框中输入文字，回报真正写进去的值 |
 | **ChromeRelayScreenshot** | 截取 Chrome 标签页截图 |
-| **ChromeRelayRead** | 将 Chrome 标签页内容读取为 Markdown |
-| **ChromeRelayReadDom** | 列出 Chrome 标签页中的可交互元素 |
-| **ChromeRelayEval** | 在 Chrome 标签页中执行 JavaScript |
+| **ChromeRelayRead** | 将 Chrome 标签页的可见内容读取为 Markdown |
+| **ChromeRelayReadDom** | 快照可交互元素，附带 `ref` 和现成的选择器 |
+| **ChromeRelayEval** | 在 Chrome 标签页中执行 JavaScript，会等待 Promise 完成 |
 | **ChromeRelayScroll** | 滚动 Chrome 标签页 |
 | **ChromeRelayBack** / **Forward** | 浏览器前进/后退 |
+
+这些操作返回的不再是一个光秃秃的成功标志，而是一份回执：匹配到并操作了哪个元素、是否触发了跳转、
+有没有打开新标签页。详见 [Chrome 浏览器中继](/zh/features/chrome-relay)。
 
 ### 扩展
 

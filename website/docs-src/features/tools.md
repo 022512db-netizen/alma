@@ -66,15 +66,19 @@ Control your real Chrome browser with existing sessions. Requires the [Chrome Re
 | Tool | Description |
 |------|-------------|
 | **ChromeRelayListTabs** | List all open Chrome tabs |
-| **ChromeRelayNavigate** | Navigate a Chrome tab to a URL |
-| **ChromeRelayClick** | Click an element in a Chrome tab |
-| **ChromeRelayType** | Type text in a Chrome tab |
+| **ChromeRelayNavigate** | Navigate a Chrome tab to a URL, returning the final URL and title |
+| **ChromeRelayClick** | Click an element by `ref` or selector, reporting what was clicked and what changed |
+| **ChromeRelayType** | Type text into a field, reporting the value that landed |
 | **ChromeRelayScreenshot** | Screenshot a Chrome tab |
-| **ChromeRelayRead** | Read Chrome tab content as Markdown |
-| **ChromeRelayReadDom** | List interactive elements in a Chrome tab |
-| **ChromeRelayEval** | Execute JavaScript in a Chrome tab |
+| **ChromeRelayRead** | Read visible Chrome tab content as Markdown |
+| **ChromeRelayReadDom** | Snapshot interactive elements with `ref`s and ready-made selectors |
+| **ChromeRelayEval** | Execute JavaScript in a Chrome tab, awaiting promises |
 | **ChromeRelayScroll** | Scroll a Chrome tab |
 | **ChromeRelayBack** / **Forward** | Navigate history |
+
+Actions return a receipt describing what they touched — the matched element, any
+navigation it triggered, and tabs it opened — instead of a bare success flag. See
+[Chrome Relay](/features/chrome-relay#what-actions-report-back) for the details.
 
 ### Extensions
 
