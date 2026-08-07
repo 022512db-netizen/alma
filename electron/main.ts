@@ -4729,6 +4729,10 @@ let isIntentionalQuit = false;
 // Windows/Linux quit-on-last-window path knows not to shut the app down.
 let pendingRendererRecovery = false;
 
+// Repeated Network Service crashes are unrecoverable; a single one is not.
+let networkServiceCrashes = 0;
+const NETWORK_SERVICE_CRASH_LIMIT = 3;
+
 // Auto-relaunch on crash (renderer/GPU process gone)
 app.on('render-process-gone', (_event, _webContents, details) => {
     logMainGuard('render-process-gone', `reason=${details.reason} exitCode=${details.exitCode}`);
@@ -4770,8 +4774,30 @@ app.on('child-process-gone', (_event, details) => {
     logMainGuard('child-process-gone', `type=${details.type} name=${details.name ?? ''} reason=${details.reason} exitCode=${details.exitCode}`);
     if (!isIntentionalQuit && (details.reason === 'crashed' || details.reason === 'launch-failed' || details.reason === 'abnormal-exit')) {
         if (details.type === 'Utility') {
-            // e.g. the network service — the app cannot function without it.
-            console.log(`[CrashRecovery] ${details.type} process crash, relaunching app...`);
+            // Utility is a FAMILY, not one process: Network Service, Audio
+            // Service, Storage Service… Quitting the app for any of them turned
+            // a hiccup Chromium recovers from on its own into the "app went
+            // unresponsive and exited mid-task" Windows reports — an audio
+            // service crash has nothing to do with whether a task can continue.
+            //
+            // Chromium restarts these itself. Only a Network Service that keeps
+            // dying is genuinely unrecoverable, so relaunch is reserved for
+            // that, and only after it has failed repeatedly: a single crash
+            // during a task must never cost the user their run.
+            const name = details.name ?? '';
+            const isNetwork = /network/i.test(name);
+            if (!isNetwork) {
+                console.log(`[CrashRecovery] ${details.type} "${name}" crashed — Chromium will restart it; app continues.`);
+                return;
+            }
+            networkServiceCrashes += 1;
+            if (networkServiceCrashes < NETWORK_SERVICE_CRASH_LIMIT) {
+                console.log(
+                    `[CrashRecovery] Network Service crash ${networkServiceCrashes}/${NETWORK_SERVICE_CRASH_LIMIT} — letting Chromium restart it; app continues.`
+                );
+                return;
+            }
+            console.log(`[CrashRecovery] Network Service crashed ${networkServiceCrashes}× — relaunching app.`);
             app.relaunch();
             app.exit(0);
         }

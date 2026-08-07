@@ -44,7 +44,34 @@ import { resolveSpawnableCommand, type SpawnableCommand } from './windows-spawn-
  *
  * @returns the resolved executable path, or the original command if resolution fails.
  */
+/**
+ * Results of the PATH/npm probes below, cached for the app's lifetime.
+ *
+ * Every probe is a SYNCHRONOUS child process on the main thread — `which -a`,
+ * `where`, and on Windows `npm root -g`, which routes through npm.cmd → node
+ * and is slow. Each carries a 5s timeout, so an unlucky run froze the whole UI
+ * for five seconds, and running several tasks at once stacked those freezes:
+ * this is the "Windows goes unresponsive while tasks run" report. None of these
+ * answers change while the app is running, so probe once and remember.
+ */
+const acpCommandCache = new Map<string, string>();
+const commandOnPathCache = new Map<string, boolean>();
+
+/** Test seam: forget probe results (installs can appear between runs). */
+export function clearAcpProbeCaches(): void {
+    acpCommandCache.clear();
+    commandOnPathCache.clear();
+}
+
 export function resolveAcpCommand(command: string): string {
+    const cached = acpCommandCache.get(command);
+    if (cached !== undefined) return cached;
+    const resolved = resolveAcpCommandUncached(command);
+    acpCommandCache.set(command, resolved);
+    return resolved;
+}
+
+function resolveAcpCommandUncached(command: string): string {
     // If command is already an absolute path, return as-is
     if (path.isAbsolute(command)) {
         return command;
@@ -219,6 +246,14 @@ export function isNpxCommand(command: string): boolean {
  * Used to decide between launching an installed binary vs. the `npx` fallback.
  */
 function isCommandOnPath(binName: string): boolean {
+    const cached = commandOnPathCache.get(binName);
+    if (cached !== undefined) return cached;
+    const found = isCommandOnPathUncached(binName);
+    commandOnPathCache.set(binName, found);
+    return found;
+}
+
+function isCommandOnPathUncached(binName: string): boolean {
     try {
         const probe = process.platform === 'win32' ? `where ${binName}` : `which ${binName}`;
         const out = execSync(probe, { encoding: 'utf-8', timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'] }).trim();
