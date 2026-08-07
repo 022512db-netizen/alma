@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import useSWR from 'swr';
 import { useNavigate } from 'react-router-dom';
 import { useSetAtom } from 'jotai';
@@ -107,6 +107,64 @@ function CrewRichText({ children, className }: { children?: string | null; class
     );
 }
 
+/**
+ * Timeline card shell. These are clickable now, so they carry the flat hover
+ * and a focus ring — no lift, no shadow change, nothing that turns a list of
+ * cards into a bumpy surface.
+ */
+const CARD_CLASS =
+    'cursor-pointer rounded-2xl border border-border/50 bg-background/70 px-3 py-3 shadow-sm transition-colors hover:border-border hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-background/40';
+
+/**
+ * Turn a whole timeline card into "take me to this work".
+ *
+ * The corner arrow alone is a 20px target on a card the size of a paragraph,
+ * and it is the one thing a reader watching a subagent wants to hit. The card
+ * body carries it now; the arrow stays purely as the visible affordance.
+ *
+ * Deliberately a div with role=button rather than a real <button>: these cards
+ * render markdown — links, code, lists — and nesting that inside a button is
+ * invalid HTML and eats its own interactions.
+ *
+ * Two things the naive version gets wrong, both immediately visible when
+ * reading a long card:
+ *  - Dragging to select text ends in a click. Without the selection check,
+ *    highlighting a result summary throws the reader out of the panel.
+ *  - Nested links and the arrow button must keep their own behaviour, so
+ *    clicks originating inside one are left alone.
+ *
+ * The selection check is scoped to THIS card on purpose. `getSelection()` is
+ * document-wide, so testing it alone means any stale highlight left anywhere
+ * in the app — a sentence in the transcript behind the panel — silently eats
+ * every click here, and the card just looks broken. Measured exactly that
+ * while testing: the click landed, nothing happened.
+ */
+function cardJumpProps(onJump: () => void, label: string) {
+    return {
+        role: 'button' as const,
+        tabIndex: 0,
+        title: label,
+        onClick: (event: ReactMouseEvent<HTMLDivElement>) => {
+            if ((event.target as HTMLElement).closest('a,button')) return;
+            const selection = window.getSelection();
+            const selectingThisCard =
+                selection !== null && selection.toString().length > 0 && selection.anchorNode !== null && event.currentTarget.contains(selection.anchorNode);
+            if (selectingThisCard) return;
+            onJump();
+        },
+        onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            onJump();
+        },
+    };
+}
+
+/** The run a handoff spawned — what "jump to this handoff" actually means. */
+function runForHandoff(mission: AgentMissionWithTimeline, handoff: AgentHandoffRecord): AgentRunRecord | null {
+    return mission.runs.find(run => run.id === handoff.toRunId) ?? mission.runs.find(run => run.spawnedByHandoffId === handoff.id) ?? null;
+}
+
 function CrewMissionCard({
     mission,
     onJump,
@@ -174,11 +232,22 @@ function CrewMissionCard({
                         </div>
 
                         {item.type === 'handoff' ? (
-                            <div className="rounded-2xl border border-border/50 bg-background/70 px-3 py-3 shadow-sm dark:bg-background/40">
+                            <div className={CARD_CLASS} {...cardJumpProps(() => onJump(mission, runForHandoff(mission, item.payload)), jumpLabel)}>
                                 <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70">
                                     <GitBranch className="size-3.5" />
                                     {t('chat.crew.handoff', 'Handoff')}
                                     <span className="ml-auto normal-case tracking-normal">{formatTimeLabel(item.createdAt)}</span>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        title={jumpLabel}
+                                        aria-label={jumpLabel}
+                                        className="size-5 text-muted-foreground/50 hover:text-foreground"
+                                        onClick={() => onJump(mission, runForHandoff(mission, item.payload))}
+                                    >
+                                        <ArrowUpRight className="size-3" />
+                                    </Button>
                                 </div>
                                 <div className="mt-2 flex items-center gap-2 text-sm font-medium text-foreground">
                                     <span>{item.payload.fromRunId ? t('chat.crew.delegated', 'Delegated') : t('chat.crew.spawned', 'Spawned')}</span>
@@ -205,7 +274,7 @@ function CrewMissionCard({
                                 <CrewRichText className="mt-2 text-[11px] leading-5 text-foreground/80">{item.payload.resultSummary}</CrewRichText>
                             </div>
                         ) : (
-                            <div className="rounded-2xl border border-border/50 bg-background/70 px-3 py-3 shadow-sm dark:bg-background/40">
+                            <div className={CARD_CLASS} {...cardJumpProps(() => onJump(mission, item.payload), jumpLabel)}>
                                 <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70">
                                     <RunStatusIcon status={item.payload.status} />
                                     {t('chat.crew.run', 'Run')}
