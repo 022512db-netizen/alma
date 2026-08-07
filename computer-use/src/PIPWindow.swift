@@ -277,7 +277,6 @@ final class PIPSession: NSObject, SCStreamDelegate, SCStreamOutput {
 
         // Close button → clean shutdown.
         win.onUserClose = { [weak self] in self?.shutdown() }
-        win.makeKeyAndOrderFront(nil)
         win.orderFrontRegardless()
 
         stream.startCapture { [weak self] error in
@@ -342,7 +341,6 @@ final class PIPSession: NSObject, SCStreamDelegate, SCStreamOutput {
     // MARK: - Public
 
     func bringToFront() {
-        floater.makeKeyAndOrderFront(nil)
         floater.orderFrontRegardless()
     }
 
@@ -515,7 +513,23 @@ final class PIPSession: NSObject, SCStreamDelegate, SCStreamOutput {
 /// keeps it above normal windows but BELOW the menu bar (Codex parity —
 /// users should always be able to reach the menu bar / Dock). Joins all
 /// Spaces + full-screen apps so it stays visible wherever the user is.
-final class PIPFloaterWindow: NSWindow {
+/// The PIP floater is a NON-ACTIVATING panel, and every part of that matters.
+///
+/// A PIP opens on its own the moment Computer Use starts — the user did not
+/// click anything. So it must be possible for it to appear over whatever the
+/// user is typing into without disturbing it. An ordinary NSWindow cannot do
+/// that: making it key moves the WindowServer's system-wide key-window pointer
+/// off the user's frontmost window, and their text field stops accepting input
+/// mid-sentence. Reported from the field three times as "Computer Use 抢焦点".
+///
+/// Three properties enforce it, and removing any one re-opens the bug:
+///  - `.nonactivatingPanel` (an NSPanel-only style mask, which is why this is
+///    an NSPanel and not an NSWindow): clicking the PIP does not activate Alma.
+///  - `canBecomeKey = false`: the panel never takes keyboard focus, not even
+///    when clicked. It has no text input, so it gives up nothing.
+///  - Callers order it in with `orderFrontRegardless()` ONLY. Never
+///    `makeKeyAndOrderFront` — that is precisely the focus theft above.
+final class PIPFloaterWindow: NSPanel {
     var onUserClose: (() -> Void)?
 
     /// Cascading origin so multiple PIPs don't stack on top of each other.
@@ -538,7 +552,7 @@ final class PIPFloaterWindow: NSWindow {
     init(contentRect: NSRect) {
         super.init(
             contentRect: contentRect,
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
@@ -561,7 +575,7 @@ final class PIPFloaterWindow: NSWindow {
         super.close()
     }
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
 

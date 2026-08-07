@@ -559,6 +559,15 @@ enum EventDispatch {
             let obs = observer
             DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) {
                 if lockFrontmost {
+                    // Electron targets re-key themselves 1-3s after the click
+                    // (renderer → main IPC), long after the restore above has
+                    // run. The frontmost watcher cannot see it: frontmost never
+                    // moved, only the key window did. So claim the key back one
+                    // final time before the guards come down — once more, only
+                    // if the user has not moved to another app since.
+                    if NSWorkspace.shared.frontmostApplication?.processIdentifier == originalFrontPid {
+                        _ = makeWindowKeyWithoutActivating(pid: originalFrontPid)
+                    }
                     FocusStealPreventer.setOnlyAllow(nil)
                 }
                 FocusStealPreventer.removeDisallowed(pidToRelease)
@@ -572,8 +581,6 @@ enum EventDispatch {
 
         // Let the CFMachPort settle on its run-loop source before posting.
         RunLoop.main.run(until: Date().addingTimeInterval(0.001))
-
-        let result = try body()
 
         // Restore the user's window as system key window.
         //
@@ -598,11 +605,27 @@ enum EventDispatch {
         // Why this doesn't violate invariant #8: #8 is about the click
         // path. This is a defensive *cleanup* step on the user's app,
         // AFTER the click has been delivered. Completely separate path.
-        if lockFrontmost {
-            _ = makeWindowKeyWithoutActivating(pid: originalFrontPid)
+        //
+        // Two things about HOW this is written, both load-bearing:
+        //
+        //  - It is a `defer`, so it runs when `body()` THROWS as well. Events
+        //    are posted before most failures are detected — an element that
+        //    vanished mid-flight, an AX timeout, type verification rejecting
+        //    the write — so by the time we throw, the key window has usually
+        //    already moved. Restoring only on the success path left the user's
+        //    window silently unable to accept keystrokes with nothing left to
+        //    put it back, which is the "Computer Use 抢焦点" report.
+        //  - It re-keys ONLY while the user is still in the app captured at
+        //    entry. If they switched apps during the action, re-asserting the
+        //    old pid would itself become the focus theft this whole file
+        //    exists to prevent.
+        defer {
+            if lockFrontmost, NSWorkspace.shared.frontmostApplication?.processIdentifier == originalFrontPid {
+                _ = makeWindowKeyWithoutActivating(pid: originalFrontPid)
+            }
         }
 
-        return result
+        return try body()
     }
 
     // MARK: - Posting
