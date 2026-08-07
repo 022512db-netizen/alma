@@ -9,6 +9,7 @@ import {
     type ToolSet,
     type UIMessage,
 } from 'ai';
+import { describeEmptySubagentResult } from './emptySubagentResult';
 import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 
 // Must match the value in server.ts — duplicated here to avoid circular imports
@@ -1680,7 +1681,26 @@ export async function executeAgent(
 
         // Wait for the final result
         const finalResult = await result;
-        const finalText = (await finalResult.text) || 'Task completed successfully.';
+        const producedText = await finalResult.text;
+        let finalText = producedText;
+        if (!finalText) {
+            // Never answer an empty run with a content-free "completed": report
+            // what it actually did so the caller can act. See
+            // describeEmptySubagentResult.
+            let toolNames: string[] = [];
+            let stepCount = 0;
+            let reason: string | undefined;
+            try {
+                const emptySteps = await finalResult.steps;
+                stepCount = emptySteps.length;
+                toolNames = emptySteps.flatMap(st => (st.toolCalls ?? []).map(tc => tc.toolName));
+                reason = emptySteps[emptySteps.length - 1]?.finishReason ?? undefined;
+            } catch {
+                // best effort — the description still says what it can
+            }
+            finalText = describeEmptySubagentResult({ toolNames, finishReason: reason, steps: stepCount });
+            console.warn(`[Subagent] produced no final text; returning an explanatory result instead (${toolNames.length} tool calls, reason=${reason})`);
+        }
 
         // Gather finish reason / response id / usage from the final step for the
         // trace hook (best-effort — mirrors the top-level path in server.ts).
