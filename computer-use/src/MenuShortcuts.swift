@@ -23,6 +23,12 @@ enum MenuShortcuts {
         let path: [String]          // ["File", "New Note"]
         let combo: String           // "cmd+n"
         let enabled: Bool           // AXEnabled — a disabled item cannot fire
+        /// The menu item itself. Pressing it via AX is the only way to invoke
+        /// a shortcut in a BACKGROUND app that actually works: posting the
+        /// chord as a CGEvent is silently ignored for window-scoped commands
+        /// (measured on Finder's View menu), and making the window key first
+        /// would flip the user's frontmost app.
+        let element: AXUIElement
     }
 
     static func collect(for app: NSRunningApplication, max: Int = 200) -> [Shortcut] {
@@ -50,7 +56,14 @@ enum MenuShortcuts {
         // If this node has a shortcut, record it. Both AXMenuBarItem
         // (top-level) and AXMenuItem nodes can carry shortcuts.
         if let combo = shortcut(of: el) {
-            out.append(Shortcut(path: nextPath, combo: combo, enabled: boolAttr(el, kAXEnabledAttribute) ?? true))
+            out.append(
+                Shortcut(
+                    path: nextPath,
+                    combo: combo,
+                    enabled: boolAttr(el, kAXEnabledAttribute) ?? true,
+                    element: el
+                )
+            )
         }
 
         // Recurse into children. Menu bar items have an AXMenu child;

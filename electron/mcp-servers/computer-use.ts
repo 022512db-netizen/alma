@@ -505,6 +505,8 @@ const server = new McpServer(
             'a fresh post-action screenshot so you can see the effect.',
             'Prefer element refs (e.g. "e7") when the AX tree has them; fall',
             'back to pixel coordinates when elements is empty (Qt/custom apps).',
+            "HARD RULE: never steal the user's focus. All verbs act on background apps;",
+            'never set activates:true or otherwise foreground an app unless the user explicitly asked for that in their own words. If press_key reports delivered:false, relay that to the user instead of activating the app.',
         ].join(' '),
     }
 );
@@ -516,10 +518,14 @@ server.registerTool(
             'Launch an app by bundle id WITHOUT bringing it to the foreground. ' +
             "The user's frontmost app stays put; the launched app opens in the background so Alma can drive it. " +
             'If the app is already running it stays untouched unless `activates: true`, which now deliberately brings it to the foreground. ' +
+            'Set activates ONLY when the user explicitly asked to bring the app to the foreground — never to make another action work. ' +
             '`get_app_state` auto-launches too, so you usually do not need to call this explicitly.',
         inputSchema: {
             bundle: z.string().describe('Bundle id, e.g. com.netease.163music.'),
-            activates: z.boolean().optional().describe('Force foreground activation. Default false.'),
+            activates: z
+                .boolean()
+                .optional()
+                .describe('Force foreground activation. Default false. ONLY allowed when the user explicitly requested foregrounding in their own words.'),
         },
     },
     async (args, _extra) => {
@@ -790,8 +796,8 @@ server.registerTool(
                 const note = res.delivery_note ?? 'the target app did not accept the key event';
                 return respond(`NOT delivered: pressed ${args.key} was suppressed — ${note}`, target);
             }
-            if (res?.via === 'menu_shortcut') {
-                return respond(`pressed ${args.key} (delivered via background menu shortcut)`, target);
+            if (res?.via === 'menu_ax_press') {
+                return respond(`pressed ${args.key} (invoked its menu item in the background; the user's focus was untouched)`, target);
             }
             return respond(`pressed ${args.key}`, target);
         })
@@ -1015,8 +1021,8 @@ server.registerTool(
                 const note = res.delivery_note ?? 'the target app did not accept the key event';
                 return respond(`NOT delivered: pressed ${args.key} was suppressed — ${note}`, target);
             }
-            if (res?.via === 'menu_shortcut') {
-                return respond(`pressed ${args.key} (delivered via background menu shortcut)`, target);
+            if (res?.via === 'menu_ax_press') {
+                return respond(`pressed ${args.key} (invoked its menu item in the background; the user's focus was untouched)`, target);
             }
             return respond(`pressed ${args.key}`, target);
         })

@@ -808,18 +808,19 @@ final class Daemon {
             switch delivery {
             case .keyWindow, .activeApp:
                 return ["pressed": combo, "delivered": true]
-            case .menuEquivalent:
+            case .menuAction:
                 return ["pressed": combo, "delivered": true, "via": delivery.rawValue]
             case .suppressed:
                 return [
                     "pressed": combo,
                     "delivered": false,
-                    "delivery_note": "the target app does not own keyboard focus and no enabled menu item claims this chord, "
-                        + "so it was NOT posted — delivering it would only trigger the system error beep "
-                        + "(an AX element reporting focused=true only means first responder WITHIN the app). "
-                        + "Act on the element directly (click or set_value with a ref), use launch_app with activates:true "
-                        + "if the user asked for the app to be brought forward, or ask the user. "
-                        + "Alma will not steal their focus to deliver a keypress.",
+                    "delivery_note": "the target app is in the background and no ENABLED menu item owns this chord, "
+                        + "so nothing was posted — a background app is not listening to the keyboard and macOS would "
+                        + "have answered with the system alert beep. Often the command is simply unavailable right now "
+                        + "(macOS greys out window-scoped commands when the app has no usable window). "
+                        + "Act on the element directly (click or set_value with a ref) or report this to the user. "
+                        + "NEVER bring the app to the foreground to force a keypress through — "
+                        + "Alma absolutely must not steal the user's focus.",
                 ]
             }
 

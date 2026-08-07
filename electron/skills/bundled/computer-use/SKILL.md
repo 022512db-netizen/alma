@@ -19,6 +19,21 @@ Drives native macOS apps through two complementary paths:
    target pid so events land without requiring the window to become
    frontmost.
 
+## ABSOLUTE RULE: never steal the user's focus
+
+- The user's frontmost app, key window, and cursor are **untouchable**. Every
+  verb in this skill works on background apps — there is NEVER a reason to
+  bring the target forward to "make an action work".
+- NEVER call `launch_app` with `activates: true`, `alma cu raise`, `open -b`,
+  AppleScript `activate`, or any other foregrounding mechanism on your own
+  initiative. The ONLY exception: the user explicitly asked, in their own
+  words, for the app to be brought to the foreground.
+- `press_key` delivers to background apps via a momentary key grant and
+  reports how it was delivered. If it comes back with `delivered: false`,
+  report that to the user — do NOT activate the app to force delivery.
+- If a task genuinely seems impossible without foregrounding, stop and tell
+  the user. Do not improvise focus-stealing workarounds.
+
 ## How to reach the tools
 
 There are **two equivalent interfaces** — pick based on context:
@@ -124,7 +139,7 @@ permission. Errors surface as structured codes
 | Trigger AX dialog             | `computer-use__grant`                   | `alma cu grant`                                                | Caller should poll permissions after                           |
 
 Additional Bash-only:
-- `alma cu raise <bundle|pid>` — raise window without activating app
+- `alma cu raise <bundle|pid>` — raise window without activating app. ⚠️ Still part of the foregrounding surface — use ONLY when the user explicitly asked for the window to be brought forward.
 - `alma cu shot <bundle|pid> [--out=PATH]` — one-off window capture
 - `alma cu lens <on|off|toggle>` — virtual-cursor overlay
 - `alma cu shutdown` — stop the helper daemon
