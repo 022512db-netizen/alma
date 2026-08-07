@@ -66,4 +66,34 @@ describe('SubagentDeltaTracker', () => {
         // plus a full JSON.parse(JSON.stringify()) deep clone.
         expect(heavyStringifies).toBeLessThanOrEqual(1);
     });
+
+    it('emits a tool output delta when a large output is replaced, without serialising it', async () => {
+        const { SubagentDeltaTracker } = await import('./agentExecutor');
+        const t = new SubagentDeltaTracker();
+        const big = (marker: string) => ({ image_base64: marker.repeat(60_000) });
+
+        t.initializeWithParts([{ type: 'tool-Read', toolCallId: 'c1', state: 'output-available', output: big('a') }]);
+
+        const spy = vi.spyOn(JSON, 'stringify');
+        const deltas = t.computeDeltas('th', 'm', [{ type: 'tool-Read', toolCallId: 'c1', state: 'output-available', output: big('b') }]);
+        const bigStringifies = spy.mock.calls.filter(c => {
+            const v = c[0] as Record<string, unknown> | undefined;
+            return typeof v?.image_base64 === 'string' && (v.image_base64 as string).length > 10_000;
+        }).length;
+        spy.mockRestore();
+
+        // The change must still be reported...
+        expect(deltas.some((d: Part) => d.type === 'tool_output_set')).toBe(true);
+        // ...but comparing it must not serialise the payload.
+        expect(bigStringifies).toBe(0);
+    });
+
+    it('does not re-emit an unchanged large output', async () => {
+        const { SubagentDeltaTracker } = await import('./agentExecutor');
+        const t = new SubagentDeltaTracker();
+        const shared = { image_base64: 'z'.repeat(60_000) };
+        t.initializeWithParts([{ type: 'tool-Read', toolCallId: 'c1', state: 'output-available', output: shared }]);
+        const deltas = t.computeDeltas('th', 'm', [{ type: 'tool-Read', toolCallId: 'c1', state: 'output-available', output: shared }]);
+        expect(deltas.filter((d: Part) => d.type === 'tool_output_set')).toHaveLength(0);
+    });
 });

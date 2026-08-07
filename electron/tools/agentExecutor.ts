@@ -552,10 +552,85 @@ function buildExternalTaskPrompt(task: TaskRecord): string {
 /**
  * Delta tracker for subagent streaming
  */
+/**
+ * Cheap equality for tool outputs that are small enough to be worth comparing
+ * by value. Anything large is treated as "not comparable here" so the caller
+ * falls back to object identity rather than serialising it — see the call site.
+ */
+const SMALL_OUTPUT_LIMIT = 2_048;
+
+/**
+ * Is this value cheap enough to compare by value?
+ *
+ * Probes WITHOUT serialising — measuring by `JSON.stringify(v).length` would
+ * pay exactly the cost this is meant to avoid (that mistake showed up as two
+ * full serialisations of a 60KB payload per chunk). Walks a bounded number of
+ * own properties and bails at the first sign of bulk.
+ */
+function looksSmall(v: unknown, budget = SMALL_OUTPUT_LIMIT): boolean {
+    if (v == null) return true;
+    if (typeof v === 'string') return v.length <= budget;
+    if (typeof v !== 'object') return true;
+    let remaining = budget;
+    let visited = 0;
+    const stack: unknown[] = [v];
+    while (stack.length > 0) {
+        const cur = stack.pop();
+        if (cur == null) continue;
+        if (typeof cur === 'string') {
+            remaining -= cur.length;
+        } else if (typeof cur === 'object') {
+            const values = Array.isArray(cur) ? cur : Object.values(cur as Record<string, unknown>);
+            if (values.length > 64) return false;
+            for (const child of values) stack.push(child);
+        }
+        if (remaining < 0) return false;
+        if (++visited > 256) return false;
+    }
+    return true;
+}
+
+/**
+ * Cheap equality for values small enough to be worth comparing by value.
+ * Anything bulky returns false so the caller falls back to object identity —
+ * never serialise a tool output to find out whether it changed.
+ */
+function sameSmallOutput(a: unknown, b: unknown): boolean {
+    if (a === b) return true;
+    if (a == null || b == null) return false;
+    if (typeof a !== 'object' || typeof b !== 'object') return a === b;
+    if (!looksSmall(a) || !looksSmall(b)) return false;
+    try {
+        return JSON.stringify(a) === JSON.stringify(b);
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Has anything the stream cares about changed in this part?
+ *
+ * Deliberately never serialises the part: outputs carry base64 screenshots and
+ * whole accessibility trees, and this runs per part per chunk. Text is compared
+ * by length (it only ever grows during streaming), inputs by identity with a
+ * small-value fallback, outputs the same way.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function partsUnchanged(prev: any, curr: any): boolean {
+    if (prev === curr) return true;
+    if (!prev || !curr) return false;
+    if (prev.type !== curr.type) return false;
+    if (prev.state !== curr.state) return false;
+    if (prev.toolCallId !== curr.toolCallId) return false;
+    if ((prev.text ?? '').length !== (curr.text ?? '').length) return false;
+    if (prev.input !== curr.input && !sameSmallOutput(prev.input, curr.input)) return false;
+    if (prev.output !== curr.output && !sameSmallOutput(prev.output, curr.output)) return false;
+    return true;
+}
+
 export class SubagentDeltaTracker {
     private lastSeq = 0;
     private lastParts: UIPart[] = [];
-    private lastPartsJson: string[] = [];
 
     /**
      * Initialize the tracker with existing parts (from the first message)
@@ -566,20 +641,13 @@ export class SubagentDeltaTracker {
         // is still no reason to also deep-clone: nothing mutates these parts in
         // place, and the JSON strings are what comparisons actually read.
         this.lastParts = parts;
-        this.lastPartsJson = parts.map(p => JSON.stringify(p));
     }
 
     computeDeltas(threadId: string, messageId: string, currentParts: UIPart[]): MessageDelta[] {
         const deltas: MessageDelta[] = [];
-        // Reuse the stringification done during comparison below rather than
-        // repeating it for every part at the end.
-        const currJsonByIndex: string[] = new Array(currentParts.length);
 
         // Detect new parts
         for (let i = this.lastParts.length; i < currentParts.length; i++) {
-            // Cache their JSON too, or the next pass sees every freshly added
-            // part as "changed" and re-emits it.
-            currJsonByIndex[i] = JSON.stringify(currentParts[i]);
             this.lastSeq++;
             deltas.push({
                 type: 'part_add',
@@ -597,10 +665,12 @@ export class SubagentDeltaTracker {
             const prev = this.lastParts[i] as any;
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const curr = currentParts[i] as any;
-            const currJson = JSON.stringify(curr);
-            currJsonByIndex[i] = currJson;
-
-            if (this.lastPartsJson[i] === currJson) continue;
+            // Cheap equality gate. Stringifying the part here would serialise
+            // its output — the base64 screenshots and accessibility trees this
+            // whole class exists to stream — on every chunk. Compare the fields
+            // that can actually change instead, and treat large outputs by
+            // identity (see sameSmallOutput).
+            if (partsUnchanged(prev, curr)) continue;
 
             // Text or reasoning content append
             if ((curr.type === 'text' || curr.type === 'reasoning') && prev.type === curr.type) {
@@ -660,10 +730,18 @@ export class SubagentDeltaTracker {
                     }
                 }
 
-                // Tool output/state change
-                const prevOutput = JSON.stringify(prev.output);
-                const currOutput = JSON.stringify(curr.output);
-                if (prev.state !== curr.state || (prevOutput !== currOutput && curr.output !== undefined)) {
+                // Tool output/state change.
+                //
+                // Do NOT stringify outputs to compare them: this runs per chunk
+                // per tool part, and a tool output is where the big things live
+                // (base64 screenshots, whole accessibility trees). Serialising
+                // megabytes twice a chunk is the same allocation pressure that
+                // OOM'd the app. Identity first — the streaming SDK hands back
+                // a new object when the output actually changes — and only fall
+                // back to comparing values for small outputs, where it is cheap
+                // and protects against in-place mutation.
+                const outputChanged = prev.output !== curr.output && !sameSmallOutput(prev.output, curr.output);
+                if (prev.state !== curr.state || (outputChanged && curr.output !== undefined)) {
                     this.lastSeq++;
                     deltas.push({
                         type: 'tool_output_set',
@@ -696,7 +774,6 @@ export class SubagentDeltaTracker {
         // only ever read `lastPartsJson`, and the structural reads below take
         // the parsed form lazily. So keep the strings, and parse a part only
         // when a delta actually needs its previous shape.
-        this.lastPartsJson = currJsonByIndex;
         this.lastParts = currentParts;
 
         return deltas;
