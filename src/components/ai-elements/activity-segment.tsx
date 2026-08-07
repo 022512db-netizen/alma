@@ -31,6 +31,7 @@ import { cn } from '@/lib/utils';
 import { Response } from '@/components/ai-elements/response';
 import { useI18n } from '@/hooks/useI18n';
 import { useToolGroupSummary, pickToolGroupTitle } from '@/hooks/useToolGroupSummary';
+import { CollapseRegion } from './collapse-region';
 import '@/../public/loading/ripple-loader/ripple-loader.css';
 
 type UIPart = UIMessage['parts'][number];
@@ -514,7 +515,9 @@ export const ActivitySegment = memo(function ActivitySegment({
             return (
                 <div key={rowKey} {...hoverProps}>
                     <ActivityToolRow row={row} detailOpen={detailOpen} onClick={() => !forced && toggleRow(rowKey)} />
-                    {detailOpen && <div className="pt-1">{renderFullPart(item)}</div>}
+                    <CollapseRegion open={detailOpen} className="pt-1">
+                        {renderFullPart(item)}
+                    </CollapseRegion>
                 </div>
             );
         });
@@ -749,38 +752,40 @@ export const ActivitySegment = memo(function ActivitySegment({
             {/* Rail — grouped: the selected phase; timeline: every phase in execution
                 order, one flat uniform rhythm, no per-phase captions (the steps
                 speak for themselves; only thinking text keeps its label). */}
-            {timelineOpen ? (
-                <div className="ml-3 space-y-2 border-l border-border/70 pl-4 pt-2 pb-1">
-                    {phases.map((phase, i) => {
-                        if (phase.kind === 'thinking') {
-                            const label = phaseLabel(phase, false, thinkingSeconds);
-                            return (
-                                <div key={`${segmentKey}-tl-${i}`} className="space-y-1">
-                                    <div>
-                                        <span className="font-medium text-foreground/85">{label.verb}</span>
-                                        {label.rest && <span className="text-muted-foreground"> {label.rest}</span>}
+            <CollapseRegion open={railOpen}>
+                {timelineOpen ? (
+                    <div className="ml-3 space-y-2 border-l border-border/70 pl-4 pt-2 pb-1">
+                        {phases.map((phase, i) => {
+                            if (phase.kind === 'thinking') {
+                                const label = phaseLabel(phase, false, thinkingSeconds);
+                                return (
+                                    <div key={`${segmentKey}-tl-${i}`} className="space-y-1">
+                                        <div>
+                                            <span className="font-medium text-foreground/85">{label.verb}</span>
+                                            {label.rest && <span className="text-muted-foreground"> {label.rest}</span>}
+                                        </div>
+                                        {renderPhaseBody(phase, i)}
                                     </div>
-                                    {renderPhaseBody(phase, i)}
-                                </div>
-                            );
-                        }
-                        return <Fragment key={`${segmentKey}-tl-${i}`}>{renderPhaseBody(phase, i)}</Fragment>;
-                    })}
-                </div>
-            ) : (
-                openPhase && (
-                    <div className="ml-3 space-y-1.5 border-l border-border/70 pl-4 pt-1.5 pb-1">
-                        {/* Tool rows speak for themselves — only thinking text gets a caption. */}
-                        {!isLive && headerLabel && !allThinking && openPhase.kind === 'thinking' && (
-                            <div>
-                                <span className="font-medium text-foreground/85">{headerLabel.verb}</span>
-                                {headerLabel.rest && <span className="text-muted-foreground"> {headerLabel.rest}</span>}
-                            </div>
-                        )}
-                        {openPhaseIndex !== null && renderPhaseBody(openPhase, openPhaseIndex)}
+                                );
+                            }
+                            return <Fragment key={`${segmentKey}-tl-${i}`}>{renderPhaseBody(phase, i)}</Fragment>;
+                        })}
                     </div>
-                )
-            )}
+                ) : (
+                    openPhase && (
+                        <div className="ml-3 space-y-1.5 border-l border-border/70 pl-4 pt-1.5 pb-1">
+                            {/* Tool rows speak for themselves — only thinking text gets a caption. */}
+                            {!isLive && headerLabel && !allThinking && openPhase.kind === 'thinking' && (
+                                <div>
+                                    <span className="font-medium text-foreground/85">{headerLabel.verb}</span>
+                                    {headerLabel.rest && <span className="text-muted-foreground"> {headerLabel.rest}</span>}
+                                </div>
+                            )}
+                            {openPhaseIndex !== null && renderPhaseBody(openPhase, openPhaseIndex)}
+                        </div>
+                    )
+                )}
+            </CollapseRegion>
 
             {/* Liveness gap row: mounted for the WHOLE live turn so its
                 appearance never changes the thread height (bottom-anchored
