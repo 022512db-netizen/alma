@@ -10,7 +10,6 @@ import type { AgentCrewTimeline, AgentHandoffRecord, AgentMissionWithTimeline, A
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Response } from '@/components/ai-elements/response';
 import { HarnessTimelineView } from '@/components/HarnessTimelineView';
@@ -150,12 +149,20 @@ function CrewRichText({ children, className, clampLines }: { children?: string |
 }
 
 /**
- * Timeline card shell. These are clickable now, so they carry the flat hover
- * and a focus ring — no lift, no shadow change, nothing that turns a list of
- * cards into a bumpy surface.
+ * Timeline entry shell — deliberately NOT a box.
+ *
+ * The panel is already a box; a bordered mission section inside it, holding
+ * bordered entries, made three nested frames before any content, and the
+ * badges added a fourth. Boxes inside boxes read as visual noise, not as
+ * structure. What actually separates these entries is the timeline rail beside
+ * them and the space between them, so the frames were doing nothing the rail
+ * wasn't already doing.
+ *
+ * Hover is the only fill, and it exists to say "clickable" — a flat background
+ * change, no border appearing, no lift, no shadow.
  */
 const CARD_CLASS =
-    'cursor-pointer rounded-xl border border-border/50 bg-background/70 px-3 py-2.5 shadow-sm transition-colors hover:border-border hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-background/40';
+    '-mx-2 cursor-pointer rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40';
 
 /**
  * Turn a whole timeline card into "take me to this work".
@@ -225,7 +232,7 @@ function CrewMissionCard({
     }
 
     return (
-        <section className="rounded-xl border border-border/60 bg-card p-3 shadow-sm">
+        <section className="border-border/50 pt-4 first:pt-0 [&:not(:first-child)]:border-t">
             <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                     {/* No "Mission" kicker: the panel is titled Crew and every
@@ -247,9 +254,10 @@ function CrewMissionCard({
                     >
                         <ArrowUpRight className="size-3.5" />
                     </Button>
-                    <Badge variant="outline" className={cn('border px-2 py-1 text-[11px] font-medium capitalize', missionStatusTone(mission.status))}>
-                        {mission.status}
-                    </Badge>
+                    {/* Plain toned text, matching how a RUN already shows its status.
+                        A framed badge here was the last box in a header that no
+                        longer has any. */}
+                    <span className={cn('text-xs font-medium capitalize', missionStatusTone(mission.status))}>{mission.status}</span>
                 </div>
             </div>
 
@@ -301,16 +309,13 @@ function CrewMissionCard({
                                 <CrewRichText clampLines={2} className="mt-1.5 text-xs leading-5 text-muted-foreground">
                                     {item.payload.packet.goal}
                                 </CrewRichText>
-                                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                    {/* outline, not secondary: `--secondary` resolves to white under
-                                        the retro themes, so a filled chip became a bare white block
-                                        next to its outlined neighbour. */}
-                                    <Badge variant="outline" className="rounded-full px-2 py-0 text-[11px] font-medium">
-                                        {item.payload.packet.writeBack}
-                                    </Badge>
-                                    <Badge variant="outline" className="rounded-full px-2 py-0 text-[11px] font-medium capitalize">
-                                        {item.payload.status}
-                                    </Badge>
+                                {/* Two words do not need two frames. As muted text they sit in
+                                    the entry instead of floating on top of it — and it sidesteps
+                                    the retro themes resolving badge fills to white. */}
+                                <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
+                                    <span>{item.payload.packet.writeBack}</span>
+                                    <span aria-hidden>·</span>
+                                    <span className="capitalize">{item.payload.status}</span>
                                 </div>
                                 {item.payload.packet.deliverable && (
                                     <CrewRichText clampLines={2} className="mt-1.5 text-[11px] leading-5 text-muted-foreground">
@@ -587,7 +592,7 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
                     </div>
 
                     <div className="max-h-[70vh] overflow-y-auto px-4 py-4">
-                        <div className="space-y-4">
+                        <div>
                             {missions.map(mission => (
                                 <CrewMissionCard key={mission.id} mission={mission} onJump={jumpToWork} />
                             ))}
