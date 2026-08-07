@@ -21,18 +21,30 @@ Drives native macOS apps through two complementary paths:
 
 ## ABSOLUTE RULE: never steal the user's focus
 
-- The user's frontmost app, key window, and cursor are **untouchable**. Every
-  verb in this skill works on background apps — there is NEVER a reason to
-  bring the target forward to "make an action work".
-- NEVER call `launch_app` with `activates: true`, `alma cu raise`, `open -b`,
-  AppleScript `activate`, or any other foregrounding mechanism on your own
-  initiative. The ONLY exception: the user explicitly asked, in their own
-  words, for the app to be brought to the foreground.
-- `press_key` delivers to background apps via a momentary key grant and
-  reports how it was delivered. If it comes back with `delivered: false`,
-  report that to the user — do NOT activate the app to force delivery.
-- If a task genuinely seems impossible without foregrounding, stop and tell
-  the user. Do not improvise focus-stealing workarounds.
+- The user's frontmost app, key window, and cursor are **untouchable** — not
+  even momentarily. Bringing a window forward and putting it back is still
+  stealing their focus: they saw the flicker, and whatever they were typing
+  went somewhere they did not choose.
+- Every verb here works on a **background** app. There is NEVER a reason to
+  front a window to "make an action work", and the tools give you no way to:
+  `launch_app` cannot foreground a running app, and `raise_window` is not
+  exposed to models at all.
+- NEVER reach around the tools either — no `open -b`, no AppleScript
+  `activate`, no `alma cu raise`. If you catch yourself planning "activate it,
+  do the thing, put it back", stop: that is the exact behaviour this rule
+  exists to forbid.
+- Delivery is honest, and a failure is information, not an obstacle to route
+  around. `press_key` invokes the matching menu item over AX; `type_text`
+  writes the focused AX element. When either reports it could not deliver,
+  **tell the user** — usually the command is simply unavailable right now
+  (macOS greys out window-scoped commands while an app has no usable window).
+- If a task genuinely seems impossible without foregrounding, stop and say so.
+  Do not improvise focus-stealing workarounds.
+- **Do not open menus on a background app.** Clicking a popup button or menu
+  bar item leaves a menu sitting on the user's screen and puts the app in a
+  tracking loop, where it stops answering AX and AppleScript until something
+  dismisses it. `press_key` already invokes the matching menu item directly —
+  use that, or click the concrete control, and never a menu that opens.
 
 ## How to reach the tools
 
@@ -139,7 +151,7 @@ permission. Errors surface as structured codes
 | Trigger AX dialog             | `computer-use__grant`                   | `alma cu grant`                                                | Caller should poll permissions after                           |
 
 Additional Bash-only:
-- `alma cu raise <bundle|pid>` — raise window without activating app. ⚠️ Still part of the foregrounding surface — use ONLY when the user explicitly asked for the window to be brought forward.
+- `alma cu raise <bundle|pid>` — raise a window. ⚠️ Foregrounding surface: it puts the window in front of what the user is looking at. Not available as an MCP tool, and not for you to invoke — it exists for a human at a terminal.
 - `alma cu shot <bundle|pid> [--out=PATH]` — one-off window capture
 - `alma cu lens <on|off|toggle>` — virtual-cursor overlay
 - `alma cu shutdown` — stop the helper daemon
@@ -205,9 +217,12 @@ and extended for Chinese apps:
   Retina or whenever `screenshot_max_width` (default 1280) downsampled
   the image. MCP defaults `coord_space` to `"screenshot"`; the CLI
   omits it and lets the daemon decide.
-- **Focus-steal suppression.** If the frontmost app changes as a side
-  effect of a CGEvent, the helper re-activates the original app within
-  ~10ms.
+- **Focus-steal suppression is a safety net, not a technique.** Nothing here
+  ever fronts an app; the guard exists only to undo a *target's own*
+  self-activation (many Cocoa/Electron apps call
+  `activateIgnoringOtherApps:` from their click handler — code we do not
+  control). It snaps the user's app back within ~10ms. Never treat it as
+  permission to activate something and restore afterwards.
 - **Refs are scoped to the last snapshot.** Re-run `get_app_state` on
   `ref_stale` / `element_not_found`.
 - **Electron / Chromium apps.** The helper sets both

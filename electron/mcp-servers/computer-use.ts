@@ -505,8 +505,9 @@ const server = new McpServer(
             'a fresh post-action screenshot so you can see the effect.',
             'Prefer element refs (e.g. "e7") when the AX tree has them; fall',
             'back to pixel coordinates when elements is empty (Qt/custom apps).',
-            "HARD RULE: never steal the user's focus. All verbs act on background apps;",
-            'never set activates:true or otherwise foreground an app unless the user explicitly asked for that in their own words. If press_key reports delivered:false, relay that to the user instead of activating the app.',
+            "HARD RULE: never take the user's foreground app, key window, or cursor — not even momentarily,",
+            'and never by bringing a window forward and putting it back. Every verb works on a background app; nothing here needs the foreground.',
+            'Never activate, raise, or otherwise front an app on your own initiative. If an action reports it could not be delivered, tell the user — do not reach for the foreground to force it through.',
         ].join(' '),
     }
 );
@@ -517,15 +518,19 @@ server.registerTool(
         description:
             'Launch an app by bundle id WITHOUT bringing it to the foreground. ' +
             "The user's frontmost app stays put; the launched app opens in the background so Alma can drive it. " +
-            'If the app is already running it stays untouched unless `activates: true`, which now deliberately brings it to the foreground. ' +
-            'Set activates ONLY when the user explicitly asked to bring the app to the foreground — never to make another action work. ' +
+            'A running app is NEVER touched: there is no way to make this tool bring an app to the foreground, ' +
+            "because Alma must never take the foreground away from the user. `activates` only reaches macOS's own " +
+            'cold-launch flag, exactly as double-clicking an app would, and does nothing for an app already running. ' +
             '`get_app_state` auto-launches too, so you usually do not need to call this explicitly.',
         inputSchema: {
             bundle: z.string().describe('Bundle id, e.g. com.netease.163music.'),
             activates: z
                 .boolean()
                 .optional()
-                .describe('Force foreground activation. Default false. ONLY allowed when the user explicitly requested foregrounding in their own words.'),
+                .describe(
+                    "macOS's own cold-launch activation flag, and only that. Default false. It has no effect on a running app, " +
+                        'and nothing here can move the foreground away from the user — do not reach for it to make an action work.'
+                ),
         },
     },
     async (args, _extra) => {

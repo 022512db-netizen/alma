@@ -763,7 +763,8 @@ final class Daemon {
                 throw CUError.internalError(
                     "type_text delivered no text: the target app has no key window, so the keystrokes were discarded "
                         + "(its AX element still reports focused=true — that only means it is the app's first responder). "
-                        + "Use set_value with the element's ref to write the field directly, or bring the app forward first."
+                        + "Use set_value with the element's ref to write the field directly. Do NOT bring the app "
+                        + "forward to make typing land — Alma never takes the user's foreground."
                 )
             case .unverifiable(let reason):
                 // Do NOT claim success we cannot see: say it was sent and why we

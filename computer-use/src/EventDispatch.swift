@@ -417,11 +417,50 @@ enum EventDispatch {
     /// If the layout cannot produce a character, fall back to Unicode payload
     /// events so existing non-ASCII desktop-app input keeps working.
     static func typeText(_ text: String, pid: pid_t) throws {
+        // AX first — this is how Codex enters text, and it is the only route
+        // that works on a background app without taking the user's keyboard.
+        // Posted key events need the target to own the key window; making it
+        // own one (CPS promotion) is focus theft, so it is never done here.
+        if try typeTextViaFocusedAXElement(text, pid: pid) { return }
         if let presses = try? KeyboardLayoutTranslator.keyPresses(for: text) {
             try typeKeyPresses(presses, pid: pid)
             return
         }
         try typeUnicodeText(text, pid: pid)
+    }
+
+    /// Write `text` into the target's AX focused element, if it has one that
+    /// accepts text. Returns false when there is nothing writable to aim at,
+    /// so the caller can fall back to key events.
+    ///
+    /// Insert at the caret via kAXSelectedText when the element supports it
+    /// (preserves surrounding content); otherwise append to kAXValue.
+    static func typeTextViaFocusedAXElement(_ text: String, pid: pid_t) throws -> Bool {
+        var focused: CFTypeRef?
+        let appEl = AXUIElementCreateApplication(pid)
+        guard
+            AXUIElementCopyAttributeValue(appEl, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+            let raw = focused
+        else { return false }
+        let el = raw as! AXUIElement
+
+        var settable: DarwinBoolean = false
+        if AXUIElementIsAttributeSettable(el, kAXSelectedTextAttribute as CFString, &settable) == .success,
+           settable.boolValue,
+           AXUIElementSetAttributeValue(el, kAXSelectedTextAttribute as CFString, text as CFString) == .success
+        {
+            return true
+        }
+
+        settable = false
+        guard AXUIElementIsAttributeSettable(el, kAXValueAttribute as CFString, &settable) == .success,
+              settable.boolValue
+        else { return false }
+        var existingRaw: CFTypeRef?
+        let existing = (AXUIElementCopyAttributeValue(el, kAXValueAttribute as CFString, &existingRaw) == .success
+            ? existingRaw as? String
+            : nil) ?? ""
+        return AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, (existing + text) as CFString) == .success
     }
 
     static func typePhysicalText(_ text: String, pid: pid_t) throws {
@@ -466,13 +505,15 @@ enum EventDispatch {
                 throw CUError.internalError("CGEventSource creation failed")
             }
 
-            // Key-input targets such as iPhone Mirroring require a live key
-            // window. This mirrors Codex's CPS key-focus path without making
-            // the target the frontmost app.
-            FocusStealPreventer.allowActivation(pid: pid, for: 2.0)
-            _ = makeWindowKeyWithoutActivating(pid: pid)
-            RunLoop.main.run(until: Date().addingTimeInterval(0.001))
-
+            // NO key promotion here. This used to call
+            // makeWindowKeyWithoutActivating (CPS) so the target would accept
+            // keystrokes, which hands the user's keyboard to a background app
+            // — their next typed character goes somewhere they did not choose.
+            // Codex does not do this either; its text input goes through AX
+            // (see typeTextViaAX, tried first by the caller). Posted keys are
+            // the fallback for targets with no writable AX element, and they
+            // only land if the app already owns the keyboard — type_text
+            // verifies and reports honestly when they don't.
             for press in presses {
                 guard
                     let down = CGEvent(keyboardEventSource: src, virtualKey: press.keyCode, keyDown: true),

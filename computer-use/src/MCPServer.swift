@@ -380,6 +380,12 @@ final class MCPServer {
                     "name": "alma-computer-use",
                     "version": "0.2",
                 ],
+                "instructions": "Drive macOS apps entirely in the BACKGROUND. HARD RULE: never take the user's "
+                    + "foreground app, key window, or cursor — not even momentarily, and never by bringing a window "
+                    + "forward and putting it back. Every verb works on a background app; nothing here needs the "
+                    + "foreground. Never activate, raise, or otherwise front an app on your own initiative. If an "
+                    + "action reports it could not be delivered, tell the user — do not reach for the foreground to "
+                    + "force it through.",
             ]
 
         case "notifications/initialized":
@@ -710,16 +716,13 @@ final class MCPServer {
                 "args": ["type": "object"],
             ], required: ["bundle", "intent"])
         ),
-        Tool(
-            name: "raise_window",
-            daemonCmd: "raise",
-            description: "Raise (front-most) a window. Use sparingly — most computer-use flows should keep the target backgrounded.",
-            inputSchema: jsonObject(properties: [
-                "pid": ["type": "integer"],
-                "bundle": ["type": "string"],
-                "window_id": ["type": "integer"],
-            ], required: [])
-        ),
+        // `raise_window` is deliberately NOT exposed to models. Raising a
+        // window puts it in front of whatever the user is looking at, which
+        // is focus theft however briefly it lasts — and a tool described as
+        // "use sparingly" reads to a model as a legitimate escape hatch the
+        // moment an action seems stuck. Every verb here works on background
+        // windows, so nothing needs it. The daemon still serves the `raise`
+        // command for the CLI, where a human is the one asking.
         Tool(
             name: "pip_open",
             daemonCmd: "pip_open",

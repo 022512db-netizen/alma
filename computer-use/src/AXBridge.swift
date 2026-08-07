@@ -92,17 +92,18 @@ enum AXBridge {
     /// If the app is already running, this is a no-op that returns the
     /// existing instance (including cases where the app would otherwise
     /// be brought forward).
+    /// Launch an app. NEVER brings a running app to the foreground.
+    ///
+    /// `activates` is honoured only where macOS itself does it, as part of a
+    /// COLD launch (`NSWorkspace.OpenConfiguration.activates`) — the same
+    /// thing that happens when a user double-clicks an app. Alma never forces
+    /// frontmost afterwards, and never touches an app that is ALREADY running:
+    /// a previous version did (activate + CPS force-front), and that is
+    /// exactly the focus theft this helper must not commit. Bringing a window
+    /// forward and then putting it back is still stealing the user's focus.
+    /// Every verb here works on background apps; nothing needs the foreground.
     static func launchApp(bundle: String, activates: Bool = false) async throws -> NSRunningApplication {
         if let existing = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first {
-            // `activates` must work for already-running apps too. It used to
-            // be silently ignored here, which made an explicit "bring it to
-            // the foreground" request a no-op for always-running apps like
-            // Finder — the model saw no effect and resorted to flailing
-            // (re-launching, posting chords into a background app), which is
-            // far noisier for the user than the one activation they asked for.
-            if activates {
-                activateExplicitly(existing)
-            }
             return existing
         }
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else {
@@ -112,32 +113,7 @@ enum AXBridge {
         config.activates = activates
         config.addsToRecentItems = false
         config.hides = false // don't hide it — we need to screenshot the window
-        let app = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
-        if activates {
-            // The residual focus guard from a recent action would otherwise
-            // drop (or later undo) the activation the caller explicitly asked
-            // for — register the allowance and assert frontmost deliberately.
-            activateExplicitly(app)
-        }
-        return app
-    }
-
-    /// Deliberately bring an app to the foreground — the one path where the
-    /// caller has explicitly asked for activation. Registers a temporary
-    /// allowance with the focus guard first: the guard's tap and the
-    /// PreserveFrontmostWatcher stay armed for ~5s after every dispatched
-    /// action, and without the allowance they would drop this activation only
-    /// for it to fire at some random later moment (perceived as the agent
-    /// stealing focus out of nowhere).
-    private static func activateExplicitly(_ app: NSRunningApplication) {
-        let pid = app.processIdentifier
-        FocusStealPreventer.allowActivation(pid: pid, for: 3.0)
-        if app.isHidden { app.unhide() }
-        app.activate(options: [])
-        // Cooperative activation can be refused when the requester isn't
-        // frontmost; the CPS call is the same mechanism the guard uses to
-        // re-assert the user's app, so it is proven to work from this daemon.
-        _ = restoreFrontProcess(pid: pid)
+        return try await NSWorkspace.shared.openApplication(at: url, configuration: config)
     }
 
     struct WindowInfo {
