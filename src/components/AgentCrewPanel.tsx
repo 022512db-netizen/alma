@@ -92,10 +92,50 @@ function RunStatusIcon({ status }: { status: AgentRunRecord['status'] }) {
     return <Clock3 className="size-3.5" />;
 }
 
-function CrewRichText({ children, className }: { children?: string | null; className?: string }) {
+/**
+ * Summary text inside the panel, optionally cropped to `clampLines`.
+ *
+ * The panel is an index, not a second copy of the transcript: a run's summary
+ * is frequently the entire research note, and rendering all of it pushed the
+ * next run a full screen away — the same note appearing twice, once on the
+ * handoff and once on the run it spawned. Clicking any card now jumps to the
+ * real thing in the thread, so a few lines here is enough to recognise it by.
+ *
+ * A clamped preview is rendered as PLAIN TEXT, not markdown. Cropping the
+ * rendered markdown to a height cuts through the middle of a line — glyphs
+ * sliced in half, because headings and blockquotes each bring their own line
+ * height and nothing lands on a clean boundary. Flattened to text it is one
+ * inline formatting context, so `line-clamp` ends it on a whole line with an
+ * ellipsis, and a two-line preview stops rendering a document heading inside
+ * itself. Full markdown is still what you get when nothing is clamped.
+ */
+const CLAMP_CLASS: Record<number, string> = { 1: 'line-clamp-1', 2: 'line-clamp-2', 3: 'line-clamp-3', 4: 'line-clamp-4' };
+
+/** Markdown → one line of readable text, for previews only. */
+function toPreviewText(markdown: string): string {
+    return markdown
+        .replace(/```[\s\S]*?```/g, ' ')
+        .replace(/`([^`]*)`/g, '$1')
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+        .replace(/^\s{0,3}>\s?/gm, '')
+        .replace(/^\s{0,3}[-*+]\s+/gm, '')
+        .replace(/^\s{0,3}\d+\.\s+/gm, '')
+        .replace(/\*\*|__|~~|\*|_/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+function CrewRichText({ children, className, clampLines }: { children?: string | null; className?: string; clampLines?: number }) {
     if (!children) return null;
 
-    return (
+    if (clampLines) {
+        const preview = toPreviewText(children);
+        if (!preview) return null;
+        return <p className={cn(CLAMP_CLASS[clampLines] ?? 'line-clamp-2', className)}>{preview}</p>;
+    }
+
+    const body = (
         <Response
             className={cn(
                 '[&_h1]:text-base [&_h1]:font-semibold [&_h1]:text-foreground [&_h2]:text-sm [&_h2]:font-semibold [&_h2]:text-foreground [&_h3]:text-sm [&_h3]:font-medium [&_h3]:text-foreground [&_ol]:pl-5 [&_ul]:pl-5 [&_li]:marker:text-muted-foreground [&_p]:my-0 [&_p+*]:mt-2 [&_pre]:max-h-56 [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:border [&_pre]:border-border/60 [&_pre]:bg-background/50 [&_pre]:p-3 [&_code]:break-words',
@@ -105,6 +145,8 @@ function CrewRichText({ children, className }: { children?: string | null; class
             {children}
         </Response>
     );
+
+    return body;
 }
 
 /**
@@ -113,7 +155,7 @@ function CrewRichText({ children, className }: { children?: string | null; class
  * cards into a bumpy surface.
  */
 const CARD_CLASS =
-    'cursor-pointer rounded-2xl border border-border/50 bg-background/70 px-3 py-3 shadow-sm transition-colors hover:border-border hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-background/40';
+    'cursor-pointer rounded-xl border border-border/50 bg-background/70 px-3 py-2.5 shadow-sm transition-colors hover:border-border hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-background/40';
 
 /**
  * Turn a whole timeline card into "take me to this work".
@@ -183,12 +225,15 @@ function CrewMissionCard({
     }
 
     return (
-        <section className="rounded-[22px] border border-border/60 bg-card p-4 shadow-sm">
+        <section className="rounded-xl border border-border/60 bg-card p-3 shadow-sm">
             <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                    <p className="text-[11px] font-medium text-muted-foreground/70">{t('chat.crew.mission', 'Mission')}</p>
-                    <h4 className="mt-1 text-sm font-semibold text-foreground">{mission.title}</h4>
-                    <CrewRichText className="mt-1 text-xs leading-5 text-muted-foreground">{mission.objective}</CrewRichText>
+                    {/* No "Mission" kicker: the panel is titled Crew and every
+                        section here is a mission — the label only cost a line. */}
+                    <h4 className="text-sm font-semibold text-foreground">{mission.title}</h4>
+                    <CrewRichText clampLines={2} className="mt-1 text-xs leading-5 text-muted-foreground">
+                        {mission.objective}
+                    </CrewRichText>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                     <Button
@@ -208,22 +253,21 @@ function CrewMissionCard({
                 </div>
             </div>
 
-            <div className="mt-3 grid grid-cols-3 gap-2 text-left">
-                <div className="rounded-2xl bg-black/[0.03] px-3 py-2 dark:bg-white/[0.04]">
-                    <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground/70">{t('chat.crew.running', 'Running')}</div>
-                    <div className="mt-1 text-lg font-semibold text-foreground">{mission.summary.activeRuns}</div>
-                </div>
-                <div className="rounded-2xl bg-black/[0.03] px-3 py-2 dark:bg-white/[0.04]">
-                    <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground/70">{t('chat.crew.completed', 'Done')}</div>
-                    <div className="mt-1 text-lg font-semibold text-foreground">{mission.summary.completedRuns}</div>
-                </div>
-                <div className="rounded-2xl bg-black/[0.03] px-3 py-2 dark:bg-white/[0.04]">
-                    <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground/70">{t('chat.crew.handoffs', 'Handoffs')}</div>
-                    <div className="mt-1 text-lg font-semibold text-foreground">{mission.handoffs.length}</div>
-                </div>
+            {/* Three numbers do not need three boxes. As a single line they read
+                in one pass and give the timeline back most of a screen. */}
+            <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                <span>
+                    <span className="font-semibold text-foreground tabular-nums">{mission.summary.activeRuns}</span> {t('chat.crew.running', 'Running')}
+                </span>
+                <span>
+                    <span className="font-semibold text-foreground tabular-nums">{mission.summary.completedRuns}</span> {t('chat.crew.completed', 'Done')}
+                </span>
+                <span>
+                    <span className="font-semibold text-foreground tabular-nums">{mission.handoffs.length}</span> {t('chat.crew.handoffs', 'Handoffs')}
+                </span>
             </div>
 
-            <div className="mt-4 space-y-3">
+            <div className="mt-3 space-y-2">
                 {timelineItems.map((item, index) => (
                     <div key={`${item.type}-${item.payload.id}`} className="grid grid-cols-[14px_1fr] gap-3">
                         <div className="relative flex justify-center">
@@ -249,29 +293,36 @@ function CrewMissionCard({
                                         <ArrowUpRight className="size-3" />
                                     </Button>
                                 </div>
-                                <div className="mt-2 flex items-center gap-2 text-sm font-medium text-foreground">
+                                <div className="mt-1.5 flex items-center gap-2 text-sm font-medium text-foreground">
                                     <span>{item.payload.fromRunId ? t('chat.crew.delegated', 'Delegated') : t('chat.crew.spawned', 'Spawned')}</span>
                                     <ArrowRight className="size-3.5 text-muted-foreground" />
                                     <span>{item.payload.toAgentName}</span>
                                 </div>
-                                <CrewRichText className="mt-2 text-xs leading-5 text-muted-foreground">{item.payload.packet.goal}</CrewRichText>
-                                <div className="mt-2 flex flex-wrap gap-2">
-                                    <Badge variant="secondary" className="rounded-full bg-secondary/70 px-2 py-0.5 text-[11px] font-medium">
+                                <CrewRichText clampLines={2} className="mt-1.5 text-xs leading-5 text-muted-foreground">
+                                    {item.payload.packet.goal}
+                                </CrewRichText>
+                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                    {/* outline, not secondary: `--secondary` resolves to white under
+                                        the retro themes, so a filled chip became a bare white block
+                                        next to its outlined neighbour. */}
+                                    <Badge variant="outline" className="rounded-full px-2 py-0 text-[11px] font-medium">
                                         {item.payload.packet.writeBack}
                                     </Badge>
-                                    <Badge variant="outline" className="rounded-full px-2 py-0.5 text-[11px] font-medium capitalize">
+                                    <Badge variant="outline" className="rounded-full px-2 py-0 text-[11px] font-medium capitalize">
                                         {item.payload.status}
                                     </Badge>
                                 </div>
                                 {item.payload.packet.deliverable && (
-                                    <div className="mt-2">
-                                        <p className="text-[11px] font-medium leading-5 text-muted-foreground">{t('chat.crew.deliverable', 'Deliverable')}</p>
-                                        <CrewRichText className="mt-1 text-[11px] leading-5 text-muted-foreground">
-                                            {item.payload.packet.deliverable}
-                                        </CrewRichText>
-                                    </div>
+                                    <CrewRichText clampLines={2} className="mt-1.5 text-[11px] leading-5 text-muted-foreground">
+                                        {item.payload.packet.deliverable}
+                                    </CrewRichText>
                                 )}
-                                <CrewRichText className="mt-2 text-[11px] leading-5 text-foreground/80">{item.payload.resultSummary}</CrewRichText>
+                                {/* A handoff's result summary is the run's output verbatim; the
+                                    run card right below shows the same text. Two lines is enough
+                                    to tell them apart, and the thread has the whole thing. */}
+                                <CrewRichText clampLines={2} className="mt-1.5 text-[11px] leading-5 text-foreground/80">
+                                    {item.payload.resultSummary}
+                                </CrewRichText>
                             </div>
                         ) : (
                             <div className={CARD_CLASS} {...cardJumpProps(() => onJump(mission, item.payload), jumpLabel)}>
@@ -291,7 +342,7 @@ function CrewMissionCard({
                                         <ArrowUpRight className="size-3" />
                                     </Button>
                                 </div>
-                                <div className="mt-2 flex items-center justify-between gap-3">
+                                <div className="mt-1.5 flex items-center justify-between gap-3">
                                     <div className="min-w-0">
                                         <p className="truncate text-sm font-medium text-foreground">{item.payload.agentName}</p>
                                         <p className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground/70">{item.payload.executionMode}</p>
@@ -300,8 +351,12 @@ function CrewMissionCard({
                                         {item.payload.status}
                                     </span>
                                 </div>
-                                <CrewRichText className="mt-2 text-xs leading-5 text-muted-foreground">{item.payload.inputSummary}</CrewRichText>
-                                <CrewRichText className="mt-2 text-[11px] leading-5 text-foreground/80">{item.payload.outputSummary}</CrewRichText>
+                                <CrewRichText clampLines={2} className="mt-1.5 text-xs leading-5 text-muted-foreground">
+                                    {item.payload.inputSummary}
+                                </CrewRichText>
+                                <CrewRichText clampLines={3} className="mt-1.5 text-[11px] leading-5 text-foreground/80">
+                                    {item.payload.outputSummary}
+                                </CrewRichText>
                             </div>
                         )}
                     </div>
@@ -323,11 +378,15 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
     const [open, setOpen] = useState(false);
     // Click a card → land in the thread where that work is happening. The atom
     // carries the anchor; Chat.tsx scrolls once the thread's messages are in.
+    //
+    // The panel deliberately stays OPEN. Jumping is how you follow a crew — you
+    // check one run, then the next — and closing the panel on every click means
+    // reopening and re-finding your place each time. The popover is non-modal,
+    // so the thread behind it stays live and scrolls into position underneath.
     const jumpToWork = useCallback(
         (mission: AgentMissionWithTimeline, run?: AgentRunRecord | null) => {
             setCrewJump({ token: Date.now(), threadId: mission.threadId, taskId: run?.taskId, messageId: mission.rootMessageId });
             navigate(`/chat/${mission.threadId}`);
-            setOpen(false);
         },
         [navigate, setCrewJump]
     );
@@ -477,9 +536,17 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
                     >
                         <Users className="size-3.5 text-muted-foreground" />
                         <span>{t('chat.crew.title', 'Crew')}</span>
-                        <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-muted px-1 text-[10px] font-semibold tabular-nums text-muted-foreground">
-                            {totals.runs}
-                        </span>
+                        {/*
+                         * Plain number, inheriting the pill's own colour.
+                         *
+                         * It used to be a filled `bg-muted`/`text-muted-foreground` chip, which
+                         * is a pairing that only holds where those two tokens contrast. Under
+                         * the retro themes the pill sits in the navy title bar and both resolve
+                         * to white — measured rgb(255,255,255) on rgb(255,255,255), an invisible
+                         * digit inside a blank white block. Inheriting cannot fail that way, and
+                         * one less filled shape is one less thing in the title bar.
+                         */}
+                        <span className="text-[11px] font-semibold tabular-nums opacity-70">{totals.runs}</span>
                     </Button>
                 </PopoverTrigger>
 
