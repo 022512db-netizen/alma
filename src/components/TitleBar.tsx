@@ -309,7 +309,18 @@ export function TitleBar({
                 Windows/Linux, offset further left of the window controls (3 × w-9 ≈ 108px). */}
             {activeThreadId && (
                 <div
-                    className={cn('absolute inset-y-0 z-10 flex items-center', isMac ? 'right-14' : 'right-[116px]')}
+                    className={cn(
+                        'absolute inset-y-0 z-10 flex items-center',
+                        // Third case, and the reason this is not a plain isMac check: under the
+                        // retro themes the top-right corner is not empty on macOS. Classic
+                        // min/max/close occupy it, so ThreadResourcesButton ("Outputs & Sources")
+                        // moves to its own win98 slot at right:66 +8px padding — i.e. 74–102px in
+                        // from the edge. right-14 (56px) starts the pill at 56 and runs ~89px wide,
+                        // swallowing that slot whole: its blue count badge lands on top of the
+                        // "Crew" label. Sharing the Windows offset parks the pill's right edge at
+                        // 116px, clearing Outputs by ~14px.
+                        isMac && !isWin98Theme ? 'right-14' : 'right-[116px]'
+                    )}
                     style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 >
                     <AgentCrewPanel threadId={activeThreadId} />
