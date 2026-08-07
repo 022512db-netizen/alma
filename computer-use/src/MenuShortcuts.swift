@@ -22,6 +22,7 @@ enum MenuShortcuts {
     struct Shortcut {
         let path: [String]          // ["File", "New Note"]
         let combo: String           // "cmd+n"
+        let enabled: Bool           // AXEnabled — a disabled item cannot fire
     }
 
     static func collect(for app: NSRunningApplication, max: Int = 200) -> [Shortcut] {
@@ -49,7 +50,7 @@ enum MenuShortcuts {
         // If this node has a shortcut, record it. Both AXMenuBarItem
         // (top-level) and AXMenuItem nodes can carry shortcuts.
         if let combo = shortcut(of: el) {
-            out.append(Shortcut(path: nextPath, combo: combo))
+            out.append(Shortcut(path: nextPath, combo: combo, enabled: boolAttr(el, kAXEnabledAttribute) ?? true))
         }
 
         // Recurse into children. Menu bar items have an AXMenu child;
@@ -105,6 +106,13 @@ enum MenuShortcuts {
         var raw: CFTypeRef?
         let err = AXUIElementCopyAttributeValue(el, name as CFString, &raw)
         if err == .success, let v = raw as? String { return v }
+        return nil
+    }
+
+    private static func boolAttr(_ el: AXUIElement, _ name: String) -> Bool? {
+        var raw: CFTypeRef?
+        let err = AXUIElementCopyAttributeValue(el, name as CFString, &raw)
+        if err == .success, let v = raw as? Bool { return v }
         return nil
     }
 

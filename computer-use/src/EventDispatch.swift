@@ -307,34 +307,58 @@ enum EventDispatch {
 
     // MARK: - Keyboard
 
+    /// How (whether) a chord reached the target — the caller reports this
+    /// instead of a flat "pressed".
+    enum KeyDelivery: String {
+        /// Target owns the system key window; normal delivery.
+        case keyWindow = "key_window"
+        /// Target is the frontmost app (key-window probe can miss e.g. during
+        /// a menu track); treated as deliverable.
+        case activeApp = "active_app"
+        /// Target is backgrounded but an ENABLED menu item claims this chord —
+        /// AppKit fires it via performKeyEquivalent without any key window.
+        case menuEquivalent = "menu_shortcut"
+        /// Target is backgrounded and nothing would handle the chord. NOT
+        /// posted: an unclaimed chord doesn't just get discarded, AppKit's
+        /// no-responder path plays the system alert sound — the "咚咚咚"
+        /// users hear while an agent flails at an unfocused app.
+        case suppressed = "suppressed"
+
+        var delivered: Bool { self != .suppressed }
+    }
+
     /// Dispatch a key combo expressed in xdotool-style syntax.
     /// Examples: "cmd+s", "cmd+shift+t", "Return", "Escape", "ctrl+Left".
     /// Modifiers (case-insensitive): cmd|command|meta, ctrl|control,
     /// shift, opt|option|alt.
-    /// Returns whether the target could actually be given keyboard focus.
     ///
-    /// A key event posted to a process with no key window is discarded in
-    /// silence, so this is the only delivery signal available for a keypress —
-    /// unlike typing, a chord has no readable side effect to verify afterwards.
-    /// The caller is expected to pass it on rather than answer a flat "pressed".
+    /// OBSERVES key focus, never takes it: the typing path opens a 2s hole in
+    /// the focus guard (allowActivation) so CPS can hand the target a key
+    /// window, but doing the same here pulled the user's frontmost app away —
+    /// measured: frontmost went from their terminal to the target app. A
+    /// keypress is not worth seizing someone's screen for. When the target is
+    /// backgrounded the chord is posted only if an enabled menu-bar item
+    /// claims it (those fire app-wide without a key window); otherwise it is
+    /// suppressed, because posting a chord nothing will handle only triggers
+    /// the system error beep on the user's speakers.
     @discardableResult
-    static func pressKey(_ combo: String, pid: pid_t) throws -> Bool {
+    static func pressKey(_ combo: String, pid: pid_t) throws -> KeyDelivery {
         let parsed = try KeyParser.parse(combo)
-        var keyFocusObtained = false
+        var outcome: KeyDelivery = .suppressed
         try withFocusPreserved(activating: pid) {
             guard let src = CGEventSource(stateID: .combinedSessionState) else {
                 throw CUError.internalError("CGEventSource creation failed")
             }
-            // OBSERVE key focus, never take it.
-            //
-            // The typing path opens a 2s hole in the focus guard
-            // (allowActivation) so CPS can hand the target a key window. Doing
-            // the same here pulled the user's frontmost app away — measured:
-            // frontmost went from their terminal to the target app. A keypress
-            // is not worth seizing someone's screen for, so this only reports
-            // whether the app ALREADY owns keyboard focus, and the caller is
-            // told when it does not.
-            keyFocusObtained = TypeVerification.hasKeyWindow(pid: pid)
+            if TypeVerification.hasKeyWindow(pid: pid) {
+                outcome = .keyWindow
+            } else if NSRunningApplication(processIdentifier: pid)?.isActive ?? false {
+                outcome = .activeApp
+            } else if chordMatchesEnabledMenuItem(parsed, pid: pid) {
+                outcome = .menuEquivalent
+            } else {
+                outcome = .suppressed
+                return
+            }
 
             guard
                 let down = CGEvent(keyboardEventSource: src, virtualKey: parsed.keyCode, keyDown: true),
@@ -349,7 +373,26 @@ enum EventDispatch {
             post(down, toPid: pid)
             post(up, toPid: pid)
         }
-        return keyFocusObtained
+        return outcome
+    }
+
+    /// True when the parsed chord corresponds to an ENABLED menu-bar shortcut
+    /// of `pid`'s app — the one case where a chord posted to a background app
+    /// does useful work (AppKit routes it through performKeyEquivalent, no
+    /// key window required). Disabled items are excluded on purpose: firing
+    /// a chord at a disabled item is exactly the unhandled path that beeps.
+    private static func chordMatchesEnabledMenuItem(_ parsed: KeyParser.Parsed, pid: pid_t) -> Bool {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
+        let modifierMask: CGEventFlags = [.maskCommand, .maskShift, .maskAlternate, .maskControl]
+        for sc in MenuShortcuts.collect(for: app) where sc.enabled {
+            guard let p = try? KeyParser.parse(sc.combo) else { continue }
+            if p.keyCode == parsed.keyCode,
+               p.flags.intersection(modifierMask) == parsed.flags.intersection(modifierMask)
+            {
+                return true
+            }
+        }
+        return false
     }
 
     /// Type literal text using Codex-style physical key events where possible:

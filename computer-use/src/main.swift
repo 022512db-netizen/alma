@@ -24,7 +24,13 @@ switch subcmd {
 case "daemon":
     var socketPath = defaultSocketPath()
     var idleSec: TimeInterval = 600
-    var showLens = true
+    // OFF unless explicitly requested: the lens paints a ring and a fake
+    // arrow cursor on the user's real desktop, which reads exactly like the
+    // agent grabbing their pointer. LensOverlay already defaults OFF; this
+    // must not silently override it on the daemon launch path (it did — the
+    // production daemon is spawned without flags, and `showLens = true` here
+    // re-enabled the overlay that Overlay.swift had turned off by default).
+    var showLens = false
     var i = 1
     while i < args.count {
         let a = args[i]
@@ -35,6 +41,8 @@ case "daemon":
         case "--idle-seconds":
             i += 1
             if i < args.count, let v = TimeInterval(args[i]) { idleSec = v }
+        case "--lens":
+            showLens = true
         case "--no-lens":
             showLens = false
         case "--help", "-h":

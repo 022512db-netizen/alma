@@ -515,7 +515,7 @@ server.registerTool(
         description:
             'Launch an app by bundle id WITHOUT bringing it to the foreground. ' +
             "The user's frontmost app stays put; the launched app opens in the background so Alma can drive it. " +
-            'If the app is already running, this is a no-op. ' +
+            'If the app is already running it stays untouched unless `activates: true`, which now deliberately brings it to the foreground. ' +
             '`get_app_state` auto-launches too, so you usually do not need to call this explicitly.',
         inputSchema: {
             bundle: z.string().describe('Bundle id, e.g. com.netease.163music.'),
@@ -781,7 +781,18 @@ server.registerTool(
     async (args, _extra) =>
         gated('press_key', args, async () => {
             const target = normalizeTarget(args);
-            await daemon.call('press_key', { key: args.key, pid: target.pid, bundle: target.bundle });
+            const res = (await daemon.call('press_key', { key: args.key, pid: target.pid, bundle: target.bundle })) as {
+                delivered?: boolean;
+                via?: string;
+                delivery_note?: string;
+            };
+            if (res?.delivered === false) {
+                const note = res.delivery_note ?? 'the target app did not accept the key event';
+                return respond(`NOT delivered: pressed ${args.key} was suppressed — ${note}`, target);
+            }
+            if (res?.via === 'menu_shortcut') {
+                return respond(`pressed ${args.key} (delivered via background menu shortcut)`, target);
+            }
             return respond(`pressed ${args.key}`, target);
         })
 );
@@ -994,8 +1005,20 @@ server.registerTool(
     },
     async args =>
         gated('sky_press_key', { bundle: args.app }, async () => {
-            await daemon.call('press_key', { key: normalizeKeyChord(args.key), bundle: args.app });
-            return respond(`pressed ${args.key}`, normalizeTarget({ bundle: args.app }));
+            const res = (await daemon.call('press_key', { key: normalizeKeyChord(args.key), bundle: args.app })) as {
+                delivered?: boolean;
+                via?: string;
+                delivery_note?: string;
+            };
+            const target = normalizeTarget({ bundle: args.app });
+            if (res?.delivered === false) {
+                const note = res.delivery_note ?? 'the target app did not accept the key event';
+                return respond(`NOT delivered: pressed ${args.key} was suppressed — ${note}`, target);
+            }
+            if (res?.via === 'menu_shortcut') {
+                return respond(`pressed ${args.key} (delivered via background menu shortcut)`, target);
+            }
+            return respond(`pressed ${args.key}`, target);
         })
 );
 

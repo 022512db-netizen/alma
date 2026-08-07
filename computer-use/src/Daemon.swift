@@ -798,24 +798,30 @@ final class Daemon {
             }
             let settleMs = req.args.int("settle_ms") ?? 600
             let settleTok = settlePrelude(pid: pid)
-            let keyFocus = try EventDispatch.pressKey(combo, pid: pid)
+            let delivery = try EventDispatch.pressKey(combo, pid: pid)
             settlePostlude(settleTok, budgetMs: settleMs)
-            // A chord has no readable side effect to verify, so report the one
-            // delivery signal that exists instead of a flat "pressed": whether
-            // the target could be given keyboard focus at all. Without it the
-            // event was discarded in silence, which is how a press could be
-            // answered as successful while nothing happened.
-            if keyFocus || (NSRunningApplication(processIdentifier: pid)?.isActive ?? false) {
+            // A chord has no readable side effect to verify, so report the
+            // delivery outcome instead of a flat "pressed". A suppressed chord
+            // was never posted at all: with no key window and no enabled menu
+            // item claiming it, posting would only make AppKit play the system
+            // alert sound on the user's speakers.
+            switch delivery {
+            case .keyWindow, .activeApp:
                 return ["pressed": combo, "delivered": true]
+            case .menuEquivalent:
+                return ["pressed": combo, "delivered": true, "via": delivery.rawValue]
+            case .suppressed:
+                return [
+                    "pressed": combo,
+                    "delivered": false,
+                    "delivery_note": "the target app does not own keyboard focus and no enabled menu item claims this chord, "
+                        + "so it was NOT posted — delivering it would only trigger the system error beep "
+                        + "(an AX element reporting focused=true only means first responder WITHIN the app). "
+                        + "Act on the element directly (click or set_value with a ref), use launch_app with activates:true "
+                        + "if the user asked for the app to be brought forward, or ask the user. "
+                        + "Alma will not steal their focus to deliver a keypress.",
+                ]
             }
-            return [
-                "pressed": combo,
-                "delivered": false,
-                "delivery_note": "the target app does not currently own keyboard focus, so this chord was most likely discarded "
-                    + "(its AX element may still report focused=true — that only means first responder WITHIN the app). "
-                    + "Act on the element directly (click or set_value with a ref), or ask the user to bring the app forward. "
-                    + "Alma will not steal their focus to deliver a keypress.",
-            ]
 
         case "perform_secondary_action":
             // Codex: right-click / AXShowMenu. Accepts either a ref or a point.
