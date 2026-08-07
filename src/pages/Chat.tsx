@@ -84,6 +84,30 @@ interface ChatProps {
 }
 
 /** Wrapper for unified debug panel */
+/**
+ * Bring one subagent's card into view, once the virtualized list has mounted it.
+ *
+ * Paired with the Crew panel's jump: `scrollToMessage` gets the reader to the
+ * right message, this gets them to the right card inside it. Polls because the
+ * message is committed a frame or two after the scroll is requested, and stops
+ * either way — a card that never mounts leaves the message-level landing alone
+ * rather than looping.
+ */
+function scrollSubagentCardIntoView(taskId: string, deadlineMs = 1500): void {
+    const startedAt = performance.now();
+    const tick = () => {
+        const card = document.querySelector(`[data-subagent-task-id="${CSS.escape(taskId)}"]`);
+        if (card) {
+            card.scrollIntoView({ block: 'start' });
+            return;
+        }
+        if (performance.now() - startedAt < deadlineMs) {
+            requestAnimationFrame(tick);
+        }
+    };
+    requestAnimationFrame(tick);
+}
+
 function DebugPanelWrapper() {
     return <DebugPanel />;
 }
@@ -1803,6 +1827,16 @@ export function Chat({
     );
 
     // Crew card jump: land on the message where that mission/run is working.
+    //
+    // Then, when the jump names a specific run, go one level finer and bring
+    // that run's own card into view. A single assistant message routinely hosts
+    // every subagent of a mission, so stopping at the message means clicking
+    // any of three researchers lands in the identical place — reported as the
+    // jump simply not working.
+    //
+    // Best-effort and view-only: the virtualized list mounts the message a
+    // frame or two after the scroll, so this polls briefly for the card and
+    // then gives up quietly. It never touches message state.
     // Retries via deps until the target message exists (thread may still be
     // loading right after the navigation); token guard makes it one-shot.
     const [crewJump, setCrewJump] = useAtom(crewJumpAtom);
@@ -1829,8 +1863,12 @@ export function Chat({
 
         consumedCrewJumpTokenRef.current = crewJump.token;
         setCrewJump(null);
+        const runTaskId = crewJump.taskId;
         // Defer one frame so the virtualized list has committed the thread.
-        requestAnimationFrame(() => scrollToMessage(target));
+        requestAnimationFrame(() => {
+            scrollToMessage(target);
+            if (runTaskId) scrollSubagentCardIntoView(runTaskId);
+        });
     }, [crewJump, currentThread, subagentMessages, scrollToMessage, setCrewJump]);
 
     // Handle virtualized list scroll events — simplified, auto-scroll is now

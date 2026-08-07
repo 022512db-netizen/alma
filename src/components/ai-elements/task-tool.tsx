@@ -615,7 +615,11 @@ export const TaskToolBlock = memo(function TaskToolBlock({
     };
 
     return (
-        <div className="my-3 w-full max-w-xl rounded-md border">
+        // data-subagent-task-id is the anchor the Crew panel jumps to. One
+        // assistant message can host every subagent of a mission, so landing on
+        // the message alone drops the reader at the same spot no matter which
+        // run they clicked — indistinguishable from nothing happening.
+        <div className="my-3 w-full max-w-xl rounded-md border" data-subagent-task-id={resumeTaskId || undefined}>
             <Collapsible open={isOpen} onOpenChange={handleOpenChange}>
                 {/*
                  * The header pins to the top of the chat scroller while the card
