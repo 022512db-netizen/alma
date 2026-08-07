@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Alma Chrome Relay receipt fixture</title>
+<!--
+  Fixture for chromeRelayReceipts.test.ts.
+
+  Every structure here is one that a real site has and that a bare
+  `{success: true}` receipt cannot describe: links whose text is identical,
+  a selector that matches several elements, an element a human cannot click,
+  a link that opens a tab, an element the page swaps out underneath you, and
+  fields that look writable but are not.
+
+  Each click appends a line to window.__almaLog. Comparing that log against
+  what the tool CLAIMED is the whole point — on a real site, clicking the
+  wrong "日常" link looks exactly like clicking the right one.
+-->
+<style>
+  body { font: 14px/1.6 -apple-system, sans-serif; margin: 24px; }
+  #log { background: #111; color: #0f0; padding: 8px; white-space: pre-wrap; min-height: 60px; }
+  .collapsed { display: none; }
+</style>
+
+<h1>Relay receipt fixture</h1>
+
+<!-- Identical link text: a name alone cannot pick one. -->
+<p>
+  <a href="#daily-1" id="daily-one" onclick="L('daily-one'); return false">日常</a>
+  <a href="#daily-2" id="daily-two" onclick="L('daily-two'); return false">日常</a>
+</p>
+
+<!-- One selector, four elements. -->
+<p>
+  <a href="#" id="m1" onclick="L('m1'); return false">m-one</a>
+  <a href="#" id="m2" onclick="L('m2'); return false">m-two</a>
+  <a href="#" id="m3" onclick="L('m3'); return false">m-three</a>
+  <a href="#" id="m4" onclick="L('m4'); return false">m-four</a>
+</p>
+
+<!-- Inside a collapsed container: reachable by script, not by a person. -->
+<div class="collapsed">
+  <a href="#" id="ghost-link" onclick="L('GHOST'); return false">隐藏</a>
+</div>
+
+<!-- Opens a tab nobody attached. -->
+<p><a href="https://example.com/" id="external" target="_blank" onclick="L('external')">external new tab</a></p>
+
+<!-- Same id, different element and behaviour after the swap. -->
+<p><span id="slot"><a href="#" id="dynamic" onclick="L('dynamic BEFORE'); return false">before</a></span></p>
+<p><button id="swap" onclick="swap()">swap #dynamic</button></p>
+
+<!-- Typing targets: one real, three that only look writable. -->
+<p><input id="real-input" oninput="L('input:' + this.value)"></p>
+<p><span id="not-an-input">not an input</span></p>
+<p><input id="ro-input" readonly></p>
+<p><input id="disabled-input" disabled></p>
+
+<div id="log"></div>
+
+<script>
+  window.__almaLog = [];
+  function L(msg) {
+    window.__almaLog.push(msg);
+    document.getElementById('log').textContent += msg + '\n';
+  }
+  function swap() {
+    document.getElementById('slot').innerHTML =
+      '<a href="#" id="dynamic" onclick="L(\'dynamic AFTER\'); return false">after</a>';
+    L('swapped');
+  }
+</script>
