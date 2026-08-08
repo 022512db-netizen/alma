@@ -2267,7 +2267,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                         appears together with the first real content and then
                         stays for the message's whole life. */}
                     {showToolsMemoriesIndicator && !messageContentEmpty && (
-                        <div className="flex items-center gap-2 text-xs text-muted-foreground/70 mb-2">
+                        <div className="result-settle-in flex items-center gap-2 text-xs text-muted-foreground/70 mb-2">
                             {displayMemories && displayMemories.length > 0 && (
                                 <Tooltip>
                                     <TooltipTrigger asChild>

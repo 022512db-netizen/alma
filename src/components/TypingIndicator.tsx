@@ -77,7 +77,11 @@ export function TypingIndicator({
             <div className="flex flex-col gap-1 max-w-[80%] px-4 pb-4">
                 <div className="flex items-center gap-2">
                     <span className="text-sm text-muted-foreground flex items-center gap-2 whitespace-nowrap overflow-hidden">
-                        <LoadingOrb kind={kind} label={displayMessage} />
+                        {/* 16 rather than the 20 preset: this line is a quiet
+                            pre-generation note, and at 20 the orb outweighed
+                            the 14px text beside it. The canvas still renders
+                            at 20, so the extra pixels sharpen it. */}
+                        <LoadingOrb kind={kind} label={displayMessage} cssSize={16} />
                         <span className="shimmer-text shimmer-text-active truncate">{displayMessage}</span>
                         {compactionInfo && (
                             <Tooltip>

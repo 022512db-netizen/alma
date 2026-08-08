@@ -1758,6 +1758,36 @@
     }
 }
 
+/* The other half of that gate: what REPLACES a running loader.
+
+   A loading animation is motion the eye is tracking; when the answer it was
+   waiting for blinks into existence at full opacity, the sequence reads as an
+   interruption rather than a conclusion. So the result waits a beat for the
+   loader to clear, then arrives — a short fade with a 2px rise, no bounce and
+   no scale, which is enough to register as motion without becoming a
+   transition anyone has to sit through. `both` keeps it invisible during the
+   delay instead of flashing first. */
+.result-settle-in {
+    animation: result-settle-in 0.24s cubic-bezier(0.2, 0.7, 0.3, 1) 0.09s both;
+}
+
+@keyframes result-settle-in {
+    from {
+        opacity: 0;
+        transform: translateY(2px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .result-settle-in {
+        animation: none;
+    }
+}
+
 /* Poker-stack avatars: a real card-flip on hover — the buried card turns up
    out of the pile (3D rotateY with a slight overshoot), then settles face-up. */
 .activity-avatar-flip {

@@ -36,7 +36,7 @@ const ORB_BY_KIND: Record<LoadingKind, OrbState> = {
     choosingSkills: 'shaping',
     choosingTools: 'connecting',
     compacting: 'weaving',
-    followingThread: 'solving',
+    followingThread: 'listening',
 };
 
 // Tool rows are deliberately absent: each already carries its own tool icon,
@@ -53,6 +53,13 @@ export interface LoadingOrbProps {
      * size), not one artwork scaled.
      */
     size?: 20 | 64;
+    /**
+     * Displayed width/height in CSS px, when the preset's own size sits wrong
+     * against neighbouring text. The canvas still renders at `size`, so going
+     * smaller only adds pixels — it sharpens rather than blurs. Going larger
+     * would blur, so don't.
+     */
+    cssSize?: number;
     className?: string;
 }
 
@@ -61,6 +68,12 @@ export interface LoadingOrbProps {
  * already sets, so it needs no colour wiring; the opacity here is what settles
  * it to the muted weight of the label it sits next to.
  */
-export const LoadingOrb = ({ kind, label, size = 20, className }: LoadingOrbProps) => (
-    <ThinkingOrb state={ORB_BY_KIND[kind]} size={size} className={cn('shrink-0 opacity-80', className)} aria-label={label} />
+export const LoadingOrb = ({ kind, label, size = 20, cssSize, className }: LoadingOrbProps) => (
+    <ThinkingOrb
+        state={ORB_BY_KIND[kind]}
+        size={size}
+        className={cn('shrink-0 opacity-80', className)}
+        aria-label={label}
+        style={cssSize ? { width: cssSize, height: cssSize } : undefined}
+    />
 );
