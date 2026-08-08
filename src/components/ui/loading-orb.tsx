@@ -36,7 +36,7 @@ const ORB_BY_KIND: Record<LoadingKind, OrbState> = {
     choosingSkills: 'shaping',
     choosingTools: 'connecting',
     compacting: 'weaving',
-    followingThread: 'listening',
+    followingThread: 'working',
 };
 
 // Tool rows are deliberately absent: each already carries its own tool icon,
