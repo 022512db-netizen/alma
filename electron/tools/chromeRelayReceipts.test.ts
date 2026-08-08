@@ -195,6 +195,76 @@ describeIfRelay('Chrome Relay receipts describe what actually happened', () => {
     );
 
     it(
+        'refuses elements that are unreachable for reasons their own styles do not show',
+        async () => {
+            await reload();
+
+            // Covered by an opaque sibling: every style on the element itself
+            // says "visible". Only a hit test at the click point disagrees.
+            const covered = await callTool<ClickReceipt>('ChromeRelayClick', { tabId, selector: '#hide-covered' });
+            expect(covered.success).toBe(false);
+            expect(covered.element?.hiddenReason).toMatch(/covered/);
+            expect(await pageLog()).not.toContain('COVERED');
+
+            // Parked at left:-9999px — a real box, at coordinates no scroll reaches.
+            const offscreen = await callTool<ClickReceipt>('ChromeRelayClick', { tabId, selector: '#hide-offscreen' });
+            expect(offscreen.success).toBe(false);
+            expect(offscreen.element?.hiddenReason).toMatch(/outside the document/);
+            expect(await pageLog()).not.toContain('OFFSCREEN');
+
+            for (const [selector, log] of [
+                ['#hide-opacity', 'OPACITY'],
+                ['#hide-scale', 'SCALE'],
+            ] as const) {
+                const receipt = await callTool<ClickReceipt>('ChromeRelayClick', { tabId, selector });
+                expect(receipt.success, `${selector} should be refused`).toBe(false);
+                expect(await pageLog()).not.toContain(log);
+            }
+        },
+        STEP_TIMEOUT_MS
+    );
+
+    it(
+        'still clicks what merely needs scrolling — the guard must not over-tighten',
+        async () => {
+            await reload();
+
+            // Far below the fold: outside the viewport, under nothing.
+            const belowFold = await callTool<ClickReceipt>('ChromeRelayClick', { tabId, selector: '#below-fold' });
+            expect(belowFold.success, belowFold.error).toBe(true);
+            expect(await pageLog()).toContain('below-fold');
+
+            // Scrolled out of its own overflow container: clipped, not covered.
+            const inScroller = await callTool<ClickReceipt>('ChromeRelayClick', { tabId, selector: '#in-scrollbox' });
+            expect(inScroller.success, inScroller.error).toBe(true);
+            expect(await pageLog()).toContain('in-scrollbox');
+        },
+        STEP_TIMEOUT_MS
+    );
+
+    it(
+        'ReadDom marks the elements Click would refuse, so the two agree',
+        async () => {
+            await reload();
+            const dom = await callTool<{ elements: string; usage?: string }>('ChromeRelayReadDom', { tabId });
+            const lineFor = (id: string) => dom.elements.split('\n').find(l => l.includes(`#${id}`)) ?? '';
+
+            // Listed, but marked — the model can see they exist and that they
+            // are not clickable, instead of finding out from a refusal.
+            expect(lineFor('hide-opacity')).toMatch(/\[hidden:/);
+            expect(lineFor('hide-covered')).toMatch(/\[hidden:.*covered/);
+            expect(lineFor('hide-offscreen')).toMatch(/\[hidden:/);
+
+            // Reachable things must stay unmarked, including the ones that
+            // only need scrolling.
+            expect(lineFor('m1')).not.toMatch(/\[hidden:/);
+            expect(lineFor('below-fold')).not.toMatch(/\[hidden:/);
+            expect(lineFor('in-scrollbox')).not.toMatch(/\[hidden:/);
+        },
+        STEP_TIMEOUT_MS
+    );
+
+    it(
         'reports the tab a click opened, and that nobody is attached to it',
         async () => {
             await reload();

@@ -118,6 +118,43 @@ const ELEMENT_FACTS_FN = `function (el) {
     else if (rect.width === 0 || rect.height === 0) hiddenReason = 'zero-size';
     else if (el.hidden) hiddenReason = 'hidden attribute';
     else if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) hiddenReason = 'not rendered';
+    if (!hiddenReason) {
+        // The element's own styles say it is visible. That is not the same as
+        // the user being able to reach it, and the difference needs the page,
+        // not the element: something may be painted on top of it, or it may be
+        // parked outside the document where no amount of scrolling helps.
+        const docRight = rect.right + scrollX;
+        const docBottom = rect.bottom + scrollY;
+        if (docRight <= 0 || docBottom <= 0) {
+            // Negative document coordinates cannot be scrolled to (the classic
+            // left:-9999px screen-reader parking spot). Off the RIGHT or BOTTOM
+            // is just "further down the page" and stays clickable.
+            hiddenReason = 'parked outside the document at (' + Math.round(rect.left + scrollX) + ', ' + Math.round(rect.top + scrollY) + '), where scrolling cannot reach it';
+        } else {
+            // Hit test the click point — but only when the answer means
+            // something. An element below the fold, or scrolled out of its
+            // own container, is not under anything: it just needs the
+            // scrollIntoView that clicking performs anyway.
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            const inViewport = cx >= 0 && cy >= 0 && cx <= innerWidth && cy <= innerHeight;
+            let clippedByScroller = false;
+            for (let p = el.parentElement; p && !clippedByScroller; p = p.parentElement) {
+                const ps = getComputedStyle(p);
+                if (/(auto|scroll|hidden|clip)/.test(ps.overflow + ps.overflowX + ps.overflowY)) {
+                    const pr = p.getBoundingClientRect();
+                    if (rect.bottom <= pr.top || rect.top >= pr.bottom || rect.right <= pr.left || rect.left >= pr.right) clippedByScroller = true;
+                }
+            }
+            if (inViewport && !clippedByScroller) {
+                const onTop = document.elementFromPoint(cx, cy);
+                if (onTop && onTop !== el && !el.contains(onTop) && !onTop.contains(el)) {
+                    const who = onTop.tagName.toLowerCase() + (onTop.id ? '#' + onTop.id : onTop.className && typeof onTop.className === 'string' ? '.' + onTop.className.trim().split(/\\s+/)[0] : '');
+                    hiddenReason = 'covered at its click point by <' + who + '>';
+                }
+            }
+        }
+    }
     const tag = el.tagName ? el.tagName.toLowerCase() : '?';
     const editable = tag === 'input' || tag === 'textarea' || el.isContentEditable === true
         || el.getAttribute('contenteditable') === 'true' || el.getAttribute('role') === 'textbox';
@@ -1034,26 +1071,83 @@ class ChromeRelayManager {
             //
             // ONE DOM.getDocument for the whole page — per-node resolution
             // would mean hundreds of round trips over the relay WebSocket.
-            const domFacts = new Map<number, { tag: string; attrs: Record<string, string> }>();
+            const domFacts = new Map<number, { tag: string; attrs: Record<string, string>; path?: string }>();
             try {
                 const doc = await this.sendCDP(tabId, 'DOM.getDocument', { depth: -1, pierce: true });
+                // Each node carries a self-describing CSS path built from the
+                // same tree. Correlating by document-order index instead looked
+                // cheaper and was wrong on any real page: <template> contents
+                // and pierced shadow roots are in this tree but not in
+                // querySelectorAll('*'), so every element after the first one
+                // shifted — GitHub's visible search button came back marked
+                // display:none. A path either resolves to the right element or
+                // to nothing; it cannot resolve to someone else's.
+                //
+                // `null` marks a subtree no document-level querySelector can
+                // reach (shadow roots, iframe documents); it propagates down so
+                // those nodes stay unannotated instead of being mistaken for
+                // roots of their own.
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const walkDom = (node: any) => {
+                const walkDom = (node: any, parentPath: string | null | undefined, nthChild: number) => {
                     if (!node) return;
-                    const backendId = node.backendNodeId;
-                    if (backendId && node.nodeName && node.nodeType === 1) {
-                        const attrs: Record<string, string> = {};
-                        const flat: string[] = node.attributes || [];
-                        for (let i = 0; i + 1 < flat.length; i += 2) attrs[flat[i]] = flat[i + 1];
-                        domFacts.set(backendId, { tag: String(node.nodeName).toLowerCase(), attrs });
+                    let ownPath: string | null | undefined;
+                    if (node.nodeType === 1 && node.nodeName) {
+                        const tag = String(node.nodeName).toLowerCase();
+                        ownPath = parentPath === null ? null : parentPath === undefined ? tag : `${parentPath} > ${tag}:nth-child(${nthChild})`;
+                        if (node.backendNodeId) {
+                            const attrs: Record<string, string> = {};
+                            const flat: string[] = node.attributes || [];
+                            for (let i = 0; i + 1 < flat.length; i += 2) attrs[flat[i]] = flat[i + 1];
+                            domFacts.set(node.backendNodeId, { tag, attrs, path: ownPath ?? undefined });
+                        }
+                    } else if (node.nodeType === 9) {
+                        ownPath = parentPath === null ? null : undefined; // document: its element child is the root
+                    } else {
+                        ownPath = parentPath;
                     }
-                    for (const child of node.children || []) walkDom(child);
-                    if (node.contentDocument) walkDom(node.contentDocument);
-                    for (const root of node.shadowRoots || []) walkDom(root);
+                    let nth = 0;
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    for (const child of node.children || []) {
+                        if (child.nodeType === 1) nth++;
+                        walkDom(child, ownPath, nth);
+                    }
+                    if (node.contentDocument) walkDom(node.contentDocument, null, 0);
+                    for (const root of node.shadowRoots || []) walkDom(root, null, 0);
                 };
-                walkDom(doc?.root);
+                walkDom(doc?.root, undefined, 0);
             } catch {
                 /* enrichment only — the tree is still usable without it */
+            }
+
+            // Which of those elements the user cannot actually reach. The AX
+            // tree drops display:none on its own but happily lists an
+            // opacity:0, scaled-away, or covered element, so ReadDom used to
+            // advertise things Click then refused. One page pass over the
+            // paths we care about; sparse answer, only the unreachable ones.
+            const hiddenByPath = new Map<string, string>();
+            const paths = [...new Set(entries.map(e => domFacts.get(e.backendNodeId)?.path).filter((p): p is string => !!p))];
+            if (paths.length) {
+                try {
+                    const probe = await this.sendCDP(tabId, 'Runtime.evaluate', {
+                        expression: `(function() {
+                        const facts = ${ELEMENT_FACTS_FN};
+                        const paths = ${JSON.stringify(paths)};
+                        const out = {};
+                        for (const p of paths) {
+                            let el = null;
+                            try { el = document.querySelector(p); } catch (e) { continue; }
+                            if (!el) continue;
+                            const f = facts(el);
+                            if (!f.visible) out[p] = f.hiddenReason || 'not visible';
+                        }
+                        return out;
+                    })()`,
+                        returnByValue: true,
+                    });
+                    for (const [k, v] of Object.entries(probe?.result?.value ?? {})) hiddenByPath.set(k, String(v));
+                } catch {
+                    /* without this the lines simply carry no hidden marker */
+                }
             }
 
             // Compact tree: remove empty structural nodes without meaningful descendants
@@ -1111,6 +1205,8 @@ class ChromeRelayManager {
                 const flags: string[] = [];
                 if (e.focused) flags.push('focused');
                 if (e.disabled) flags.push('disabled');
+                const hiddenReason = dom?.path ? hiddenByPath.get(dom.path) : undefined;
+                if (hiddenReason) flags.push(`hidden: ${hiddenReason}`);
                 if (flags.length) line += ` [${flags.join(',')}]`;
                 line += '\n';
                 if (output.length + line.length > MAX_CHARS) {
@@ -1137,7 +1233,9 @@ class ChromeRelayManager {
                     'Pass a ref (e.g. "e4") straight to ChromeRelayClick/ChromeRelayType as the selector — no need to build CSS. ' +
                     'Refs belong to THIS snapshot: after the page navigates or re-renders, read the DOM again rather than reusing them ' +
                     '(a stale ref is reported as such instead of silently hitting the wrong element). ' +
-                    'Only elements the user can actually see are listed.',
+                    'Anything the user cannot actually reach — transparent, scaled away, covered by another element, or parked off the ' +
+                    'document — is marked [hidden: …] on its line, and Click refuses it unless you pass allowHidden. Elements that are ' +
+                    'merely scrolled out of view are not marked: clicking scrolls to them.',
             };
         } catch (err) {
             // Fallback: use simple JS extraction if AX tree fails

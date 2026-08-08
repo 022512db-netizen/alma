@@ -78,6 +78,18 @@ A `ref` such as `e12` can be passed straight to the `selector` parameter of
 from the description. The `sel=` hint is there for the cases where a stable,
 reusable selector is preferable.
 
+Anything the user cannot reach is listed but flagged, using the same rule Click
+enforces, so the map and the action never disagree:
+
+```
+e21 button "Subscribe" <button#sub> sel=#sub [hidden: covered at its click point by <div.modal-overlay>]
+```
+
+A flagged element still exists in the page — it may become clickable once a
+dialog closes or a menu opens — but clicking it now is refused unless
+`allowHidden` is passed. Elements that are merely scrolled out of view carry no
+flag.
+
 ::: warning
 Refs belong to the snapshot they came from. Once the page navigates or re-renders,
 the old refs are stale — the tools say so explicitly rather than clicking the wrong
@@ -117,9 +129,18 @@ until you grant access.
 
 ### Hidden elements
 
-By default, Click refuses elements a human could not click — `display: none`,
-`visibility: hidden`, or a zero-size box. It returns `success: false` and names
-the reason instead of silently dispatching an event into a void:
+By default, Click refuses elements a human could not click, and it judges that
+by reachability rather than by the element's own CSS alone: `display: none`,
+`visibility: hidden`, `opacity: 0`, `transform: scale(0)`, a zero-size box, a
+box **covered at its click point** by something painted on top, and a box
+**parked outside the document** (the `left: -9999px` screen-reader trick, which
+no amount of scrolling brings into view).
+
+Elements that are merely scrolled away — below the fold, or scrolled out of
+their own overflow container — are *not* refused: clicking scrolls to them.
+
+It returns `success: false` and names the reason instead of silently
+dispatching an event into a void:
 
 ```json
 {

@@ -18,6 +18,19 @@
   body { font: 14px/1.6 -apple-system, sans-serif; margin: 24px; }
   #log { background: #111; color: #0f0; padding: 8px; white-space: pre-wrap; min-height: 60px; }
   .collapsed { display: none; }
+
+  /* Ways to be unreachable that element-level styles alone do not reveal. */
+  #cover-stack { position: relative; width: 200px; height: 40px; }
+  #hide-covered { position: absolute; inset: 0; }
+  #cover-lid { position: absolute; inset: 0; background: #ccc; z-index: 10; }
+  #hide-offscreen { position: absolute; left: -9999px; top: 0; }
+  #hide-opacity { opacity: 0; }
+  #hide-scale { display: inline-block; transform: scale(0); }
+
+  /* Reachable, but only after scrolling — these must NOT be refused. */
+  #spacer { height: 1500px; }
+  #scrollbox { height: 60px; overflow-y: auto; border: 1px solid #999; width: 220px; }
+  #scrollbox .filler { height: 200px; }
 </style>
 
 <h1>Relay receipt fixture</h1>
@@ -41,6 +54,24 @@
   <a href="#" id="ghost-link" onclick="L('GHOST'); return false">隐藏</a>
 </div>
 
+<!--
+  Unreachable in ways only a hit test or document-space check can see: an
+  element's own styles say "visible" for all four of these.
+-->
+<div id="cover-stack">
+  <a href="#" id="hide-covered" onclick="L('COVERED'); return false">covered by an opaque lid</a>
+  <div id="cover-lid"></div>
+</div>
+<p><a href="#" id="hide-offscreen" onclick="L('OFFSCREEN'); return false">parked at left:-9999px</a></p>
+<p><a href="#" id="hide-opacity" onclick="L('OPACITY'); return false">opacity zero</a></p>
+<p><a href="#" id="hide-scale" onclick="L('SCALE'); return false">scaled to nothing</a></p>
+
+<!-- Reachable after scrolling: refusing these would be over-tightening. -->
+<div id="scrollbox">
+  <div class="filler"></div>
+  <a href="#" id="in-scrollbox" onclick="L('in-scrollbox'); return false">inside a scroll container</a>
+</div>
+
 <!-- Opens a tab nobody attached. -->
 <p><a href="https://example.com/" id="external" target="_blank" onclick="L('external')">external new tab</a></p>
 
@@ -55,6 +86,10 @@
 <p><input id="disabled-input" disabled></p>
 
 <div id="log"></div>
+
+<!-- Far below the fold: reachable by scrolling the page. -->
+<div id="spacer"></div>
+<p><a href="#" id="below-fold" onclick="L('below-fold'); return false">far below the fold</a></p>
 
 <script>
   window.__almaLog = [];

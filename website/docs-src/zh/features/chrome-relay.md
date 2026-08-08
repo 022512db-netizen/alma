@@ -74,6 +74,15 @@ e13 button "登录" <button> type=submit sel=button[type="submit"]
 像 `e12` 这样的 `ref` 可以直接传给 `ChromeRelayClick` 或 `ChromeRelayType` 的
 `selector` 参数，不需要自己照着描述拼 CSS。`sel=` 则留给那些希望用稳定、可复用选择器的场合。
 
+够不着的元素仍会列出，但会打上标记——判定规则与 Click 完全一致，地图和动作不会各说各话：
+
+```
+e21 button "订阅" <button#sub> sel=#sub [hidden: covered at its click point by <div.modal-overlay>]
+```
+
+被标记的元素依然存在于页面上（弹层关掉、菜单展开之后可能就能点了），但此刻点击会被拒绝，
+除非传 `allowHidden`。仅仅是滚动到屏幕外的元素不会被标记。
+
 ::: warning
 ref 只在生成它的那次快照里有效。页面一旦跳转或重新渲染，旧的 ref 就过期了——工具会直接
 提示 ref 已过期，而不是稀里糊涂点到别的东西上，此时重新跑一次 `ChromeRelayReadDom` 即可。
@@ -108,8 +117,15 @@ ref 只在生成它的那次快照里有效。页面一旦跳转或重新渲染�
 
 ### 隐藏元素
 
-默认情况下，Click 会拒绝那些真人根本点不到的元素——`display: none`、`visibility: hidden`
-或者尺寸为 0。它返回 `success: false` 并说清原因，而不是把事件默默丢进虚空：
+默认情况下，Click 会拒绝那些真人根本点不到的元素。判定看的是「够不够得着」，而不只是元素
+自己的 CSS：`display: none`、`visibility: hidden`、`opacity: 0`、`transform: scale(0)`、
+尺寸为 0，**点击位置被上层元素盖住**，以及**被停在文档之外**（`left: -9999px` 这种无障碍
+常用写法，怎么滚都到不了）。
+
+只是需要滚动才能看到的元素不在此列——无论是在首屏之外，还是滚出了自己所在的滚动容器，
+Click 都会先滚过去再点。
+
+它返回 `success: false` 并说清原因，而不是把事件默默丢进虚空：
 
 ```json
 {
