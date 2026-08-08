@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } from 'react';
-import '@/../public/loading/ripple-loader/ripple-loader.css';
+import { ThinkingOrb } from 'thinking-orbs';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -2853,14 +2853,12 @@ export function Chat({
                     style={{ bottom: `${inputHeight + 16 + 10}px` }}
                 >
                     {/* Codex-style live status: while the thread is generating, the
-                        button carries the ripple liveness animation instead of the
-                        arrow — scrolled-up users still see the thread is alive. */}
+                        button carries the liveness animation instead of the arrow —
+                        scrolled-up users still see the thread is alive. Same orb as
+                        the activity rail's, so one running thread never shows two
+                        different "alive" animations at once. */}
                     {localIsLoading ? (
-                        <span
-                            className="ripple-loader shrink-0"
-                            style={{ '--ripple-loader-size': '24px' } as React.CSSProperties}
-                            aria-label={t('chat.aiThinking')}
-                        />
+                        <ThinkingOrb state="composing" size={20} className="shrink-0 opacity-80" aria-label={t('chat.aiThinking')} />
                     ) : (
                         <ArrowDown />
                     )}
