@@ -2,6 +2,7 @@ import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Sparkles } from 'lucide-react';
+import { LoadingOrb, type LoadingKind } from '@/components/ui/loading-orb';
 import type { ToolAnalysisStage, SkillAnalysisStage, MemoryRetrievalStage, RetrievedMemory } from '@/types/chat';
 
 interface TypingIndicatorProps {
@@ -40,20 +41,30 @@ export function TypingIndicator({
     // "Selected N skills" echoes are skipped entirely: generation starts right
     // after analysis lands, so they only ever flashed for a frame; the durable
     // record is the message's own memories/skills indicator row.
+    //
+    // The orb is chosen from the same branch as the text, so the animation and
+    // the words can never describe different work.
     let displayMessage: string;
+    let kind: LoadingKind;
     if (isCompacting) {
         displayMessage = t('chat.autoCompact.compacting');
+        kind = 'compacting';
     } else if (compactionInfo) {
         // Show compaction result message when we have compactionInfo but not actively compacting
         displayMessage = t('chat.autoCompact.compactedTitle');
+        kind = 'thinking';
     } else if (memoryRetrievalStage === 'retrieving' && memoryRetrievalMessage) {
         displayMessage = t('chat.memory.retrieving');
+        kind = 'searchingMemory';
     } else if (skillAnalysisStage && skillAnalysisMessage && !isConclusiveSkillMessage) {
         displayMessage = skillAnalysisMessage;
+        kind = 'choosingSkills';
     } else if (toolAnalysisStage && toolAnalysisMessage && !isConclusiveToolMessage) {
         displayMessage = toolAnalysisMessage;
+        kind = 'choosingTools';
     } else {
         displayMessage = t('chat.aiThinking');
+        kind = 'thinking';
     }
 
     // No count chips here at all: memories/tools/skills stats live on the
@@ -66,6 +77,7 @@ export function TypingIndicator({
             <div className="flex flex-col gap-1 max-w-[80%] px-4 pb-4">
                 <div className="flex items-center gap-2">
                     <span className="text-sm text-muted-foreground flex items-center gap-2 whitespace-nowrap overflow-hidden">
+                        <LoadingOrb kind={kind} label={displayMessage} />
                         <span className="shimmer-text shimmer-text-active truncate">{displayMessage}</span>
                         {compactionInfo && (
                             <Tooltip>

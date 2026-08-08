@@ -32,7 +32,7 @@ import { Response } from '@/components/ai-elements/response';
 import { useI18n } from '@/hooks/useI18n';
 import { useToolGroupSummary, pickToolGroupTitle } from '@/hooks/useToolGroupSummary';
 import { CollapseRegion } from './collapse-region';
-import { ThinkingOrb } from 'thinking-orbs';
+import { LoadingOrb } from '@/components/ui/loading-orb';
 
 type UIPart = UIMessage['parts'][number];
 
@@ -282,19 +282,14 @@ function phaseSettled(phase: ActivityPhase): boolean {
 }
 
 /**
- * The liveness marker: `composing` from thinking-orbs — an undulating band of
- * dots, drawn on a 2D canvas at the size preset tuned for inline text (20px is
- * its own design, not a scaled-down 64). It replaces the old ripple sprite,
- * which read as a static target next to moving text.
- *
- * The orb picks its ink from the `dark`/`light` root class the theme context
- * already sets, so it needs no colour wiring; the wrapper's opacity is what
- * settles it back to the muted weight of the label beside it.
+ * The liveness marker between phases. Which animation this is lives in
+ * `loading-orb.tsx` with every other loading state, so the gap orb and the
+ * pre-generation status line never drift apart.
  */
 export const ActivityOrb = ({ label }: { label: string }) => (
     <div className="activity-orb-appear flex h-8 items-center gap-2.5 text-muted-foreground">
         {/* 20px keeps the orb's center on the rail line (x=12, avatar center). */}
-        <ThinkingOrb state="composing" size={20} className="shrink-0 opacity-80" aria-label={label} />
+        <LoadingOrb kind="followingThread" label={label} />
         <span className="shimmer-text shimmer-text-active text-sm font-medium">{label}</span>
     </div>
 );

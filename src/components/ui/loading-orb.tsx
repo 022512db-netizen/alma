@@ -1,0 +1,66 @@
+import { ThinkingOrb, type OrbState } from 'thinking-orbs';
+import { cn } from '@/lib/utils';
+
+/**
+ * What Alma is doing while the user waits. One kind per distinct meaning —
+ * these are the states that actually change what is happening, not every
+ * place a spinner appears.
+ */
+export type LoadingKind =
+    /** Generating: the default "the model is working on it". */
+    | 'thinking'
+    /** Searching the memory store before the turn starts. */
+    | 'searchingMemory'
+    /** Deciding which skills this turn needs. */
+    | 'choosingSkills'
+    /** Deciding which tools this turn needs. */
+    | 'choosingTools'
+    /** Folding earlier turns down to fit the context window. */
+    | 'compacting'
+    /** Between phases, with the turn still live. */
+    | 'followingThread';
+
+/**
+ * A different animation per kind, so the motion carries information rather
+ * than just proving the app has not frozen. The pairings are literal: a scan
+ * sweeping a globe for a memory lookup, a constellation wiring itself for tool
+ * selection, strands plaiting for compaction.
+ *
+ * Keep this the only place a loading state picks an animation. Chosen at the
+ * call site instead, the same wait would end up with two different orbs in two
+ * different corners of the UI.
+ */
+const ORB_BY_KIND: Record<LoadingKind, OrbState> = {
+    thinking: 'solving',
+    searchingMemory: 'searching',
+    choosingSkills: 'shaping',
+    choosingTools: 'connecting',
+    compacting: 'weaving',
+    followingThread: 'solving',
+};
+
+// Tool rows are deliberately absent: each already carries its own tool icon,
+// which says more than a generic "busy" animation would, and the activity
+// rail's rule is one header per line.
+
+export interface LoadingOrbProps {
+    kind: LoadingKind;
+    /** Announced to screen readers — pass the same words shown beside it. */
+    label?: string;
+    /**
+     * 20 for inline text, 64 for avatar scale. These are separate designs in
+     * the underlying library (dot count, dot size and speed are each tuned per
+     * size), not one artwork scaled.
+     */
+    size?: 20 | 64;
+    className?: string;
+}
+
+/**
+ * The orb reads its ink from the `dark`/`light` root class ThemeContext
+ * already sets, so it needs no colour wiring; the opacity here is what settles
+ * it to the muted weight of the label it sits next to.
+ */
+export const LoadingOrb = ({ kind, label, size = 20, className }: LoadingOrbProps) => (
+    <ThinkingOrb state={ORB_BY_KIND[kind]} size={size} className={cn('shrink-0 opacity-80', className)} aria-label={label} />
+);

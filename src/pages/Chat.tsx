@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } from 'react';
-import { ThinkingOrb } from 'thinking-orbs';
+import { LoadingOrb } from '@/components/ui/loading-orb';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -2857,11 +2857,7 @@ export function Chat({
                         scrolled-up users still see the thread is alive. Same orb as
                         the activity rail's, so one running thread never shows two
                         different "alive" animations at once. */}
-                    {localIsLoading ? (
-                        <ThinkingOrb state="composing" size={20} className="shrink-0 opacity-80" aria-label={t('chat.aiThinking')} />
-                    ) : (
-                        <ArrowDown />
-                    )}
+                    {localIsLoading ? <LoadingOrb kind="thinking" label={t('chat.aiThinking')} /> : <ArrowDown />}
                 </Button>
             )}
 
