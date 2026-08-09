@@ -722,16 +722,22 @@ export class IabManager {
             const el = rawItems[i] || {};
             const message = typeof el.message === 'string' ? el.message : '';
             delete el.message;
+            // A thumbnail of what the user actually marked. The card in their
+            // message used to describe the pick in metadata alone (`h1 :19
+            // 102×28`), which requires the reader to reconstruct from memory
+            // what they clicked — a picture of it is the one thing that
+            // needs no decoding.
+            const cardShot = await this.captureRegionShot(t, el.rect, 360).catch(() => null);
             if (el.kind === 'region') {
                 // A user-drawn region has no single DOM node: its provenance is
                 // the container/anchors the page script sampled, plus a
                 // screenshot of exactly the drawn box.
                 const regionShot = await this.captureRegionShot(t, el.rect).catch(() => null);
-                items.push({ element: el, message, cssRules: [], inlineStyle: null, regionShot });
+                items.push({ element: el, message, cssRules: [], inlineStyle: null, regionShot, cardShot });
                 continue;
             }
             const prov = await this.resolveCssProvenance(t, s, `window.__almaIabInspectPickedEls[${i}]`);
-            items.push({ element: el, message, cssRules: prov.cssRules, inlineStyle: prov.inlineStyle });
+            items.push({ element: el, message, cssRules: prov.cssRules, inlineStyle: prov.inlineStyle, cardShot });
         }
 
         const result = {
@@ -750,19 +756,26 @@ export class IabManager {
      * Runs right after the overlay tears itself down, so the capture is clean.
      * Returns a data URL, or null when the rect is off-viewport/empty.
      */
-    private async captureRegionShot(t: IabTarget, rect: { x: number; y: number; width: number; height: number } | undefined): Promise<string | null> {
+    private async captureRegionShot(
+        t: IabTarget,
+        rect: { x: number; y: number; width: number; height: number } | undefined,
+        maxEdge = 1600
+    ): Promise<string | null> {
         if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
-        // capturePage clamps the rect to the visible contents itself.
+        // A one-line element crops to a sliver that reads as nothing. Pad
+        // small picks with a little of their surroundings so the thumbnail
+        // shows the thing IN the page rather than a disembodied strip.
+        const pad = Math.min(24, Math.max(0, Math.round((maxEdge < 1600 ? 40 : 0) - Math.min(rect.width, rect.height) / 4)));
         const capture = await t.wc.capturePage({
-            x: Math.max(0, Math.round(rect.x)),
-            y: Math.max(0, Math.round(rect.y)),
-            width: Math.max(1, Math.round(rect.width)),
-            height: Math.max(1, Math.round(rect.height)),
+            x: Math.max(0, Math.round(rect.x - pad)),
+            y: Math.max(0, Math.round(rect.y - pad)),
+            width: Math.max(1, Math.round(rect.width + pad * 2)),
+            height: Math.max(1, Math.round(rect.height + pad * 2)),
         });
         if (capture.isEmpty()) return null;
-        // Keep the payload light: cap the longer edge at 1600px.
         const size = capture.getSize();
-        const image = Math.max(size.width, size.height) > 1600 ? capture.resize(size.width >= size.height ? { width: 1600 } : { height: 1600 }) : capture;
+        const image =
+            Math.max(size.width, size.height) > maxEdge ? capture.resize(size.width >= size.height ? { width: maxEdge } : { height: maxEdge }) : capture;
         return `data:image/png;base64,${image.toPNG().toString('base64')}`;
     }
 

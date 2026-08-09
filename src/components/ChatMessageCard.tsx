@@ -1596,6 +1596,24 @@ const PickedElementsCard = memo(function PickedElementsCard({ meta }: { meta: Pi
                                 {i + 1}
                             </span>
                         )}
+                        {el.sh && (
+                            // What they actually marked. `h1 :19 102×28` is
+                            // precise and unreadable; the picture is the part
+                            // that needs no decoding.
+                            //
+                            // `contain`, not `cover`: picks are usually far
+                            // wider than tall (a heading, a button, a row), and
+                            // cropping one to a square shows its left third —
+                            // which is exactly the part that makes it
+                            // unrecognisable. Letterboxing keeps the whole
+                            // thing, small but complete.
+                            <img
+                                src={el.sh}
+                                alt=""
+                                loading="lazy"
+                                className="mt-0.5 h-11 w-16 shrink-0 rounded-md border border-border/60 bg-muted/30 object-contain p-0.5"
+                            />
+                        )}
                         <div className="min-w-0 flex-1 text-left">
                             <div className="flex flex-wrap items-center gap-1.5">
                                 <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">{el.l}</code>

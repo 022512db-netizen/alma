@@ -1117,6 +1117,10 @@ export function Chat({
 
         // `content` = the full submitted message (provenance block + the card
         // marker); `summary` = a plain-text fallback for the no-model case.
+        //
+        // Built after the thumbnails are uploaded (below) so the card carries
+        // short URLs; this first build is only used to bail out early and to
+        // fill the composer when no model is chosen.
         const { content, summary } = buildElementPickMessage(pick.payload);
         if (!content) return;
 
@@ -1157,7 +1161,28 @@ export function Chat({
                     // Screenshot attach is best-effort; the structured block still sends.
                 }
             }
-            pendingPromptContentRef.current = content;
+
+            // Park each card thumbnail in the attachment cache and keep only
+            // its URL. These are for the user's own message card, so they must
+            // not become base64 inside the content the model is sent — and a
+            // URL still survives a reload, which an in-memory blob would not.
+            const withShots = { ...pick.payload, items: [...(pick.payload.items || [])] };
+            await Promise.all(
+                withShots.items.map(async (item, i) => {
+                    if (!item?.cardShot?.startsWith('data:')) return;
+                    try {
+                        const bytes = await (await fetch(item.cardShot)).blob();
+                        const { url } = await apiClient.uploadAttachmentImage(bytes);
+                        withShots.items[i] = { ...item, cardShot: url };
+                    } catch {
+                        // No thumbnail is fine — the card falls back to metadata.
+                        withShots.items[i] = { ...item, cardShot: null };
+                    }
+                })
+            );
+            const finalContent = buildElementPickMessage(withShots).content || content;
+
+            pendingPromptContentRef.current = finalContent;
             requestAnimationFrame(() => {
                 requestAnimationFrame(() => {
                     sendMessageRef.current();

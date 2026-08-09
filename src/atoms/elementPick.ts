@@ -52,6 +52,13 @@ export interface PickedElementItem {
     inlineStyle?: string | null;
     /** Region picks: a data-URL screenshot of exactly the drawn box. */
     regionShot?: string | null;
+    /**
+     * A small data-URL thumbnail of the pick, for the card in the user's
+     * message. Uploaded to the attachment cache before the message is built,
+     * so what rides along in the message is a short URL rather than base64 —
+     * the card marker is part of the content the model receives.
+     */
+    cardShot?: string | null;
 }
 
 export interface PickedElementPayload {
@@ -171,6 +178,7 @@ export interface PickedElementCardItem {
     src?: string; // source location, e.g. Clock.tsx:42
     sel?: string; // full CSS selector, used to re-highlight the element in the preview
     r?: { x: number; y: number; width: number; height: number }; // region pageRect — hover highlights this exact box
+    sh?: string; // thumbnail URL of what was picked (attachment-cache URL, not base64)
 }
 
 function pickCardData(item: PickedElementItem): PickedElementCardItem {
@@ -185,6 +193,9 @@ function pickCardData(item: PickedElementItem): PickedElementCardItem {
         sel: (el.kind === 'region' ? el.container?.selector : el.selector) || undefined,
         // Regions highlight the exact drawn box on hover, not the container.
         r: el.kind === 'region' ? el.pageRect : undefined,
+        // Only ever a URL. A base64 thumbnail here would ride into the model's
+        // context on every send, for a picture only the user looks at.
+        sh: item.cardShot && !item.cardShot.startsWith('data:') ? item.cardShot : undefined,
     };
 }
 
