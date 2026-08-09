@@ -1676,6 +1676,18 @@ export async function executeAgent(
         }
     };
 
+    // Declared OUTSIDE the try on purpose: the catch below reads all four to
+    // describe the failure. `let` is block-scoped, so declaring them inside
+    // the try made the catch throw `ReferenceError: streamError is not
+    // defined` — which then escaped as an unhandledRejection and left tasks
+    // stuck in 'running' forever, replacing a real error ("your input exceeds
+    // the context window") with a bug in the code meant to report it.
+    let lastToolCall: { name: string; state?: string; input?: string; output?: string } | undefined;
+    let toolCallCount = 0;
+    const seenToolCallIds = new Set<string>();
+    /** The stream's own error, which is more specific than what terminateOnError rethrows. */
+    let streamError: unknown;
+
     try {
         // Update task status to running
         updateTaskStatus(task.id, 'running');
@@ -1710,16 +1722,6 @@ export async function executeAgent(
         }
 
         const executionModel = (await resolvePreferredBuiltinModel(task)) || model;
-
-        // Kept so a failure can say what the agent was doing when it died. The
-        // task record used to carry only a message; "died on the 10th tool
-        // call, which was Read on <path>" is the part that makes a failure
-        // actionable.
-        let lastToolCall: { name: string; state?: string; input?: string; output?: string } | undefined;
-        let toolCallCount = 0;
-        const seenToolCallIds = new Set<string>();
-        /** The stream's own error, which is more specific than what terminateOnError rethrows. */
-        let streamError: unknown;
 
         /**
          * Mirror each tool call into the task's JSONL log as it reaches a
