@@ -87,7 +87,7 @@ function getCommonDevToolDirs(): string[] {
 }
 
 // Ensure alma CLI and common dev tools are in PATH
-function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
+export function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
     const isWin = process.platform === 'win32';
     const sep = isWin ? ';' : ':';
 
@@ -108,13 +108,70 @@ function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
     const envPath = process.env.PATH || '';
     const dirsToAdd = [...almaDirs, appBinDir, ...devToolDirs].filter(d => !envPath.includes(d));
     const enhancedPath = dirsToAdd.length > 0 ? `${dirsToAdd.join(sep)}${sep}${envPath}` : envPath;
+    // Point children at a temp dir Alma owns and sweeps.
+    //
+    // Children were inheriting whatever temp dir Alma happened to have, which
+    // on macOS means each one decides for itself where to write — and a
+    // Python child with no usable TMPDIR falls back to its cwd. Naming the
+    // directory here means every child's scratch lands in one place that can
+    // be cleaned up, whichever runtime misbehaves.
+    const scratch = almaScratchDir();
+    sweepScratchOnce(scratch);
+
     return {
         ...process.env,
         PATH: enhancedPath,
+        TMPDIR: scratch,
+        TMP: scratch,
+        TEMP: scratch,
         // Pass API port to alma CLI so it can find the server
         ...(process.env.API_SERVER_PORT ? { ALMA_API_URL: `http://localhost:${process.env.API_SERVER_PORT}` } : {}),
         ...extra,
     };
+}
+
+/**
+ * A scratch directory Alma owns, for children that need somewhere to write.
+ *
+ * The point is ownership: anything under here can be swept, and nothing under
+ * here is the user's. It exists because a child process's droppings have to
+ * land SOMEWHERE, and the two places they must never land are the user's home
+ * directory and their workspace.
+ */
+function almaScratchDir(): string {
+    const base = process.env.ALMA_USER_DATA_DIR || path.join(os.homedir(), '.config', 'alma');
+    const dir = path.join(base, 'scratch');
+    try {
+        fs.mkdirSync(dir, { recursive: true });
+        return dir;
+    } catch {
+        return os.tmpdir();
+    }
+}
+
+/**
+ * Sweep scratch entries older than a week, once per app run.
+ *
+ * Cheap insurance: children die in ways that skip their own cleanup, and a
+ * directory nobody ever empties is how 204 stale bundles accumulate.
+ */
+let sweptScratch = false;
+function sweepScratchOnce(dir: string): void {
+    if (sweptScratch) return;
+    sweptScratch = true;
+    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    try {
+        for (const entry of fs.readdirSync(dir)) {
+            const full = path.join(dir, entry);
+            try {
+                if (fs.statSync(full).mtimeMs < weekAgo) fs.rmSync(full, { recursive: true, force: true });
+            } catch {
+                /* one stubborn entry must not stop the sweep */
+            }
+        }
+    } catch {
+        /* the sweep is housekeeping — never let it break a shell launch */
+    }
 }
 
 /**
@@ -123,8 +180,14 @@ function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
  * On Windows, `child_process.spawn` reports a MISLEADING `spawn <shell> ENOENT`
  * when the `cwd` doesn't exist (the error names the executable, not the missing
  * directory) — this is the "bash unusable" symptom Windows users hit. Ensure the
- * workspace dir exists (create it), and fall back to the home dir if that fails,
- * so the real shell can always start.
+ * workspace dir exists (create it), and fall back to a directory Alma owns if
+ * that fails, so the real shell can always start.
+ *
+ * NOT the home directory, which this used to use. A child's cwd is where its
+ * relative paths and its temp files go — and a Python child that cannot find a
+ * writable temp dir falls back to `os.getcwd()`, which is how a user ended up
+ * with 204 stale `~/tmpXXXXXXXX` directories in the one place macOS never
+ * garbage-collects and Time Machine and iCloud both replicate.
  */
 function resolveSpawnCwd(): string {
     const cwd = getWorkspaceRoot();
@@ -135,8 +198,8 @@ function resolveSpawnCwd(): string {
     } catch (error) {
         console.warn(`[shellManager] Workspace cwd "${cwd}" is missing and could not be created:`, error instanceof Error ? error.message : error);
     }
-    const fallback = os.homedir();
-    console.warn(`[shellManager] Falling back to home directory as shell cwd: ${fallback}`);
+    const fallback = almaScratchDir();
+    console.warn(`[shellManager] Workspace cwd unavailable; falling back to Alma's scratch dir: ${fallback}`);
     return fallback;
 }
 
@@ -333,9 +396,7 @@ function killTree(child: import('child_process').ChildProcess, signal: NodeJS.Si
             child.kill(signal);
         }
     } catch (err) {
-        console.warn(
-            `[shellManager] group ${signal} for pid ${child.pid} failed (${err instanceof Error ? err.message : err}) — falling back to direct kill`
-        );
+        console.warn(`[shellManager] group ${signal} for pid ${child.pid} failed (${err instanceof Error ? err.message : err}) — falling back to direct kill`);
         try {
             child.kill(signal);
         } catch {
