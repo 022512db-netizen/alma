@@ -157,11 +157,22 @@ function parseShikiLines(highlightedHtml: string): string[] {
                 line = line.slice(0, lastSpanClose + 7);
             }
         }
-        result.push(line);
+        // A blank line comes back as `<span class="line"></span>` — no text,
+        // therefore no line box, therefore ZERO height, while the unhighlighted
+        // branch renders the same line as a non-breaking space and is 17px
+        // tall. Every time
+        // a throttled highlight landed, the blank lines in the block collapsed
+        // and the whole thread jumped up; the next delta re-added them and it
+        // jumped back down. Measured 17.06px per blank row, several times a
+        // second while a code block streams.
+        result.push(EMPTY_SHIKI_LINE.test(line) ? line.replace('></span>', '>&nbsp;</span>') : line);
     }
 
     return result;
 }
+
+/** `<span class="line">` with nothing inside it — shiki's rendering of a blank line. */
+const EMPTY_SHIKI_LINE = /^<span class="line"[^>]*><\/span>$/;
 
 /**
  * Hook to create a sticky copy button that follows the scroll container
@@ -287,7 +298,15 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
     const highlightRequestIdRef = useRef(0);
 
     const stickyState = useStickyButton(containerRef, buttonRef);
-    const rawLines = useMemo(() => code.split('\n'), [code]);
+    // Drop the phantom row that `split('\n')` leaves behind when the buffer
+    // ends in a newline. During streaming that row appears and disappears with
+    // almost every delta, and it is the highest-frequency source of the height
+    // changing at all; it also isn't a line anyone wrote.
+    const rawLines = useMemo(() => {
+        const lines = code.split('\n');
+        if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+        return lines;
+    }, [code]);
 
     const handleCopy = useCallback(async () => {
         try {
@@ -358,9 +377,24 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
         };
     }, [code, isStreaming, runHighlight]);
 
-    const isHighlightValid = isStreaming
-        ? highlightedContent.length > 0 && code.startsWith(highlightedContent.slice(0, Math.min(100, highlightedContent.length)))
-        : highlightedContent === code;
+    // How many rendered lines the current highlight is allowed to cover.
+    //
+    // One rule for streaming and settled alike, because the old pair had a
+    // cliff between them: streaming accepted a highlight whose first 100 chars
+    // matched, settled demanded exact equality — so the moment `isStreaming`
+    // went false, the last throttled highlight (never equal to the final code)
+    // was rejected outright and EVERY line reverted to plain until the next
+    // highlight resolved. Measured as a +102px jump and back on a block with
+    // six blank lines, scaling with block size.
+    //
+    // A highlight of a strict prefix is still good for the lines it fully
+    // covers; its final line may be half-typed, so that one is left plain.
+    const highlightedLineBudget = useMemo(() => {
+        if (highlightedContent.length === 0) return 0;
+        if (highlightedContent === code) return highlightedLines.length;
+        if (!code.startsWith(highlightedContent)) return 0;
+        return Math.max(0, highlightedLines.length - 1);
+    }, [code, highlightedContent, highlightedLines.length]);
 
     const plainTextStyle = useMemo(
         () => ({
@@ -419,7 +453,7 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
                 )}
             <pre className="p-4 text-sm overflow-x-auto" style={plainTextStyle} data-streamdown="code-block-body">
                 {rawLines.map((rawLine, lineIndex) => {
-                    const hasHighlight = isHighlightValid && lineIndex < highlightedLines.length;
+                    const hasHighlight = lineIndex < highlightedLineBudget;
                     return (
                         <div key={lineIndex} className="font-mono leading-[1.5] whitespace-pre">
                             {hasHighlight ? (
