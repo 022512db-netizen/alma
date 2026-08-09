@@ -762,15 +762,19 @@ export class IabManager {
         maxEdge = 1600
     ): Promise<string | null> {
         if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
-        // A one-line element crops to a sliver that reads as nothing. Pad
-        // small picks with a little of their surroundings so the thumbnail
-        // shows the thing IN the page rather than a disembodied strip.
-        const pad = Math.min(24, Math.max(0, Math.round((maxEdge < 1600 ? 40 : 0) - Math.min(rect.width, rect.height) / 4)));
+        // Exactly the picked box, with nothing around it.
+        //
+        // The thumbnail briefly padded small picks by up to 24px, on the theory
+        // that a tiny element needs its surroundings to be recognisable. That
+        // theory was wrong in the way that matters: picking a 30×37 emoji
+        // captured 78×85 and pulled in the sentence next to it, so the picture
+        // showed something the user had explicitly not selected. When the two
+        // conflict, the crop follows the selection.
         const capture = await t.wc.capturePage({
-            x: Math.max(0, Math.round(rect.x - pad)),
-            y: Math.max(0, Math.round(rect.y - pad)),
-            width: Math.max(1, Math.round(rect.width + pad * 2)),
-            height: Math.max(1, Math.round(rect.height + pad * 2)),
+            x: Math.max(0, Math.round(rect.x)),
+            y: Math.max(0, Math.round(rect.y)),
+            width: Math.max(1, Math.round(rect.width)),
+            height: Math.max(1, Math.round(rect.height)),
         });
         if (capture.isEmpty()) return null;
         const size = capture.getSize();
