@@ -665,7 +665,13 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                             )}
                         </div>
                     </div>
-                    <ChevronDownIcon className={cn('size-4 shrink-0 text-muted-foreground transition-transform mt-0.5', isOpen && 'rotate-180')} />
+                    {/* `self-center`, not a top margin. The row is `items-start`
+                        so the title block can wrap, and nudging the chevron down
+                        by a fixed 2px only lines it up if the block happens to be
+                        one particular height: measured 11.4px above and 15.4px
+                        below on a single-line header, and 11.4 / 28.6 once the
+                        title wrapped. Centering is symmetric at any height. */}
+                    <ChevronDownIcon className={cn('size-4 shrink-0 self-center text-muted-foreground transition-transform', isOpen && 'rotate-180')} />
                 </CollapsibleTrigger>
 
                 <div ref={heightWrapperRef}>
