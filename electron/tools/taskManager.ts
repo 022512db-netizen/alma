@@ -14,7 +14,75 @@ export type TaskResult = {
     result: string;
     error?: string;
     completedAt: string;
+    /**
+     * Why it failed, in enough detail to act on. A bare `error` string is not
+     * enough: a failed subagent used to record "An error occurred." and
+     * nothing else, so the only way to guess at a cause was to correlate
+     * timestamps against whatever else was being watched at the time.
+     */
+    failure?: {
+        /** Error constructor name (AbortError, TypeError, APICallError…). */
+        name?: string;
+        /** Trimmed stack — where it threw, not just what it said. */
+        stack?: string;
+        /** The last tool the agent invoked before it died, and with what. */
+        lastToolCall?: { name: string; state?: string; input?: string; output?: string };
+        /** How many tool calls it got through — "died on the 10th" is a clue. */
+        toolCallCount?: number;
+    };
 };
+
+/** Trim a value to a loggable one-liner without dragging a whole payload along. */
+const briefValue = (v: unknown, max: number): string | undefined => {
+    if (v === undefined || v === null) return undefined;
+    const s = typeof v === 'string' ? v : JSON.stringify(v);
+    if (!s) return undefined;
+    return s.length > max ? `${s.slice(0, max)}…` : s;
+};
+
+/**
+ * Turn whatever was thrown into a failure record worth reading.
+ *
+ * Kept here, and pure, because the interesting part is a judgement call that
+ * should be made the same way everywhere and be testable on its own: an
+ * abort is not a crash, the SDK's masked "An error occurred." is not a
+ * message, and the tool the agent was in the middle of is usually the whole
+ * answer.
+ */
+export function describeFailure(
+    cause: unknown,
+    ctx: { lastToolCall?: { name: string; state?: string; input?: unknown; output?: unknown }; toolCallCount?: number } = {}
+): { message: string; isAbort: boolean; failure: NonNullable<TaskResult['failure']> } {
+    const isAbort = cause instanceof Error && (cause.name === 'AbortError' || cause.message.includes('aborted'));
+    const raw = cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : '';
+    // "An error occurred." is the AI SDK's placeholder for an error it refused
+    // to disclose. Passing it along as the message is how a failure becomes
+    // undiagnosable, so say plainly that the detail was lost upstream.
+    const masked = /^an error occurred\.?$/i.test(raw.trim());
+    const message = isAbort
+        ? 'Generation stopped'
+        : masked
+          ? 'An error occurred (the provider stream reported no detail — see failure.lastToolCall and the task log)'
+          : raw || 'Unknown error occurred';
+
+    return {
+        message,
+        isAbort,
+        failure: {
+            name: cause instanceof Error ? cause.name : typeof cause,
+            stack: cause instanceof Error && cause.stack ? cause.stack.split('\n').slice(0, 12).join('\n') : undefined,
+            lastToolCall: ctx.lastToolCall
+                ? {
+                      name: ctx.lastToolCall.name,
+                      state: ctx.lastToolCall.state,
+                      input: briefValue(ctx.lastToolCall.input, 400),
+                      output: briefValue(ctx.lastToolCall.output, 400),
+                  }
+                : undefined,
+            toolCallCount: ctx.toolCallCount,
+        },
+    };
+}
 
 export type TaskRecord = {
     id: string;

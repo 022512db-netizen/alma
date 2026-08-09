@@ -16,7 +16,7 @@ import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
 import type { SubagentType, TaskRecord } from './taskManager';
-import { updateTaskResult, updateTaskStatus, appendTaskMessage, updateLastTaskMessage, flushLastTaskMessage } from './taskManager';
+import { updateTaskResult, updateTaskStatus, appendTaskMessage, updateLastTaskMessage, flushLastTaskMessage, describeFailure } from './taskManager';
 import { builtInTools } from './builtInTools';
 import { getCurrentModel } from './modelRegistry';
 import type { SubagentExecutionOptions, SubagentStreamContext } from './subagentStreaming';
@@ -1421,7 +1421,14 @@ async function executeWithACPProvider(
             let firstMessage = true;
 
             const messageStream = readUIMessageStream({
-                stream: toUIMessageStream({ stream: result.stream, tools: acpProvider.tools as ToolSet }),
+                stream: toUIMessageStream({
+                    stream: result.stream,
+                    tools: acpProvider.tools as ToolSet,
+                    // Same unmasking as the built-in path: the SDK's default
+                    // turns every failure into "An error occurred.", which
+                    // terminateOnError then rethrows as the recorded error.
+                    onError: error => (error instanceof Error ? error.message : typeof error === 'string' ? error : JSON.stringify(error)),
+                }),
                 terminateOnError: true,
                 onError: error => {
                     console.error('[Subagent ACP] Stream error:', error);
@@ -1704,6 +1711,55 @@ export async function executeAgent(
 
         const executionModel = (await resolvePreferredBuiltinModel(task)) || model;
 
+        // Kept so a failure can say what the agent was doing when it died. The
+        // task record used to carry only a message; "died on the 10th tool
+        // call, which was Read on <path>" is the part that makes a failure
+        // actionable.
+        let lastToolCall: { name: string; state?: string; input?: string; output?: string } | undefined;
+        let toolCallCount = 0;
+        const seenToolCallIds = new Set<string>();
+        /** The stream's own error, which is more specific than what terminateOnError rethrows. */
+        let streamError: unknown;
+
+        /**
+         * Mirror each tool call into the task's JSONL log as it reaches a
+         * terminal state, and remember the last one.
+         *
+         * Only the ACP branch used to write this log, so a failing
+         * general-purpose subagent left no log file at all — the very case
+         * where one is needed. Truncated hard: this is a breadcrumb trail, not
+         * a transcript.
+         */
+        const recordToolProgress = (uiMessage: UIMessage) => {
+            for (const part of uiMessage.parts || []) {
+                const p = part as { type?: string; state?: string; toolCallId?: string; input?: unknown; output?: unknown; errorText?: string };
+                if (!p.type?.startsWith('tool-') || !p.toolCallId) continue;
+                const settled = p.state === 'output-available' || p.state === 'output-error';
+                if (!settled || seenToolCallIds.has(p.toolCallId)) continue;
+                seenToolCallIds.add(p.toolCallId);
+                toolCallCount++;
+                const name = p.type.slice('tool-'.length);
+                const brief = (v: unknown, max: number) => {
+                    if (v === undefined || v === null) return undefined;
+                    const s = typeof v === 'string' ? v : JSON.stringify(v);
+                    return s.length > max ? `${s.slice(0, max)}…` : s;
+                };
+                lastToolCall = {
+                    name,
+                    state: p.state,
+                    input: brief(p.input, 400),
+                    output: brief(p.state === 'output-error' ? p.errorText : p.output, 400),
+                };
+                appendTaskMessage(
+                    task.id,
+                    'tool',
+                    `${p.state === 'output-error' ? '❌' : '✅'} #${toolCallCount} ${name} ${lastToolCall.input ?? ''}${
+                        lastToolCall.output ? `\n→ ${lastToolCall.output}` : ''
+                    }`
+                );
+            }
+        };
+
         // First-class trace for the subagent turn — same non-droppable contract as
         // the top-level chat path: born 'running'/'unrecorded', truth written per step.
         const traceMsgId = `sub_${task.id}`;
@@ -1745,15 +1801,27 @@ export async function executeAgent(
             let firstMessage = true;
 
             const messageStream = readUIMessageStream({
-                stream: toUIMessageStream({ stream: result.stream, tools }),
+                stream: toUIMessageStream({
+                    stream: result.stream,
+                    tools,
+                    // Without this the SDK's default masks every stream/tool
+                    // failure as the literal "An error occurred." — and since
+                    // terminateOnError rethrows that text, it is what ends up
+                    // recorded as the task's error, leaving nothing to
+                    // diagnose. Alma runs locally; the user IS the client the
+                    // mask exists to protect.
+                    onError: error => (error instanceof Error ? error.message : typeof error === 'string' ? error : JSON.stringify(error)),
+                }),
                 terminateOnError: true,
                 onError: error => {
                     console.error('[Subagent] Stream error:', error);
+                    if (!streamError) streamError = error;
                 },
             });
 
             for await (const uiMessage of messageStream) {
                 lastMessage = uiMessage;
+                recordToolProgress(uiMessage);
 
                 if (firstMessage) {
                     onStreamProgress('subagent_message_added', {
@@ -1860,9 +1928,23 @@ export async function executeAgent(
             result: finalText,
         };
     } catch (error) {
-        // Check if this was an abort error (generation was stopped)
-        const isAbortError = error instanceof Error && (error.name === 'AbortError' || error.message.includes('aborted'));
-        const errorMessage = isAbortError ? 'Generation stopped' : error instanceof Error ? error.message : 'Unknown error occurred';
+        // Prefer the stream's own error: what terminateOnError rethrows is the
+        // rendered error text, while this is the object that actually failed,
+        // with its name and stack intact.
+        const cause = streamError ?? error;
+        const described = describeFailure(cause, { lastToolCall, toolCallCount });
+        const isAbortError = described.isAbort;
+        const errorMessage = described.message;
+        const failure = described.failure;
+        // The log file is the thing someone reaches for after the fact, so the
+        // failure has to reach it too — not just the in-memory record.
+        appendTaskMessage(
+            task.id,
+            'system',
+            `❌ ${failure.name}: ${errorMessage}` +
+                (lastToolCall ? `\nlast tool call: #${toolCallCount} ${lastToolCall.name} (${lastToolCall.state}) ${lastToolCall.input ?? ''}` : '') +
+                (failure.stack ? `\n${failure.stack}` : '')
+        );
 
         // Finalize the subagent trace (idempotent). The stream threw before a finish
         // reason was produced, so abort/error is the honest terminal state.
@@ -1906,6 +1988,7 @@ export async function executeAgent(
             result: '',
             error: errorMessage,
             completedAt: new Date().toISOString(),
+            failure,
         });
 
         return {
