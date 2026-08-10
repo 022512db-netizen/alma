@@ -133,6 +133,42 @@ interface AsyncCodeBlockProps {
 
 const STREAMING_HIGHLIGHT_THROTTLE_MS = 250;
 
+/**
+ * Last highlight per language+theme, kept OUTSIDE the component.
+ *
+ * A streaming code block remounts every so often — measured 3 to 4 times
+ * during a single 75-second generation — and component state goes with it, so
+ * the block fell back to plain text until the next throttled highlight landed.
+ * That is the colour "一会有一会没有": nothing was wrong with the highlight,
+ * it was simply thrown away and recomputed.
+ *
+ * Keyed by language and theme rather than by exact content, because during
+ * streaming the content is never the same twice; what survives usefully is the
+ * highlight of a PREFIX of what is on screen now.
+ */
+const LAST_HIGHLIGHT = new Map<string, { content: string; lines: string[] }>();
+const highlightCacheKey = (language: string, isDark: boolean) => `${language}|${isDark ? 'dark' : 'light'}`;
+
+/**
+ * The last highlight for this language and theme, handed over as-is.
+ *
+ * No prefix test here on purpose: how much of it still applies is decided line
+ * by line at render, so a cached highlight that diverges halfway still colours
+ * everything above the divergence. Gating the whole thing on a prefix match is
+ * what left the block plain for a frame at the end of a stream.
+ */
+function usableCachedHighlight(language: string, isDark: boolean): { content: string; lines: string[] } | null {
+    const hit = LAST_HIGHLIGHT.get(highlightCacheKey(language, isDark));
+    return hit && hit.content.length > 0 ? hit : null;
+}
+
+/** Split code into rendered rows, dropping the phantom row a trailing newline leaves. */
+function splitCodeLines(code: string): string[] {
+    const lines = code.split('\n');
+    if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+    return lines;
+}
+
 function parseShikiLines(highlightedHtml: string): string[] {
     const codeMatch = highlightedHtml.match(/<code[^>]*>([\s\S]*?)<\/code>/);
     if (!codeMatch) return [];
@@ -288,8 +324,13 @@ function useStickyButton(containerRef: React.RefObject<HTMLDivElement | null>, b
 export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className, isStreaming = false }: AsyncCodeBlockProps) {
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
-    const [highlightedLines, setHighlightedLines] = useState<string[]>([]);
-    const [highlightedContent, setHighlightedContent] = useState<string>('');
+    // Seeded from the cache so a remount mid-stream keeps its colours instead
+    // of dropping to plain text until the next throttled highlight lands.
+    const seed = usableCachedHighlight(language, isDark);
+    const [highlightedLines, setHighlightedLines] = useState<string[]>(() => seed?.lines ?? []);
+    // The code the current highlight was computed from, split the same way the
+    // rendered rows are, so validity can be judged line by line.
+    const [highlightedSourceLines, setHighlightedSourceLines] = useState<string[]>(() => (seed ? splitCodeLines(seed.content) : []));
     const [copied, setCopied] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
     const buttonRef = useRef<HTMLButtonElement>(null);
@@ -302,11 +343,7 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
     // ends in a newline. During streaming that row appears and disappears with
     // almost every delta, and it is the highest-frequency source of the height
     // changing at all; it also isn't a line anyone wrote.
-    const rawLines = useMemo(() => {
-        const lines = code.split('\n');
-        if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
-        return lines;
-    }, [code]);
+    const rawLines = useMemo(() => splitCodeLines(code), [code]);
 
     const handleCopy = useCallback(async () => {
         try {
@@ -324,13 +361,21 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
             highlightCode(contentToHighlight, language, isDark)
                 .then(html => {
                     if (requestId !== highlightRequestIdRef.current) return;
-                    setHighlightedLines(parseShikiLines(html));
-                    setHighlightedContent(contentToHighlight);
+                    const lines = parseShikiLines(html);
+                    const sourceLines = splitCodeLines(contentToHighlight);
+                    // Publish before setting state: a remount that happens
+                    // between now and the next paint reads this and starts
+                    // coloured.
+                    LAST_HIGHLIGHT.set(highlightCacheKey(language, isDark), { content: contentToHighlight, lines });
+                    setHighlightedLines(lines);
+                    setHighlightedSourceLines(sourceLines);
                 })
                 .catch(() => {
+                    // Keep whatever is on screen. Discarding it turns one
+                    // failed highlight into a visible flash of plain text, and
+                    // the previous colours are still correct for the lines
+                    // they cover.
                     if (requestId !== highlightRequestIdRef.current) return;
-                    setHighlightedLines([]);
-                    setHighlightedContent('');
                 });
         },
         [language, isDark]
@@ -338,8 +383,9 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
 
     useEffect(() => {
         if (!code) {
-            setHighlightedLines([]);
-            setHighlightedContent('');
+            // Nothing to highlight, but nothing to throw away either: the
+            // code element is momentarily empty at re-parse boundaries during
+            // streaming, and clearing here made the block flash plain.
             return;
         }
 
@@ -389,12 +435,27 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
     //
     // A highlight of a strict prefix is still good for the lines it fully
     // covers; its final line may be half-typed, so that one is left plain.
+    /**
+     * How many leading lines the current highlight still describes — compared
+     * LINE BY LINE, not as a string prefix.
+     *
+     * Streaming content is not append-only: measured mid-stream, a highlight of
+     * 41 characters was not a prefix of the 61 characters then on screen, four
+     * times in a fifteen-line block. A prefix test answers that with "nothing
+     * is valid", so the whole block dropped to plain text for a frame and
+     * coloured itself again a few milliseconds later — over and over, which is
+     * the colour flickering on and off.
+     *
+     * Line-wise, a change in the middle only costs the lines from that point
+     * on. The lines above it are still exactly what was highlighted, so they
+     * keep their colours and nothing flashes.
+     */
     const highlightedLineBudget = useMemo(() => {
-        if (highlightedContent.length === 0) return 0;
-        if (highlightedContent === code) return highlightedLines.length;
-        if (!code.startsWith(highlightedContent)) return 0;
-        return Math.max(0, highlightedLines.length - 1);
-    }, [code, highlightedContent, highlightedLines.length]);
+        const max = Math.min(highlightedLines.length, highlightedSourceLines.length, rawLines.length);
+        let i = 0;
+        while (i < max && highlightedSourceLines[i] === rawLines[i]) i++;
+        return i;
+    }, [highlightedLines.length, highlightedSourceLines, rawLines]);
 
     const plainTextStyle = useMemo(
         () => ({
