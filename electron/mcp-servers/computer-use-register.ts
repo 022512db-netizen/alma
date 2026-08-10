@@ -45,6 +45,10 @@ function resolveBundledScript(): string | null {
     const candidates: string[] = [];
 
     if (process.resourcesPath) {
+        // Where electron-builder actually puts it: the CLI scripts are shipped
+        // into Resources/cli, not Resources/bin. Looking only under bin/ meant
+        // that even once packaging included the file, nothing would find it.
+        candidates.push(path.join(process.resourcesPath, 'cli', 'alma-computer-use-mcp.mjs'));
         candidates.push(path.join(process.resourcesPath, rel));
         candidates.push(path.join(process.resourcesPath, 'app.asar.unpacked', rel));
     }

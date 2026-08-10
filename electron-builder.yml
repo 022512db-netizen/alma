@@ -48,6 +48,12 @@ extraResources:
     to: cli/tui.mjs
   - from: bin/server.mjs
     to: cli/server.mjs
+  # The computer-use MCP server. Omitting it shipped an app that logged
+  # "MCP server script not found — run pnpm build:computer-use-mcp" on every
+  # launch and had no computer-use tools at all, while the build that produced
+  # it was perfectly green.
+  - from: bin/alma-computer-use-mcp.mjs
+    to: cli/alma-computer-use-mcp.mjs
   - from: electron/tts
     to: tts
   - from: electron/chrome-extension

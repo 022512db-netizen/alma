@@ -2,7 +2,7 @@ import { app } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createConnection, type Socket } from 'node:net';
 import { existsSync, mkdirSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
@@ -143,11 +143,25 @@ function resolveHelperBinary(): string | null {
 }
 
 function defaultSocketPath(): string {
-    // Must match computer-use/src/main.swift defaultSocketPath().
     // userData == ~/Library/Application Support/Alma on macOS.
     const base = app.isReady() ? app.getPath('userData') : path.join(os.homedir(), 'Library', 'Application Support', 'Alma');
     mkdirSync(base, { recursive: true });
-    return path.join(base, 'computer-use.sock');
+
+    // One socket per helper BINARY, not one socket per machine.
+    //
+    // Every build of Alma used to meet at `computer-use.sock`, so whichever
+    // daemon got there first answered for all of them. On a developer's machine
+    // that means the installed app can end up talking to a dev-built helper —
+    // which is ad-hoc signed while the shipped one carries a Developer ID, even
+    // though both declare the identifier com.yetone.alma.computer-use. TCC keys
+    // a grant to the signature, so the installed app's permission checks were
+    // answered by a helper that can never hold one: no dialog, nothing in
+    // System Settings, two permanent red crosses. Namespacing by binary path
+    // makes the two physically unable to meet.
+    const helper = resolveHelperBinary();
+    if (!helper) return path.join(base, 'computer-use.sock');
+    const tag = createHash('sha1').update(helper).digest('hex').slice(0, 8);
+    return path.join(base, `computer-use-${tag}.sock`);
 }
 
 // -----------------------------------------------------------------------------

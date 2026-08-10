@@ -38,7 +38,7 @@ import {
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createConnection, type Socket } from 'node:net';
 import { existsSync, mkdirSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import * as path from 'node:path';
 import * as os from 'node:os';
 
@@ -253,10 +253,17 @@ function resolveHelperBinary(): string | null {
 }
 
 function defaultSocketPath(): string {
-    // Matches computer-use/src/main.swift defaultSocketPath().
     const base = path.join(os.homedir(), 'Library', 'Application Support', 'Alma');
     mkdirSync(base, { recursive: true });
-    return path.join(base, 'computer-use.sock');
+    // Must match computerUseManager.defaultSocketPath(): one socket per helper
+    // binary, so an installed app and a dev build never share a daemon. They
+    // declare the same bundle identifier but carry different signatures, and a
+    // grant belongs to the signature — talking to the wrong one is how the
+    // installed app ended up with permissions it could never obtain.
+    const helper = resolveHelperBinary();
+    if (!helper) return path.join(base, 'computer-use.sock');
+    const tag = createHash('sha1').update(helper).digest('hex').slice(0, 8);
+    return path.join(base, `computer-use-${tag}.sock`);
 }
 
 // --------------------------------------------------------------------------
