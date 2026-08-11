@@ -326,6 +326,8 @@ let settingsWin: BrowserWindow | null = null;
 let quickChatWin: BrowserWindow | null = null;
 let galleryWin: BrowserWindow | null = null;
 let minesweeperWin: BrowserWindow | null = null;
+let minesweeperHelpWin: BrowserWindow | null = null;
+let minesweeperScoresWin: BrowserWindow | null = null;
 let lightboxWin: BrowserWindow | null = null;
 let liveCodingWin: BrowserWindow | null = null;
 let shareWin: BrowserWindow | null = null;
@@ -2851,6 +2853,84 @@ ipcMain.handle('minesweeper-window-open', async () => {
     }
 
     return 'opened';
+});
+
+/** Help was a separate window in the original, and has to be one here too:
+ *  the game window is 166px wide and the contents list had nowhere to go. */
+ipcMain.handle('minesweeper-help-open', async () => {
+    await app.whenReady();
+    if (minesweeperHelpWin && !minesweeperHelpWin.isDestroyed()) {
+        minesweeperHelpWin.focus();
+        return 'focused';
+    }
+    minesweeperHelpWin = new BrowserWindow({
+        width: 420,
+        height: 320,
+        frame: false,
+        roundedCorners: false,
+        backgroundColor: '#c0c0c0',
+        title: 'Minesweeper Help',
+        autoHideMenuBar: true,
+        show: false,
+        webPreferences: {
+            preload: path.join(__dirname, '../preload/index.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            devTools: !app.isPackaged,
+        },
+    });
+    minesweeperHelpWin.once('ready-to-show', () => minesweeperHelpWin?.show());
+    minesweeperHelpWin.on('closed', () => {
+        minesweeperHelpWin = null;
+    });
+    if (VITE_DEV_SERVER_URL) {
+        minesweeperHelpWin.loadURL(VITE_DEV_SERVER_URL + '#/minesweeper-help');
+    } else {
+        minesweeperHelpWin.loadFile(path.join(RENDERER_DIST, 'index.html'), { hash: '#/minesweeper-help' });
+    }
+    return 'opened';
+});
+
+ipcMain.handle('minesweeper-scores-open', async () => {
+    await app.whenReady();
+    if (minesweeperScoresWin && !minesweeperScoresWin.isDestroyed()) {
+        minesweeperScoresWin.focus();
+        return 'focused';
+    }
+    minesweeperScoresWin = new BrowserWindow({
+        width: 260,
+        height: 150,
+        frame: false,
+        roundedCorners: false,
+        backgroundColor: '#c0c0c0',
+        title: 'Best Times',
+        autoHideMenuBar: true,
+        show: false,
+        webPreferences: {
+            preload: path.join(__dirname, '../preload/index.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            devTools: !app.isPackaged,
+        },
+    });
+    minesweeperScoresWin.once('ready-to-show', () => minesweeperScoresWin?.show());
+    minesweeperScoresWin.on('closed', () => {
+        minesweeperScoresWin = null;
+    });
+    if (VITE_DEV_SERVER_URL) {
+        minesweeperScoresWin.loadURL(VITE_DEV_SERVER_URL + '#/minesweeper-scores');
+    } else {
+        minesweeperScoresWin.loadFile(path.join(RENDERER_DIST, 'index.html'), { hash: '#/minesweeper-scores' });
+    }
+    return 'opened';
+});
+
+ipcMain.handle('minesweeper-scores-close', () => {
+    if (minesweeperScoresWin && !minesweeperScoresWin.isDestroyed()) minesweeperScoresWin.close();
+});
+
+ipcMain.handle('minesweeper-help-close', () => {
+    if (minesweeperHelpWin && !minesweeperHelpWin.isDestroyed()) minesweeperHelpWin.close();
 });
 
 ipcMain.handle('minesweeper-window-minimize', () => {

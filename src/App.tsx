@@ -9,6 +9,8 @@ import { QuickChat } from '@/pages/QuickChat';
 import { PermissionOverlay } from '@/pages/PermissionOverlay';
 import { MoreMenuWindow } from '@/pages/MoreMenuWindow';
 import { MinesweeperWindow } from '@/pages/MinesweeperWindow';
+import { MinesweeperHelpWindow } from '@/pages/MinesweeperHelpWindow';
+import { MinesweeperScoresWindow } from '@/pages/MinesweeperScoresWindow';
 import { Layout } from '@/components/Layout';
 import { ChatLayout } from '@/components/ChatLayout';
 import { ThreadGenerationCacheSync } from '@/components/ThreadGenerationCacheSync';
@@ -62,6 +64,8 @@ function MainLayoutWithSidebar() {
                 <Route path="/permission-overlay" element={<PermissionOverlay />} />
                 <Route path="/more-menu" element={<MoreMenuWindow />} />
                 <Route path="/minesweeper" element={<MinesweeperWindow />} />
+                <Route path="/minesweeper-help" element={<MinesweeperHelpWindow />} />
+                <Route path="/minesweeper-scores" element={<MinesweeperScoresWindow />} />
                 <Route
                     path="*"
                     element={

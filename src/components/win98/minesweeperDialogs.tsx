@@ -23,10 +23,35 @@ const btn: React.CSSProperties = {
 };
 
 /** A 98 dialog: title bar, raised face, and it sits over the board. */
-function Dialog({ title, width, onClose, children }: { title: string; width: number; onClose: () => void; children: React.ReactNode }) {
+function Dialog({
+    title,
+    width,
+    onClose,
+    standalone,
+    children,
+}: {
+    title: string;
+    width: number;
+    onClose: () => void;
+    standalone?: boolean;
+    children: React.ReactNode;
+}) {
     return (
-        <div style={{ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center', zIndex: 6 }}>
-            <div style={{ background: W98.surface, boxShadow: `${W98.raised}, 2px 2px 6px rgba(0,0,0,0.4)`, padding: 2, width }}>
+        <div
+            style={
+                standalone ? { height: '100vh', boxSizing: 'border-box' } : { position: 'fixed', inset: 0, display: 'grid', placeItems: 'center', zIndex: 6 }
+            }
+        >
+            <div
+                style={{
+                    background: W98.surface,
+                    boxShadow: standalone ? W98.raised : `${W98.raised}, 2px 2px 6px rgba(0,0,0,0.4)`,
+                    padding: 2,
+                    width: standalone ? '100%' : width,
+                    height: standalone ? '100%' : undefined,
+                    boxSizing: 'border-box',
+                }}
+            >
                 <div
                     style={{
                         display: 'flex',
@@ -37,6 +62,10 @@ function Dialog({ title, width, onClose, children }: { title: string; width: num
                         fontSize: 11,
                         fontWeight: 700,
                         padding: '1px 2px 1px 3px',
+                        // Only the bar drags. Making the whole shell a drag
+                        // region swallowed every click inside it — none of the
+                        // buttons in these windows worked.
+                        ...(standalone ? ({ WebkitAppRegion: 'drag' } as React.CSSProperties) : {}),
                     }}
                 >
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -47,7 +76,17 @@ function Dialog({ title, width, onClose, children }: { title: string; width: num
                         type="button"
                         aria-label="Close"
                         onClick={onClose}
-                        style={{ ...btn, width: 16, height: 14, padding: 0, display: 'grid', placeItems: 'center' }}
+                        style={
+                            {
+                                ...btn,
+                                width: 16,
+                                height: 14,
+                                padding: 0,
+                                display: 'grid',
+                                placeItems: 'center',
+                                WebkitAppRegion: 'no-drag',
+                            } as React.CSSProperties
+                        }
                     >
                         <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
                             <path d="M1 1 L7 7 M7 1 L1 7" stroke="#000" strokeWidth="1.4" />
@@ -62,9 +101,9 @@ function Dialog({ title, width, onClose, children }: { title: string; width: num
 
 const LEVEL_LABEL: Record<MinesweeperLevel, string> = { beginner: 'Beginner', intermediate: 'Intermediate', expert: 'Expert' };
 
-export function BestTimesDialog({ times, onReset, onClose }: { times: BestTimes; onReset: () => void; onClose: () => void }) {
+export function BestTimesDialog({ times, onReset, onClose, standalone }: { times: BestTimes; onReset: () => void; onClose: () => void; standalone?: boolean }) {
     return (
-        <Dialog title="Best Times" width={230} onClose={onClose}>
+        <Dialog title="Best Times" width={230} onClose={onClose} standalone={standalone}>
             <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 10 }}>
                 <tbody>
                     {(Object.keys(LEVEL_LABEL) as MinesweeperLevel[]).map(l => (
@@ -168,11 +207,18 @@ const TOPICS: { title: string; body: string[] }[] = [
     },
 ];
 
-export function HelpWindow({ onClose }: { onClose: () => void }) {
+export function HelpWindow({ onClose, standalone }: { onClose: () => void; standalone?: boolean }) {
     const [topic, setTopic] = useState(0);
     return (
-        <Dialog title="Minesweeper Help" width={310} onClose={onClose}>
-            <div style={{ display: 'flex', gap: 6, height: 168 }}>
+        <Dialog title="Minesweeper Help" width={310} onClose={onClose} standalone={standalone}>
+            <div
+                style={{
+                    display: 'flex',
+                    gap: 6,
+                    height: standalone ? 232 : 168,
+                    ...(standalone ? ({ WebkitAppRegion: 'no-drag' } as React.CSSProperties) : {}),
+                }}
+            >
                 <div style={{ width: 116, background: '#fff', boxShadow: W98.field, padding: 2, overflowY: 'auto' }}>
                     {TOPICS.map((t, i) => (
                         <button

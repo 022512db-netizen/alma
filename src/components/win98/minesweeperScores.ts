@@ -21,6 +21,18 @@ export function useBestTimes() {
         } catch {
             // A corrupt entry is not worth losing the game over.
         }
+        // The scores window is a separate renderer writing the same key, so
+        // the game picks up a reset without being reopened.
+        const onStorage = (e: StorageEvent) => {
+            if (e.key !== STORE_KEY) return;
+            try {
+                setTimes(e.newValue ? { ...EMPTY, ...(JSON.parse(e.newValue) as Partial<BestTimes>) } : EMPTY);
+            } catch {
+                setTimes(EMPTY);
+            }
+        };
+        window.addEventListener('storage', onStorage);
+        return () => window.removeEventListener('storage', onStorage);
     }, []);
 
     const persist = useCallback((next: BestTimes) => {

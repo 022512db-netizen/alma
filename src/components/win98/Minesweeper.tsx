@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MINESWEEPER_CELL, MINESWEEPER_LEVELS, W98, type MinesweeperLevel } from './minesweeperLevels';
 import { FaceIcon, FlagIcon, MineIcon, SevenSegment, WrongFlagIcon, type FaceMood } from './minesweeperSprites';
-import { BestTimesDialog, HelpWindow, NewRecordDialog } from './minesweeperDialogs';
+import { NewRecordDialog } from './minesweeperDialogs';
 import { useBestTimes } from './minesweeperScores';
 
 /**
@@ -120,11 +120,9 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
     /** Held while the mouse is down on a square, so the face can gasp like it used to. */
     const [pressing, setPressing] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
-    const [helpOpen, setHelpOpen] = useState(false);
-    const [scoresOpen, setScoresOpen] = useState(false);
     /** Set when a win beats the stored time, so the name prompt can follow. */
     const [pendingRecord, setPendingRecord] = useState<number | null>(null);
-    const { times, record, isRecord, reset: resetScores } = useBestTimes();
+    const { record, isRecord } = useBestTimes();
     const startedAt = useRef<number | null>(null);
 
     const flags = useMemo(() => board.filter(c => c.flagged).length, [board]);
@@ -272,7 +270,7 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                 </button>
                 <button
                     type="button"
-                    onClick={() => setHelpOpen(true)}
+                    onClick={() => window.minesweeperWindow?.openHelp()}
                     style={{
                         background: 'transparent',
                         color: '#000',
@@ -340,7 +338,7 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                             onMouseDown={e => {
                                 e.preventDefault();
                                 setMenuOpen(false);
-                                setScoresOpen(true);
+                                window.minesweeperWindow?.openScores();
                             }}
                             style={{
                                 display: 'block',
@@ -451,7 +449,16 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                                         // window bevel: the four-layer version left
                                         // a grey gutter between squares, where the
                                         // original's grid is continuous.
-                                        boxShadow: shown ? 'inset 1px 1px 0 #808080' : 'inset 1px 1px 0 #fff, inset -2px -2px 0 #808080',
+                                        // Measured off the original at 1:1: one
+                                        // period across an unopened row is white 1,
+                                        // face 13, grey 1, BLACK 1. The black outer
+                                        // pixel is what makes the grid read dark,
+                                        // and it is exactly what the window bevel
+                                        // already has — which is why the first
+                                        // version of these squares looked closer
+                                        // than the hand-rolled two-tone that
+                                        // replaced it.
+                                        boxShadow: shown ? 'inset 1px 1px 0 #808080' : W98.raised,
                                     }}
                                 >
                                     {shown ? (
@@ -478,15 +485,13 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                 </div>
             </div>
 
-            {helpOpen && <HelpWindow onClose={() => setHelpOpen(false)} />}
-            {scoresOpen && <BestTimesDialog times={times} onReset={resetScores} onClose={() => setScoresOpen(false)} />}
             {pendingRecord !== null && (
                 <NewRecordDialog
                     level={level}
                     onSubmit={name => {
                         record(level, pendingRecord, name);
                         setPendingRecord(null);
-                        setScoresOpen(true);
+                        window.minesweeperWindow?.openScores();
                     }}
                 />
             )}

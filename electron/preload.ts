@@ -358,6 +358,10 @@ contextBridge.exposeInMainWorld('electronClipboard', {
 contextBridge.exposeInMainWorld('minesweeperWindow', {
     open: () => ipcRenderer.invoke('minesweeper-window-open'),
     minimize: () => ipcRenderer.invoke('minesweeper-window-minimize'),
+    openHelp: () => ipcRenderer.invoke('minesweeper-help-open'),
+    closeHelp: () => ipcRenderer.invoke('minesweeper-help-close'),
+    openScores: () => ipcRenderer.invoke('minesweeper-scores-open'),
+    closeScores: () => ipcRenderer.invoke('minesweeper-scores-close'),
     close: () => ipcRenderer.invoke('minesweeper-window-close'),
     resize: (width: number, height: number) => ipcRenderer.invoke('minesweeper-window-resize', width, height),
 });
