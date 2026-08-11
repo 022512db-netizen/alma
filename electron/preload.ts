@@ -362,6 +362,8 @@ contextBridge.exposeInMainWorld('minesweeperWindow', {
     closeHelp: () => ipcRenderer.invoke('minesweeper-help-close'),
     openScores: () => ipcRenderer.invoke('minesweeper-scores-open'),
     closeScores: () => ipcRenderer.invoke('minesweeper-scores-close'),
+    resizeHelp: (width: number, height: number) => ipcRenderer.invoke('minesweeper-help-resize', width, height),
+    resizeScores: (width: number, height: number) => ipcRenderer.invoke('minesweeper-scores-resize', width, height),
     close: () => ipcRenderer.invoke('minesweeper-window-close'),
     resize: (width: number, height: number) => ipcRenderer.invoke('minesweeper-window-resize', width, height),
 });

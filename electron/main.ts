@@ -2929,6 +2929,15 @@ ipcMain.handle('minesweeper-scores-close', () => {
     if (minesweeperScoresWin && !minesweeperScoresWin.isDestroyed()) minesweeperScoresWin.close();
 });
 
+/** Both aux windows are sized by the page that fills them. */
+const fitWindow = (target: BrowserWindow | null, width: number, height: number) => {
+    if (!target || target.isDestroyed()) return;
+    target.setContentSize(Math.max(140, Math.min(900, Math.round(width))), Math.max(80, Math.min(800, Math.round(height))));
+};
+
+ipcMain.handle('minesweeper-help-resize', (_e, w: number, h: number) => fitWindow(minesweeperHelpWin, w, h));
+ipcMain.handle('minesweeper-scores-resize', (_e, w: number, h: number) => fitWindow(minesweeperScoresWin, w, h));
+
 ipcMain.handle('minesweeper-help-close', () => {
     if (minesweeperHelpWin && !minesweeperHelpWin.isDestroyed()) minesweeperHelpWin.close();
 });

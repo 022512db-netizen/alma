@@ -39,7 +39,9 @@ function Dialog({
     return (
         <div
             style={
-                standalone ? { height: '100vh', boxSizing: 'border-box' } : { position: 'fixed', inset: 0, display: 'grid', placeItems: 'center', zIndex: 6 }
+                standalone
+                    ? { width: 'fit-content', boxSizing: 'border-box' }
+                    : { position: 'fixed', inset: 0, display: 'grid', placeItems: 'center', zIndex: 6 }
             }
         >
             <div
@@ -47,8 +49,8 @@ function Dialog({
                     background: W98.surface,
                     boxShadow: standalone ? W98.raised : `${W98.raised}, 2px 2px 6px rgba(0,0,0,0.4)`,
                     padding: 2,
-                    width: standalone ? '100%' : width,
-                    height: standalone ? '100%' : undefined,
+                    width,
+                    height: undefined,
                     boxSizing: 'border-box',
                 }}
             >

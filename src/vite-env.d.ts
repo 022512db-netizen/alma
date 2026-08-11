@@ -412,6 +412,8 @@ interface Window {
         closeHelp: () => Promise<void>;
         openScores: () => Promise<string>;
         closeScores: () => Promise<void>;
+        resizeHelp: (width: number, height: number) => Promise<void>;
+        resizeScores: (width: number, height: number) => Promise<void>;
         close: () => Promise<void>;
         /** The board grows with the difficulty; the window is told to follow. */
         resize: (width: number, height: number) => Promise<void>;
