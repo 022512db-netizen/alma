@@ -2502,5 +2502,8 @@
             "external": "call service",
             "other": "process"
         }
+    },
+    "minesweeper": {
+        "title": "Minesweeper"
     }
 }

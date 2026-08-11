@@ -405,6 +405,12 @@ interface Window {
         getAll: () => Promise<{ id: string; pluginId: string; title?: string; description?: string }[]>;
         execute: (commandId: string, ...args: unknown[]) => Promise<unknown>;
     };
+    minesweeperWindow?: {
+        open: () => Promise<string>;
+        close: () => Promise<void>;
+        /** The board grows with the difficulty; the window is told to follow. */
+        resize: (width: number, height: number) => Promise<void>;
+    };
     liveCodingWindow?: {
         open: (code?: string) => Promise<string>;
         close: () => Promise<void>;

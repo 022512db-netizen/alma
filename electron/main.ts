@@ -325,6 +325,7 @@ let win: BrowserWindow | null;
 let settingsWin: BrowserWindow | null = null;
 let quickChatWin: BrowserWindow | null = null;
 let galleryWin: BrowserWindow | null = null;
+let minesweeperWin: BrowserWindow | null = null;
 let lightboxWin: BrowserWindow | null = null;
 let liveCodingWin: BrowserWindow | null = null;
 let shareWin: BrowserWindow | null = null;
@@ -2792,6 +2793,78 @@ ipcMain.handle('quick-chat-window-expand', (_, threadId?: string, options?: { se
 });
 
 // Gallery window management IPC handlers
+/**
+ * Minesweeper gets a real window, not a panel drawn inside the app: it is a
+ * program from an era when that is what a program was, and the user has to be
+ * able to drag it out onto the desktop and leave it there.
+ *
+ * It rides the main renderer bundle on a hash route, the way the more-menu
+ * window does, so it needs no extra Vite entry. Frameless, because the page
+ * paints its own 98 title bar and drags itself with -webkit-app-region.
+ */
+ipcMain.handle('minesweeper-window-open', async () => {
+    await app.whenReady();
+
+    if (minesweeperWin && !minesweeperWin.isDestroyed()) {
+        minesweeperWin.focus();
+        return 'focused';
+    }
+
+    minesweeperWin = new BrowserWindow({
+        width: 200,
+        height: 296,
+        // Beginner is the opening board, but Expert is 30 columns wide, so the
+        // page resizes the window when the level changes; a fixed size would
+        // crop the field.
+        resizable: false,
+        frame: false,
+        transparent: false,
+        backgroundColor: '#c0c0c0',
+        // Square corners, like the main and settings windows under this theme.
+        // roundedCorners only takes effect at creation, which is why those
+        // windows are recreated when the theme changes; this one is opened from
+        // the menu that only exists under the theme, so creation is enough.
+        roundedCorners: false,
+        title: 'Minesweeper',
+        autoHideMenuBar: true,
+        show: false,
+        webPreferences: {
+            preload: path.join(__dirname, '../preload/index.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            devTools: !app.isPackaged,
+        },
+    });
+
+    minesweeperWin.once('ready-to-show', () => {
+        if (minesweeperWin && !minesweeperWin.isDestroyed()) minesweeperWin.show();
+    });
+
+    minesweeperWin.on('closed', () => {
+        minesweeperWin = null;
+    });
+
+    if (VITE_DEV_SERVER_URL) {
+        minesweeperWin.loadURL(VITE_DEV_SERVER_URL + '#/minesweeper');
+    } else {
+        minesweeperWin.loadFile(path.join(RENDERER_DIST, 'index.html'), { hash: '#/minesweeper' });
+    }
+
+    return 'opened';
+});
+
+ipcMain.handle('minesweeper-window-close', () => {
+    if (minesweeperWin && !minesweeperWin.isDestroyed()) minesweeperWin.close();
+});
+
+/** The board changes size with the difficulty; the window follows it. */
+ipcMain.handle('minesweeper-window-resize', (_event, width: number, height: number) => {
+    if (!minesweeperWin || minesweeperWin.isDestroyed()) return;
+    const w = Math.max(160, Math.min(1400, Math.round(width)));
+    const h = Math.max(160, Math.min(1000, Math.round(height)));
+    minesweeperWin.setContentSize(w, h);
+});
+
 ipcMain.handle('gallery-window-open', async (_, imageId?: string) => {
     // Ensure app is ready before creating BrowserWindow
     await app.whenReady();

@@ -8,6 +8,7 @@ import { SettingsWindow } from '@/pages/SettingsWindow';
 import { QuickChat } from '@/pages/QuickChat';
 import { PermissionOverlay } from '@/pages/PermissionOverlay';
 import { MoreMenuWindow } from '@/pages/MoreMenuWindow';
+import { MinesweeperWindow } from '@/pages/MinesweeperWindow';
 import { Layout } from '@/components/Layout';
 import { ChatLayout } from '@/components/ChatLayout';
 import { ThreadGenerationCacheSync } from '@/components/ThreadGenerationCacheSync';
@@ -47,7 +48,9 @@ function MainLayoutWithSidebar() {
         !location.pathname.startsWith('/settings') &&
         !location.pathname.startsWith('/quick-chat') &&
         !location.pathname.startsWith('/permission-overlay') &&
-        !location.pathname.startsWith('/more-menu');
+        !location.pathname.startsWith('/more-menu') &&
+        // Minesweeper is its own OS window; Alma's sidebar has no business in it.
+        !location.pathname.startsWith('/minesweeper');
 
     return (
         <UnreadThreadsProvider>
@@ -58,6 +61,7 @@ function MainLayoutWithSidebar() {
                 <Route path="/quick-chat" element={<QuickChat />} />
                 <Route path="/permission-overlay" element={<PermissionOverlay />} />
                 <Route path="/more-menu" element={<MoreMenuWindow />} />
+                <Route path="/minesweeper" element={<MinesweeperWindow />} />
                 <Route
                     path="*"
                     element={

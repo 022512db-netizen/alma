@@ -2501,5 +2501,8 @@
             "external": "调用服务",
             "other": "处理"
         }
+    },
+    "minesweeper": {
+        "title": "扫雷"
     }
 }

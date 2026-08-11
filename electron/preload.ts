@@ -355,6 +355,12 @@ contextBridge.exposeInMainWorld('electronClipboard', {
 });
 
 // Expose gallery window API
+contextBridge.exposeInMainWorld('minesweeperWindow', {
+    open: () => ipcRenderer.invoke('minesweeper-window-open'),
+    close: () => ipcRenderer.invoke('minesweeper-window-close'),
+    resize: (width: number, height: number) => ipcRenderer.invoke('minesweeper-window-resize', width, height),
+});
+
 contextBridge.exposeInMainWorld('galleryWindow', {
     open: (imageId?: string) => ipcRenderer.invoke('gallery-window-open', imageId),
     close: () => ipcRenderer.invoke('gallery-window-close'),

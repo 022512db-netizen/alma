@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { Cog, ImageIcon, MessageSquare, Music } from 'lucide-react';
+import { Bomb, Cog, ImageIcon, MessageSquare, Music } from 'lucide-react';
 import { useI18n } from '@/hooks';
 import { SidebarModeSwitcher } from '@/components/SidebarModeSwitcher';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
+import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 
 /**
  * The sidebar "more" menu items, shared between the separate popover window
@@ -24,6 +25,10 @@ export function MoreMenuContent({
 }) {
     const { t } = useI18n();
     const [isSettingsClicked, setIsSettingsClicked] = useState(false);
+    // This popover is its own window on macOS/Windows, but ThemeProvider runs
+    // there too and mirrors the theme onto <html>, so the hook reads correctly
+    // in both hosts.
+    const isRetroWindows = useIsWin98Theme();
 
     return (
         <>
@@ -81,6 +86,23 @@ export function MoreMenuContent({
                 <Cog size={14} className={cn('transition-transform duration-300 ease-out', isSettingsClicked && 'rotate-90')} />
                 <span className="text-sm">{t('settings.title')}</span>
             </Button>
+            {isRetroWindows && (
+                <>
+                    <div className="h-px bg-border my-1" />
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="justify-start gap-2 px-2"
+                        onClick={() => {
+                            onClose();
+                            window.minesweeperWindow?.open().catch(console.error);
+                        }}
+                    >
+                        <Bomb size={14} />
+                        <span className="text-sm">{t('minesweeper.title')}</span>
+                    </Button>
+                </>
+            )}
             <div className="h-px bg-border my-1" />
             <Button
                 variant="ghost"
