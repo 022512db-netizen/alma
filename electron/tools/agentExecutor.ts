@@ -16,6 +16,7 @@ import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
 import type { SubagentType, TaskRecord } from './taskManager';
+import { coalesceLatest } from './coalesceStream';
 import { updateTaskResult, updateTaskStatus, appendTaskMessage, updateLastTaskMessage, flushLastTaskMessage, describeFailure } from './taskManager';
 import { builtInTools } from './builtInTools';
 import { getCurrentModel } from './modelRegistry';
@@ -1435,7 +1436,10 @@ async function executeWithACPProvider(
                 },
             });
 
-            for await (const uiMessage of messageStream) {
+            // Coalesced for the same reason as the main chat loop: the SDK's
+            // per-chunk whole-message clones accumulate unbounded when the
+            // consumer lags, and subagents run several at a time.
+            for await (const uiMessage of coalesceLatest(messageStream)) {
                 lastMessage = uiMessage;
 
                 if (firstMessage) {
@@ -1821,7 +1825,10 @@ export async function executeAgent(
                 },
             });
 
-            for await (const uiMessage of messageStream) {
+            // Coalesced for the same reason as the main chat loop: the SDK's
+            // per-chunk whole-message clones accumulate unbounded when the
+            // consumer lags, and subagents run several at a time.
+            for await (const uiMessage of coalesceLatest(messageStream)) {
                 lastMessage = uiMessage;
                 recordToolProgress(uiMessage);
 

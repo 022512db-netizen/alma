@@ -74,6 +74,7 @@ import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData, ToolGroupSummaryText } from './database-schema';
 import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType } from './database-schema';
 import { getShellInfo, configureWindowsShellPreference } from './shellDetector';
+import { coalesceLatest } from './tools/coalesceStream';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName } from './tools/pluginTools';
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
@@ -18947,6 +18948,10 @@ Never:
 
                     // Use custom stream processor for ACP providers to fix text/tool ordering issue
                     // The AI SDK's readUIMessageStream merges all text into one part, ignoring tool boundaries
+                    // Coalesced: the SDK enqueues a deep clone of the whole
+                    // message per chunk with no backpressure, so a lagging
+                    // consumer turns that queue into the main process's memory
+                    // ceiling. Only the newest snapshot is ever needed.
                     const messageStream = isAcpProvider
                         ? processACPFullStream(result.stream, {
                               onError: streamError => {
@@ -18997,7 +19002,7 @@ Never:
                     // Tool execution timeout: if a tool produces no output for this duration, abort.
                     // Cron jobs get a longer tool timeout since they may run heavy tasks.
                     const toolTimeout = isCronJob ? TOOL_EXECUTION_TIMEOUT_MS * 2 : TOOL_EXECUTION_TIMEOUT_MS;
-                    const timeoutWrappedStream = withInactivityTimeout(messageStream, streamTimeout, abortController, `thread:${threadId}`, {
+                    const timeoutWrappedStream = withInactivityTimeout(coalesceLatest(messageStream), streamTimeout, abortController, `thread:${threadId}`, {
                         externalResetRef: inactivityTimerResetRef,
                         toolTimeoutMs: toolTimeout,
                         abortReasonRef: streamAbortReasonRef,
