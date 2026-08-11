@@ -26,6 +26,22 @@ const DEFAULT_SKIPPED_DOMAINS = ['reddit.com', 'x.com', 'twitter.com', 'youtube.
 const MAX_VISIT_TIMEOUT_MS = 30_000;
 const MAX_SERP_TIMEOUT_MS = 60_000; // 60 seconds to allow user to solve CAPTCHA
 const MAX_SERP_SELECTOR_TIMEOUT_MS = 60_000; // Wait up to 60 seconds for search results
+
+/**
+ * What "the results have rendered" looks like, for the wait.
+ *
+ * MjjYud is one of Google's generated class names. It is real — verified
+ * present in a live SERP — but it is theirs to rotate, and the extractor never
+ * depended on it alone: it already falls back to div.g and then to bare h3.
+ * The WAIT did depend on it alone, so a page the extractor could have read
+ * perfectly still burned the full 60s timeout first. That is the minute users
+ * see before a search comes back empty.
+ *
+ * So the gate is now every shape the extractor can actually use. If Google
+ * rotates the class again, the fallbacks engage immediately instead of after a
+ * minute of waiting for a name that is never coming.
+ */
+const GOOGLE_RESULT_WAIT_SELECTOR = '#search .MjjYud, #search h3, #rso h3, div.g h3';
 const MAX_MARKDOWN_CHARS = 6_000;
 const MAX_MARKDOWN_CHARS_FOR_MODEL = 1_500;
 // Clean desktop-Chrome UA (no "Electron/…") whose major version tracks the bundled Chromium —
@@ -282,6 +298,13 @@ const createSearchWindow = async (show: boolean = true): Promise<BrowserWindow> 
             nodeIntegration: false,
             contextIsolation: true,
             session: searchSession,
+            // This window is deliberately never visible, and Chromium throttles
+            // timers and animation frames in windows it considers hidden. Google
+            // renders its results with JavaScript — a static fetch of the same
+            // URL returns a 92KB shell with no headings at all — so throttling
+            // the very work that produces the results is the last thing we want
+            // here. Hardening, not a proven fix for any one report.
+            backgroundThrottling: false,
             // Note: don't set webSecurity - follow deepchat's approach
         },
     });
@@ -1217,8 +1240,31 @@ const collectSerpResults = async (
 
         // If no results, log a snippet of the page content for debugging
         if (results.length === 0) {
-            const bodyText = await searchWindow.webContents.executeJavaScript("document.body?.innerText?.slice(0, 500) || ''");
-            console.log(`[WebSearch] No results found. Page preview: ${bodyText.slice(0, 200)}...`);
+            // A prose preview of the page cannot answer the question that
+            // matters when a search comes back empty: did the results not
+            // render, or did they render into markup we do not recognise?
+            // Reported as "the selector must have changed" — the class was in
+            // fact still there, so the guess cost a round trip. These counts
+            // separate the two cases in one line of the user's log.
+            const diag = await searchWindow.webContents.executeJavaScript(`(() => {
+                const q = sel => { try { return document.querySelectorAll(sel).length; } catch { return -1; } };
+                return {
+                    search: q('#search'), rso: q('#rso'), mjjyud: q('#search .MjjYud'),
+                    divg: q('div.g'), h3: q('h3'), anchors: q('#search a[href]'),
+                    chars: (document.body?.innerText || '').length,
+                    preview: (document.body?.innerText || '').slice(0, 160).replace(/\\s+/g, ' '),
+                };
+            })()`);
+            console.log(
+                `[WebSearch] No results. containers=${diag.search}/${diag.rso} mjjYud=${diag.mjjyud} div.g=${diag.divg} ` +
+                    `h3=${diag.h3} links=${diag.anchors} bodyChars=${diag.chars}`
+            );
+            console.log(
+                diag.h3 === 0 && diag.chars > 0
+                    ? '[WebSearch] The page rendered but has no result headings — results never came in, not a selector change.'
+                    : '[WebSearch] Result headings exist but nothing was extracted — the markup shape changed.'
+            );
+            console.log(`[WebSearch] Page preview: ${diag.preview}`);
         }
 
         return results;
@@ -1315,7 +1361,7 @@ const performSearch = async (
         console.log(`[WebSearch] Search URL: ${googleUrl}`);
         console.log(`[WebSearch] User-Agent: ${USER_AGENT}`);
 
-        serpResults = await runSerp(googleUrl, GOOGLE_SERP_EXTRACTOR_SOURCE, '#search .MjjYud');
+        serpResults = await runSerp(googleUrl, GOOGLE_SERP_EXTRACTOR_SOURCE, GOOGLE_RESULT_WAIT_SELECTOR);
         console.log(`[WebSearch] Google returned ${serpResults.length} results`);
     }
 
