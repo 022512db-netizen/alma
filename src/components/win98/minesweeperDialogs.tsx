@@ -129,10 +129,10 @@ export function BestTimesDialog({ times, onReset, onClose, standalone }: { times
     );
 }
 
-export function NewRecordDialog({ level, onSubmit }: { level: MinesweeperLevel; onSubmit: (name: string) => void }) {
+export function NewRecordDialog({ level, onSubmit, standalone }: { level: MinesweeperLevel; onSubmit: (name: string) => void; standalone?: boolean }) {
     const [name, setName] = useState('Anonymous');
     return (
-        <Dialog title="Congratulations" width={220} onClose={() => onSubmit(name)}>
+        <Dialog title="Congratulations" width={220} onClose={() => onSubmit(name)} standalone={standalone}>
             <p style={{ margin: '0 0 6px' }}>You have the fastest time for {LEVEL_LABEL[level].toLowerCase()} level.</p>
             <p style={{ margin: '0 0 4px' }}>Please enter your name:</p>
             <input

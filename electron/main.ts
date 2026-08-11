@@ -328,6 +328,7 @@ let galleryWin: BrowserWindow | null = null;
 let minesweeperWin: BrowserWindow | null = null;
 let minesweeperHelpWin: BrowserWindow | null = null;
 let minesweeperScoresWin: BrowserWindow | null = null;
+let minesweeperRecordWin: BrowserWindow | null = null;
 let lightboxWin: BrowserWindow | null = null;
 let liveCodingWin: BrowserWindow | null = null;
 let shareWin: BrowserWindow | null = null;
@@ -2924,6 +2925,44 @@ ipcMain.handle('minesweeper-scores-open', async () => {
     }
     return 'opened';
 });
+
+ipcMain.handle('minesweeper-record-open', async (_e, level: string, seconds: number) => {
+    await app.whenReady();
+    if (minesweeperRecordWin && !minesweeperRecordWin.isDestroyed()) minesweeperRecordWin.destroy();
+    minesweeperRecordWin = new BrowserWindow({
+        width: 280,
+        height: 170,
+        frame: false,
+        roundedCorners: false,
+        backgroundColor: '#c0c0c0',
+        title: 'Congratulations',
+        autoHideMenuBar: true,
+        show: false,
+        webPreferences: {
+            preload: path.join(__dirname, '../preload/index.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            devTools: !app.isPackaged,
+        },
+    });
+    minesweeperRecordWin.once('ready-to-show', () => minesweeperRecordWin?.show());
+    minesweeperRecordWin.on('closed', () => {
+        minesweeperRecordWin = null;
+    });
+    const hash = `#/minesweeper-record?level=${encodeURIComponent(level)}&seconds=${seconds}`;
+    if (VITE_DEV_SERVER_URL) {
+        minesweeperRecordWin.loadURL(VITE_DEV_SERVER_URL + hash);
+    } else {
+        minesweeperRecordWin.loadFile(path.join(RENDERER_DIST, 'index.html'), { hash });
+    }
+    return 'opened';
+});
+
+ipcMain.handle('minesweeper-record-close', () => {
+    if (minesweeperRecordWin && !minesweeperRecordWin.isDestroyed()) minesweeperRecordWin.close();
+});
+
+ipcMain.handle('minesweeper-record-resize', (_e, w: number, h: number) => fitWindow(minesweeperRecordWin, w, h));
 
 ipcMain.handle('minesweeper-scores-close', () => {
     if (minesweeperScoresWin && !minesweeperScoresWin.isDestroyed()) minesweeperScoresWin.close();

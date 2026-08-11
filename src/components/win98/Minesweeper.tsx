@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MINESWEEPER_CELL, MINESWEEPER_LEVELS, W98, type MinesweeperLevel } from './minesweeperLevels';
 import { FaceIcon, FlagIcon, MineIcon, SevenSegment, WrongFlagIcon, type FaceMood } from './minesweeperSprites';
-import { NewRecordDialog } from './minesweeperDialogs';
 import { useBestTimes } from './minesweeperScores';
 
 /**
@@ -120,9 +119,8 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
     /** Held while the mouse is down on a square, so the face can gasp like it used to. */
     const [pressing, setPressing] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
-    /** Set when a win beats the stored time, so the name prompt can follow. */
-    const [pendingRecord, setPendingRecord] = useState<number | null>(null);
-    const { record, isRecord } = useBestTimes();
+    // Only the check lives here; the record window does the writing.
+    const { isRecord } = useBestTimes();
     const startedAt = useRef<number | null>(null);
 
     const flags = useMemo(() => board.filter(c => c.flagged).length, [board]);
@@ -153,7 +151,7 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
             if (won) {
                 const elapsed = startedAt.current === null ? 0 : Math.max(1, Math.round((Date.now() - startedAt.current) / 1000));
                 setSeconds(Math.min(999, elapsed));
-                if (isRecord(level, elapsed)) setPendingRecord(elapsed);
+                if (isRecord(level, elapsed)) window.minesweeperWindow?.openRecord(level, elapsed);
             }
             setBoard(
                 next.map(c => ({
@@ -486,17 +484,6 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                     </div>
                 </div>
             </div>
-
-            {pendingRecord !== null && (
-                <NewRecordDialog
-                    level={level}
-                    onSubmit={name => {
-                        record(level, pendingRecord, name);
-                        setPendingRecord(null);
-                        window.minesweeperWindow?.openScores();
-                    }}
-                />
-            )}
         </div>
     );
 }

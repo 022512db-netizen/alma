@@ -34,9 +34,7 @@ export const ImagePreview = memo(function ImagePreview({ src, filePath }: ImageP
         const filename = filePath.split(/[/\\]/).pop() || 'image';
         const extMatch = filename.toLowerCase().match(/\.(png|jpe?g|gif|webp|bmp|svg)$/);
         const mediaType = extMatch ? `image/${extMatch[1] === 'jpg' ? 'jpeg' : extMatch[1]}` : 'image/png';
-        window.lightboxWindow
-            .open({ images: [{ id: filePath, url: src, threadId, mediaType, filename }], currentIndex: 0, annotate: true })
-            .catch(() => {});
+        window.lightboxWindow.open({ images: [{ id: filePath, url: src, threadId, mediaType, filename }], currentIndex: 0, annotate: true }).catch(() => {});
     }, [workspaceCtx, src, filePath]);
 
     // Calculate scale to fit image within container

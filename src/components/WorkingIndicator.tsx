@@ -40,10 +40,7 @@ export function WorkingIndicator({ className }: { className?: string }) {
     return (
         <span
             aria-label="Working"
-            className={cn(
-                'inline-flex h-3 w-3 items-center justify-center font-mono text-[12px] leading-none text-muted-foreground/60 select-none',
-                className,
-            )}
+            className={cn('inline-flex h-3 w-3 items-center justify-center font-mono text-[12px] leading-none text-muted-foreground/60 select-none', className)}
         >
             {glyph}
         </span>

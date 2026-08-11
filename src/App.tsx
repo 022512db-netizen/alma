@@ -11,6 +11,7 @@ import { MoreMenuWindow } from '@/pages/MoreMenuWindow';
 import { MinesweeperWindow } from '@/pages/MinesweeperWindow';
 import { MinesweeperHelpWindow } from '@/pages/MinesweeperHelpWindow';
 import { MinesweeperScoresWindow } from '@/pages/MinesweeperScoresWindow';
+import { MinesweeperRecordWindow } from '@/pages/MinesweeperRecordWindow';
 import { Layout } from '@/components/Layout';
 import { ChatLayout } from '@/components/ChatLayout';
 import { ThreadGenerationCacheSync } from '@/components/ThreadGenerationCacheSync';
@@ -66,6 +67,7 @@ function MainLayoutWithSidebar() {
                 <Route path="/minesweeper" element={<MinesweeperWindow />} />
                 <Route path="/minesweeper-help" element={<MinesweeperHelpWindow />} />
                 <Route path="/minesweeper-scores" element={<MinesweeperScoresWindow />} />
+                <Route path="/minesweeper-record" element={<MinesweeperRecordWindow />} />
                 <Route
                     path="*"
                     element={

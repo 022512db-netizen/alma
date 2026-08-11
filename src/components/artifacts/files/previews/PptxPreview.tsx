@@ -346,12 +346,7 @@ export const PptxPreview = memo(function PptxPreview({ src }: PptxPreviewProps) 
                             {sortedShapes.map((shape, si) => (
                                 <div key={si} className={cn('mb-3', shape.isTitle && 'mb-5')}>
                                     {shape.paragraphs.map((para, pi) => {
-                                        const align =
-                                            para.alignment === 'ctr'
-                                                ? 'center'
-                                                : para.alignment === 'r'
-                                                  ? 'right'
-                                                  : undefined;
+                                        const align = para.alignment === 'ctr' ? 'center' : para.alignment === 'r' ? 'right' : undefined;
 
                                         return (
                                             <div
@@ -366,17 +361,13 @@ export const PptxPreview = memo(function PptxPreview({ src }: PptxPreviewProps) 
                                                     paddingLeft: (para.level || 0) * 24,
                                                 }}
                                             >
-                                                {para.isBullet && (
-                                                    <span className="inline-block w-5 text-center mr-1">•</span>
-                                                )}
+                                                {para.isBullet && <span className="inline-block w-5 text-center mr-1">•</span>}
                                                 {para.runs.map((run, ri) => (
                                                     <span
                                                         key={ri}
                                                         className={cn(run.bold && 'font-bold', run.italic && 'italic')}
                                                         style={{
-                                                            fontSize: run.fontSize
-                                                                ? `${Math.min(run.fontSize, 48)}pt`
-                                                                : undefined,
+                                                            fontSize: run.fontSize ? `${Math.min(run.fontSize, 48)}pt` : undefined,
                                                         }}
                                                     >
                                                         {run.text}
@@ -392,12 +383,7 @@ export const PptxPreview = memo(function PptxPreview({ src }: PptxPreviewProps) 
                             {slide.images.length > 0 && (
                                 <div className="flex-1 flex items-center justify-center gap-4 min-h-0 mt-2">
                                     {slide.images.map((dataUrl, i) => (
-                                        <img
-                                            key={i}
-                                            src={dataUrl}
-                                            alt=""
-                                            className="max-w-full max-h-full object-contain rounded"
-                                        />
+                                        <img key={i} src={dataUrl} alt="" className="max-w-full max-h-full object-contain rounded" />
                                     ))}
                                 </div>
                             )}

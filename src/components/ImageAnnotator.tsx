@@ -233,19 +233,26 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
             // Selection highlight: dashed box around the selected region's bbox. Skipped for export
             // (forExport) so the on-screen-only highlight never bakes into the flattened PNG.
             if (!forExport && selectedId) {
-            const sel = regionsRef.current.find(r => r.id === selectedId);
-            if (sel) {
-                const b = bboxOf(sel);
-                const pad = Math.max(6, badgeRadius * 0.5);
-                ctx.save();
-                ctx.setLineDash([7, 4]);
-                ctx.lineWidth = Math.max(2, badgeRadius * 0.18);
-                ctx.strokeStyle = 'rgba(255,255,255,0.95)';
-                ctx.strokeRect(b.minX * canvas.width - pad, b.minY * canvas.height - pad, (b.maxX - b.minX) * canvas.width + pad * 2, (b.maxY - b.minY) * canvas.height + pad * 2);
-                ctx.restore();
+                const sel = regionsRef.current.find(r => r.id === selectedId);
+                if (sel) {
+                    const b = bboxOf(sel);
+                    const pad = Math.max(6, badgeRadius * 0.5);
+                    ctx.save();
+                    ctx.setLineDash([7, 4]);
+                    ctx.lineWidth = Math.max(2, badgeRadius * 0.18);
+                    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+                    ctx.strokeRect(
+                        b.minX * canvas.width - pad,
+                        b.minY * canvas.height - pad,
+                        (b.maxX - b.minX) * canvas.width + pad * 2,
+                        (b.maxY - b.minY) * canvas.height + pad * 2
+                    );
+                    ctx.restore();
+                }
             }
-        }
-    }, [natural, badgeRadius, selectedId]);
+        },
+        [natural, badgeRadius, selectedId]
+    );
 
     useEffect(() => {
         let cancelled = false;
@@ -529,54 +536,54 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
                     const left = fit.ox + box.minX * fit.rw;
                     const top = fit.oy + (below ? box.maxY : box.minY) * fit.rh;
                     const light = isLightColor(r.color);
-                return (
-                    <div
-                        key={r.id}
-                        className="group/chip"
-                        style={{
-                            position: 'absolute',
-                            left: Math.max(0, Math.min(left, Math.max(0, canvasBox.w - 60))),
-                            top,
-                            transform: below ? 'translateY(8px)' : 'translateY(calc(-100% - 8px))',
-                            zIndex: 20,
-                            maxWidth: Math.max(140, canvasBox.w * 0.6),
-                        }}
-                    >
+                    return (
                         <div
-                            className="flex items-center gap-1.5 rounded-full py-1 pl-1 pr-1.5 shadow-lg backdrop-blur-md"
-                            style={{ background: 'rgba(10,10,12,0.72)', border: `1px solid ${r.color}` }}
+                            key={r.id}
+                            className="group/chip"
+                            style={{
+                                position: 'absolute',
+                                left: Math.max(0, Math.min(left, Math.max(0, canvasBox.w - 60))),
+                                top,
+                                transform: below ? 'translateY(8px)' : 'translateY(calc(-100% - 8px))',
+                                zIndex: 20,
+                                maxWidth: Math.max(140, canvasBox.w * 0.6),
+                            }}
                         >
-                            <span
-                                className="flex items-center justify-center w-5 h-5 shrink-0 rounded-full text-[11px] font-bold"
-                                style={{ background: r.color, color: light ? '#111' : '#fff' }}
+                            <div
+                                className="flex items-center gap-1.5 rounded-full py-1 pl-1 pr-1.5 shadow-lg backdrop-blur-md"
+                                style={{ background: 'rgba(10,10,12,0.72)', border: `1px solid ${r.color}` }}
                             >
-                                {r.index}
-                            </span>
-                            <input
-                                value={r.label}
-                                ref={el => {
-                                    if (el) inputRefs.current.set(r.id, el);
-                                    else inputRefs.current.delete(r.id);
-                                }}
-                                onChange={e => setLabel(r.id, e.target.value)}
-                                onPointerDown={e => e.stopPropagation()}
-                                onKeyDown={e => {
-                                    if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
-                                }}
-                                placeholder={regionPlaceholder}
-                                className="w-44 max-w-[40vw] bg-transparent text-white placeholder:text-white/40 text-[13px] outline-none"
-                            />
-                            <button
-                                onPointerDown={e => e.stopPropagation()}
-                                onClick={() => removeRegion(r.id)}
-                                title={removeRegionLabel}
-                                className="flex items-center justify-center w-5 h-5 shrink-0 rounded-full text-white/45 hover:text-white hover:bg-white/15 opacity-0 transition-opacity group-hover/chip:opacity-100"
-                            >
-                                <X className="w-3 h-3" />
-                            </button>
+                                <span
+                                    className="flex items-center justify-center w-5 h-5 shrink-0 rounded-full text-[11px] font-bold"
+                                    style={{ background: r.color, color: light ? '#111' : '#fff' }}
+                                >
+                                    {r.index}
+                                </span>
+                                <input
+                                    value={r.label}
+                                    ref={el => {
+                                        if (el) inputRefs.current.set(r.id, el);
+                                        else inputRefs.current.delete(r.id);
+                                    }}
+                                    onChange={e => setLabel(r.id, e.target.value)}
+                                    onPointerDown={e => e.stopPropagation()}
+                                    onKeyDown={e => {
+                                        if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
+                                    }}
+                                    placeholder={regionPlaceholder}
+                                    className="w-44 max-w-[40vw] bg-transparent text-white placeholder:text-white/40 text-[13px] outline-none"
+                                />
+                                <button
+                                    onPointerDown={e => e.stopPropagation()}
+                                    onClick={() => removeRegion(r.id)}
+                                    title={removeRegionLabel}
+                                    className="flex items-center justify-center w-5 h-5 shrink-0 rounded-full text-white/45 hover:text-white hover:bg-white/15 opacity-0 transition-opacity group-hover/chip:opacity-100"
+                                >
+                                    <X className="w-3 h-3" />
+                                </button>
+                            </div>
                         </div>
-                    </div>
-                );
+                    );
                 });
             })()}
         </div>
