@@ -2837,6 +2837,48 @@ export class DatabaseService {
             }
         }
 
+        // Re-attach messages whose parent no longer exists.
+        //
+        // A dangling parent_id makes a message unreachable from the root, so the
+        // path rebuild below cannot find it — pruning the dead path entries
+        // un-wedges the thread but leaves the conversation looking like a stump
+        // (measured: a thread with 8 messages rebuilt to 1, because 2 links were
+        // dangling and everything after them was cut off). Re-parenting to the
+        // newest message that predates the orphan restores the chain in the
+        // order the conversation actually happened.
+        {
+            const rows = this.db
+                .select({
+                    id: chatMessages.id,
+                    parentId: chatMessages.parentId,
+                    createdAt: chatMessages.createdAt,
+                    parentToolCallId: chatMessages.parentToolCallId,
+                })
+                .from(chatMessages)
+                .where(eq(chatMessages.threadId, id))
+                .all();
+            const present = new Set(rows.map(r => r.id));
+            // Subagent transcripts hang off a tool call by design and are not
+            // part of the main chain — leave them alone.
+            const mainChain = rows.filter(r => !r.parentToolCallId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+            const broken = mainChain.filter(r => r.parentId && !present.has(r.parentId));
+            if (broken.length > 0) {
+                for (const orphan of broken) {
+                    const newParent = [...mainChain]
+                        .reverse()
+                        .find(cand => cand.id !== orphan.id && cand.createdAt < orphan.createdAt && (!cand.parentId || present.has(cand.parentId)));
+                    this.db
+                        .update(chatMessages)
+                        .set({ parentId: newParent ? newParent.id : null })
+                        .where(eq(chatMessages.id, orphan.id))
+                        .run();
+                    console.warn(
+                        `[getThreadWithMessages] Thread ${id}: re-parented ${orphan.id} (parent ${orphan.parentId} missing) → ${newParent?.id ?? 'root'}`
+                    );
+                }
+            }
+        }
+
         // Drop path entries whose message does not exist.
         //
         // The repair above is deliberately extension-only so it can never change
@@ -2868,7 +2910,18 @@ export class DatabaseService {
                         .join(', ')}${dropped.length > 3 ? ', …' : ''})`
                 );
                 activePath = resolvable;
-                const healedMeta = { ...((this.getThreadById(id)?.metadata || {}) as object), activePath } as any;
+                // Dropping the dead entries un-wedges the thread, but on its own
+                // it just truncates: a path that was mostly dangling collapses to
+                // a couple of messages and the rest of the conversation vanishes
+                // from view even though every row is still in the table. So also
+                // clear the rebuilt marker — the next read runs the full
+                // reconstruction from parent/child links and restores the real
+                // branch instead of leaving a stump.
+                const currentMeta = (this.getThreadById(id)?.metadata || {}) as Record<string, unknown>;
+                // Explicitly false, not deleted: updateThread MERGES metadata,
+                // so removing the key here would leave the stored `true` intact
+                // and the rebuild would never run.
+                const healedMeta = { ...currentMeta, activePath, _activePathRebuilt: false } as any;
                 this.updateThread(id, { metadata: healedMeta }, { skipUpdatedAt: true });
             }
         }
@@ -3547,6 +3600,37 @@ export class DatabaseService {
                     ...(existingThread.metadata || {}),
                     ...updates.metadata,
                 };
+
+                // An activePath entry with no message row is how a thread dies:
+                // it cannot be removed later (path repair is extension-only, so
+                // it never shrinks a path the user may have chosen), the thread
+                // ends up with no resolvable head, generation fails silently,
+                // and every message sent afterwards disappears. Rejecting it at
+                // the one place paths are written means no caller can create
+                // that state, whatever it thinks it is doing — an optimistic id
+                // whose insert has not landed, or a subagent message that never
+                // merged back.
+                const nextPath = (updateData.metadata as { activePath?: unknown }).activePath;
+                if (Array.isArray(nextPath) && nextPath.length > 0) {
+                    const known = new Set(
+                        this.db
+                            .select({ id: chatMessages.id })
+                            .from(chatMessages)
+                            .where(eq(chatMessages.threadId, id))
+                            .all()
+                            .map(r => r.id)
+                    );
+                    const kept = (nextPath as string[]).filter(mid => known.has(mid));
+                    if (kept.length !== nextPath.length) {
+                        const dropped = (nextPath as string[]).filter(mid => !known.has(mid));
+                        console.warn(
+                            `[updateThread] Thread ${id}: refused ${dropped.length} activePath entr${dropped.length === 1 ? 'y' : 'ies'} with no message row (${dropped
+                                .slice(0, 3)
+                                .join(', ')}${dropped.length > 3 ? ', …' : ''})`
+                        );
+                        (updateData.metadata as { activePath?: unknown }).activePath = kept;
+                    }
+                }
             }
         }
 
