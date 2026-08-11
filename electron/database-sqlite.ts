@@ -2837,6 +2837,42 @@ export class DatabaseService {
             }
         }
 
+        // Drop path entries whose message does not exist.
+        //
+        // The repair above is deliberately extension-only so it can never change
+        // which branch the user selected — but that also meant a path containing
+        // ids of messages that were never persisted (an optimistic id whose
+        // write was lost, a subagent message that never merged back) could never
+        // be shortened, so it survived every restart. The thread then had no
+        // resolvable head, generation failed silently, and every message the user
+        // sent afterwards vanished into it. Reported as a thread that dies
+        // permanently and needs hand-editing of SQLite to recover.
+        //
+        // An id that does not exist cannot be anyone's selected branch, so
+        // removing it is always safe — extension-only does not apply here.
+        if (activePath.length > 0) {
+            const existingIds = new Set(
+                this.db
+                    .select({ id: chatMessages.id })
+                    .from(chatMessages)
+                    .where(eq(chatMessages.threadId, id))
+                    .all()
+                    .map(r => r.id)
+            );
+            const resolvable = activePath.filter(mid => existingIds.has(mid));
+            if (resolvable.length !== activePath.length) {
+                const dropped = activePath.filter(mid => !existingIds.has(mid));
+                console.warn(
+                    `[getThreadWithMessages] Thread ${id}: dropped ${dropped.length} activePath entr${dropped.length === 1 ? 'y' : 'ies'} with no message row (${dropped
+                        .slice(0, 3)
+                        .join(', ')}${dropped.length > 3 ? ', …' : ''})`
+                );
+                activePath = resolvable;
+                const healedMeta = { ...((this.getThreadById(id)?.metadata || {}) as object), activePath } as any;
+                this.updateThread(id, { metadata: healedMeta }, { skipUpdatedAt: true });
+            }
+        }
+
         // Now fetch ONLY the messages in activePath (with full content) using IN clause
         let messages: ChatMessage[] = [];
         if (activePath.length > 0) {
@@ -3719,6 +3755,16 @@ export class DatabaseService {
             replaceAtMessageId?: string;
             metadata?: ChatMessageMetadata;
             parentToolCallId?: string | null;
+            /**
+             * Skip the full-text index rebuild. Mid-stream writes land about
+             * once a second, and each one DELETEs the FTS row, re-tokenises the
+             * entire message text (CJK segmentation included) and INSERTs it
+             * back — synchronously, on the main thread, while that same thread
+             * is the only consumer draining the model stream. Nobody can search
+             * a message that is still being written, so the index only has to
+             * be correct once the turn ends.
+             */
+            skipFtsIndex?: boolean;
         }
     ): [ChatMessage, boolean] {
         if (!this.db) {
@@ -3736,8 +3782,9 @@ export class DatabaseService {
             const updated = { ...message, message: uiMesssage };
             // Keep gallery cache in sync for updated assistant messages (e.g., image arrives late in stream)
             this.syncGalleryImagesForMessage(updated);
-            // Update FTS index
-            this.updateFtsForMessage(messageId, threadId, uiMesssage);
+            // Update FTS index — unless the caller is mid-stream and will
+            // reindex when the message settles.
+            if (!options?.skipFtsIndex) this.updateFtsForMessage(messageId, threadId, uiMesssage);
             return [updated, true];
         }
 

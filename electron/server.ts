@@ -19247,11 +19247,15 @@ Never:
                             // The latest uiMessage is always captured so the final state is never lost.
                             const now = Date.now();
                             const doDbWrite = () => {
-                                databaseService.addMessage(
-                                    threadId,
-                                    this.persistUIMessageImages(truncateMessageForStorage(effectiveStoreMessage)),
-                                    insertOptions
-                                );
+                                // Mid-stream: skip the full-text reindex. It
+                                // DELETEs, re-tokenises the whole message and
+                                // re-INSERTs — synchronously, on the thread that
+                                // is also draining the model stream. The index
+                                // is rebuilt once when the turn settles.
+                                databaseService.addMessage(threadId, this.persistUIMessageImages(truncateMessageForStorage(effectiveStoreMessage)), {
+                                    ...insertOptions,
+                                    skipFtsIndex: true,
+                                });
                                 lastStreamingDbWriteTime = Date.now();
                                 pendingStreamingDbWrite = null;
 
