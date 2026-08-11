@@ -357,6 +357,7 @@ contextBridge.exposeInMainWorld('electronClipboard', {
 // Expose gallery window API
 contextBridge.exposeInMainWorld('minesweeperWindow', {
     open: () => ipcRenderer.invoke('minesweeper-window-open'),
+    minimize: () => ipcRenderer.invoke('minesweeper-window-minimize'),
     close: () => ipcRenderer.invoke('minesweeper-window-close'),
     resize: (width: number, height: number) => ipcRenderer.invoke('minesweeper-window-resize', width, height),
 });

@@ -73,3 +73,92 @@ export function FaceIcon({ mood, size = 17 }: { mood: FaceMood; size?: number })
         </svg>
     );
 }
+
+/**
+ * The counters are seven-segment displays, not text.
+ *
+ * Monospace digits on black were standing in, and next to the real thing the
+ * difference is the whole character of the panel: the original lights three
+ * segments of a figure eight and leaves the other four sitting there in dark
+ * red, so you can always see the shape of the 8 behind whatever is showing.
+ */
+const SEGMENTS: Record<string, string> = {
+    '0': 'abcdef',
+    '1': 'bc',
+    '2': 'abdeg',
+    '3': 'abcdg',
+    '4': 'bcfg',
+    '5': 'acdfg',
+    '6': 'acdefg',
+    '7': 'abc',
+    '8': 'abcdefg',
+    '9': 'abcdfg',
+    '-': 'g',
+    ' ': '',
+};
+
+const ON = '#ff0000';
+const OFF = '#3b0000';
+
+/** Horizontal segments are 7 wide, verticals 7 tall, on a 13 × 23 face. */
+const SEG_SHAPES: Record<string, string> = {
+    a: 'M3 2 L10 2 L8.5 3.5 L4.5 3.5 Z',
+    b: 'M10.5 2.5 L10.5 10 L9 11 L9 4 Z',
+    c: 'M10.5 12.5 L10.5 20 L9 19 L9 13.5 Z',
+    d: 'M3 20.5 L10 20.5 L8.5 19 L4.5 19 Z',
+    e: 'M2.5 12.5 L2.5 20 L4 19 L4 13.5 Z',
+    f: 'M2.5 2.5 L2.5 10 L4 11 L4 4 Z',
+    g: 'M3 11.25 L10 11.25 L8.5 12.5 L4.5 12.5 Z M3 11.25 L4.5 10 L8.5 10 L10 11.25 Z',
+};
+
+export function SevenSegment({ text }: { text: string }) {
+    return (
+        <div style={{ display: 'flex', background: '#000', padding: '1px 2px', gap: 1 }}>
+            {text.split('').map((ch, i) => {
+                const lit = SEGMENTS[ch] ?? '';
+                return (
+                    <svg key={i} width={13} height={23} viewBox="0 0 13 23" aria-hidden="true">
+                        {Object.entries(SEG_SHAPES).map(([name, d]) => (
+                            <path key={name} d={d} fill={lit.includes(name) ? ON : OFF} />
+                        ))}
+                    </svg>
+                );
+            })}
+        </div>
+    );
+}
+
+/**
+ * The program icon, which is not the board's mine.
+ *
+ * On the board a mine is a flat black silhouette. The icon in the title bar is
+ * the shaded version: a grey ball with a white glint and a dark underside, so
+ * it reads against navy where a solid black shape would just be a hole.
+ */
+export function MineAppIcon({ size = 16 }: { size?: number }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 16 16" style={px} aria-hidden="true">
+            <rect x="7" y="1.5" width="2" height="13" fill="#000" />
+            <rect x="1.5" y="7" width="13" height="2" fill="#000" />
+            <rect x="3" y="3" width="2" height="2" fill="#000" transform="rotate(45 4 4)" />
+            <rect x="11" y="11" width="2" height="2" fill="#000" transform="rotate(45 12 12)" />
+            <rect x="11" y="3" width="2" height="2" fill="#000" transform="rotate(45 12 4)" />
+            <rect x="3" y="11" width="2" height="2" fill="#000" transform="rotate(45 4 12)" />
+            <circle cx="8" cy="8" r="5" fill="#808080" stroke="#000" strokeWidth="1" />
+            <path d="M8 3.2 A4.8 4.8 0 0 1 12.8 8 A4.8 4.8 0 0 0 8 12.8 Z" fill="#404040" />
+            <rect x="5.4" y="5.4" width="2.2" height="2.2" fill="#fff" />
+        </svg>
+    );
+}
+
+/** A mine crossed out in red: the flag you got wrong, once the game is over. */
+export function WrongFlagIcon({ size = 16 }: { size?: number }) {
+    return (
+        <span style={{ position: 'relative', display: 'grid', placeItems: 'center' }}>
+            <MineIcon size={size} />
+            <svg width={size} height={size} viewBox="0 0 16 16" style={{ position: 'absolute' }} aria-hidden="true">
+                <path d="M2 2 L14 14 M14 2 L2 14" stroke="#f00" strokeWidth="2" />
+            </svg>
+        </span>
+    );
+}

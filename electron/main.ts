@@ -2853,6 +2853,10 @@ ipcMain.handle('minesweeper-window-open', async () => {
     return 'opened';
 });
 
+ipcMain.handle('minesweeper-window-minimize', () => {
+    if (minesweeperWin && !minesweeperWin.isDestroyed()) minesweeperWin.minimize();
+});
+
 ipcMain.handle('minesweeper-window-close', () => {
     if (minesweeperWin && !minesweeperWin.isDestroyed()) minesweeperWin.close();
 });

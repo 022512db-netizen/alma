@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MINESWEEPER_CELL, MINESWEEPER_LEVELS, W98, type MinesweeperLevel } from './minesweeperLevels';
-import { FaceIcon, FlagIcon, MineIcon, type FaceMood } from './minesweeperSprites';
+import { FaceIcon, FlagIcon, MineIcon, SevenSegment, WrongFlagIcon, type FaceMood } from './minesweeperSprites';
 
 /**
  * Minesweeper, for the retro-Windows themes.
@@ -26,6 +26,8 @@ type Cell = {
     adjacent: number;
     /** The mine the player actually detonated, drawn on a red field. */
     detonated: boolean;
+    /** A flag that turned out to be wrong, crossed out after the loss. */
+    wrongFlag?: boolean;
 };
 
 type Status = 'ready' | 'playing' | 'won' | 'lost';
@@ -100,22 +102,8 @@ function Counter({ value }: { value: number }) {
     const clamped = Math.max(-99, Math.min(999, value));
     const text = clamped < 0 ? `-${String(Math.abs(clamped)).padStart(2, '0')}` : String(clamped).padStart(3, '0');
     return (
-        <div
-            style={{
-                background: '#000',
-                color: '#f00',
-                fontFamily: '"DSEG7 Classic", "Courier New", monospace',
-                fontSize: 19,
-                lineHeight: '23px',
-                letterSpacing: 1,
-                padding: '1px 2px',
-                boxShadow: W98.field,
-                minWidth: 39,
-                textAlign: 'center',
-                fontWeight: 700,
-            }}
-        >
-            {text}
+        <div style={{ boxShadow: W98.field, padding: 1 }}>
+            <SevenSegment text={text} />
         </div>
     );
 }
@@ -130,6 +118,7 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
     /** Held while the mouse is down on a square, so the face can gasp like it used to. */
     const [pressing, setPressing] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
+    const [helpOpen, setHelpOpen] = useState(false);
     const startedAt = useRef<number | null>(null);
 
     const flags = useMemo(() => board.filter(c => c.flagged).length, [board]);
@@ -159,6 +148,9 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
         setBoard(
             next.map(c => ({
                 ...c,
+                // A flag on a square that held no mine gets crossed out, which
+                // is how the original tells you where you went wrong.
+                wrongFlag: !won && c.flagged && !c.mine,
                 // Losing shows the field; winning flags what is left, as it always did.
                 revealed: won ? c.revealed : c.revealed || c.mine,
                 flagged: won && c.mine ? true : c.flagged,
@@ -239,7 +231,7 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
     };
 
     return (
-        <div style={{ background: W98.surface, padding: 6, userSelect: 'none' }}>
+        <div style={{ background: W98.surface, padding: '0 3px 3px', userSelect: 'none' }}>
             {/*
                 A Game menu, not a row of buttons. Three buttons labelled
                 Beginner / Intermediate / Expert are wider than a beginner
@@ -247,7 +239,7 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                 slab of empty silver beside it. The original solved this the
                 same way: one narrow menu title.
             */}
-            <div style={{ marginBottom: 4, position: 'relative' }}>
+            <div style={{ display: 'flex', gap: 2, margin: '1px 0 2px', position: 'relative' }}>
                 <button
                     type="button"
                     onClick={() => setMenuOpen(o => !o)}
@@ -263,6 +255,21 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                     }}
                 >
                     <span style={{ textDecoration: 'underline' }}>G</span>ame
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setHelpOpen(true)}
+                    style={{
+                        background: 'transparent',
+                        color: '#000',
+                        border: 0,
+                        padding: '1px 6px',
+                        fontSize: 11,
+                        cursor: 'default',
+                        fontFamily: 'inherit',
+                    }}
+                >
+                    <span style={{ textDecoration: 'underline' }}>H</span>elp
                 </button>
                 {menuOpen && (
                     <div
@@ -317,112 +324,149 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                 )}
             </div>
 
-            {/* Status panel */}
-            <div
-                style={{
-                    // Three columns with the face in a centred middle one.
-                    // space-between only centres it when both counters happen
-                    // to be the same width, which is not a promise the digits
-                    // make.
-                    display: 'grid',
-                    gridTemplateColumns: '1fr auto 1fr',
-                    alignItems: 'center',
-                    justifyItems: 'center',
-                    boxShadow: W98.field,
-                    padding: 5,
-                    marginBottom: 6,
-                }}
-            >
-                <div style={{ justifySelf: 'start' }}>
-                    <Counter value={mines - flags} />
-                </div>
-                <button
-                    type="button"
-                    aria-label="New game"
-                    onClick={() => reset()}
+            {/* Everything below the menu sits in one raised panel, the way the
+                original frames the counters and the field together. */}
+            <div style={{ boxShadow: W98.raised, padding: 4 }}>
+                <div
                     style={{
-                        width: 26,
-                        height: 26,
-                        background: W98.surface,
-                        boxShadow: W98.raised,
-                        border: 0,
-                        cursor: 'pointer',
-                        padding: 0,
+                        // Three columns with the face in a centred middle one.
+                        // space-between only centres it when both counters happen
+                        // to be the same width, which is not a promise the digits
+                        // make.
                         display: 'grid',
-                        placeItems: 'center',
+                        gridTemplateColumns: '1fr auto 1fr',
+                        alignItems: 'center',
+                        justifyItems: 'center',
+                        boxShadow: W98.field,
+                        padding: 5,
+                        marginBottom: 6,
                     }}
                 >
-                    <FaceIcon mood={mood} />
-                </button>
-                <div style={{ justifySelf: 'end' }}>
-                    <Counter value={seconds} />
+                    <div style={{ justifySelf: 'start' }}>
+                        <Counter value={mines - flags} />
+                    </div>
+                    <button
+                        type="button"
+                        aria-label="New game"
+                        onClick={() => reset()}
+                        style={{
+                            width: 26,
+                            height: 26,
+                            background: W98.surface,
+                            boxShadow: W98.raised,
+                            border: 0,
+                            cursor: 'pointer',
+                            padding: 0,
+                            display: 'grid',
+                            placeItems: 'center',
+                        }}
+                    >
+                        <FaceIcon mood={mood} />
+                    </button>
+                    <div style={{ justifySelf: 'end' }}>
+                        <Counter value={seconds} />
+                    </div>
+                </div>
+
+                {/* Field */}
+                <div
+                    // The difficulty row is wider than a beginner board, so the panel
+                    // is wider than the field. Centre the field in it rather than
+                    // leaving a slab of empty silver down one side.
+                    style={{ boxShadow: W98.field, padding: 2, display: 'flex', justifyContent: 'center' }}
+                    onContextMenu={e => e.preventDefault()}
+                    onMouseLeave={() => setPressing(false)}
+                >
+                    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, ${CELL}px)` }}>
+                        {board.map((cell, i) => {
+                            const shown = cell.revealed;
+                            return (
+                                <button
+                                    key={i}
+                                    type="button"
+                                    onMouseDown={() => setPressing(true)}
+                                    onMouseUp={() => setPressing(false)}
+                                    onClick={() => reveal(i)}
+                                    onDoubleClick={() => chord(i)}
+                                    onAuxClick={e => {
+                                        if (e.button === 1) chord(i);
+                                    }}
+                                    onContextMenu={e => {
+                                        e.preventDefault();
+                                        toggleFlag(i);
+                                    }}
+                                    style={{
+                                        width: CELL,
+                                        height: CELL,
+                                        padding: 0,
+                                        border: 0,
+                                        display: 'grid',
+                                        placeItems: 'center',
+                                        fontFamily: 'Tahoma, "MS Sans Serif", sans-serif',
+                                        fontSize: 11,
+                                        fontWeight: 700,
+                                        lineHeight: 1,
+                                        cursor: 'default',
+                                        color: NUMBER_COLORS[cell.adjacent] || undefined,
+                                        background: cell.detonated ? '#f00' : W98.surface,
+                                        // Unopened squares stand proud; opened ones are flat
+                                        // with a single grey rule, exactly as they were.
+                                        // A square's own two-tone bevel, not the
+                                        // window bevel: the four-layer version left
+                                        // a grey gutter between squares, where the
+                                        // original's grid is continuous.
+                                        boxShadow: shown ? 'inset 1px 1px 0 #808080' : 'inset 1px 1px 0 #fff, inset -1px -1px 0 #808080',
+                                    }}
+                                >
+                                    {shown ? (
+                                        cell.mine ? (
+                                            <MineIcon size={13} />
+                                        ) : cell.adjacent > 0 ? (
+                                            cell.adjacent
+                                        ) : (
+                                            ''
+                                        )
+                                    ) : cell.flagged ? (
+                                        cell.wrongFlag ? (
+                                            <WrongFlagIcon size={13} />
+                                        ) : (
+                                            <FlagIcon size={13} />
+                                        )
+                                    ) : (
+                                        ''
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
                 </div>
             </div>
 
-            {/* Field */}
-            <div
-                // The difficulty row is wider than a beginner board, so the panel
-                // is wider than the field. Centre the field in it rather than
-                // leaving a slab of empty silver down one side.
-                style={{ boxShadow: W98.field, padding: 3, display: 'flex', justifyContent: 'center' }}
-                onContextMenu={e => e.preventDefault()}
-                onMouseLeave={() => setPressing(false)}
-            >
-                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, ${CELL}px)` }}>
-                    {board.map((cell, i) => {
-                        const shown = cell.revealed;
-                        return (
-                            <button
-                                key={i}
-                                type="button"
-                                onMouseDown={() => setPressing(true)}
-                                onMouseUp={() => setPressing(false)}
-                                onClick={() => reveal(i)}
-                                onDoubleClick={() => chord(i)}
-                                onAuxClick={e => {
-                                    if (e.button === 1) chord(i);
-                                }}
-                                onContextMenu={e => {
-                                    e.preventDefault();
-                                    toggleFlag(i);
-                                }}
-                                style={{
-                                    width: CELL,
-                                    height: CELL,
-                                    padding: 0,
-                                    border: 0,
-                                    display: 'grid',
-                                    placeItems: 'center',
-                                    fontFamily: 'Tahoma, "MS Sans Serif", sans-serif',
-                                    fontSize: 11,
-                                    fontWeight: 700,
-                                    lineHeight: 1,
-                                    cursor: 'default',
-                                    color: NUMBER_COLORS[cell.adjacent] || undefined,
-                                    background: cell.detonated ? '#f00' : W98.surface,
-                                    // Unopened squares stand proud; opened ones are flat
-                                    // with a single grey rule, exactly as they were.
-                                    boxShadow: shown ? 'inset 1px 1px 0 #808080' : W98.raised,
-                                }}
-                            >
-                                {shown ? (
-                                    cell.mine ? (
-                                        <MineIcon size={13} />
-                                    ) : cell.adjacent > 0 ? (
-                                        cell.adjacent
-                                    ) : (
-                                        ''
-                                    )
-                                ) : cell.flagged ? (
-                                    <FlagIcon size={13} />
-                                ) : (
-                                    ''
-                                )}
-                            </button>
-                        );
-                    })}
+            {helpOpen && (
+                <div
+                    style={{
+                        position: 'fixed',
+                        inset: 0,
+                        background: 'transparent',
+                        display: 'grid',
+                        placeItems: 'center',
+                        zIndex: 5,
+                    }}
+                    onClick={() => setHelpOpen(false)}
+                >
+                    <div style={{ background: W98.surface, boxShadow: W98.raised, padding: 10, fontSize: 11, maxWidth: 190, textAlign: 'center' }}>
+                        <p style={{ margin: '0 0 4px' }}>Left click opens a square.</p>
+                        <p style={{ margin: '0 0 4px' }}>Right click plants a flag.</p>
+                        <p style={{ margin: '0 0 8px' }}>Double click a number whose flags are all placed to open the rest.</p>
+                        <button
+                            type="button"
+                            style={{ background: W98.surface, boxShadow: W98.raised, border: 0, padding: '2px 14px', fontSize: 11, fontFamily: 'inherit' }}
+                        >
+                            OK
+                        </button>
+                    </div>
                 </div>
-            </div>
+            )}
         </div>
     );
 }

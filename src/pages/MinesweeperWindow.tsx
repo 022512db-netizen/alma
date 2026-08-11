@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Minesweeper } from '@/components/win98/Minesweeper';
 import { W98 } from '@/components/win98/minesweeperLevels';
-import { MineIcon } from '@/components/win98/minesweeperSprites';
+import { MineAppIcon } from '@/components/win98/minesweeperSprites';
 
 /**
  * Minesweeper's own OS window.
@@ -12,6 +12,31 @@ import { MineIcon } from '@/components/win98/minesweeperSprites';
  * bar itself; dragging is -webkit-app-region, so the whole window moves with
  * the bar rather than a div moving inside a viewport.
  */
+
+/** The square chrome buttons in the title bar. */
+function TitleButton({ label, onClick, disabled, children }: { label: string; onClick?: () => void; disabled?: boolean; children: React.ReactNode }) {
+    return (
+        <button
+            type="button"
+            aria-label={label}
+            onClick={onClick}
+            disabled={disabled}
+            style={{
+                width: 16,
+                height: 14,
+                border: 0,
+                padding: 0,
+                background: W98.surface,
+                boxShadow: W98.raised,
+                display: 'grid',
+                placeItems: 'center',
+                cursor: 'default',
+            }}
+        >
+            {children}
+        </button>
+    );
+}
 
 export function MinesweeperWindow() {
     const rootRef = useRef<HTMLDivElement>(null);
@@ -51,7 +76,7 @@ export function MinesweeperWindow() {
             ref={rootRef}
             style={{
                 background: W98.surface,
-                padding: 3,
+                padding: 2,
                 width: 'fit-content',
                 fontFamily: 'Tahoma, "MS Sans Serif", Arial, sans-serif',
                 boxShadow: W98.raised,
@@ -66,9 +91,9 @@ export function MinesweeperWindow() {
                         justifyContent: 'space-between',
                         background: W98.navy,
                         color: '#fff',
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: 700,
-                        padding: '2px 2px 2px 4px',
+                        padding: '1px 2px 1px 3px',
                         // The whole bar is the drag handle for the real window.
                         WebkitAppRegion: 'drag',
                     } as React.CSSProperties
@@ -76,45 +101,31 @@ export function MinesweeperWindow() {
             >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     {/* The program's icon, where a program's icon goes. */}
-                    <span
-                        style={{
-                            display: 'grid',
-                            placeItems: 'center',
-                            width: 14,
-                            height: 14,
-                            background: W98.surface,
-                            boxShadow: 'inset -1px -1px 0 #808080, inset 1px 1px 0 #fff',
-                        }}
-                    >
-                        <MineIcon size={11} />
-                    </span>
+                    <MineAppIcon size={15} />
                     Minesweeper
                 </span>
-                <button
-                    type="button"
-                    aria-label="Close"
-                    onClick={() => window.minesweeperWindow?.close()}
-                    style={
-                        {
-                            width: 16,
-                            height: 14,
-                            border: 0,
-                            background: W98.surface,
-                            boxShadow: W98.raised,
-                            color: '#000',
-                            fontSize: 9,
-                            lineHeight: '12px',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            padding: 0,
-                            // Buttons must opt out, or the drag region swallows the click.
-                            WebkitAppRegion: 'no-drag',
-                        } as React.CSSProperties
-                    }
-                >
-                    ✕
-                </button>
+                <span style={{ display: 'inline-flex', gap: 2, WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                    <TitleButton label="minimize" onClick={() => window.minesweeperWindow?.minimize()}>
+                        <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
+                            <rect x="1" y="5.5" width="6" height="1.6" fill="#000" />
+                        </svg>
+                    </TitleButton>
+                    {/* Maximise is drawn disabled: the board is a fixed size, which
+                        is exactly why the original greys it out too. */}
+                    <TitleButton label="maximize" disabled>
+                        <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
+                            <rect x="0.5" y="0.5" width="7" height="7" fill="none" stroke="#808080" strokeWidth="1" />
+                            <rect x="0.5" y="0.5" width="7" height="2" fill="#808080" />
+                        </svg>
+                    </TitleButton>
+                    <TitleButton label="close" onClick={() => window.minesweeperWindow?.close()}>
+                        <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
+                            <path d="M1 1 L7 7 M7 1 L1 7" stroke="#000" strokeWidth="1.4" />
+                        </svg>
+                    </TitleButton>
+                </span>
             </div>
+
             <Minesweeper />
         </div>
     );

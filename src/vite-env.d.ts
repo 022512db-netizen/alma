@@ -407,6 +407,7 @@ interface Window {
     };
     minesweeperWindow?: {
         open: () => Promise<string>;
+        minimize: () => Promise<void>;
         close: () => Promise<void>;
         /** The board grows with the difficulty; the window is told to follow. */
         resize: (width: number, height: number) => Promise<void>;
