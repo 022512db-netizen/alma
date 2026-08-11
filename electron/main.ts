@@ -4755,9 +4755,37 @@ let lastNetworkServiceCrashAt = 0;
 const NETWORK_SERVICE_CRASH_LIMIT = 3;
 const NETWORK_SERVICE_CRASH_WINDOW_MS = 5 * 60 * 1000;
 
+/**
+ * A child process going away is not automatically an incident.
+ *
+ * These handlers borrowed logMainGuard, which exists for uncaught exceptions
+ * and therefore reports every call to Sentry as a production error. So the
+ * routine SIGTERM that Chromium sends its own GPU process while the app shuts
+ * down arrived as `Error: type=GPU reason=killed exitCode=15` — an error report
+ * for the app closing normally. That is worse than untidy: this noise is what
+ * makes the genuine crashes hard to find in the very reports we go to when a
+ * user says the app vanished mid-task.
+ *
+ * The distinction that matters is the signal. exitCode 15 is SIGTERM, someone
+ * asking the process politely to stop, which during shutdown is exactly what
+ * should happen. A child killed by SIGKILL (9) was NOT asked — that is the OS
+ * reclaiming memory under pressure, which is real evidence and keeps being
+ * reported.
+ */
+const isRoutineProcessExit = (reason: string, exitCode: number): boolean =>
+    isIntentionalQuit || reason === 'clean-exit' || (reason === 'killed' && exitCode === 15);
+
+const logProcessGone = (kind: string, summary: string, reason: string, exitCode: number): void => {
+    if (isRoutineProcessExit(reason, exitCode)) {
+        console.log(`[CrashRecovery] ${kind}: ${summary} — routine shutdown, not an incident.`);
+        return;
+    }
+    logMainGuard(kind, summary);
+};
+
 // Auto-relaunch on crash (renderer/GPU process gone)
 app.on('render-process-gone', (_event, _webContents, details) => {
-    logMainGuard('render-process-gone', `reason=${details.reason} exitCode=${details.exitCode}`);
+    logProcessGone('render-process-gone', `reason=${details.reason} exitCode=${details.exitCode}`, details.reason, details.exitCode);
     if (!isIntentionalQuit) {
         // Always try to recreate window, even on clean-exit (network service crash causes clean-exit)
         console.log('[CrashRecovery] Render process lost, recreating window in 2s...');
@@ -4793,7 +4821,12 @@ app.on('render-process-gone', (_event, _webContents, details) => {
 });
 
 app.on('child-process-gone', (_event, details) => {
-    logMainGuard('child-process-gone', `type=${details.type} name=${details.name ?? ''} reason=${details.reason} exitCode=${details.exitCode}`);
+    logProcessGone(
+        'child-process-gone',
+        `type=${details.type} name=${details.name ?? ''} reason=${details.reason} exitCode=${details.exitCode}`,
+        details.reason,
+        details.exitCode
+    );
     if (!isIntentionalQuit && (details.reason === 'crashed' || details.reason === 'launch-failed' || details.reason === 'abnormal-exit')) {
         if (details.type === 'Utility') {
             // Utility is a FAMILY, not one process: Network Service, Audio
