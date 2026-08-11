@@ -19616,17 +19616,41 @@ Never:
                     // config (which has its own completion semantics, handled above).
                     const canAutoContinue = !isAcpProvider && !(isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools);
                     if (canAutoContinue && !abortController.signal.aborted && allSteps.length > 0 && autoContinueCount < MAX_AUTO_CONTINUE) {
-                        const lastFinish = allSteps[allSteps.length - 1]?.finishReason;
+                        const lastStep = allSteps[allSteps.length - 1];
+                        const lastFinish = lastStep?.finishReason;
                         const stoppedMidTools = lastFinish === 'tool-calls'; // loop returned while model still wanted tools ⇒ step cap hit
                         const truncated = lastFinish === 'length'; // response cut at the max-token limit
-                        if (stoppedMidTools || truncated) {
+
+                        // Not every provider says "tool-calls" when it stops mid-tools.
+                        // 方舟 and Zhipu are OpenAI-compatible, and the SDK maps a
+                        // finish_reason it does not recognise to 'unknown'/'other' — a turn
+                        // that ended with the model still calling tools then looked, to the
+                        // enumeration above, exactly like a turn that finished. Reported as
+                        // "runs halfway and stops", reproducible across providers, which is
+                        // what a provider-independent gap in OUR reading of their reason
+                        // looks like. So the question is not what the provider called it: it
+                        // is whether the model was still working. A step whose tool calls
+                        // never came back with results was still working.
+                        const toolCalls = lastStep?.toolCalls?.length ?? 0;
+                        const toolResults = lastStep?.toolResults?.length ?? 0;
+                        const unfinishedTools = toolCalls > toolResults;
+                        const unrecognisedStop = lastFinish !== 'stop' && lastFinish !== 'error' && !stoppedMidTools && !truncated;
+
+                        if (stoppedMidTools || truncated || unfinishedTools || (unrecognisedStop && toolCalls > 0)) {
+                            if (!stoppedMidTools && !truncated) {
+                                // Say it plainly in the log: the next report of this should be
+                                // diagnosable without guessing at the provider's vocabulary.
+                                console.log(
+                                    `[AutoContinue] turn ended with finishReason='${String(lastFinish)}' but ${toolCalls} tool call(s) and ${toolResults} result(s) — treating as unfinished`
+                                );
+                            }
                             try {
                                 const responseMessages = await withTimeout(result.response, USAGE_METRICS_TIMEOUT_MS);
                                 if (responseMessages?.messages) {
                                     autoContinueCount++;
                                     const nudge = truncated
                                         ? 'Your previous message reached the output length limit and was cut off. Continue from exactly where you left off; do not repeat any text you already wrote.'
-                                        : 'You stopped after reaching the autonomous tool-step limit, but the task is not finished. Continue working until it is fully complete.';
+                                        : 'Your turn ended before the task was finished. Continue working from where you left off until it is fully complete.';
                                     currentModelMessages = [
                                         ...currentModelMessages,
                                         ...responseMessages.messages,
