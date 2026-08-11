@@ -14,7 +14,7 @@ NSApplication.shared.setActivationPolicy(.prohibited)
 // drives UIs via `AXUIElementPerformAction` instead of synthesising HID events.
 //
 // Usage:
-//   AlmaComputerUse daemon [--socket /path/to/sock] [--idle-seconds 600]
+//   AlmaComputerUse daemon [--socket /path/to/sock] [--idle-seconds 900]
 //   AlmaComputerUse ping                    # sanity check, talks to the running daemon
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -23,7 +23,9 @@ let subcmd = args.first ?? "daemon"
 switch subcmd {
 case "daemon":
     var socketPath = defaultSocketPath()
-    var idleSec: TimeInterval = 600
+    // Matches CU_DAEMON_IDLE_SECONDS on the JS side; both spawn sites pass it
+    // explicitly, so this only applies when a human runs the daemon by hand.
+    var idleSec: TimeInterval = 900
     // OFF unless explicitly requested: the lens paints a ring and a fake
     // arrow cursor on the user's real desktop, which reads exactly like the
     // agent grabbing their pointer. LensOverlay already defaults OFF; this

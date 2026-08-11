@@ -168,6 +168,17 @@ function defaultSocketPath(): string {
 // Manager
 // -----------------------------------------------------------------------------
 
+/**
+ * How long the helper daemon stays alive with no requests.
+ *
+ * Both spawn sites must pass the same value — the manager in the main process
+ * and the MCP server in its own process — because whichever starts the daemon
+ * first decides its lifetime for everyone. They previously passed 900 and 1800
+ * while the binary defaulted to 600, so the effective idle timeout depended on
+ * which one happened to win the race.
+ */
+export const CU_DAEMON_IDLE_SECONDS = 900;
+
 const CONNECT_TIMEOUT_MS = 4_000;
 const REQUEST_TIMEOUT_MS = 20_000;
 const SHOT_TIMEOUT_MS = 30_000;
@@ -673,7 +684,7 @@ class ComputerUseManager {
 
     private spawnDaemon(binary: string) {
         try {
-            const child = spawn(binary, ['daemon', '--socket', this.socketPath, '--idle-seconds', '900'], {
+            const child = spawn(binary, ['daemon', '--socket', this.socketPath, '--idle-seconds', String(CU_DAEMON_IDLE_SECONDS)], {
                 stdio: ['ignore', 'pipe', 'pipe'],
                 detached: false,
             });

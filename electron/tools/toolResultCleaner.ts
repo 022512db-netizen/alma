@@ -1,4 +1,5 @@
 import { maybeApplyRtk } from './rtkBridge';
+import { redactSecrets, containsSecret } from './secretRedaction';
 import { spillOverflow, type SpillResult } from './overflowStore';
 
 type TruncationStrategy = 'head' | 'tail' | 'head-tail';
@@ -461,13 +462,13 @@ export function cleanToolResult(toolName: string, result: unknown, toolInput?: R
     if ((toolName === 'Bash' || toolName === 'BashOutput') && result && typeof result === 'object') {
         const command = (toolInput as Record<string, unknown> | undefined)?.command as string | undefined;
         if (command && maybeApplyRtk(command) !== command) {
-            return result;
+            return redactInPlace(result);
         }
     }
 
     const profile = getProfileForTool(toolName);
     if (!profile || result === null || result === undefined) {
-        return result;
+        return redactInPlace(result);
     }
 
     let scale = 1;
@@ -478,5 +479,28 @@ export function cleanToolResult(toolName: string, result: unknown, toolInput?: R
         cleaned = cleanValue(toolName, result, profile, scale);
     }
 
-    return cleaned;
+    return redactInPlace(cleaned);
+}
+
+/**
+ * Last stop before a tool result becomes model context — and therefore
+ * conversation history, database rows, and whatever the user pastes into a bug
+ * report. Every return path of cleanToolResult goes through here, including the
+ * early ones, because a credential that skips redaction because RTK compressed
+ * the output is still a leaked credential.
+ */
+function redactInPlace(value: unknown): unknown {
+    if (typeof value === 'string') return containsSecret(value) ? redactSecrets(value) : value;
+    if (Array.isArray(value)) return value.map(redactInPlace);
+    if (value && typeof value === 'object') {
+        let changed = false;
+        const out: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+            const next = redactInPlace(v);
+            if (next !== v) changed = true;
+            out[k] = next;
+        }
+        return changed ? out : value;
+    }
+    return value;
 }

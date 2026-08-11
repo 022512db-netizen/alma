@@ -407,10 +407,15 @@ class DaemonClient {
 
     private spawnDaemon(binary: string): void {
         try {
-            const child = spawn(binary, ['daemon', '--socket', this.socketPath, '--idle-seconds', '1800'], {
-                stdio: ['ignore', 'pipe', 'pipe'],
-                detached: false,
-            });
+            const child = spawn(
+                binary, // Must match CU_DAEMON_IDLE_SECONDS in computerUseManager.ts: whichever
+                // process starts the daemon sets its lifetime for both.
+                ['daemon', '--socket', this.socketPath, '--idle-seconds', '900'],
+                {
+                    stdio: ['ignore', 'pipe', 'pipe'],
+                    detached: false,
+                }
+            );
             // Mirror daemon stderr to ours so errors surface in Alma's MCP logs.
             child.stderr?.on('data', (buf: Buffer) => process.stderr.write(buf));
             child.on('exit', (code, sig) => {

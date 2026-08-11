@@ -1,0 +1,90 @@
+/**
+ * Credentials must not reach the model, because reaching the model means
+ * reaching the conversation history, the database, and the bug report the user
+ * pastes it into. Reported: reading ~/.config/alma/mcp.json during
+ * troubleshooting put a GitHub PAT and a Brave key into the transcript.
+ *
+ * The other half matters just as much: redaction that fires on ordinary output
+ * makes tool results untrustworthy, so the false-positive cases below are not
+ * padding.
+ */
+
+import { describe, expect, it } from 'vitest';
+import { redactSecrets, containsSecret } from './secretRedaction';
+import { cleanToolResult } from './toolResultCleaner';
+
+// Shaped like the real thing, valid nowhere.
+const PAT = 'github_pat_11ABCDEFG0abcdefghijklmnopqrstuvwxyz1234567890ABCD';
+const CLASSIC = 'ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789';
+const BRAVE = 'BSAxyz123ABCdef456GHIjkl789MNO';
+
+describe('redactSecrets', () => {
+    it('redacts the mcp.json shapes that were reported', () => {
+        const config = JSON.stringify({
+            mcpServers: {
+                github: { env: { GITHUB_PERSONAL_ACCESS_TOKEN: PAT } },
+                brave: { env: { BRAVE_API_KEY: BRAVE } },
+            },
+        });
+        const out = redactSecrets(config);
+
+        expect(out).not.toContain(PAT);
+        expect(out).not.toContain(BRAVE);
+        // Enough of a prefix survives to recognise which credential it was.
+        expect(out).toContain('github_pat_');
+        expect(out).toContain('redacted');
+    });
+
+    it('redacts a bearer header and a key=value pair', () => {
+        expect(redactSecrets(`Authorization: Bearer ${CLASSIC}`)).not.toContain(CLASSIC);
+        expect(redactSecrets('api_key=s3cr3t-value-not-a-known-shape')).not.toContain('s3cr3t-value-not-a-known-shape');
+    });
+
+    it('leaves ordinary output alone', () => {
+        const samples = [
+            'const token = process.env.GITHUB_TOKEN;',
+            'api_key: ${GITHUB_TOKEN}',
+            'apiKey: "your-api-key-here"',
+            'token: null',
+            'Read 42 lines from src/index.ts',
+            'sk-'.padEnd(10, 'x'), // too short to be a real key
+        ];
+        for (const s of samples) {
+            expect(redactSecrets(s), s).toBe(s);
+        }
+    });
+
+    it('does not double-redact', () => {
+        const once = redactSecrets(`token: ${CLASSIC}`);
+        expect(redactSecrets(once)).toBe(once);
+    });
+
+    it('containsSecret gates the expensive pass', () => {
+        expect(containsSecret('nothing to see here')).toBe(false);
+        expect(containsSecret(`key: ${PAT}`)).toBe(true);
+    });
+});
+
+describe('cleanToolResult redacts on every return path', () => {
+    it('redacts a plain Read result', () => {
+        const out = cleanToolResult('Read', { content: `GITHUB_TOKEN=${PAT}` }) as { content: string };
+        expect(out.content).not.toContain(PAT);
+    });
+
+    it('redacts nested inside arrays and objects', () => {
+        const out = cleanToolResult('Bash', { stdout: 'ok', matches: [{ line: `Authorization: Bearer ${CLASSIC}` }] }) as {
+            matches: { line: string }[];
+        };
+        expect(out.matches[0].line).not.toContain(CLASSIC);
+    });
+
+    it('redacts even for a tool with no cleaning profile', () => {
+        const out = cleanToolResult('SomeUnknownTool', { text: `key ${BRAVE}` }) as { text: string };
+        expect(out.text).not.toContain(BRAVE);
+    });
+
+    it('leaves clean results untouched by identity', () => {
+        const input = { content: 'no credentials in here at all' };
+        expect(cleanToolResult('Read', input)).toBe(input);
+    });
+});
