@@ -1041,7 +1041,7 @@ export function createOpenAIStreamFixTransform(): TransformStream<Uint8Array, Ui
                     emitSSEDebug(line, 'api');
                     // Notify that SSE data is flowing — keeps inactivity timer alive
                     // even when readUIMessageStream isn't yielding UIMessage updates
-                    _onSSEActivity?.();
+                    notifySSEActivity();
                 }
 
                 if (!line.startsWith('data: ')) {
@@ -1106,11 +1106,33 @@ export function setOnFunctionCallDone(cb: FunctionCallDoneCallback | null) {
     _onFunctionCallDone = cb;
 }
 
-/** Callback to notify that raw SSE data is arriving (stream is alive even if readUIMessageStream isn't yielding) */
-let _onSSEActivity: (() => void) | null = null;
+/**
+ * Callbacks notified that raw SSE data is arriving — the signal that keeps a
+ * turn's inactivity watchdog alive while readUIMessageStream is busy buffering
+ * tool arguments and yielding nothing.
+ *
+ * A SET, not a single slot. It used to be one global callback, so a second
+ * concurrent generation replaced the first one's keepalive, and when the second
+ * finished it set the slot to null — leaving the first turn with no keepalive at
+ * all. Two threads working at once is exactly when this matters, and exactly
+ * when it broke.
+ */
+const _sseActivityListeners = new Set<() => void>();
 
-export function setOnSSEActivity(cb: (() => void) | null) {
-    _onSSEActivity = cb;
+function notifySSEActivity() {
+    for (const cb of _sseActivityListeners) {
+        try {
+            cb();
+        } catch {
+            /* one listener must not stop the others */
+        }
+    }
+}
+
+/** Register a keepalive listener; returns the unsubscribe for that listener only. */
+export function addSSEActivityListener(cb: () => void): () => void {
+    _sseActivityListeners.add(cb);
+    return () => _sseActivityListeners.delete(cb);
 }
 
 export function wrapFetchWithOpenAIStreamFix(originalFetch: typeof fetch): typeof fetch {

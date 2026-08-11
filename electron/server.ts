@@ -113,7 +113,7 @@ import {
     emitDebugPartsSnapshot,
     emitSSEDebug,
     setOnFunctionCallDone,
-    setOnSSEActivity,
+    addSSEActivityListener,
 } from './network';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
@@ -18647,6 +18647,16 @@ Never:
                                 duringMultiTurn: true,
                             });
 
+                            // Compaction is a NON-streaming generateText call, so it
+                            // emits nothing the inactivity watchdog can see — and the
+                            // parent turn is in normal mode here, which means a flat
+                            // 60s budget. Summarising a full context window with the
+                            // conversation's own model routinely takes longer than
+                            // that, so the turn was being killed and restarted (twice
+                            // silently, since the banner only appears on the third
+                            // strike) in the middle of real work. Hold the watchdog
+                            // open for as long as the summary actually takes.
+                            const compactionHeartbeat = setInterval(() => inactivityTimerResetRef.current?.(), 5_000);
                             try {
                                 const keepRecentMessages = Math.max(autoCompactSettings.keepRecentMessages || 4, 2);
 
@@ -18732,6 +18742,8 @@ Never:
                                     result.messages = truncatedMessages;
                                     return result;
                                 }
+                            } finally {
+                                clearInterval(compactionHeartbeat);
                             }
 
                             return result;
@@ -19031,7 +19043,10 @@ Never:
                     // Keep inactivity timer alive when raw SSE data is flowing.
                     // readUIMessageStream may not yield for long periods (buffering tool args),
                     // but the API IS sending data — the stream is alive, don't kill it.
-                    setOnSSEActivity(() => {
+                    // Scoped to THIS turn: unsubscribing removes only this
+                    // listener, so a concurrent thread finishing its own
+                    // generation can no longer silently disarm ours.
+                    const removeSSEActivityListener = addSSEActivityListener(() => {
                         inactivityTimerResetRef.current?.();
                     });
 
@@ -19344,7 +19359,7 @@ Never:
                     // Clear watchdog timer and function-call callback now that stream is complete
                     clearTimeout(watchdogTimer);
                     setOnFunctionCallDone(null);
-                    setOnSSEActivity(null);
+                    removeSSEActivityListener();
                     setOnClaudeCliActivity(null);
                     emitSSEDebug(`LOOP_DONE iter=${streamLoopIterationCount} aborted=${abortController.signal.aborted}`, 'delta');
                     console.log(`[Stream] Generation stream completed for thread: ${threadId}, iterations: ${streamLoopIterationCount}`);

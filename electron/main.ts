@@ -93,6 +93,21 @@ if (process.env.ELECTRON_RENDERER_URL) {
     }
 }
 
+// V8 caps the main process at ~4 GB no matter how much RAM the machine has, and
+// crossing it is a FATAL abort() that no JS handler can catch — the app simply
+// vanishes mid-work, which is what "进行中退出" looks like from the outside.
+// Measured on the shipped 0.0.946 binary: heap_size_limit was 4096 MB on a 32 GB
+// machine. Give the main process more room where the machine actually has it.
+// This raises the ceiling; it does not remove whatever is filling it.
+{
+    const totalGiB = os.totalmem() / 1024 ** 3;
+    const heapMiB = totalGiB >= 24 ? 8192 : totalGiB >= 12 ? 6144 : 0;
+    if (heapMiB > 0) {
+        app.commandLine.appendSwitch('js-flags', `--max-old-space-size=${heapMiB}`);
+        console.log(`[Startup] Main-process heap ceiling raised to ${heapMiB} MB (system RAM ${totalGiB.toFixed(0)} GB)`);
+    }
+}
+
 // Startup timing helper
 const startupTime = Date.now();
 function logStartup(msg: string) {
@@ -4730,8 +4745,15 @@ let isIntentionalQuit = false;
 let pendingRendererRecovery = false;
 
 // Repeated Network Service crashes are unrecoverable; a single one is not.
+//
+// "Repeated" has to mean "in quick succession". This counter only ever went up,
+// so three crashes spread across a whole day of use — each one individually
+// recovered from without the user noticing — added up to a relaunch, which the
+// user experiences as the app quitting on them mid-session for no reason.
 let networkServiceCrashes = 0;
+let lastNetworkServiceCrashAt = 0;
 const NETWORK_SERVICE_CRASH_LIMIT = 3;
+const NETWORK_SERVICE_CRASH_WINDOW_MS = 5 * 60 * 1000;
 
 // Auto-relaunch on crash (renderer/GPU process gone)
 app.on('render-process-gone', (_event, _webContents, details) => {
@@ -4790,6 +4812,9 @@ app.on('child-process-gone', (_event, details) => {
                 console.log(`[CrashRecovery] ${details.type} "${name}" crashed — Chromium will restart it; app continues.`);
                 return;
             }
+            const now = Date.now();
+            if (now - lastNetworkServiceCrashAt > NETWORK_SERVICE_CRASH_WINDOW_MS) networkServiceCrashes = 0;
+            lastNetworkServiceCrashAt = now;
             networkServiceCrashes += 1;
             if (networkServiceCrashes < NETWORK_SERVICE_CRASH_LIMIT) {
                 console.log(
@@ -4797,7 +4822,9 @@ app.on('child-process-gone', (_event, details) => {
                 );
                 return;
             }
-            console.log(`[CrashRecovery] Network Service crashed ${networkServiceCrashes}× — relaunching app.`);
+            console.log(
+                `[CrashRecovery] Network Service crashed ${networkServiceCrashes}× within ${NETWORK_SERVICE_CRASH_WINDOW_MS / 1000}s — relaunching app.`
+            );
             app.relaunch();
             app.exit(0);
         }
