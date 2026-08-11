@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MINESWEEPER_CELL, MINESWEEPER_LEVELS, W98, type MinesweeperLevel } from './minesweeperLevels';
 import { FaceIcon, FlagIcon, MineIcon, SevenSegment, WrongFlagIcon, type FaceMood } from './minesweeperSprites';
+import { BestTimesDialog, HelpWindow, NewRecordDialog } from './minesweeperDialogs';
+import { useBestTimes } from './minesweeperScores';
 
 /**
  * Minesweeper, for the retro-Windows themes.
@@ -119,6 +121,10 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
     const [pressing, setPressing] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const [helpOpen, setHelpOpen] = useState(false);
+    const [scoresOpen, setScoresOpen] = useState(false);
+    /** Set when a win beats the stored time, so the name prompt can follow. */
+    const [pendingRecord, setPendingRecord] = useState<number | null>(null);
+    const { times, record, isRecord, reset: resetScores } = useBestTimes();
     const startedAt = useRef<number | null>(null);
 
     const flags = useMemo(() => board.filter(c => c.flagged).length, [board]);
@@ -143,20 +149,28 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
         return () => clearInterval(id);
     }, [status]);
 
-    const finish = useCallback((next: Cell[], won: boolean) => {
-        setStatus(won ? 'won' : 'lost');
-        setBoard(
-            next.map(c => ({
-                ...c,
-                // A flag on a square that held no mine gets crossed out, which
-                // is how the original tells you where you went wrong.
-                wrongFlag: !won && c.flagged && !c.mine,
-                // Losing shows the field; winning flags what is left, as it always did.
-                revealed: won ? c.revealed : c.revealed || c.mine,
-                flagged: won && c.mine ? true : c.flagged,
-            }))
-        );
-    }, []);
+    const finish = useCallback(
+        (next: Cell[], won: boolean) => {
+            setStatus(won ? 'won' : 'lost');
+            if (won) {
+                const elapsed = startedAt.current === null ? 0 : Math.max(1, Math.round((Date.now() - startedAt.current) / 1000));
+                setSeconds(Math.min(999, elapsed));
+                if (isRecord(level, elapsed)) setPendingRecord(elapsed);
+            }
+            setBoard(
+                next.map(c => ({
+                    ...c,
+                    // A flag on a square that held no mine gets crossed out, which
+                    // is how the original tells you where you went wrong.
+                    wrongFlag: !won && c.flagged && !c.mine,
+                    // Losing shows the field; winning flags what is left, as it always did.
+                    revealed: won ? c.revealed : c.revealed || c.mine,
+                    flagged: won && c.mine ? true : c.flagged,
+                }))
+            );
+        },
+        [isRecord, level]
+    );
 
     const reveal = useCallback(
         (index: number) => {
@@ -320,6 +334,28 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                                 <span style={{ textTransform: 'capitalize' }}>{l}</span>
                             </button>
                         ))}
+                        <div style={{ height: 1, background: '#808080', margin: '2px 0' }} />
+                        <button
+                            type="button"
+                            onMouseDown={e => {
+                                e.preventDefault();
+                                setMenuOpen(false);
+                                setScoresOpen(true);
+                            }}
+                            style={{
+                                display: 'block',
+                                width: '100%',
+                                background: 'transparent',
+                                border: 0,
+                                padding: '2px 6px 2px 20px',
+                                fontSize: 11,
+                                textAlign: 'left',
+                                cursor: 'default',
+                                fontFamily: 'inherit',
+                            }}
+                        >
+                            Best Times...
+                        </button>
                     </div>
                 )}
             </div>
@@ -415,7 +451,7 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                                         // window bevel: the four-layer version left
                                         // a grey gutter between squares, where the
                                         // original's grid is continuous.
-                                        boxShadow: shown ? 'inset 1px 1px 0 #808080' : 'inset 1px 1px 0 #fff, inset -1px -1px 0 #808080',
+                                        boxShadow: shown ? 'inset 1px 1px 0 #808080' : 'inset 1px 1px 0 #fff, inset -2px -2px 0 #808080',
                                     }}
                                 >
                                     {shown ? (
@@ -442,30 +478,17 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                 </div>
             </div>
 
-            {helpOpen && (
-                <div
-                    style={{
-                        position: 'fixed',
-                        inset: 0,
-                        background: 'transparent',
-                        display: 'grid',
-                        placeItems: 'center',
-                        zIndex: 5,
+            {helpOpen && <HelpWindow onClose={() => setHelpOpen(false)} />}
+            {scoresOpen && <BestTimesDialog times={times} onReset={resetScores} onClose={() => setScoresOpen(false)} />}
+            {pendingRecord !== null && (
+                <NewRecordDialog
+                    level={level}
+                    onSubmit={name => {
+                        record(level, pendingRecord, name);
+                        setPendingRecord(null);
+                        setScoresOpen(true);
                     }}
-                    onClick={() => setHelpOpen(false)}
-                >
-                    <div style={{ background: W98.surface, boxShadow: W98.raised, padding: 10, fontSize: 11, maxWidth: 190, textAlign: 'center' }}>
-                        <p style={{ margin: '0 0 4px' }}>Left click opens a square.</p>
-                        <p style={{ margin: '0 0 4px' }}>Right click plants a flag.</p>
-                        <p style={{ margin: '0 0 8px' }}>Double click a number whose flags are all placed to open the rest.</p>
-                        <button
-                            type="button"
-                            style={{ background: W98.surface, boxShadow: W98.raised, border: 0, padding: '2px 14px', fontSize: 11, fontFamily: 'inherit' }}
-                        >
-                            OK
-                        </button>
-                    </div>
-                </div>
+                />
             )}
         </div>
     );
