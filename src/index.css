@@ -1818,3 +1818,31 @@
         transform: scale(1.06);
     }
 }
+
+/*
+ * Minesweeper's 98 controls.
+ *
+ * A 98 button inverts its bevel while held — that press is most of what makes
+ * the chrome feel real. It cannot be expressed with the inline styles the game
+ * uses elsewhere, because an inline box-shadow beats any :active rule, so the
+ * bevel lives here instead and the elements carry a class.
+ */
+.mine-raised {
+    box-shadow:
+        inset -1px -1px #0a0a0a,
+        inset 1px 1px #ffffff,
+        inset -2px -2px #808080,
+        inset 2px 2px #dfdfdf;
+}
+.mine-raised:active:not(:disabled) {
+    box-shadow:
+        inset -1px -1px #ffffff,
+        inset 1px 1px #0a0a0a,
+        inset -2px -2px #dfdfdf,
+        inset 2px 2px #808080;
+}
+/* Menu titles and list rows highlight instead of pressing. */
+.mine-menu-item:hover:not(:disabled) {
+    background: #000080 !important;
+    color: #ffffff !important;
+}

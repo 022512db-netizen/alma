@@ -14,7 +14,6 @@ import { MineAppIcon } from './minesweeperSprites';
 
 const btn: React.CSSProperties = {
     background: W98.surface,
-    boxShadow: W98.raised,
     border: 0,
     padding: '3px 14px',
     fontSize: 11,
@@ -77,6 +76,7 @@ function Dialog({
                     <button
                         type="button"
                         aria-label="Close"
+                        className="mine-raised"
                         onClick={onClose}
                         style={
                             {
@@ -118,10 +118,10 @@ export function BestTimesDialog({ times, onReset, onClose, standalone }: { times
                 </tbody>
             </table>
             <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
-                <button type="button" style={btn} onClick={onReset}>
+                <button type="button" className="mine-raised" style={btn} onClick={onReset}>
                     Reset Scores
                 </button>
-                <button type="button" style={btn} onClick={onClose}>
+                <button type="button" className="mine-raised" style={btn} onClick={onClose}>
                     OK
                 </button>
             </div>
@@ -155,7 +155,7 @@ export function NewRecordDialog({ level, onSubmit }: { level: MinesweeperLevel; 
                 }}
             />
             <div style={{ textAlign: 'center' }}>
-                <button type="button" style={btn} onClick={() => onSubmit(name.trim() || 'Anonymous')}>
+                <button type="button" className="mine-raised" style={btn} onClick={() => onSubmit(name.trim() || 'Anonymous')}>
                     OK
                 </button>
             </div>
@@ -254,7 +254,7 @@ export function HelpWindow({ onClose, standalone }: { onClose: () => void; stand
                 </div>
             </div>
             <div style={{ textAlign: 'right', marginTop: 8 }}>
-                <button type="button" style={btn} onClick={onClose}>
+                <button type="button" className="mine-raised" style={btn} onClick={onClose}>
                     OK
                 </button>
             </div>

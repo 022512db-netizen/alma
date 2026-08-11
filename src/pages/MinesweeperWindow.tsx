@@ -19,6 +19,7 @@ function TitleButton({ label, onClick, disabled, children }: { label: string; on
         <button
             type="button"
             aria-label={label}
+            className="mine-raised"
             onClick={onClick}
             disabled={disabled}
             style={{
@@ -27,7 +28,6 @@ function TitleButton({ label, onClick, disabled, children }: { label: string; on
                 border: 0,
                 padding: 0,
                 background: W98.surface,
-                boxShadow: W98.raised,
                 display: 'grid',
                 placeItems: 'center',
                 cursor: 'default',

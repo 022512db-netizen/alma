@@ -382,6 +382,7 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                     <button
                         type="button"
                         aria-label="New game"
+                        className="mine-raised"
                         onClick={() => reset()}
                         style={{
                             width: 26,
@@ -418,6 +419,7 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                                 <button
                                     key={i}
                                     type="button"
+                                    className={shown ? undefined : 'mine-raised'}
                                     onMouseDown={() => setPressing(true)}
                                     onMouseUp={() => setPressing(false)}
                                     onClick={() => reveal(i)}
@@ -458,7 +460,7 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                                         // version of these squares looked closer
                                         // than the hand-rolled two-tone that
                                         // replaced it.
-                                        boxShadow: shown ? 'inset 1px 1px 0 #808080' : W98.raised,
+                                        boxShadow: shown ? 'inset 1px 1px 0 #808080' : undefined,
                                     }}
                                 >
                                     {shown ? (
