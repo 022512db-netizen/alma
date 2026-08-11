@@ -13,7 +13,13 @@ vi.mock('electron', () => ({
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Part = any;
 
-describe('SubagentDeltaTracker', () => {
+// Importing agentExecutor drags in its whole module graph, which under a full
+// parallel suite run takes longer than vitest's 5s default. The first test then
+// times out mid-import and the rest see a half-initialised module
+// ("SubagentDeltaTracker is not a constructor") — a red suite caused entirely
+// by the clock. The tracker itself runs in milliseconds; the budget is for the
+// import.
+describe('SubagentDeltaTracker', { timeout: 30_000 }, () => {
     it('does not re-emit parts that did not change, and emits the ones that did', async () => {
         const { SubagentDeltaTracker } = await import('./agentExecutor');
         const t = new SubagentDeltaTracker();

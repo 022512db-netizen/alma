@@ -86,7 +86,19 @@ async function relayReady(): Promise<boolean> {
     }
 }
 
-const connected = await relayReady();
+/**
+ * Opt-in, because this suite drives the user's actual browser. A connected
+ * relay is not enough: if the tab is busy — someone driving Chrome over CDP, a
+ * navigation still settling — individual assertions fail for reasons that have
+ * nothing to do with the change under test. Observed failing and passing on
+ * back-to-back runs of an unmodified tree, which is worse than not running:
+ * a suite that goes red at random teaches people to ignore red.
+ *
+ * Run it deliberately when touching relay code:
+ *   ALMA_RELAY_TESTS=1 npx vitest run electron/tools/chromeRelayReceipts.test.ts
+ */
+const optedIn = process.env.ALMA_RELAY_TESTS === '1';
+const connected = optedIn ? await relayReady() : false;
 const describeIfRelay = connected ? describe : describe.skip;
 
 describeIfRelay('Chrome Relay receipts describe what actually happened', () => {
