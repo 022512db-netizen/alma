@@ -134,6 +134,7 @@ import {
 } from './model-capabilities';
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
+import { applyDecision, buildEvaluatorPrompt, buildTranscript, createGoal, decideAfterTurn, isGoalActive, parseVerdict, type GoalState } from './goal';
 import { generateToolGroupSummary, type ToolGroupCall } from './tool-group-summary';
 import { parseModelString, extractModelId } from './model-utils';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
@@ -3010,6 +3011,10 @@ export class APIServer {
         // Chat thread routes
         this.app.get('/api/threads', this.getThreads.bind(this));
         this.app.get('/api/threads/:id', this.getThread.bind(this));
+        // Goals: set, inspect and clear the condition a thread works toward.
+        this.app.get('/api/threads/:id/goal', this.getGoalApi.bind(this));
+        this.app.put('/api/threads/:id/goal', this.setGoalApi.bind(this));
+        this.app.delete('/api/threads/:id/goal', this.clearGoalApi.bind(this));
         this.app.post('/api/threads', this.createThread.bind(this));
         this.app.post('/api/tool-group-summary', this.handleToolGroupSummary.bind(this));
         this.app.put('/api/threads/:id', this.updateThread.bind(this));
@@ -13750,6 +13755,147 @@ export class APIServer {
         return false;
     }
 
+    private getGoalApi(req: express.Request, res: express.Response) {
+        res.json({ goal: this.getGoal(req.params.id), active: isGoalActive(this.getGoal(req.params.id)) });
+    }
+
+    /**
+     * Setting a goal starts a turn immediately with the condition as the
+     * directive, the way /goal does — asking the user to then type "go" would
+     * make the command a two-step where it reads as one.
+     */
+    private async setGoalApi(req: express.Request, res: express.Response) {
+        const threadId = req.params.id;
+        const condition = String(req.body?.condition ?? '').trim();
+        if (!condition) {
+            res.status(400).json({ error: 'condition is required' });
+            return;
+        }
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread) {
+            res.status(404).json({ error: 'thread not found' });
+            return;
+        }
+        const goal = createGoal(condition);
+        this.setGoal(threadId, goal);
+
+        const model = req.body?.model || thread.model;
+        let started = false;
+        if (model && !this.activeGenerations.has(threadId)) {
+            started = true;
+            // The condition itself is the opening directive — the same thing
+            // /goal does, and the only thing that works on a thread with no
+            // messages yet: a turn with no user message at all is rejected
+            // outright ("messages must not be empty").
+            void this.generateChatResponse(
+                threadId,
+                model,
+                { role: 'user', parts: [{ type: 'text', text: `Work toward this goal until it holds:\n\n${goal.condition}` }] },
+                { source: 'goal' }
+            ).catch(err => console.error('[Goal] opening turn failed:', err));
+        }
+        res.json({ goal, started });
+    }
+
+    private clearGoalApi(req: express.Request, res: express.Response) {
+        const goal = this.getGoal(req.params.id);
+        this.setGoal(req.params.id, null);
+        res.json({ cleared: goal?.condition ?? null });
+    }
+
+    /** Read a thread's goal out of its metadata. */
+    private getGoal(threadId: string): GoalState | null {
+        const meta = (databaseService.getThreadById(threadId)?.metadata || {}) as Record<string, unknown>;
+        const goal = meta.goal as GoalState | undefined;
+        return goal && typeof goal.condition === 'string' ? goal : null;
+    }
+
+    private setGoal(threadId: string, goal: GoalState | null): void {
+        databaseService.updateThread(threadId, { metadata: { goal: goal ?? undefined } as any });
+        this.broadcastThreadSync('goal_updated', { threadId, goal });
+    }
+
+    /**
+     * After a turn: ask a separate model whether the goal is met, and start
+     * another turn if it is not.
+     *
+     * The evaluator is the small tool model, not the one doing the work — the
+     * worker is a poor judge of whether it is finished, and that separation is
+     * the whole point of the feature. It gets only the transcript tail and no
+     * tools, so a condition has to name evidence the conversation can show.
+     *
+     * Guidance travels as ephemeralContext rather than a stored user message:
+     * the next turn should read as the same work continuing, not as the user
+     * having typed something they never typed.
+     */
+    private async evaluateGoalAfterTurn(threadId: string): Promise<void> {
+        const goal = this.getGoal(threadId);
+        if (!goal) return;
+        // Only threads that actually carry a goal say anything, so this is not
+        // noise on every turn — and when a goal fails to advance, this line is
+        // the first thing that tells you whether the hook ran at all.
+        console.log(
+            `[Goal] post-turn check on ${threadId}: active=${isGoalActive(goal)} busy=${this.activeGenerations.has(threadId)} turns=${goal.turnsEvaluated}`
+        );
+        if (!isGoalActive(goal)) return;
+
+        // A user stop, or a turn someone else already started, ends the goal's
+        // claim on this thread — never race a live generation.
+        if (this.activeGenerations.has(threadId)) return;
+
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread) return;
+
+        const rows = databaseService.getThreadWithMessages(threadId)?.messages ?? [];
+        const transcript = buildTranscript(
+            rows.slice(-12).map((m: any) => {
+                const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                const text = (msg?.parts ?? [])
+                    .filter((part: any) => part?.type === 'text' || part?.type === 'tool-result')
+                    .map((part: any) => (typeof part.text === 'string' ? part.text : JSON.stringify(part.output ?? '').slice(0, 500)))
+                    .join('\n');
+                return { role: String(msg?.role ?? 'assistant'), text };
+            })
+        );
+
+        let verdict = { met: false, reason: 'Evaluator unavailable — treating as not met.' };
+        try {
+            const toolModel = await getEffectiveToolModel();
+            const parsed = toolModel.model ? parseModelString(toolModel.model) : null;
+            if (parsed) {
+                const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+                if (aiModel) {
+                    const result = await generateText({ model: aiModel, prompt: buildEvaluatorPrompt(goal.condition, transcript) });
+                    verdict = parseVerdict(result.text);
+                }
+            }
+        } catch (err) {
+            console.warn('[Goal] evaluator call failed, treating as not met:', err);
+        }
+
+        const decision = decideAfterTurn(goal, verdict);
+        if (decision.action === 'none') return;
+
+        this.setGoal(threadId, applyDecision(goal, decision));
+        console.log(`[Goal] thread ${threadId}: ${decision.action} — ${'reason' in decision ? decision.reason : ''}`);
+
+        if (decision.action !== 'continue') return;
+        if (this.activeGenerations.has(threadId)) return;
+
+        const model = thread.model;
+        if (!model) {
+            console.warn(`[Goal] thread ${threadId} has no model — cannot continue`);
+            return;
+        }
+        void this.generateChatResponse(threadId, model, null, {
+            source: 'goal',
+            // Guidance rides along with the request instead of being stored, so
+            // the next turn reads as the same work continuing rather than as the
+            // user having typed something they never typed.
+            ephemeralContext: decision.nextTurnGuidance,
+        }).catch(err => console.error('[Goal] continuation turn failed:', err));
+    }
+
     stopGeneration(threadId: string) {
         const abortController = this.activeGenerations.get(threadId);
         if (abortController) {
@@ -21095,6 +21241,14 @@ Never:
                 error: error.message,
             });
         } finally {
+            // A goal decides whether this thread gets another turn. Deliberately
+            // after cleanup: the next turn registers its own controller, and
+            // starting it while this one is still in activeGenerations would
+            // look like a takeover.
+            const goalThreadId = threadId;
+            queueMicrotask(() => {
+                void this.evaluateGoalAfterTurn(goalThreadId).catch(err => console.error('[Goal] evaluation failed:', err));
+            });
             // Clean up and notify completion
             this.activeGenerations.delete(threadId);
             this.generationTimerResetRefs.delete(threadId);

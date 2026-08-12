@@ -77,6 +77,7 @@ describe('decideAfterTurn', () => {
         const nearlyDone = { ...goal, turnsEvaluated: MAX_GOAL_TURNS - 1 };
         const d = decideAfterTurn(nearlyDone, { met: false, reason: 'still failing' });
         expect(d.action).toBe('exhausted');
+        if (d.action !== 'exhausted') throw new Error('unreachable');
         expect(d.reason).toContain(String(MAX_GOAL_TURNS));
         expect(d.reason).toContain('still failing');
     });

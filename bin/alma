@@ -2426,6 +2426,57 @@ Environment:
 
     // ── Workspace ───────────────────────────────────────────
     // ── Plan Weave (file-backed task-graph plans) ────────────
+    if (cmd === 'goal') {
+        // Goals belong to a thread, so the thread has to be named. Inside a
+        // session Alma exports it; outside one, pass --thread.
+        const flag = name => {
+            const i = args.indexOf(name);
+            return i !== -1 ? args[i + 1] : undefined;
+        };
+        const threadId = flag('--thread') || process.env.ALMA_THREAD_ID;
+        if (!threadId) {
+            console.error('No thread. Run this inside an Alma session, or pass --thread <id>.');
+            process.exit(1);
+        }
+        const rest = args.slice(1).filter(a => a !== '--thread' && a !== threadId);
+        const sub = rest[0];
+
+        const show = g => {
+            if (!g) return console.log('No goal set');
+            const mins = Math.round((Date.now() - g.setAt) / 60000);
+            const state = g.achievedAt ? 'finished' : 'active';
+            console.log(`${state}: ${g.condition}`);
+            console.log(`  ${g.turnsEvaluated} turn(s) evaluated, running ${mins}m`);
+            if (g.lastReason) console.log(`  last check: ${g.lastReason}`);
+        };
+
+        if (!sub) {
+            const r = await fetch(`${BASE_URL}/api/threads/${threadId}/goal`);
+            show((await r.json()).goal);
+            return;
+        }
+        if (['clear', 'stop', 'off', 'reset', 'none', 'cancel'].includes(sub)) {
+            const r = await fetch(`${BASE_URL}/api/threads/${threadId}/goal`, { method: 'DELETE' });
+            const { cleared } = await r.json();
+            console.log(cleared ? `Goal cleared: ${cleared}` : 'No goal set');
+            return;
+        }
+        const condition = rest.join(' ');
+        const r = await fetch(`${BASE_URL}/api/threads/${threadId}/goal`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ condition }),
+        });
+        if (!r.ok) {
+            console.error(`Failed: ${(await r.json()).error || r.status}`);
+            process.exit(1);
+        }
+        const { goal, started } = await r.json();
+        console.log(`Goal set: ${goal.condition}`);
+        console.log(started ? 'Working on it now.' : 'A turn is already running; it will be evaluated when that finishes.');
+        return;
+    }
+
     if (cmd === 'plan') {
         const subcmd = args[1];
         const planCtx = () => {
