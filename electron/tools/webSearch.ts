@@ -1,5 +1,5 @@
 import { tool, zodSchema } from 'ai';
-import { BrowserWindow, session, type WebContents } from 'electron';
+import { BrowserWindow, screen, session, type WebContents } from 'electron';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
@@ -966,6 +966,58 @@ const detectCaptcha = async (wc: WebContents): Promise<boolean> => {
 };
 
 /**
+ * Put a search window where the user can actually solve the puzzle.
+ *
+ * This used to copy the bounds of "some other window":
+ *
+ *     const mainWindow = BrowserWindow.getAllWindows().find(w => w !== window);
+ *
+ * Search windows live at x: -99999 so they never disturb anyone, and three
+ * concurrent searches means three of them. So the first "other window" this
+ * found was usually another offscreen search window, and the CAPTCHA inherited
+ * coordinates far off the display — reported as three popups whose only visible
+ * part was a sliver of white at the screen edge, each needing to be dragged
+ * into view and sometimes resized before the puzzle could even be seen.
+ *
+ * Nothing is copied now. The window is placed in the work area of the display
+ * the user is actually looking at, at a size a reCAPTCHA image challenge fits
+ * in, and it can be moved and resized. Focus is taken deliberately here — a
+ * CAPTCHA cannot be solved by anyone else, and this is the one moment the
+ * window is meant to be in the way.
+ */
+function revealForCaptcha(window: BrowserWindow): void {
+    try {
+        const cursor = screen.getCursorScreenPoint();
+        const { workArea } = screen.getDisplayNearestPoint(cursor);
+
+        // Tall enough for the image grid plus Google's explanatory text, and
+        // never larger than the screen it has to fit on.
+        const width = Math.min(620, Math.max(420, workArea.width - 120));
+        const height = Math.min(780, Math.max(520, workArea.height - 120));
+
+        window.setResizable(true);
+        window.setMinimumSize(400, 480);
+        window.setBounds({
+            x: Math.round(workArea.x + (workArea.width - width) / 2),
+            y: Math.round(workArea.y + (workArea.height - height) / 2),
+            width,
+            height,
+        });
+    } catch (err) {
+        // Never let placement stop the user from getting a window at all.
+        console.warn('[WebSearch] could not place the CAPTCHA window, centering instead:', err);
+        try {
+            window.center();
+        } catch {
+            /* nothing left to try */
+        }
+    }
+    window.show();
+    window.moveTop();
+    window.focus();
+}
+
+/**
  * Wait for a selector to appear in the page
  * If CAPTCHA is detected, brings window to front and waits indefinitely until user solves it.
  * `onCaptcha` fires once on first detection so callers can extend their own deadlines
@@ -1024,21 +1076,7 @@ const waitForSelector = (
                         // Make window visible, interactive, and move to visible area for user to solve CAPTCHA
                         window.setOpacity(1);
                         window.setIgnoreMouseEvents(false);
-                        const mainWindow = BrowserWindow.getAllWindows().find(w => w !== window);
-                        if (mainWindow && !mainWindow.isDestroyed()) {
-                            const mainBounds = mainWindow.getBounds();
-                            window.setBounds({
-                                x: mainBounds.x,
-                                y: mainBounds.y,
-                                width: mainBounds.width,
-                                height: mainBounds.height,
-                            });
-                        } else {
-                            // Fallback to center of screen
-                            window.center();
-                        }
-                        window.moveTop();
-                        window.focus();
+                        revealForCaptcha(window);
                     }
                 }
             } catch {
