@@ -247,6 +247,24 @@ const LEGACY_MOBILE_RELAY_URL = 'https://alma-relay.yetoneful.workers.dev';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
+/**
+ * Write-buffer limits for the thread WebSocket fan-out. A client that is a
+ * little behind loses re-derivable updates; one that is hopelessly behind is
+ * closed. Neither is as bad as an unbounded buffer, which ends the process.
+ */
+const WS_BACKPRESSURE_SOFT_BYTES = 1 * 1024 * 1024;
+const WS_BACKPRESSURE_HARD_BYTES = 16 * 1024 * 1024;
+
+/** Message types that carry state a later message restates in full. */
+const DROPPABLE_WHEN_BEHIND = new Set([
+    'generating_snapshot',
+    'thread_generating',
+    'message_streaming',
+    'thread_messages_sync',
+    'file_tree_sync',
+    'terminal_output',
+]);
+
 // MIME → file extension map used by the attachment upload endpoint.
 const AttachmentImageExtensions: Record<string, string> = {
     'image/png': 'png',
@@ -12957,26 +12975,63 @@ export class APIServer {
         const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
         const target = options?.target;
 
-        if (target && target.readyState === WebSocket.OPEN) {
+        const send = (client: WebSocket, label: string) => {
+            if (client.readyState !== WebSocket.OPEN) return;
+            if (!this.canSendTo(client, type, label)) return;
             try {
-                target.send(message);
+                client.send(message);
             } catch (error) {
-                console.error('Failed to send targeted thread sync message:', error);
+                console.error(`Failed to ${label} thread sync message:`, error);
             }
-        }
+        };
+
+        if (target) send(target, 'send targeted');
 
         this.threadSyncClients.forEach(client => {
             if (options?.exclude && client === options.exclude) {
                 return;
             }
-            if (client.readyState === WebSocket.OPEN) {
-                try {
-                    client.send(message);
-                } catch (error) {
-                    console.error('Failed to broadcast thread sync message:', error);
-                }
-            }
+            send(client, 'broadcast');
         });
+    }
+
+    /**
+     * Whether this client can be written to without feeding an out-of-memory abort.
+     *
+     * A ws.send() on a client that is not draining does not block or fail — it
+     * queues into the socket's write buffer, and node allocates a fresh backing
+     * store for every writev. Nothing bounded that. With several bridges
+     * (Feishu, Discord, WeChat, heartbeat) plus the UI all subscribed, and
+     * thread snapshots broadcast throughout a generation, one stalled reader
+     * grows that buffer until the allocation fails — which is not an exception
+     * anyone can catch, it is partition_alloc terminating the process. Reported
+     * on 0.0.958 as a minidump: OnNoMemoryInternal under StreamBase::Writev.
+     *
+     * Snapshots are STATE, so dropping one for a client that is already behind
+     * costs it nothing: the next one it receives is the whole truth. A client
+     * that stays behind past the hard limit is not reading at all, and is closed
+     * so it can reconnect rather than take the app down with it.
+     */
+    private canSendTo(client: WebSocket, type: string, label: string): boolean {
+        const buffered = (client as WebSocket & { bufferedAmount?: number }).bufferedAmount ?? 0;
+        if (buffered <= WS_BACKPRESSURE_SOFT_BYTES) return true;
+
+        if (buffered > WS_BACKPRESSURE_HARD_BYTES) {
+            console.warn(`[WS] client ${buffered} bytes behind — closing it rather than growing the write buffer further (${label} ${type})`);
+            try {
+                client.terminate();
+            } catch {
+                // Already gone; nothing to do.
+            }
+            return false;
+        }
+
+        // Between the limits: drop what is re-derivable, keep what is not.
+        if (DROPPABLE_WHEN_BEHIND.has(type)) {
+            console.warn(`[WS] dropping '${type}' for a client ${buffered} bytes behind; the next snapshot supersedes it`);
+            return false;
+        }
+        return true;
     }
 
     private broadcastSettingsSync(type: string, data: any) {
