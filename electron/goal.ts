@@ -1,0 +1,202 @@
+/**
+ * Goals: keep a thread working until a condition holds.
+ *
+ * Modelled on Claude Code's /goal, which is a session-scoped Stop hook: when a
+ * turn finishes, the condition and the transcript go to a small fast model that
+ * answers yes/no with a short reason. "No" starts another turn with the reason
+ * as guidance; "yes" clears the goal. The point is that completion is judged by
+ * a DIFFERENT model than the one doing the work — the worker is a poor judge of
+ * whether it is finished.
+ *
+ * Two deliberate differences from that design, both because Alma is not a CLI:
+ *
+ * 1. A goal belongs to a THREAD, not a session. Alma threads outlive the app,
+ *    are opened from several surfaces (desktop, Telegram, Discord), and can be
+ *    resumed weeks later. So the goal is persisted in thread metadata and the
+ *    thread is the unit of ownership — which also means a goal set from the
+ *    desktop keeps working when the next message arrives from Telegram.
+ *
+ * 2. Everything that decides whether to spend another turn lives in this file
+ *    as pure functions. Alma's turn path is already the largest, most reworked
+ *    code in the repo; a feature that can silently burn tokens in a loop must
+ *    not have its stopping rules spread through it.
+ *
+ * This module decides. It never starts a turn itself.
+ */
+
+/** What the evaluator is asked to judge, and what it answered last time. */
+export type GoalState = {
+    condition: string;
+    /** ms epoch when the goal was set. */
+    setAt: number;
+    /** Turns the evaluator has judged so far. */
+    turnsEvaluated: number;
+    /** The evaluator's most recent reason, shown in the UI and fed to the next turn. */
+    lastReason?: string;
+    /** Set when the condition has been met; a finished goal is kept for the status view. */
+    achievedAt?: number;
+    /** Output tokens attributed to goal-driven turns, so the cost is visible. */
+    tokensSpent?: number;
+};
+
+/** The condition is user prose. Keep it bounded — it is prepended to every evaluation. */
+export const MAX_CONDITION_LENGTH = 4000;
+
+/**
+ * A goal must not be able to run forever on its own.
+ *
+ * Claude Code bounds this socially: you write "or stop after 20 turns" into the
+ * condition and the evaluator judges it. That is not enough on its own here,
+ * because an Alma goal can be driven by a channel message hours later with
+ * nobody watching, and every turn costs real money on the user's key. So there
+ * is a hard ceiling as well, and it is reported rather than silently applied.
+ */
+export const MAX_GOAL_TURNS = 50;
+
+export type EvaluatorVerdict = { met: boolean; reason: string };
+
+/** What to do now that a turn has finished. */
+export type GoalDecision =
+    | { action: 'continue'; reason: string; nextTurnGuidance: string }
+    | { action: 'achieved'; reason: string }
+    | { action: 'exhausted'; reason: string }
+    | { action: 'none' };
+
+export function createGoal(condition: string): GoalState {
+    const trimmed = condition.trim();
+    if (!trimmed) throw new Error('A goal needs a condition');
+    return {
+        condition: trimmed.slice(0, MAX_CONDITION_LENGTH),
+        setAt: Date.now(),
+        turnsEvaluated: 0,
+    };
+}
+
+export const isGoalActive = (goal: GoalState | null | undefined): boolean => !!goal && !goal.achievedAt;
+
+/**
+ * The evaluator's prompt.
+ *
+ * It is told plainly that it cannot inspect anything: it judges only what the
+ * transcript shows. That constraint is the whole reason a condition has to name
+ * its own evidence ("npm test exits 0") rather than describe a feeling
+ * ("the code is clean") — and saying so in the prompt keeps the model from
+ * inventing a verdict it has no basis for.
+ */
+export function buildEvaluatorPrompt(condition: string, transcript: string): string {
+    return [
+        'You are judging whether a stated condition has been met, based ONLY on the transcript below.',
+        'You cannot run commands, read files, or check anything yourself. If the transcript does not',
+        'demonstrate the condition, the answer is no — even if it seems likely to be true.',
+        '',
+        `CONDITION: ${condition}`,
+        '',
+        'TRANSCRIPT:',
+        transcript,
+        '',
+        'Answer with a single line of JSON and nothing else:',
+        '{"met": true|false, "reason": "<one sentence, max 200 chars>"}',
+        '',
+        'If met is false, the reason is read as guidance for the next turn, so say what is still missing.',
+    ].join('\n');
+}
+
+/**
+ * Read the evaluator's answer.
+ *
+ * A small model asked for JSON will still sometimes wrap it in prose or a code
+ * fence, and an unparseable answer must not be read as success: the failure
+ * mode of guessing "met" is a goal that stops early and reports done, which is
+ * worse than one that runs an extra turn. So anything unrecognisable means not
+ * met, and says so.
+ */
+export function parseVerdict(raw: string): EvaluatorVerdict {
+    const text = (raw ?? '').trim();
+    const json = text.match(/\{[\s\S]*?\}/);
+    if (json) {
+        try {
+            const parsed = JSON.parse(json[0]) as { met?: unknown; reason?: unknown };
+            if (typeof parsed.met === 'boolean') {
+                const reason =
+                    typeof parsed.reason === 'string' && parsed.reason.trim() ? parsed.reason.trim() : parsed.met ? 'Condition met.' : 'Not met yet.';
+                return { met: parsed.met, reason: reason.slice(0, 200) };
+            }
+        } catch {
+            // Fall through to the conservative default below.
+        }
+    }
+    return { met: false, reason: `Evaluator gave no usable verdict (${text.slice(0, 80) || 'empty'}) — treating as not met.` };
+}
+
+/**
+ * Given a verdict, decide what happens next.
+ *
+ * Pure, so the rules that spend money can be read in one place and tested
+ * without a model or a turn.
+ */
+export function decideAfterTurn(goal: GoalState | null | undefined, verdict: EvaluatorVerdict): GoalDecision {
+    if (!isGoalActive(goal) || !goal) return { action: 'none' };
+
+    if (verdict.met) return { action: 'achieved', reason: verdict.reason };
+
+    // turnsEvaluated counts the turn just judged.
+    if (goal.turnsEvaluated + 1 >= MAX_GOAL_TURNS) {
+        return {
+            action: 'exhausted',
+            reason: `Stopped after ${MAX_GOAL_TURNS} goal turns without meeting the condition. Last check: ${verdict.reason}`,
+        };
+    }
+
+    return {
+        action: 'continue',
+        reason: verdict.reason,
+        nextTurnGuidance: [
+            '<system-reminder>',
+            `You are working toward this goal: ${goal.condition}`,
+            `A separate evaluator judged the goal not yet met: ${verdict.reason}`,
+            'Continue from where you left off. Do not repeat work already done, and make the evidence for the',
+            'condition visible in your output so it can be judged.',
+            '</system-reminder>',
+        ].join('\n'),
+    };
+}
+
+/** Fold a decision back into the stored state. */
+export function applyDecision(goal: GoalState, decision: GoalDecision, tokensThisTurn = 0): GoalState {
+    const next: GoalState = {
+        ...goal,
+        turnsEvaluated: goal.turnsEvaluated + 1,
+        tokensSpent: (goal.tokensSpent ?? 0) + tokensThisTurn,
+    };
+    if (decision.action === 'achieved') {
+        next.achievedAt = Date.now();
+        next.lastReason = decision.reason;
+    } else if (decision.action === 'continue' || decision.action === 'exhausted') {
+        next.lastReason = decision.reason;
+        if (decision.action === 'exhausted') next.achievedAt = Date.now();
+    }
+    return next;
+}
+
+/**
+ * The transcript the evaluator sees.
+ *
+ * Only the tail, because the evaluation runs after every turn and a long thread
+ * would make each one cost more than the work it is judging. The tail is where
+ * the evidence is: the condition is about what just happened.
+ */
+export function buildTranscript(messages: Array<{ role: string; text: string }>, budget = 12_000): string {
+    const lines: string[] = [];
+    let used = 0;
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const m = messages[i];
+        const line = `${m.role}: ${m.text}`;
+        if (used + line.length > budget) {
+            lines.unshift('[earlier turns omitted]');
+            break;
+        }
+        lines.unshift(line);
+        used += line.length;
+    }
+    return lines.join('\n\n');
+}
