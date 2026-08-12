@@ -252,6 +252,9 @@ const MAX_AUTONOMOUS_TOOL_STEPS = 100;
  * little behind loses re-derivable updates; one that is hopelessly behind is
  * closed. Neither is as bad as an unbounded buffer, which ends the process.
  */
+/** How long the database must say "idle" before a registered generation counts as dead. */
+const STALE_GENERATION_GRACE_MS = 60_000;
+
 const WS_BACKPRESSURE_SOFT_BYTES = 1 * 1024 * 1024;
 const WS_BACKPRESSURE_HARD_BYTES = 16 * 1024 * 1024;
 
@@ -2052,6 +2055,12 @@ export class APIServer {
     private skillsSyncClients = new Set<WebSocket>();
     private mcpResourcesSyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
+    /**
+     * When this process first noticed each controller, so a generation that is
+     * merely starting up is not mistaken for a dead one. Weak, because it must
+     * not keep aborted controllers alive.
+     */
+    private generationFirstSeenAt = new WeakMap<AbortController, number>();
     private generationTimerResetRefs = new Map<string, InactivityTimerResetRef>();
     // The assistant message currently being streamed per thread, so `alma send
     // photo` (running inside a live bash tool call) can target it. Keyed by
@@ -13662,7 +13671,7 @@ export class APIServer {
         userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] },
         userMessageMetadata?: Record<string, unknown>
     ): boolean {
-        if (!this.activeGenerations.has(threadId)) return false;
+        if (!this.isGenerationActuallyLive(threadId)) return false;
 
         const messageId = `user-steer-${Date.now()}`;
         // DB/broadcast copy: inline base64 images are rewritten to gallery-cache URLs.
@@ -13689,6 +13698,56 @@ export class APIServer {
         this.pendingSteeringMessages.set(threadId, queued);
         console.log(`[Steering] queued user message for in-flight generation on thread ${threadId} (${queued.length} pending)`);
         return true;
+    }
+
+    /**
+     * Is a generation really running on this thread, or does the map just say so?
+     *
+     * Presence in activeGenerations used to be the whole test, and the map is
+     * written by one entry point and cleared from eight places. A single path
+     * that registers a controller and never reaches a delete leaves an entry
+     * that outlives its generation — and then this guard is true forever.
+     *
+     * That is not a small leak. Reported on 0.0.958: a thread whose last turn
+     * completed at 02:52 accepted Telegram messages at 03:55 and 06:50 as
+     * steering for an in-flight generation that had been over for an hour. They
+     * were persisted as user-steer-*, queued for a turn that would never come,
+     * and the model was never called — no trace rows exist between 02:52 and
+     * 11:54. The user asked twice more and waited eight hours.
+     *
+     * So the map is now a claim to be checked, not an answer. A controller that
+     * has already aborted is not running anything, and neither is a thread the
+     * database does not consider generating. Either way the entry is stale, so
+     * it is dropped here and the caller falls through to starting a normal turn:
+     * a wedge that survived restarts becomes, at worst, one message that takes
+     * the ordinary path.
+     */
+    private isGenerationActuallyLive(threadId: string): boolean {
+        const controller = this.activeGenerations.get(threadId);
+        if (!controller) return false;
+
+        const abortedController = controller.signal.aborted;
+        const dbSaysIdle = databaseService.getThreadById(threadId)?.isGenerating === false;
+
+        // isGenerating is written a little after the controller is registered, so
+        // for a brief moment a perfectly healthy generation looks idle in the
+        // database. Killing it then would break Stop and mid-turn steering for
+        // every turn — a worse bug than the one being fixed — so "idle" only
+        // counts as evidence once it has persisted. An aborted controller needs
+        // no such patience: nothing is running behind it.
+        const firstSeen = this.generationFirstSeenAt.get(controller) ?? Date.now();
+        this.generationFirstSeenAt.set(controller, firstSeen);
+        const idleLongEnough = dbSaysIdle && Date.now() - firstSeen > STALE_GENERATION_GRACE_MS;
+
+        if (!abortedController && !idleLongEnough) return true;
+
+        console.warn(
+            `[Steering] thread ${threadId} had a stale generation entry (aborted=${abortedController}, dbIdle=${dbSaysIdle}) — clearing it and taking the normal path`
+        );
+        this.activeGenerations.delete(threadId);
+        this.generationTimerResetRefs.delete(threadId);
+        this.pendingSteeringMessages.delete(threadId);
+        return false;
     }
 
     stopGeneration(threadId: string) {
