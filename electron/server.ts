@@ -2067,6 +2067,8 @@ export class APIServer {
     private goalEvaluationsInFlight = new Set<string>();
     /** One timer drives every loop; see ensureLoopTimer. */
     private loopTimer: NodeJS.Timeout | null = null;
+    /** Threads with a live loop, so a tick never scans the whole table. */
+    private loopingThreadIds = new Set<string>();
     private generationTimerResetRefs = new Map<string, InactivityTimerResetRef>();
     // The assistant message currently being streamed per thread, so `alma send
     // photo` (running inside a live bash tool call) can target it. Keyed by
@@ -13790,6 +13792,10 @@ export class APIServer {
     }
 
     private setLoop(threadId: string, loop: LoopState | null): void {
+        // Membership is maintained here because this is the only place a loop is
+        // written, so the timer can never outlive the last loop or miss a new one.
+        if (isLoopActive(loop)) this.loopingThreadIds.add(threadId);
+        else this.loopingThreadIds.delete(threadId);
         databaseService.updateThread(threadId, { metadata: { loop: loop ?? undefined } as any });
         this.broadcastThreadSync('loop_updated', { threadId, loop });
     }
@@ -13823,20 +13829,27 @@ export class APIServer {
     private clearLoopApi(req: express.Request, res: express.Response) {
         const loop = this.getLoop(req.params.id);
         if (loop && isLoopActive(loop)) this.setLoop(req.params.id, stopLoop(loop, 'stopped by user'));
+        this.stopLoopTimerIfIdle();
         res.json({ stopped: loop?.prompt ?? null });
     }
 
     /**
      * The scheduler.
      *
-     * One timer for the whole app rather than one per loop: loops are few, the
-     * tick is cheap, and a single timer cannot leak a handle per thread. It
-     * only ever starts a turn on a thread that is idle — firing into a live
+     * One timer for the whole app rather than one per loop, and no timer at all
+     * when nothing is looping. The first version started a 20s tick at boot for
+     * every user and scanned every thread on each one — on this machine that is
+     * 4712 rows and a JSON parse each, every twenty seconds, forever, for a
+     * feature the user may never touch. Now the set of looping threads is held
+     * in memory, the timer exists only while that set does, and a tick walks the
+     * set rather than the table.
+     *
+     * A tick only starts a turn on an idle thread — firing into a live
      * generation would stack turns — and a slot missed while busy is skipped
      * rather than queued, because ten missed polls should produce one check.
      */
     private ensureLoopTimer(): void {
-        if (this.loopTimer) return;
+        if (this.loopTimer || this.loopingThreadIds.size === 0) return;
         this.loopTimer = setInterval(() => {
             void this.tickLoops().catch(err => console.error('[Loop] tick failed:', err));
         }, 20_000);
@@ -13844,31 +13857,59 @@ export class APIServer {
         this.loopTimer.unref?.();
     }
 
-    private async tickLoops(): Promise<void> {
-        const threads = databaseService.getAllThreads?.() ?? [];
-        for (const thread of threads) {
-            const loop = this.getLoop(thread.id);
-            if (!isLoopActive(loop) || !loop) continue;
+    private stopLoopTimerIfIdle(): void {
+        if (this.loopTimer && this.loopingThreadIds.size === 0) {
+            clearInterval(this.loopTimer);
+            this.loopTimer = null;
+        }
+    }
 
-            const decision = decideLoopTick(loop, { busy: this.activeGenerations.has(thread.id) });
+    /** One bounded scan at boot to find loops that outlived the last run. */
+    private restoreLoops(): void {
+        try {
+            for (const thread of databaseService.getAllThreads?.() ?? []) {
+                const meta = (thread.metadata || {}) as Record<string, unknown>;
+                const loop = meta.loop as LoopState | undefined;
+                if (loop && isLoopActive(loop)) this.loopingThreadIds.add(thread.id);
+            }
+            if (this.loopingThreadIds.size > 0) {
+                console.log(`[Loop] restored ${this.loopingThreadIds.size} loop(s) from disk`);
+                this.ensureLoopTimer();
+            }
+        } catch (err) {
+            console.warn('[Loop] could not restore loops:', err);
+        }
+    }
+
+    private async tickLoops(): Promise<void> {
+        for (const threadId of [...this.loopingThreadIds]) {
+            const thread = databaseService.getThreadById(threadId);
+            const loop = thread ? this.getLoop(threadId) : null;
+            if (!thread || !isLoopActive(loop) || !loop) {
+                this.loopingThreadIds.delete(threadId);
+                this.stopLoopTimerIfIdle();
+                continue;
+            }
+
+            const decision = decideLoopTick(loop, { busy: this.activeGenerations.has(threadId) });
             if (decision.action === 'stop') {
-                console.log(`[Loop] thread ${thread.id}: ${decision.reason}`);
-                this.setLoop(thread.id, stopLoop(loop, decision.reason));
+                console.log(`[Loop] thread ${threadId}: ${decision.reason}`);
+                this.setLoop(threadId, stopLoop(loop, decision.reason));
                 continue;
             }
             if (decision.action !== 'fire') continue;
 
             const model = thread.model;
             if (!model) {
-                console.warn(`[Loop] thread ${thread.id} has no model — stopping the loop`);
-                this.setLoop(thread.id, stopLoop(loop, 'thread has no model'));
+                console.warn(`[Loop] thread ${threadId} has no model — stopping the loop`);
+                this.setLoop(threadId, stopLoop(loop, 'thread has no model'));
                 continue;
             }
 
-            this.setLoop(thread.id, markFired(loop));
-            console.log(`[Loop] thread ${thread.id}: firing iteration ${loop.iterations + 1} every ${describeInterval(loop.intervalMs)}`);
+            this.setLoop(threadId, markFired(loop));
+            console.log(`[Loop] thread ${threadId}: firing iteration ${loop.iterations + 1} every ${describeInterval(loop.intervalMs)}`);
             void this.generateChatResponse(
-                thread.id,
+                threadId,
                 model,
                 { role: 'user', parts: [{ type: 'text', text: loop.prompt }] },
                 { source: 'loop', userMessageMetadata: { almaLoopTurn: true } }
@@ -22536,7 +22577,7 @@ Never:
                 // Loops are persisted, so they have to be picked up again after
                 // a restart — that persistence is most of why they exist here
                 // rather than dying with a terminal session.
-                this.ensureLoopTimer();
+                this.restoreLoops();
                 this.setupWebSocket();
 
                 // Server is ready to accept requests — resolve immediately.
