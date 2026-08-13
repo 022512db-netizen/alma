@@ -134,6 +134,7 @@ import {
 } from './model-capabilities';
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
+import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection } from './contextLimits';
 import { applyDecision, buildEvaluatorPrompt, buildTranscript, createGoal, decideAfterTurn, isGoalActive, parseVerdict, type GoalState } from './goal';
 import { createLoop, decideLoopTick, describeInterval, isLoopActive, markFired, normalizeInterval, parseInterval, stopLoop, type LoopState } from './loop';
 import { generateToolGroupSummary, type ToolGroupCall } from './tool-group-summary';
@@ -17796,7 +17797,12 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         forApiResponse: false,
                         autoCapabilities: hasStoredAutoCaps ? storedAutoCaps : undefined,
                     });
-                    contextWindow = modelCapabilities.contextWindow || 128000;
+                    // A catalog's declared window is a claim; a rejection from the
+                    // provider is a measurement. effectiveContextWindow lets the
+                    // measurement win, which is the whole reason auto-compaction
+                    // could sail past 1.1M tokens on a model whose plugin claimed
+                    // far more than the endpoint accepts.
+                    contextWindow = effectiveContextWindow(modelId, modelCapabilities.contextWindow);
 
                     // Pre-initialize summary model for potential use in prepareStep.
                     // Prefer the user's dedicated compaction model, else the CONVERSATION model — the
@@ -18925,6 +18931,23 @@ Never:
                         // Capture the original error which contains detailed info like responseBody
                         onError: ({ error }: any) => {
                             capturedStreamError = error;
+                            // Learn the real ceiling from the refusal. Without this the
+                            // catalog's claim stands forever and the same thread walks
+                            // into the same wall on every retry.
+                            try {
+                                const msg = error instanceof Error ? error.message : String(error);
+                                if (isContextWindowError(msg)) {
+                                    const rejected = parseRejectedTokens(msg);
+                                    if (rejected) {
+                                        recordRejection(modelId, rejected);
+                                        console.warn(
+                                            `[AutoCompact] ${modelId} rejected ${rejected} tokens — clamping its context window below that from now on`
+                                        );
+                                    }
+                                }
+                            } catch {
+                                // Never let bookkeeping break error handling.
+                            }
                             // First-class trace: record the error against the op (non-droppable).
                             agentTracingService.recordError(messageStorageId!, error);
                         },
@@ -20304,6 +20327,11 @@ Never:
                             }
                         });
                     }
+
+                    // The other half of learning: a request that went through is
+                    // proof the window is at least this big, so a future clamp
+                    // cannot shrink the model below something that works.
+                    if (totalUsage?.inputTokens) recordAcceptance(modelId, totalUsage.inputTokens);
 
                     // Broadcast generation completed event for analytics
                     this.broadcastThreadSync('generation_completed', {

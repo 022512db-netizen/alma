@@ -48,6 +48,7 @@ import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateIn
 import { initSentry, captureError } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
 import { databaseService } from './database-sqlite';
+import { initContextLimits } from './contextLimits';
 import { attachWin98Trail } from './win98-trail';
 import { copilotService } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
@@ -434,6 +435,9 @@ function saveQuickChatWindowState(window: BrowserWindow): void {
 async function openSettingsWindow(initialTab?: string): Promise<string> {
     // Ensure app is ready before creating BrowserWindow
     await app.whenReady();
+    // Load what previous runs learned about real context windows, so a model
+    // that already hit its ceiling does not have to hit it again after a restart.
+    initContextLimits(app.getPath('userData'));
 
     // Track the latest requested tab regardless of whether the window is
     // already up — the renderer's StrictMode double-fires its initial-tab

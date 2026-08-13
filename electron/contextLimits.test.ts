@@ -1,0 +1,120 @@
+/**
+ * Auto-compaction decides when to spend a summarisation call and how much
+ * history survives, and it measures against the context window. If that number
+ * is wrong the feature cannot work — reported on 0.0.964: a thread reached
+ * 1,101,392 tokens and was rejected while a threshold of 80% never fired, which
+ * only happens if the window we believed in was at least 1.38M. The catalog for
+ * that plugin model declared it; the endpoint disagreed.
+ *
+ * These tests pin the rule that a measurement beats a claim.
+ */
+
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+    __resetContextLimits,
+    effectiveContextWindow,
+    getObservedLimit,
+    IMPLAUSIBLE_WINDOW,
+    isContextWindowError,
+    parseRejectedTokens,
+    recordAcceptance,
+    recordRejection,
+    REJECTION_SAFETY,
+} from './contextLimits';
+
+const MODEL = 'plugin:openai-codex-auth:openai-codex:gpt-5.6-sol';
+
+beforeEach(() => __resetContextLimits());
+
+describe('isContextWindowError', () => {
+    it('recognises the reported message', () => {
+        expect(isContextWindowError('AI_APICallError: Your input exceeds the context window of this model.')).toBe(true);
+    });
+
+    it('recognises the other providers phrasings', () => {
+        for (const m of [
+            'context_length_exceeded',
+            "This model's maximum context length is 128000 tokens",
+            'prompt is too long: 210000 tokens',
+            'Too many tokens in request',
+        ]) {
+            expect(isContextWindowError(m), m).toBe(true);
+        }
+    });
+
+    it('does not claim unrelated failures', () => {
+        for (const m of ['rate limit exceeded', 'invalid api key', 'connection reset', '']) {
+            expect(isContextWindowError(m), m).toBe(false);
+        }
+    });
+});
+
+describe('parseRejectedTokens', () => {
+    it('reads the size out of the reported error', () => {
+        expect(parseRejectedTokens('Your input exceeds the context window of this model. input 1,101,392 tokens')).toBe(1_101_392);
+    });
+
+    it('reads other shapes', () => {
+        expect(parseRejectedTokens('prompt is too long: 210000 tokens > 200000 maximum')).toBe(210_000);
+        expect(parseRejectedTokens('requested 350,000 tokens')).toBe(350_000);
+    });
+
+    it('returns null rather than a guess', () => {
+        for (const m of ['context_length_exceeded', 'too many tokens', '', 'input 42 tokens']) {
+            expect(parseRejectedTokens(m), m).toBeNull();
+        }
+    });
+});
+
+describe('effectiveContextWindow', () => {
+    it('uses the declared window when nothing has been measured', () => {
+        expect(effectiveContextWindow(MODEL, 200_000)).toBe(200_000);
+    });
+
+    it('falls back when the catalog says nothing', () => {
+        expect(effectiveContextWindow(MODEL, undefined)).toBe(128_000);
+        expect(effectiveContextWindow(MODEL, 0)).toBe(128_000);
+    });
+
+    it('discards an implausible declared window', () => {
+        // A catalog asserting tens of millions is a typo, and believing it means
+        // never compacting at all — which is the reported bug in its purest form.
+        expect(effectiveContextWindow(MODEL, IMPLAUSIBLE_WINDOW + 1)).toBe(128_000);
+    });
+
+    it('clamps below a rejection, so the same wall is not hit twice', () => {
+        recordRejection(MODEL, 1_101_392);
+        const w = effectiveContextWindow(MODEL, 1_400_000);
+        expect(w).toBe(Math.floor(1_101_392 * REJECTION_SAFETY));
+        expect(w).toBeLessThan(1_101_392);
+    });
+
+    it('reproduces the reported case: 80% of the effective window is now below what failed', () => {
+        recordRejection(MODEL, 1_101_392);
+        const w = effectiveContextWindow(MODEL, 1_400_000);
+        expect(w * 0.8).toBeLessThan(1_101_392);
+    });
+
+    it('keeps the tightest rejection seen', () => {
+        recordRejection(MODEL, 900_000);
+        recordRejection(MODEL, 1_101_392); // looser, ignored
+        expect(getObservedLimit(MODEL)?.rejectedAt).toBe(900_000);
+    });
+
+    it('never clamps below a size the provider actually accepted', () => {
+        // Otherwise one spurious rejection could shrink a working model forever.
+        recordRejection(MODEL, 300_000);
+        recordAcceptance(MODEL, 280_000);
+        expect(effectiveContextWindow(MODEL, 1_000_000)).toBe(280_000);
+    });
+
+    it('leaves other models alone', () => {
+        recordRejection(MODEL, 300_000);
+        expect(effectiveContextWindow('anthropic:claude-opus-5', 200_000)).toBe(200_000);
+    });
+
+    it('never returns something unusably small', () => {
+        recordRejection(MODEL, 1_001);
+        expect(effectiveContextWindow(MODEL, 200_000)).toBeGreaterThanOrEqual(8_000);
+    });
+});

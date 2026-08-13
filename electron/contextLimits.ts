@@ -1,0 +1,159 @@
+/**
+ * What a model's context window really is, as opposed to what its catalog says.
+ *
+ * Reported on 0.0.964: a thread ran to 1,101,392 tokens and was rejected by the
+ * provider, and auto-compaction never fired even though the threshold was 80%.
+ * The arithmetic says why — for 1.1M to sit under 80%, the window we believed in
+ * was at least 1.38M. It was not the `|| 128000` fallback failing; it was a
+ * plugin catalog (openai-codex-auth, gpt-5.6-sol) declaring a window far larger
+ * than the endpoint actually accepts, and resolve-model-capabilities merging
+ * that in as authoritative. The threshold was measured against a line that did
+ * not exist, so compaction could only ever happen after the failure.
+ *
+ * Rather than argue with catalogs one model at a time, this learns from the
+ * rejection: the size that was refused is an upper bound on the truth, so the
+ * effective window is clamped below it and the same model cannot hit the wall
+ * twice. It costs one failure per model and needs nobody to maintain a table.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+export type ObservedLimit = {
+    /** The smallest request size the provider has rejected. */
+    rejectedAt: number;
+    /** The largest request it has accepted, for context in the log. */
+    acceptedAt?: number;
+    updatedAt: number;
+};
+
+/**
+ * How far below a rejection to sit.
+ *
+ * The rejected number is an upper bound, not the limit itself — the true window
+ * is somewhere at or below it, and requests are not perfectly measurable in
+ * advance (tool results and injected context land after the estimate). 85%
+ * leaves room for that without throwing away most of the window.
+ */
+export const REJECTION_SAFETY = 0.85;
+
+/** Nothing declares a real window this large; treat it as a catalog typo. */
+export const IMPLAUSIBLE_WINDOW = 4_000_000;
+
+const store = new Map<string, ObservedLimit>();
+let storePath: string | null = null;
+
+export function initContextLimits(userDataPath: string): void {
+    storePath = path.join(userDataPath, 'context-limits.json');
+    try {
+        const raw = fs.readFileSync(storePath, 'utf8');
+        for (const [k, v] of Object.entries(JSON.parse(raw) as Record<string, ObservedLimit>)) {
+            if (v && typeof v.rejectedAt === 'number') store.set(k, v);
+        }
+    } catch {
+        // No file yet, or unreadable — an empty store is correct either way.
+    }
+}
+
+function persist(): void {
+    if (!storePath) return;
+    try {
+        fs.writeFileSync(storePath, JSON.stringify(Object.fromEntries(store), null, 2));
+    } catch {
+        // Learning is best-effort; losing it costs one more rejection, not correctness.
+    }
+}
+
+/**
+ * Does this error mean "your input was too big"?
+ *
+ * Providers word it differently and none of them use a machine-readable code
+ * for it, so this matches the phrasings actually seen rather than pretending
+ * there is a standard.
+ */
+export function isContextWindowError(message: string): boolean {
+    const m = (message || '').toLowerCase();
+    return (
+        m.includes('exceeds the context window') ||
+        m.includes('context window') ||
+        m.includes('context_length_exceeded') ||
+        m.includes('maximum context length') ||
+        m.includes('too many tokens') ||
+        m.includes('prompt is too long')
+    );
+}
+
+/**
+ * Pull the offending size out of the message.
+ *
+ * Worth doing rather than guessing: the number the provider counted is the only
+ * measurement of this request that both sides agree on.
+ */
+export function parseRejectedTokens(message: string): number | null {
+    const text = message || '';
+    const patterns = [
+        /input\s+([\d,]{4,})\s+tokens/i,
+        /([\d,]{4,})\s+tokens?\s*(?:>|exceeds|exceed)/i,
+        /(?:requested|resulted in)\s+([\d,]{4,})\s+tokens/i,
+        /your input[^.]*?([\d,]{5,})/i,
+    ];
+    for (const re of patterns) {
+        const m = text.match(re);
+        if (m) {
+            const n = Number(m[1].replace(/,/g, ''));
+            if (Number.isFinite(n) && n > 1000) return n;
+        }
+    }
+    return null;
+}
+
+/** Record a rejection. Keeps the smallest one seen — that is the tightest bound. */
+export function recordRejection(modelKey: string, rejectedTokens: number): void {
+    if (!modelKey || !Number.isFinite(rejectedTokens) || rejectedTokens <= 1000) return;
+    const existing = store.get(modelKey);
+    if (existing && existing.rejectedAt <= rejectedTokens) return;
+    store.set(modelKey, { rejectedAt: rejectedTokens, acceptedAt: existing?.acceptedAt, updatedAt: Date.now() });
+    persist();
+}
+
+/** Record a request that went through, so a bound can never fall below what works. */
+export function recordAcceptance(modelKey: string, acceptedTokens: number): void {
+    if (!modelKey || !Number.isFinite(acceptedTokens) || acceptedTokens <= 1000) return;
+    const existing = store.get(modelKey);
+    if (!existing) return;
+    if ((existing.acceptedAt ?? 0) >= acceptedTokens) return;
+    store.set(modelKey, { ...existing, acceptedAt: acceptedTokens, updatedAt: Date.now() });
+    persist();
+}
+
+export function getObservedLimit(modelKey: string): ObservedLimit | undefined {
+    return store.get(modelKey);
+}
+
+/**
+ * The window to actually plan against.
+ *
+ * A rejection outranks the catalog, because one of them is a measurement and
+ * the other is a claim. An implausible declared window is discarded outright —
+ * a catalog asserting tens of millions is a typo, and trusting it means never
+ * compacting at all.
+ */
+export function effectiveContextWindow(modelKey: string, declared: number | undefined, fallback = 128_000): number {
+    let window = declared && declared > 0 ? declared : fallback;
+    if (window > IMPLAUSIBLE_WINDOW) window = fallback;
+
+    const observed = store.get(modelKey);
+    if (observed) {
+        const bound = Math.floor(observed.rejectedAt * REJECTION_SAFETY);
+        // Never clamp below something the provider has actually accepted.
+        const floor = observed.acceptedAt ?? 0;
+        window = Math.min(window, Math.max(bound, floor));
+    }
+    return Math.max(8_000, window);
+}
+
+/** Test seam. */
+export function __resetContextLimits(): void {
+    store.clear();
+    storePath = null;
+}
