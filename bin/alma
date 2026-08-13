@@ -527,6 +527,13 @@ Usage:
     -l, --list-models                   List available models and exit
     -v, --verbose                       Show thinking and tool calls (auto-enabled in TTY)
 
+  alma goal <condition>                Keep this thread working until a condition holds
+  alma goal                            Show the goal, its turns and the last verdict
+  alma goal clear                      Stop before the condition is met
+  alma loop <interval> <prompt>        Re-run a prompt on this thread ("5m check the deploy")
+  alma loop                            Show the loop, its interval and iteration count
+  alma loop stop                       Stop it
+
   alma help                            Show this help
 
 Environment:

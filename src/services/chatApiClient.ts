@@ -244,6 +244,32 @@ export class ChatAPIClient {
         return this.request<ChatThread[]>(`/api/threads${query}`);
     }
 
+    /** Goals and loops: the two things that keep a thread working unattended. */
+    // (types declared below the class)
+    async getThreadGoal(id: string): Promise<{ goal: ThreadGoal | null; active: boolean }> {
+        return this.request(`/api/threads/${id}/goal`);
+    }
+
+    async setThreadGoal(id: string, condition: string, model?: string): Promise<{ goal: ThreadGoal; started: boolean }> {
+        return this.request(`/api/threads/${id}/goal`, { method: 'PUT', body: JSON.stringify({ condition, model }) });
+    }
+
+    async clearThreadGoal(id: string): Promise<{ cleared: string | null }> {
+        return this.request(`/api/threads/${id}/goal`, { method: 'DELETE' });
+    }
+
+    async getThreadLoop(id: string): Promise<{ loop: ThreadLoop | null; active: boolean }> {
+        return this.request(`/api/threads/${id}/loop`);
+    }
+
+    async setThreadLoop(id: string, prompt: string, model?: string): Promise<{ loop: ThreadLoop; interval: string }> {
+        return this.request(`/api/threads/${id}/loop`, { method: 'PUT', body: JSON.stringify({ prompt, model }) });
+    }
+
+    async stopThreadLoop(id: string): Promise<{ stopped: string | null }> {
+        return this.request(`/api/threads/${id}/loop`, { method: 'DELETE' });
+    }
+
     async getThread(id: string): Promise<ChatThreadWithMessages> {
         return this.request<ChatThreadWithMessages>(`/api/threads/${id}`);
     }
@@ -580,5 +606,24 @@ export class ChatAPIClient {
         this.threadListeners.clear();
     }
 }
+
+export type ThreadGoal = {
+    condition: string;
+    setAt: number;
+    turnsEvaluated: number;
+    lastReason?: string;
+    achievedAt?: number;
+    tokensSpent?: number;
+};
+
+export type ThreadLoop = {
+    prompt: string;
+    intervalMs: number;
+    startedAt: number;
+    lastFiredAt?: number;
+    iterations: number;
+    stoppedAt?: number;
+    stoppedReason?: string;
+};
 
 export const chatApiClient = new ChatAPIClient();

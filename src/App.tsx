@@ -9,6 +9,7 @@ import { QuickChat } from '@/pages/QuickChat';
 import { PermissionOverlay } from '@/pages/PermissionOverlay';
 import { MoreMenuWindow } from '@/pages/MoreMenuWindow';
 import { MinesweeperWindow } from '@/pages/MinesweeperWindow';
+import { GoalLoopIndicator } from '@/components/GoalLoopIndicator';
 import { MinesweeperHelpWindow } from '@/pages/MinesweeperHelpWindow';
 import { MinesweeperScoresWindow } from '@/pages/MinesweeperScoresWindow';
 import { MinesweeperRecordWindow } from '@/pages/MinesweeperRecordWindow';
@@ -354,6 +355,10 @@ function AppContent() {
 
                 {/* Global modals - must be inside HashRouter for navigation to work */}
                 <PromptAppsModals />
+                {/* Reads the open thread from the route, so it has to be inside
+                    the router — mounted outside it, useLocation throws and the
+                    strip never renders at all. */}
+                <GoalLoopIndicator />
             </HashRouter>
 
             {!isSubWindow && isOnboardingVisible && <OnboardingOverlay onBeginReveal={handleRevealMain} onComplete={handleOnboardingComplete} />}
