@@ -12,6 +12,7 @@ import {
     SafePromptInputModelCombobox,
     type SkillToken,
 } from '@/components/ai-elements/prompt-input';
+import { GoalLoopComposerAction } from '@/components/GoalLoopComposerAction';
 import { SpeechInputAction } from '@/components/SpeechInputAction';
 import { WorkspaceSelectorAction } from '@/components/WorkspaceSelectorAction';
 import { CapabilitiesAction } from '@/components/CapabilitiesAction';
@@ -429,6 +430,7 @@ function ChatComposerInner({
                 />
                 <PromptInputToolbar>
                     <PromptInputTools>
+                        <GoalLoopComposerAction model={selectedModel} disabled={isStreaming || isSubmitting} />
                         <PromptInputFileUpload
                             onFileSelect={onFileSelect}
                             disabled={!selectedModel || isStreaming || isSubmitting}
