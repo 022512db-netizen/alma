@@ -54,7 +54,10 @@ export function GoalLoopIndicator() {
     };
 
     return (
-        <div className="pointer-events-none fixed inset-x-0 top-2 z-30 flex justify-center">
+        // Below the header, never over it. At top-2 this sat on the thread title
+        // and the window chrome, which is exactly the furniture that must not
+        // move or be covered.
+        <div className="pointer-events-none fixed inset-x-0 top-12 z-30 flex justify-center">
             <div className="pointer-events-auto flex max-w-[min(680px,90vw)] flex-col gap-1 rounded-md border border-border bg-popover/95 px-3 py-2 text-xs shadow-sm backdrop-blur">
                 {goal && (
                     <div className="flex items-start gap-2">
