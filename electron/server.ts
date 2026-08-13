@@ -2062,6 +2062,8 @@ export class APIServer {
      * not keep aborted controllers alive.
      */
     private generationFirstSeenAt = new WeakMap<AbortController, number>();
+    /** Threads whose goal is being evaluated right now, so a repeated end-of-turn broadcast cannot double-spend. */
+    private goalEvaluationsInFlight = new Set<string>();
     private generationTimerResetRefs = new Map<string, InactivityTimerResetRef>();
     // The assistant message currently being streamed per thread, so `alma send
     // photo` (running inside a live bash tool call) can target it. Keyed by
@@ -12999,6 +13001,29 @@ export class APIServer {
             }
         };
 
+        // A turn ending is already announced to every client; that announcement
+        // is the only end-of-turn signal that fires on every path. Hooking the
+        // generation function's own finally did not work — the turn completed,
+        // the thread got its message, and the hook never ran — so the goal
+        // listens to the same thing the UI listens to instead of guessing which
+        // exit the turn took.
+        //
+        // 'reset' is excluded on purpose: a state resync is not a turn ending
+        // (postmortem 012 — never hang turn-finished side effects on a bare
+        // thread_generating:false).
+        if (type === 'thread_generating')
+            console.log(
+                `[Goal] saw thread_generating isGenerating=${(data as any)?.isGenerating} reason=${(data as any)?.reason ?? '-'} id=${(data as any)?.id ?? '-'}`
+            );
+        if (type === 'thread_generating' && (data as any)?.isGenerating === false && (data as any)?.reason !== 'reset') {
+            const goalThreadId = (data as any)?.id as string | undefined;
+            if (goalThreadId) {
+                queueMicrotask(() => {
+                    void this.evaluateGoalAfterTurn(goalThreadId).catch(err => console.error('[Goal] evaluation failed:', err));
+                });
+            }
+        }
+
         if (target) send(target, 'send targeted');
 
         this.threadSyncClients.forEach(client => {
@@ -13829,6 +13854,11 @@ export class APIServer {
      * having typed something they never typed.
      */
     private async evaluateGoalAfterTurn(threadId: string): Promise<void> {
+        // The end-of-turn broadcast can be emitted more than once for the same
+        // turn. Evaluating twice would spend two evaluator calls and could start
+        // two turns, so one thread evaluates once at a time.
+        if (this.goalEvaluationsInFlight.has(threadId)) return;
+
         const goal = this.getGoal(threadId);
         if (!goal) return;
         // Only threads that actually carry a goal say anything, so this is not
@@ -13838,7 +13868,15 @@ export class APIServer {
             `[Goal] post-turn check on ${threadId}: active=${isGoalActive(goal)} busy=${this.activeGenerations.has(threadId)} turns=${goal.turnsEvaluated}`
         );
         if (!isGoalActive(goal)) return;
+        this.goalEvaluationsInFlight.add(threadId);
+        try {
+            await this.runGoalEvaluation(threadId, goal);
+        } finally {
+            this.goalEvaluationsInFlight.delete(threadId);
+        }
+    }
 
+    private async runGoalEvaluation(threadId: string, goal: GoalState): Promise<void> {
         // A user stop, or a turn someone else already started, ends the goal's
         // claim on this thread — never race a live generation.
         if (this.activeGenerations.has(threadId)) return;
@@ -13887,13 +13925,20 @@ export class APIServer {
             console.warn(`[Goal] thread ${threadId} has no model — cannot continue`);
             return;
         }
-        void this.generateChatResponse(threadId, model, null, {
-            source: 'goal',
-            // Guidance rides along with the request instead of being stored, so
-            // the next turn reads as the same work continuing rather than as the
-            // user having typed something they never typed.
-            ephemeralContext: decision.nextTurnGuidance,
-        }).catch(err => console.error('[Goal] continuation turn failed:', err));
+        // The guidance has to be a real message, not ephemeral context. A turn
+        // started with no user message produces nothing at all: measured, 17
+        // evaluations ran against a thread that still had two messages, each one
+        // re-reading the same transcript, agreeing no progress had been made,
+        // and paying for another evaluator call. The loop spun without working.
+        //
+        // It carries metadata so the UI can render it as the goal speaking
+        // rather than as the user having typed something they never typed.
+        void this.generateChatResponse(
+            threadId,
+            model,
+            { role: 'user', parts: [{ type: 'text', text: decision.nextTurnGuidance }] },
+            { source: 'goal', userMessageMetadata: { almaGoalTurn: true, goalCondition: goal.condition } }
+        ).catch(err => console.error('[Goal] continuation turn failed:', err));
     }
 
     stopGeneration(threadId: string) {
@@ -21241,14 +21286,6 @@ Never:
                 error: error.message,
             });
         } finally {
-            // A goal decides whether this thread gets another turn. Deliberately
-            // after cleanup: the next turn registers its own controller, and
-            // starting it while this one is still in activeGenerations would
-            // look like a takeover.
-            const goalThreadId = threadId;
-            queueMicrotask(() => {
-                void this.evaluateGoalAfterTurn(goalThreadId).catch(err => console.error('[Goal] evaluation failed:', err));
-            });
             // Clean up and notify completion
             this.activeGenerations.delete(threadId);
             this.generationTimerResetRefs.delete(threadId);
