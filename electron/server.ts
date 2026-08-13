@@ -13011,10 +13011,6 @@ export class APIServer {
         // 'reset' is excluded on purpose: a state resync is not a turn ending
         // (postmortem 012 — never hang turn-finished side effects on a bare
         // thread_generating:false).
-        if (type === 'thread_generating')
-            console.log(
-                `[Goal] saw thread_generating isGenerating=${(data as any)?.isGenerating} reason=${(data as any)?.reason ?? '-'} id=${(data as any)?.id ?? '-'}`
-            );
         if (type === 'thread_generating' && (data as any)?.isGenerating === false && (data as any)?.reason !== 'reset') {
             const goalThreadId = (data as any)?.id as string | undefined;
             if (goalThreadId) {
