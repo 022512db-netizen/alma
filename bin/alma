@@ -2426,6 +2426,50 @@ Environment:
 
     // ── Workspace ───────────────────────────────────────────
     // ── Plan Weave (file-backed task-graph plans) ────────────
+    if (cmd === 'loop') {
+        const flag = name => {
+            const i = args.indexOf(name);
+            return i !== -1 ? args[i + 1] : undefined;
+        };
+        const threadId = flag('--thread') || process.env.ALMA_THREAD_ID;
+        if (!threadId) {
+            console.error('No thread. Run this inside an Alma session, or pass --thread <id>.');
+            process.exit(1);
+        }
+        const rest = args.slice(1).filter(a => a !== '--thread' && a !== threadId);
+        const sub = rest[0];
+
+        if (!sub) {
+            const r = await fetch(`${BASE_URL}/api/threads/${threadId}/loop`);
+            const { loop } = await r.json();
+            if (!loop) return console.log('No loop running');
+            const mins = Math.round(loop.intervalMs / 60000);
+            console.log(`${loop.stoppedAt ? 'stopped' : 'running'}: ${loop.prompt}`);
+            console.log(`  every ${mins}m, ${loop.iterations} iteration(s)`);
+            if (loop.stoppedReason) console.log(`  ${loop.stoppedReason}`);
+            return;
+        }
+        if (['stop', 'clear', 'off', 'cancel', 'none'].includes(sub)) {
+            const r = await fetch(`${BASE_URL}/api/threads/${threadId}/loop`, { method: 'DELETE' });
+            const { stopped } = await r.json();
+            console.log(stopped ? `Loop stopped: ${stopped}` : 'No loop running');
+            return;
+        }
+        const r = await fetch(`${BASE_URL}/api/threads/${threadId}/loop`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: rest.join(' ') }),
+        });
+        if (!r.ok) {
+            console.error(`Failed: ${(await r.json()).error || r.status}`);
+            process.exit(1);
+        }
+        const { loop, interval } = await r.json();
+        console.log(`Loop set: ${loop.prompt}`);
+        console.log(`Running every ${interval}. Stop it with: alma loop stop`);
+        return;
+    }
+
     if (cmd === 'goal') {
         // Goals belong to a thread, so the thread has to be named. Inside a
         // session Alma exports it; outside one, pass --thread.

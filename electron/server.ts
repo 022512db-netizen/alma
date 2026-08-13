@@ -135,6 +135,7 @@ import {
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { applyDecision, buildEvaluatorPrompt, buildTranscript, createGoal, decideAfterTurn, isGoalActive, parseVerdict, type GoalState } from './goal';
+import { createLoop, decideLoopTick, describeInterval, isLoopActive, markFired, normalizeInterval, parseInterval, stopLoop, type LoopState } from './loop';
 import { generateToolGroupSummary, type ToolGroupCall } from './tool-group-summary';
 import { parseModelString, extractModelId } from './model-utils';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
@@ -2064,6 +2065,8 @@ export class APIServer {
     private generationFirstSeenAt = new WeakMap<AbortController, number>();
     /** Threads whose goal is being evaluated right now, so a repeated end-of-turn broadcast cannot double-spend. */
     private goalEvaluationsInFlight = new Set<string>();
+    /** One timer drives every loop; see ensureLoopTimer. */
+    private loopTimer: NodeJS.Timeout | null = null;
     private generationTimerResetRefs = new Map<string, InactivityTimerResetRef>();
     // The assistant message currently being streamed per thread, so `alma send
     // photo` (running inside a live bash tool call) can target it. Keyed by
@@ -3017,6 +3020,10 @@ export class APIServer {
         this.app.get('/api/threads/:id/goal', this.getGoalApi.bind(this));
         this.app.put('/api/threads/:id/goal', this.setGoalApi.bind(this));
         this.app.delete('/api/threads/:id/goal', this.clearGoalApi.bind(this));
+        // Loops: re-run a prompt on this thread at an interval.
+        this.app.get('/api/threads/:id/loop', this.getLoopApi.bind(this));
+        this.app.put('/api/threads/:id/loop', this.setLoopApi.bind(this));
+        this.app.delete('/api/threads/:id/loop', this.clearLoopApi.bind(this));
         this.app.post('/api/threads', this.createThread.bind(this));
         this.app.post('/api/tool-group-summary', this.handleToolGroupSummary.bind(this));
         this.app.put('/api/threads/:id', this.updateThread.bind(this));
@@ -13776,6 +13783,99 @@ export class APIServer {
         return false;
     }
 
+    private getLoop(threadId: string): LoopState | null {
+        const meta = (databaseService.getThreadById(threadId)?.metadata || {}) as Record<string, unknown>;
+        const loop = meta.loop as LoopState | undefined;
+        return loop && typeof loop.prompt === 'string' ? loop : null;
+    }
+
+    private setLoop(threadId: string, loop: LoopState | null): void {
+        databaseService.updateThread(threadId, { metadata: { loop: loop ?? undefined } as any });
+        this.broadcastThreadSync('loop_updated', { threadId, loop });
+    }
+
+    private getLoopApi(req: express.Request, res: express.Response) {
+        const loop = this.getLoop(req.params.id);
+        res.json({ loop, active: isLoopActive(loop) });
+    }
+
+    private setLoopApi(req: express.Request, res: express.Response) {
+        const threadId = req.params.id;
+        const raw = String(req.body?.prompt ?? '').trim();
+        if (!raw) {
+            res.status(400).json({ error: 'prompt is required' });
+            return;
+        }
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread) {
+            res.status(404).json({ error: 'thread not found' });
+            return;
+        }
+        const parsed = parseInterval(raw);
+        const intervalMs = normalizeInterval(Number(req.body?.intervalMs) || parsed.intervalMs || 0);
+        const loop = createLoop(parsed.prompt || raw, intervalMs);
+        if (req.body?.model) databaseService.updateThread(threadId, { model: req.body.model });
+        this.setLoop(threadId, loop);
+        this.ensureLoopTimer();
+        res.json({ loop, interval: describeInterval(loop.intervalMs) });
+    }
+
+    private clearLoopApi(req: express.Request, res: express.Response) {
+        const loop = this.getLoop(req.params.id);
+        if (loop && isLoopActive(loop)) this.setLoop(req.params.id, stopLoop(loop, 'stopped by user'));
+        res.json({ stopped: loop?.prompt ?? null });
+    }
+
+    /**
+     * The scheduler.
+     *
+     * One timer for the whole app rather than one per loop: loops are few, the
+     * tick is cheap, and a single timer cannot leak a handle per thread. It
+     * only ever starts a turn on a thread that is idle — firing into a live
+     * generation would stack turns — and a slot missed while busy is skipped
+     * rather than queued, because ten missed polls should produce one check.
+     */
+    private ensureLoopTimer(): void {
+        if (this.loopTimer) return;
+        this.loopTimer = setInterval(() => {
+            void this.tickLoops().catch(err => console.error('[Loop] tick failed:', err));
+        }, 20_000);
+        // Never hold the process open for a poll.
+        this.loopTimer.unref?.();
+    }
+
+    private async tickLoops(): Promise<void> {
+        const threads = databaseService.getAllThreads?.() ?? [];
+        for (const thread of threads) {
+            const loop = this.getLoop(thread.id);
+            if (!isLoopActive(loop) || !loop) continue;
+
+            const decision = decideLoopTick(loop, { busy: this.activeGenerations.has(thread.id) });
+            if (decision.action === 'stop') {
+                console.log(`[Loop] thread ${thread.id}: ${decision.reason}`);
+                this.setLoop(thread.id, stopLoop(loop, decision.reason));
+                continue;
+            }
+            if (decision.action !== 'fire') continue;
+
+            const model = thread.model;
+            if (!model) {
+                console.warn(`[Loop] thread ${thread.id} has no model — stopping the loop`);
+                this.setLoop(thread.id, stopLoop(loop, 'thread has no model'));
+                continue;
+            }
+
+            this.setLoop(thread.id, markFired(loop));
+            console.log(`[Loop] thread ${thread.id}: firing iteration ${loop.iterations + 1} every ${describeInterval(loop.intervalMs)}`);
+            void this.generateChatResponse(
+                thread.id,
+                model,
+                { role: 'user', parts: [{ type: 'text', text: loop.prompt }] },
+                { source: 'loop', userMessageMetadata: { almaLoopTurn: true } }
+            ).catch(err => console.error('[Loop] iteration failed:', err));
+        }
+    }
+
     private getGoalApi(req: express.Request, res: express.Response) {
         res.json({ goal: this.getGoal(req.params.id), active: isGoalActive(this.getGoal(req.params.id)) });
     }
@@ -22433,6 +22533,10 @@ Never:
 
             this.server.listen(this.port, '127.0.0.1', () => {
                 console.log(`API server started on http://localhost:${this.port}`);
+                // Loops are persisted, so they have to be picked up again after
+                // a restart — that persistence is most of why they exist here
+                // rather than dying with a terminal session.
+                this.ensureLoopTimer();
                 this.setupWebSocket();
 
                 // Server is ready to accept requests — resolve immediately.
