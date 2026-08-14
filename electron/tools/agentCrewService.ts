@@ -1,5 +1,12 @@
 import { databaseService } from '../database-sqlite';
-import { normalizeAgentHandoffPacket, summarizeAgentCrewMarkdown, summarizeAgentCrewText, type AgentHandoffPacket, type HarnessPhase, type HarnessRole } from '../../src/lib/agentCrew';
+import {
+    normalizeAgentHandoffPacket,
+    summarizeAgentCrewMarkdown,
+    summarizeAgentCrewText,
+    type AgentHandoffPacket,
+    type HarnessPhase,
+    type HarnessRole,
+} from '../../src/lib/agentCrew';
 import { toolHooksContext } from './toolHooks';
 
 function parseParentTaskId(sessionId?: string): string | undefined {

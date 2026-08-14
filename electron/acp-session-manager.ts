@@ -637,7 +637,12 @@ class ACPSessionManager {
             source: parsed.source,
             questions: parsed.questions,
             threadId,
-            metadata: { providerId, ...(toolCallId ? { toolCallId } : {}), source: toolHooksContext.getContext()?.source, isSubagent: this.isSubagentContext() },
+            metadata: {
+                providerId,
+                ...(toolCallId ? { toolCallId } : {}),
+                source: toolHooksContext.getContext()?.source,
+                isSubagent: this.isSubagentContext(),
+            },
         });
 
         if (result.action === 'cancel') return { action: 'cancel' };

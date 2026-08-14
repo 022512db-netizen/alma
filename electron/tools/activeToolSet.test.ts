@@ -4,9 +4,25 @@ import { buildInitialActiveTools, ALWAYS_ACTIVE_TOOL_KEYS } from './activeToolSe
 // Simulates a large catalog (resolveAllAvailableTools) — the thing that must NEVER
 // reach the wire wholesale (PM-011).
 const FULL_CATALOG = new Set<string>([
-    'Bash', 'BashOutput', 'KillShell', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Task', 'TaskOutput',
-    'Skill', 'ToolSearch', 'WebSearch', 'WebFetch', 'run_script', 'widgetReadme', 'widgetRenderer',
-    'pieChart', 'barChart',
+    'Bash',
+    'BashOutput',
+    'KillShell',
+    'Read',
+    'Write',
+    'Edit',
+    'Glob',
+    'Grep',
+    'Task',
+    'TaskOutput',
+    'Skill',
+    'ToolSearch',
+    'WebSearch',
+    'WebFetch',
+    'run_script',
+    'widgetReadme',
+    'widgetRenderer',
+    'pieChart',
+    'barChart',
     ...Array.from({ length: 130 }, (_, i) => `mcp__server__tool_${i}`), // ~130 MCP tools → 149 total
 ]);
 

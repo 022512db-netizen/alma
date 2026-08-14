@@ -12,7 +12,9 @@ export function setDeleteThreadBroadcastCallback(cb: ((event: string, data: Reco
 
 const deleteThreadInputSchema = z.object({
     thread_id: z.string().describe('The ID of the thread to delete. Use ReadThread with thread_id="list" first to find thread IDs.'),
-    confirm: coercedBoolean().describe('Must be true to confirm deletion. This action is irreversible — all messages in the thread will be permanently removed.'),
+    confirm: coercedBoolean().describe(
+        'Must be true to confirm deletion. This action is irreversible — all messages in the thread will be permanently removed.'
+    ),
 });
 
 export const deleteThreadTool = tool({

@@ -41,12 +41,7 @@ export function readSpecArtifact(missionId: string): string | null {
 
 // --- Contract artifacts ---
 
-export function writeContractArtifact(
-    missionId: string,
-    sprintNumber: number,
-    version: number,
-    criteria: SprintCriterion[]
-): string {
+export function writeContractArtifact(missionId: string, sprintNumber: number, version: number, criteria: SprintCriterion[]): string {
     const dir = getSprintDir(missionId, sprintNumber);
     ensureDir(dir);
     const filePath = path.join(dir, `contract-v${version}.json`);
@@ -54,11 +49,7 @@ export function writeContractArtifact(
     return filePath;
 }
 
-export function readContractArtifact(
-    missionId: string,
-    sprintNumber: number,
-    version: number
-): { version: number; criteria: SprintCriterion[] } | null {
+export function readContractArtifact(missionId: string, sprintNumber: number, version: number): { version: number; criteria: SprintCriterion[] } | null {
     const filePath = path.join(getSprintDir(missionId, sprintNumber), `contract-v${version}.json`);
     if (!fs.existsSync(filePath)) {
         return null;
@@ -72,12 +63,7 @@ export function readContractArtifact(
 
 // --- Generator output artifacts ---
 
-export function writeGeneratorArtifact(
-    missionId: string,
-    sprintNumber: number,
-    attempt: number,
-    content: string
-): string {
+export function writeGeneratorArtifact(missionId: string, sprintNumber: number, attempt: number, content: string): string {
     const dir = getAttemptDir(missionId, sprintNumber, attempt);
     ensureDir(dir);
     const filePath = path.join(dir, 'generator-output.md');
@@ -85,11 +71,7 @@ export function writeGeneratorArtifact(
     return filePath;
 }
 
-export function readGeneratorArtifact(
-    missionId: string,
-    sprintNumber: number,
-    attempt: number
-): string | null {
+export function readGeneratorArtifact(missionId: string, sprintNumber: number, attempt: number): string | null {
     const filePath = path.join(getAttemptDir(missionId, sprintNumber, attempt), 'generator-output.md');
     if (!fs.existsSync(filePath)) {
         return null;
@@ -110,11 +92,7 @@ export function writeEvaluationArtifact(
     const dir = getAttemptDir(missionId, sprintNumber, attempt);
     ensureDir(dir);
     const filePath = path.join(dir, 'evaluation.json');
-    fs.writeFileSync(
-        filePath,
-        JSON.stringify({ grades, overallPassed, feedbackSummary }, null, 2),
-        'utf-8'
-    );
+    fs.writeFileSync(filePath, JSON.stringify({ grades, overallPassed, feedbackSummary }, null, 2), 'utf-8');
     return filePath;
 }
 
