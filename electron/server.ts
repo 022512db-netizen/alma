@@ -733,6 +733,34 @@ type ToolCallTimingTracker = {
     durations: Map<string, number>;
 };
 
+// Reasoning parts have no id, so timing is keyed by the part's index in the
+// SDK's append-only parts array — stable for the lifetime of one generation.
+type ReasoningTimingTracker = {
+    startTimestamps: Map<number, number>;
+    durations: Map<number, number>;
+};
+
+/**
+ * Sum of the per-part reasoning durations stamped by annotateReasoningDurations,
+ * in seconds. This — not "now minus message creation" — is what a message's
+ * `reasoningDuration` metadata must be: a long-running turn spends most of its
+ * wall clock in tool calls, and counting that as "thought" produced absurd
+ * "Thought for 6286s" labels.
+ */
+function totalAnnotatedReasoningSeconds(parts: UIMessage['parts'] | undefined): number | undefined {
+    if (!Array.isArray(parts)) return undefined;
+    let ms = 0;
+    let found = false;
+    for (const part of parts) {
+        const p = part as { type?: string; reasoningDurationMs?: unknown };
+        if (p.type === 'reasoning' && typeof p.reasoningDurationMs === 'number' && Number.isFinite(p.reasoningDurationMs)) {
+            ms += Math.max(0, p.reasoningDurationMs);
+            found = true;
+        }
+    }
+    return found ? ms / 1000 : undefined;
+}
+
 type UIPart = NonNullable<UIMessage['parts']>[number];
 
 /**
@@ -13680,6 +13708,43 @@ export class APIServer {
         }
     }
 
+    /**
+     * Mirror of annotateToolCallDurations for reasoning parts: stamp each part
+     * with when its thought actually started (`reasoningStartedAt`) and, once it
+     * stops streaming, how long it ran (`reasoningDurationMs`). Parts flow by
+     * reference into the stored/broadcast message, so the annotations persist
+     * and the renderer can label each thinking phase with ITS OWN duration
+     * instead of a message-wide figure.
+     */
+    private annotateReasoningDurations(uiMessage: UIMessage, tracker: ReasoningTimingTracker) {
+        if (!Array.isArray(uiMessage.parts)) {
+            return;
+        }
+
+        (uiMessage.parts as UIPart[]).forEach((part, index) => {
+            if ((part as { type?: string }).type !== 'reasoning') {
+                return;
+            }
+            const p = part as { state?: string; reasoningStartedAt?: number; reasoningDurationMs?: number };
+
+            if (!tracker.startTimestamps.has(index)) {
+                // A persisted start (stream resumed by a new process) wins so the
+                // duration spans the whole thought, not just this process's view.
+                tracker.startTimestamps.set(index, typeof p.reasoningStartedAt === 'number' ? p.reasoningStartedAt : Date.now());
+            }
+            const startedAt = tracker.startTimestamps.get(index)!;
+            p.reasoningStartedAt = startedAt;
+
+            if (p.state !== 'streaming' && !tracker.durations.has(index)) {
+                tracker.durations.set(index, typeof p.reasoningDurationMs === 'number' ? p.reasoningDurationMs : Math.max(0, Date.now() - startedAt));
+            }
+            const duration = tracker.durations.get(index);
+            if (duration != null) {
+                p.reasoningDurationMs = duration;
+            }
+        });
+    }
+
     private getToolCallInfo(part: UIPart | undefined): { toolCallId: string; state: string } | null {
         if (!part || typeof part !== 'object') {
             return null;
@@ -19285,6 +19350,10 @@ Never:
                         startTimestamps: new Map(),
                         durations: new Map(),
                     };
+                    const reasoningTimingTracker: ReasoningTimingTracker = {
+                        startTimestamps: new Map(),
+                        durations: new Map(),
+                    };
 
                     // Set the tool hooks context so tools and plugin hooks can access threadId and messageId
                     // IMPORTANT: Must be set BEFORE streamText() so tools have context when executed
@@ -19761,6 +19830,7 @@ Never:
 
                         applyBashApprovalDecisions(uiMessage.parts as UIPart[] | undefined);
                         this.annotateToolCallDurations(uiMessage, toolTimingTracker);
+                        this.annotateReasoningDurations(uiMessage, reasoningTimingTracker);
 
                         if (isStreamingUpdate) {
                             // Track reasoning state (doesn't need DB)
@@ -19785,13 +19855,17 @@ Never:
                                 lastStreamingDbWriteTime = Date.now();
                                 pendingStreamingDbWrite = null;
 
-                                // Update reasoning duration if reasoning just ended
+                                // Update reasoning duration if reasoning just ended.
+                                // The value is the sum of the per-part annotated
+                                // durations — NOT the message's age: a turn full of
+                                // long tool calls would otherwise report hours of
+                                // "thinking" (the "Thought for 6286s" bug).
                                 if (reasoningJustEnded) {
                                     const dbMsgId = `${threadId}--${uiMessageId}`;
                                     const msg = databaseService.getMessageById(dbMsgId);
-                                    if (msg) {
-                                        const createdAt = new Date(msg.timestamp);
-                                        databaseService.updateMessageMetadata(msg.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 });
+                                    const reasoningSeconds = totalAnnotatedReasoningSeconds(uiMessage.parts);
+                                    if (msg && reasoningSeconds != null) {
+                                        databaseService.updateMessageMetadata(msg.id, { reasoningDuration: reasoningSeconds });
                                     }
                                 }
                             };
@@ -19836,8 +19910,10 @@ Never:
                             let m = message;
                             const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
                             if (!isReasoning && prevIsReasoning) {
-                                const createdAt = new Date(message.timestamp);
-                                m = databaseService.updateMessageMetadata(message.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 })!;
+                                const reasoningSeconds = totalAnnotatedReasoningSeconds(uiMessage.parts);
+                                if (reasoningSeconds != null) {
+                                    m = databaseService.updateMessageMetadata(message.id, { reasoningDuration: reasoningSeconds })!;
+                                }
                             }
                             prevIsReasoning = isReasoning;
 

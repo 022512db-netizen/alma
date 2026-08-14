@@ -108,6 +108,23 @@ export function countActivityUnits(phases: ActivityPhase[]): number {
     return phases.reduce((sum, p) => sum + (p.kind === 'thinking' ? 1 : p.items.length), 0);
 }
 
+/** Seconds spent inside THIS thinking phase, from the per-part
+ *  `reasoningDurationMs` the server stamps. undefined for parts that predate
+ *  the annotation — callers then fall back to the message-level figure, which
+ *  is only safe when there is a single thinking phase to attribute it to. */
+function phaseThinkingSeconds(phase: ActivityPhase): number | undefined {
+    let ms = 0;
+    let found = false;
+    for (const { part } of phase.items) {
+        const d = (part as { reasoningDurationMs?: unknown }).reasoningDurationMs;
+        if (typeof d === 'number' && Number.isFinite(d) && d >= 0) {
+            ms += d;
+            found = true;
+        }
+    }
+    return found ? Math.max(1, Math.round(ms / 1000)) : undefined;
+}
+
 const PHASE_ICONS: Record<ActivityPhaseKind, typeof WrenchIcon> = {
     thinking: BrainIcon,
     exploring: SearchIcon,
@@ -361,8 +378,14 @@ export const ActivitySegment = memo(function ActivitySegment({
     const openPhase = openPhaseIndex !== null && openPhaseIndex >= 0 ? phases[openPhaseIndex] : null;
 
     const units = countActivityUnits(phases);
-    const singleThinkingOnly = phases.length === 1 && phases[0].kind === 'thinking';
     const allThinking = phases.every(p => p.kind === 'thinking');
+    // The message-level `thinkingSeconds` is a whole-message total; showing it
+    // on more than one phase would repeat the same figure on every "Thought"
+    // row. Prefer the per-phase annotation, fall back to the total only when
+    // this segment has exactly one thinking phase to pin it on.
+    const thinkingPhaseCount = phases.reduce((n, p) => n + (p.kind === 'thinking' ? 1 : 0), 0);
+    const secondsForThinkingPhase = (phase: ActivityPhase): number | undefined =>
+        phaseThinkingSeconds(phase) ?? (thinkingPhaseCount === 1 ? thinkingSeconds : undefined);
 
     // Model-generated one-line summary of the whole group (persisted server-side,
     // stable across reloads) replaces the bare "N tools used" once available.
@@ -487,7 +510,7 @@ export const ActivitySegment = memo(function ActivitySegment({
     if (phases.length === 0) return null;
 
     const headerLabel = openPhase
-        ? phaseLabel(openPhase, isLive && openPhaseIndex === lastPhaseIndex, singleThinkingOnly || openPhase.kind === 'thinking' ? thinkingSeconds : undefined)
+        ? phaseLabel(openPhase, isLive && openPhaseIndex === lastPhaseIndex, openPhase.kind === 'thinking' ? secondsForThinkingPhase(openPhase) : undefined)
         : null;
 
     const timelineOpen = timelineMode && !isLive;
@@ -705,7 +728,10 @@ export const ActivitySegment = memo(function ActivitySegment({
                                 // A pure-thinking segment is a pause, not tool use.
                                 <span>
                                     <span className="font-medium text-foreground">Thought</span>
-                                    {thinkingSeconds ? <span className="text-muted-foreground"> for {thinkingSeconds}s</span> : null}
+                                    {(() => {
+                                        const s = secondsForThinkingPhase(phases[0]);
+                                        return s ? <span className="text-muted-foreground"> for {s}s</span> : null;
+                                    })()}
                                 </span>
                             ) : (
                                 <span className="truncate font-medium text-foreground">{summaryTitle ?? `${units} tool${units === 1 ? '' : 's'} used`}</span>
@@ -761,7 +787,7 @@ export const ActivitySegment = memo(function ActivitySegment({
                     <div className="ml-3 space-y-2 border-l border-border/70 pl-4 pt-2 pb-1">
                         {phases.map((phase, i) => {
                             if (phase.kind === 'thinking') {
-                                const label = phaseLabel(phase, false, thinkingSeconds);
+                                const label = phaseLabel(phase, false, secondsForThinkingPhase(phase));
                                 return (
                                     <div key={`${segmentKey}-tl-${i}`} className="space-y-1">
                                         <div>
