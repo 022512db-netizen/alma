@@ -15,6 +15,17 @@ interface AccumulatorState {
     pendingStreamingDeltas: Map<string, { stdout: string; stderr: string }>;
 }
 
+// Live stdout/stderr is a rolling TAIL, not an archive: the view only ever
+// shows the end, and the final truncated output replaces it when the tool
+// completes. Unbounded appending here let a single chatty Bash run grow the
+// renderer heap by tens of MB and contributed to a renderer OOM crash
+// (Sentry ALMA-3A8).
+const MAX_STREAMING_OUTPUT_TAIL = 100_000;
+const appendStreamTail = (base: string, chunk: string): string => {
+    const joined = base + chunk;
+    return joined.length > MAX_STREAMING_OUTPUT_TAIL ? joined.slice(joined.length - MAX_STREAMING_OUTPUT_TAIL) : joined;
+};
+
 class DeltaAccumulatorClass {
     private accumulators = new Map<string, AccumulatorState>();
     // Global buffer for streaming deltas that arrive before the message is initialized
@@ -84,8 +95,8 @@ class DeltaAccumulatorClass {
                         this.earlyStreamingDeltas.set(messageId, messageBuffer);
                     }
                     const pending = messageBuffer.get(delta.toolCallId) || { stdout: '', stderr: '' };
-                    if (delta.stream.stdout) pending.stdout += delta.stream.stdout;
-                    if (delta.stream.stderr) pending.stderr += delta.stream.stderr;
+                    if (delta.stream.stdout) pending.stdout = appendStreamTail(pending.stdout, delta.stream.stdout);
+                    if (delta.stream.stderr) pending.stderr = appendStreamTail(pending.stderr, delta.stream.stderr);
                     messageBuffer.set(delta.toolCallId, pending);
                 }
             }
@@ -355,8 +366,8 @@ class DeltaAccumulatorClass {
                     const acc = this.accumulators.get(message.id);
                     if (acc) {
                         const pending = acc.pendingStreamingDeltas.get(delta.toolCallId) || { stdout: '', stderr: '' };
-                        if (delta.stream.stdout) pending.stdout += delta.stream.stdout;
-                        if (delta.stream.stderr) pending.stderr += delta.stream.stderr;
+                        if (delta.stream.stdout) pending.stdout = appendStreamTail(pending.stdout, delta.stream.stdout);
+                        if (delta.stream.stderr) pending.stderr = appendStreamTail(pending.stderr, delta.stream.stderr);
                         acc.pendingStreamingDeltas.set(delta.toolCallId, pending);
                     }
                     break;
@@ -371,12 +382,12 @@ class DeltaAccumulatorClass {
                     if (!part.streamingOutput) {
                         part.streamingOutput = { stdout: '', stderr: '' };
                     }
-                    // Append streaming output
+                    // Append streaming output (rolling tail — see MAX_STREAMING_OUTPUT_TAIL)
                     if (delta.stream.stdout) {
-                        part.streamingOutput.stdout += delta.stream.stdout;
+                        part.streamingOutput.stdout = appendStreamTail(part.streamingOutput.stdout, delta.stream.stdout);
                     }
                     if (delta.stream.stderr) {
-                        part.streamingOutput.stderr += delta.stream.stderr;
+                        part.streamingOutput.stderr = appendStreamTail(part.streamingOutput.stderr, delta.stream.stderr);
                     }
                 }
                 break;

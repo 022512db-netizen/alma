@@ -833,6 +833,53 @@ const truncateMessageForStorage = (message: UIMessage): UIMessage => {
     return modified ? { ...message, parts } : message;
 };
 
+/**
+ * Live-broadcast payload cap (Sentry ALMA-3A8: renderer OOM on Windows).
+ *
+ * Storage truncates tool outputs to 50KB (truncateMessageForStorage), but the
+ * streaming path broadcast the FULL outputs (up to 10MB each) to the renderer,
+ * which retains every part in thread state until reload. A long tool-heavy
+ * session (multi-hour sprint, 18-minute subagents, huge Bash/Read results)
+ * accumulated gigabytes in the renderer heap and the process died with
+ * reason=oom — seen by the user as "the app crashed and restarted itself"
+ * (the crash-recovery window rebuild) with the generation left dangling.
+ *
+ * Cap the renderer-bound copies at the same limit as storage so the live view
+ * matches what a reload would show. The model's view is untouched — it reads
+ * the in-memory parts, never these broadcast copies. Comparison state in the
+ * delta trackers also keeps using the original objects, so truncating the
+ * emitted copies cannot re-trigger deltas.
+ */
+const isBroadcastTruncateExempt = (partType: unknown): boolean =>
+    typeof partType === 'string' && (!partType.startsWith('tool-') || STORAGE_TRUNCATE_EXEMPT_TOOL_PREFIXES.some(p => partType.startsWith(p)));
+
+const truncateDeltasForBroadcast = (deltas: MessageDelta[], partTypeAt: (index: number) => unknown): MessageDelta[] => {
+    let changed = false;
+    const mapped = deltas.map(delta => {
+        if (delta.type === 'tool_output_set') {
+            const d = delta as ToolOutputSetDelta;
+            // Unknown part type (index not resolvable) still truncates:
+            // truncateFieldForStorage's own guards keep image payloads intact.
+            if (d.output === undefined || isBroadcastTruncateExempt(partTypeAt(d.partIndex))) return delta;
+            const truncated = truncateFieldForStorage(d.output);
+            if (truncated === d.output) return delta;
+            changed = true;
+            return { ...d, output: truncated };
+        }
+        if (delta.type === 'part_add') {
+            const d = delta as PartAddDelta;
+            const part = d.part as { type?: string; output?: unknown };
+            if (!part || part.output === undefined || isBroadcastTruncateExempt(part.type)) return delta;
+            const truncated = truncateFieldForStorage(part.output);
+            if (truncated === part.output) return delta;
+            changed = true;
+            return { ...d, part: { ...(d.part as object), output: truncated } as UIPart };
+        }
+        return delta;
+    });
+    return changed ? mapped : deltas;
+};
+
 const truncateFieldForStorage = (value: any): any => {
     if (typeof value === 'string' && value.length > MAX_STORED_TOOL_OUTPUT_SIZE) {
         return value.slice(0, MAX_STORED_TOOL_OUTPUT_SIZE) + `\n\n[TRUNCATED for storage: ${value.length} → ${MAX_STORED_TOOL_OUTPUT_SIZE} chars]`;
@@ -11992,7 +12039,25 @@ export class APIServer {
         eventType: SubagentStreamEventType,
         payload: SubagentStreamPayload | SubagentMessageAddedPayload
     ): void {
-        this.broadcastThreadSync(eventType, payload);
+        // Renderer-bound copies get their tool outputs capped at the storage
+        // limit (see truncateDeltasForBroadcast) — the renderer keeps every
+        // subagent part in memory until reload, and sprints run subagents for
+        // 18+ minutes each with multi-MB Bash outputs. Persistence below keeps
+        // using the ORIGINAL payload.
+        if (eventType === 'subagent_message_delta') {
+            const p = payload as SubagentStreamPayload;
+            const accParts = this.subagentAccumulators.get(p.context.subagentMessageId)?.message.parts as Array<{ type?: string }> | undefined;
+            const truncatedDeltas = truncateDeltasForBroadcast(p.deltas, i => accParts?.[i]?.type);
+            this.broadcastThreadSync(eventType, truncatedDeltas === p.deltas ? payload : { ...p, deltas: truncatedDeltas });
+        } else if (eventType === 'subagent_message_completed') {
+            const p = payload as SubagentStreamPayload;
+            const truncatedFinal = p.finalMessage ? truncateMessageForStorage(p.finalMessage) : p.finalMessage;
+            this.broadcastThreadSync(eventType, truncatedFinal === p.finalMessage ? payload : { ...p, finalMessage: truncatedFinal });
+        } else {
+            const p = payload as SubagentMessageAddedPayload;
+            const truncatedMessage = p.message ? truncateMessageForStorage(p.message) : p.message;
+            this.broadcastThreadSync(eventType, truncatedMessage === p.message ? payload : { ...p, message: truncatedMessage });
+        }
 
         if (eventType === 'subagent_message_added') {
             const addedPayload = payload as SubagentMessageAddedPayload;
@@ -19719,7 +19784,7 @@ Never:
                                     this.broadcastThreadSync('message_delta', {
                                         messageId: messageStorageId,
                                         threadId,
-                                        deltas,
+                                        deltas: truncateDeltasForBroadcast(deltas, i => (effectiveParts[i] as { type?: string } | undefined)?.type),
                                     } as MessageDeltaPayload);
                                 } else {
                                     // Log every empty-delta iteration — the key diagnostic for "loop runs but no deltas"
