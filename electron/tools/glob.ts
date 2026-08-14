@@ -4,7 +4,8 @@ import path from 'node:path';
 import fg from 'fast-glob';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { resolveWorkspacePath, relativeToWorkspace, coercedBoolean } from './utils';
+import { resolveWorkspacePath, relativeToWorkspace, getWorkspaceHostId, coercedBoolean } from './utils';
+import { wfsRemoteGlob } from '../remote/workspaceFs';
 
 type EntryType = 'file' | 'directory' | 'symlink' | 'other';
 
@@ -41,6 +42,24 @@ export const globTool = tool({
     outputSchema: zodSchema(globOutputSchema),
     execute: async ({ pattern, path: cwd = '.', limit = 200, includeStats = true }) => {
         const resolvedCwd = resolveWorkspacePath(cwd);
+
+        // Remote workspace: the daemon walks the tree host-side and returns
+        // entries with stats in one round trip.
+        const hostId = getWorkspaceHostId();
+        if (hostId) {
+            const remoteMatches = await wfsRemoteGlob(hostId, resolvedCwd, pattern, { limit });
+            return {
+                cwd: relativeToWorkspace(resolvedCwd),
+                pattern,
+                matches: remoteMatches.map(match => ({
+                    path: relativeToWorkspace(path.posix.resolve(resolvedCwd, match.path)),
+                    type: match.type,
+                    size: includeStats && match.type !== 'directory' ? match.size : undefined,
+                    modifiedAt: includeStats && match.mtimeMs ? new Date(match.mtimeMs).toISOString() : undefined,
+                })),
+            };
+        }
+
         const matches = await fg(pattern, {
             cwd: resolvedCwd,
             dot: true,

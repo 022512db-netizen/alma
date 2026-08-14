@@ -1,8 +1,7 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { resolveWorkspacePath, relativeToWorkspace, coercedBoolean } from './utils';
+import { wfsWriteFile } from '../remote/workspaceFs';
 
 const writeInputSchema = z.object({
     file_path: z.string(),
@@ -26,10 +25,7 @@ export const writeTool = tool({
         // Note: File snapshots are now created at the message level (before assistant generation)
         // for a more intuitive rollback experience
 
-        if (create_directories) {
-            await fs.mkdir(path.dirname(resolved), { recursive: true });
-        }
-        await fs.writeFile(resolved, content, 'utf8');
+        await wfsWriteFile(resolved, content, { mkdirp: create_directories });
         return {
             file_path: relativeToWorkspace(resolved),
             bytes_written: Buffer.byteLength(content, 'utf8'),

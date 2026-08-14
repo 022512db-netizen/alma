@@ -7,8 +7,36 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { z } from 'zod';
 
 // AsyncLocalStorage to store the current thread's workspace
-// This allows async tool executions to maintain correct workspace context
-const workspaceStorage = new AsyncLocalStorage<string>();
+// This allows async tool executions to maintain correct workspace context.
+// The context carries the workspace root plus the remote host it lives on
+// (null = local filesystem) so every tool can route fs/exec correctly.
+export interface WorkspaceContext {
+    root: string;
+    hostId: string | null;
+}
+
+const workspaceStorage = new AsyncLocalStorage<WorkspaceContext>();
+
+/**
+ * Optional resolver mapping a workspace root path to its remote host id.
+ * Registered by the server at startup (it owns the DB); kept as a callback so
+ * this leaf module never imports the database layer. Used when a caller enters
+ * a workspace without stating the host explicitly (PTC invoke, subagents).
+ */
+let workspaceHostLookup: ((workspacePath: string) => string | null) | null = null;
+
+export function setWorkspaceHostLookup(lookup: (workspacePath: string) => string | null): void {
+    workspaceHostLookup = lookup;
+}
+
+function resolveHostId(workspacePath: string, hostId?: string | null): string | null {
+    if (hostId !== undefined) return hostId;
+    try {
+        return workspaceHostLookup?.(workspacePath) ?? null;
+    } catch {
+        return null;
+    }
+}
 
 // Default workspace (for backward compatibility)
 export const DEFAULT_WORKSPACE_ROOT = process.env.APP_ROOT ? path.resolve(process.env.APP_ROOT) : path.resolve(process.cwd());
@@ -33,12 +61,17 @@ export function isHashlineEnabled(): boolean {
 
 // Get the current workspace root (from AsyncLocalStorage or default)
 export function getWorkspaceRoot(): string {
-    return workspaceStorage.getStore() || DEFAULT_WORKSPACE_ROOT;
+    return workspaceStorage.getStore()?.root || DEFAULT_WORKSPACE_ROOT;
+}
+
+/** Remote host id of the current workspace, or null when it is local. */
+export function getWorkspaceHostId(): string | null {
+    return workspaceStorage.getStore()?.hostId ?? null;
 }
 
 // Run a function within a specific workspace context
-export function runWithWorkspace<T>(workspacePath: string, fn: () => T): T {
-    return workspaceStorage.run(workspacePath, fn);
+export function runWithWorkspace<T>(workspacePath: string, fn: () => T, hostId?: string | null): T {
+    return workspaceStorage.run({ root: workspacePath, hostId: resolveHostId(workspacePath, hostId) }, fn);
 }
 
 /**
@@ -52,15 +85,15 @@ export function runWithWorkspace<T>(workspacePath: string, fn: () => T): T {
  * stream consumer, so tools (bash cwd, etc.) see the right workspace. This mirrors
  * how toolHooksContext propagates threadId to tools.
  */
-export function enterWorkspace(workspacePath: string): void {
+export function enterWorkspace(workspacePath: string, hostId?: string | null): void {
     if (workspacePath) {
-        workspaceStorage.enterWith(workspacePath);
+        workspaceStorage.enterWith({ root: workspacePath, hostId: resolveHostId(workspacePath, hostId) });
     }
 }
 
 // Async version for async functions
-export async function runWithWorkspaceAsync<T>(workspacePath: string, fn: () => Promise<T>): Promise<T> {
-    return workspaceStorage.run(workspacePath, fn);
+export async function runWithWorkspaceAsync<T>(workspacePath: string, fn: () => Promise<T>, hostId?: string | null): Promise<T> {
+    return workspaceStorage.run({ root: workspacePath, hostId: resolveHostId(workspacePath, hostId) }, fn);
 }
 
 export function ensureInsideWorkspace(resolved: string) {
@@ -88,6 +121,19 @@ export function resolveWorkspacePath(targetPath: string): string {
         throw new Error('Path is required.');
     }
 
+    // Remote workspaces are always POSIX. `~` is left intact for the remote
+    // daemon to expand against the REMOTE home directory — the local homedir
+    // would be a different machine's path.
+    if (getWorkspaceHostId()) {
+        if (targetPath === '~' || targetPath.startsWith('~/')) {
+            return targetPath;
+        }
+        if (targetPath.startsWith('/')) {
+            return path.posix.normalize(targetPath);
+        }
+        return path.posix.resolve(getWorkspaceRoot(), targetPath);
+    }
+
     // Expand ~ to home directory
     const expandedPath = expandTilde(targetPath);
 
@@ -105,6 +151,9 @@ export function resolveWorkspacePath(targetPath: string): string {
 
 export function relativeToWorkspace(resolved: string): string {
     const workspaceRoot = getWorkspaceRoot();
+    if (getWorkspaceHostId()) {
+        return path.posix.relative(workspaceRoot, resolved) || '.';
+    }
     return path.relative(workspaceRoot, resolved) || '.';
 }
 

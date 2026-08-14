@@ -2,7 +2,7 @@ import * as React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { CheckSquare, ChevronRight, FolderPlus, MoreHorizontal, Pencil, Plus, Star, Trash2, ArrowUpCircle, X } from 'lucide-react';
+import { CheckSquare, ChevronRight, FolderPlus, MoreHorizontal, Pencil, Plus, Server, Star, Trash2, ArrowUpCircle, X } from 'lucide-react';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, usePendingToolApprovalsByThread, usePendingUserQuestionsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
@@ -1375,6 +1375,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                         </div>
                     )}
                     <span className="text-[12.5px] font-medium truncate text-left flex-1 text-foreground/85 tracking-[0.01em]">{workspaceName}</span>
+                    {workspace?.remoteHostId && <Server size={10} className="flex-shrink-0 text-muted-foreground/60" />}
                     {showGroupUnreadDot && <span className="w-1.5 h-1.5 rounded-full bg-sky-400/70 flex-shrink-0" title={t('sidebar.unreadCompletion')} />}
                     <span className="inline-flex items-center rounded-[4px] bg-foreground/[0.045] px-1.5 py-0 text-[10px] font-medium text-muted-foreground/70 tabular-nums">
                         {groupThreadCount}

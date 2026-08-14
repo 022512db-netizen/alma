@@ -1,7 +1,7 @@
-import fs from 'node:fs/promises';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { resolveWorkspacePath, relativeToWorkspace, assertFileExists, isHashlineEnabled } from './utils';
+import { resolveWorkspacePath, relativeToWorkspace, isHashlineEnabled } from './utils';
+import { wfsReadTextFile, wfsWriteFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
 import { applyHashlineEdits, HashlineMismatchError, type HashlineEdit, parseTag } from './hashline';
 
 // ============================================================================
@@ -100,7 +100,7 @@ const strReplaceTool = tool({
         const resolved = resolveWorkspacePath(file_path);
         await assertFileExists(resolved);
 
-        const original = await fs.readFile(resolved, 'utf8');
+        const original = await wfsReadTextFile(resolved);
 
         let occurrences = original.split(old_string).length - 1;
         let normalizedOldString = old_string;
@@ -137,7 +137,7 @@ const strReplaceTool = tool({
             if (originalLineEnding === '\r\n') {
                 updated = updated.replace(/\n/g, '\r\n');
             }
-            await fs.writeFile(resolved, updated, 'utf8');
+            await wfsWriteFile(resolved, updated);
             const changeIndex = beforeLines.join('\n').length + (beforeLines.length > 0 ? 1 : 0);
             const anchorCandidate = new_string ? updated.indexOf(newLines[0]) : changeIndex;
             const anchor = anchorCandidate >= 0 ? anchorCandidate : changeIndex;
@@ -171,7 +171,7 @@ const strReplaceTool = tool({
         if (useNormalized && originalLineEnding === '\r\n') {
             updated = updated.replace(/\n/g, '\r\n');
         }
-        await fs.writeFile(resolved, updated, 'utf8');
+        await wfsWriteFile(resolved, updated);
         const anchorCandidate = new_string ? updated.indexOf(new_string) : changeIndex;
         const anchor = anchorCandidate >= 0 ? anchorCandidate : changeIndex;
         const snippetStart = Math.max(0, anchor - 200);
@@ -228,7 +228,7 @@ Tags MUST match the most recent read output. Stale tags are rejected with update
         const resolved = resolveWorkspacePath(path);
         await assertFileExists(resolved);
 
-        const original = await fs.readFile(resolved, 'utf8');
+        const original = await wfsReadTextFile(resolved);
         const normalizedOriginal = original.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 
         const edits: HashlineEdit[] = rawEdits.map(rawEdit => {
@@ -266,7 +266,7 @@ Tags MUST match the most recent read output. Stale tags are rejected with update
             if (original.includes('\r\n')) {
                 finalContent = finalContent.replace(/\n/g, '\r\n');
             }
-            await fs.writeFile(resolved, finalContent, 'utf8');
+            await wfsWriteFile(resolved, finalContent);
 
             const addedLines = result.lines.split('\n').length - normalizedOriginal.split('\n').length;
             const warningText = result.warnings?.length ? `\nWarnings: ${result.warnings.join('; ')}` : '';

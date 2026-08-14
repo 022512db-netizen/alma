@@ -4,7 +4,8 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { resolveWorkspacePath, assertFileExists, isHashlineEnabled } from './utils';
+import { resolveWorkspacePath, getWorkspaceHostId, isHashlineEnabled } from './utils';
+import { wfsReadFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
 import { computeLineHash } from './hashline';
 
 const MAX_LINES = 2000;
@@ -55,10 +56,23 @@ export const readTool = tool({
         const ext = path.extname(resolved).toLowerCase();
         const imageMime = IMAGE_EXTENSIONS[ext];
         if (imageMime) {
+            // Remote workspace: pull the bytes down first, then run the local
+            // resize/re-encode pipeline (sips) against a temp copy.
+            if (getWorkspaceHostId()) {
+                const remoteBytes = await wfsReadFile(resolved);
+                const tmpPath = path.join(tmpdir(), `alma-remote-read-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`);
+                await fs.writeFile(tmpPath, remoteBytes);
+                try {
+                    const image = await readImage(tmpPath, imageMime);
+                    return { ...image, content: image.content.replace(tmpPath, resolved) };
+                } finally {
+                    fs.unlink(tmpPath).catch(() => {});
+                }
+            }
             return await readImage(resolved, imageMime);
         }
 
-        const buffer = await fs.readFile(resolved);
+        const buffer = await wfsReadFile(resolved);
         const totalBytes = buffer.byteLength;
 
         // Check if single-line file exceeds byte limit

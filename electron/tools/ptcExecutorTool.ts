@@ -23,7 +23,7 @@ import { z } from 'zod';
 import { bunSandbox } from '../bunSandbox';
 import { ptcSessionManager } from './ptcSession';
 import { ptcStats } from './ptcStats';
-import { getWorkspaceRoot } from './utils';
+import { getWorkspaceRoot, getWorkspaceHostId } from './utils';
 import { serializeForUiPreview } from './ptcResultShaping';
 import { toolHooksContext } from './toolHooks';
 import { requestToolApproval } from '../tool-approval';
@@ -242,7 +242,10 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
                         allowNetwork: true,
                         // Run the sandbox in the thread's workspace so sh()/alma() and
                         // relative paths resolve there, not in a throwaway temp dir.
-                        workingDirectory: getWorkspaceRoot(),
+                        // A REMOTE workspace path does not exist on this machine — let the
+                        // sandbox fall back to its temp dir; tools invoked through the
+                        // loopback still route to the remote host correctly.
+                        workingDirectory: getWorkspaceHostId() ? undefined : getWorkspaceRoot(),
                         env: {
                             ALMA_API_URL: apiBaseUrl,
                             ALMA_PTC_SESSION: session.id,

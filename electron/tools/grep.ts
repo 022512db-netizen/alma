@@ -1,8 +1,10 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import path from 'node:path';
-import fs from 'node:fs/promises';
-import { resolveWorkspacePath, relativeToWorkspace, spawnCommand, coercedBoolean } from './utils';
+import { resolveWorkspacePath, relativeToWorkspace, getWorkspaceHostId, spawnCommand, coercedBoolean } from './utils';
+import { wfsStat } from '../remote/workspaceFs';
+import { execOnHost } from '../remote/remoteHostService';
+import { shq, remoteCdExpr } from '../remote/sshConfig';
 
 const grepInputSchema = z.object({
     pattern: z.string().min(1),
@@ -55,6 +57,40 @@ const parseContentOutput = (stdout: string, offset: number): z.infer<typeof matc
     return parsed.slice(offset);
 };
 
+/**
+ * Translate the common subset of the tool's rg flags into a POSIX `grep -rE`
+ * command line for remote hosts without ripgrep. Returns null when the query
+ * uses rg-only features (type filters, multiline).
+ */
+function buildPosixGrepFallback(opts: {
+    ignoreCase?: boolean;
+    showLineNumbers?: boolean;
+    after?: number;
+    before?: number;
+    context?: number;
+    glob?: string;
+    head_limit?: number;
+    output_mode: 'content' | 'files_with_matches' | 'count';
+    pattern: string;
+    searchTarget: string;
+    hasType: boolean;
+    multiline: boolean;
+}): string | null {
+    if (opts.hasType || opts.multiline) return null;
+    const gargs = ['-r', '-E', '--exclude-dir=.git'];
+    if (opts.ignoreCase) gargs.push('-i');
+    if (opts.output_mode === 'content' && (opts.showLineNumbers ?? true)) gargs.push('-n');
+    if (typeof opts.after === 'number') gargs.push('-A', String(opts.after));
+    if (typeof opts.before === 'number') gargs.push('-B', String(opts.before));
+    if (typeof opts.context === 'number') gargs.push('-C', String(opts.context));
+    if (opts.glob) gargs.push(`--include=${opts.glob}`);
+    if (opts.head_limit) gargs.push('-m', String(opts.head_limit));
+    if (opts.output_mode === 'files_with_matches') gargs.push('-l');
+    else if (opts.output_mode === 'count') gargs.push('-c');
+    gargs.push(opts.pattern, opts.searchTarget);
+    return `grep ${gargs.map(shq).join(' ')}`;
+}
+
 export const grepTool = tool({
     description: 'Search file contents using ripgrep with optional glob/type filters.',
     inputSchema: zodSchema(grepInputSchema),
@@ -75,17 +111,19 @@ export const grepTool = tool({
         offset = 0,
     }) => {
         const resolvedPath = resolveWorkspacePath(targetPath);
+        const hostId = getWorkspaceHostId();
+        const pathApi = hostId ? path.posix : path;
 
         // Validate the resolved path and handle file vs directory
         let cwd: string;
         let searchTarget = '.';
         try {
-            const stat = await fs.stat(resolvedPath);
+            const stat = await wfsStat(resolvedPath);
             if (stat.isFile()) {
                 // If the path points to a file, use its parent directory as cwd
                 // and restrict the search to that specific file
-                cwd = path.dirname(resolvedPath);
-                searchTarget = path.basename(resolvedPath);
+                cwd = pathApi.dirname(resolvedPath);
+                searchTarget = pathApi.basename(resolvedPath);
             } else if (stat.isDirectory()) {
                 cwd = resolvedPath;
             } else {
@@ -121,13 +159,42 @@ export const grepTool = tool({
         let stdout: string;
         let stderr: string;
         let exitCode: number;
-        try {
-            ({ stdout, stderr, exitCode } = await spawnCommand('rg', args, cwd));
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-                throw new Error('ripgrep (rg) is not installed or not available in PATH.');
+        if (hostId) {
+            // Remote workspace: run rg on the host; fall back to POSIX grep when
+            // rg isn't installed there (covers everything but type filters and
+            // multiline, which have no grep equivalent).
+            const grepFallback = buildPosixGrepFallback({
+                ignoreCase,
+                showLineNumbers,
+                after,
+                before,
+                context,
+                glob,
+                head_limit,
+                output_mode,
+                pattern,
+                searchTarget,
+                hasType: Boolean(type),
+                multiline: Boolean(multiline),
+            });
+            const rgCommand = `rg ${args.map(shq).join(' ')}`;
+            const script = `${remoteCdExpr(cwd)} || exit 96; if command -v rg >/dev/null 2>&1; then ${rgCommand}; else ${grepFallback ?? 'echo rg-required >&2; exit 94'}; fi`;
+            const result = await execOnHost(hostId, script, { timeoutMs: 60_000 });
+            if (result.exitCode === 96) throw new Error(`Path "${targetPath}" does not exist on the remote host.`);
+            if (result.exitCode === 94)
+                throw new Error(
+                    'ripgrep (rg) is not installed on the remote host, and this query needs it (type filter / multiline). Install rg there, or search with plain grep via Bash.'
+                );
+            ({ stdout, stderr, exitCode } = result);
+        } else {
+            try {
+                ({ stdout, stderr, exitCode } = await spawnCommand('rg', args, cwd));
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+                    throw new Error('ripgrep (rg) is not installed or not available in PATH.');
+                }
+                throw error;
             }
-            throw error;
         }
         if (exitCode > 1) {
             throw new Error(stderr || 'ripgrep failed to execute');
@@ -138,7 +205,7 @@ export const grepTool = tool({
                 .split('\n')
                 .map(line => line.trim())
                 .filter(Boolean)
-                .map(line => relativeToWorkspace(path.resolve(cwd, line)));
+                .map(line => relativeToWorkspace(pathApi.resolve(cwd, line)));
             return {
                 cwd: relativeToWorkspace(cwd),
                 pattern,
@@ -156,7 +223,7 @@ export const grepTool = tool({
                 .map(line => {
                     const [file, countStr] = line.split(':');
                     return {
-                        file: relativeToWorkspace(path.resolve(cwd, file)),
+                        file: relativeToWorkspace(pathApi.resolve(cwd, file)),
                         count: Number(countStr ?? '0'),
                     };
                 });
@@ -170,7 +237,7 @@ export const grepTool = tool({
         }
 
         const matches = parseContentOutput(stdout, offset).map(match => ({
-            file: relativeToWorkspace(path.resolve(cwd, match.file)),
+            file: relativeToWorkspace(pathApi.resolve(cwd, match.file)),
             line: match.line,
             preview: match.preview,
         }));

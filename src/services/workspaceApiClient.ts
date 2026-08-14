@@ -17,6 +17,8 @@ export interface Workspace {
     id: string;
     path: string;
     name: string;
+    /** Set when the project lives on an SSH remote host (null/undefined = local). */
+    remoteHostId?: string | null;
     isTemporary: boolean;
     showInList: boolean;
     isSession?: boolean; // Codex-style per-chat session workspace with outputs/work/tmp scaffold
@@ -35,6 +37,45 @@ export interface CreateWorkspaceInput {
     path: string;
     name: string;
     isTemporary?: boolean;
+    remoteHostId?: string | null;
+}
+
+export interface RemoteHostStatus {
+    state: 'unknown' | 'connected' | 'error';
+    checkedAt: string | null;
+    latencyMs?: number;
+    error?: string;
+}
+
+export interface RemoteHost {
+    id: string;
+    name: string;
+    sshTarget: string;
+    port?: number | null;
+    identityFile?: string | null;
+    source: 'manual' | 'ssh_config';
+    createdAt: string;
+    updatedAt: string;
+    status?: RemoteHostStatus;
+    workspaceCount?: number;
+}
+
+export interface SshConfigHost {
+    alias: string;
+    hostname?: string;
+    user?: string;
+    port?: number;
+}
+
+export interface RemoteDirEntry {
+    name: string;
+    isDirectory: boolean;
+}
+
+export interface RemoteBrowseResult {
+    path: string;
+    parent: string | null;
+    entries: RemoteDirEntry[];
 }
 
 export interface UpdateWorkspaceInput {
@@ -123,6 +164,43 @@ class WorkspaceAPIClient {
         await this.request(`/api/workspaces/${id}`, {
             method: 'DELETE',
         });
+    }
+
+    // Remote hosts (SSH targets for remote projects)
+    async getRemoteHosts(): Promise<RemoteHost[]> {
+        return this.request<RemoteHost[]>('/api/remote-hosts');
+    }
+
+    async getSshConfigHosts(): Promise<SshConfigHost[]> {
+        return this.request<SshConfigHost[]>('/api/remote-hosts/ssh-config');
+    }
+
+    async createRemoteHost(data: {
+        name?: string;
+        sshTarget: string;
+        port?: number;
+        identityFile?: string;
+        source?: 'manual' | 'ssh_config';
+    }): Promise<RemoteHost> {
+        return this.request<RemoteHost>('/api/remote-hosts', {
+            method: 'POST',
+            body: JSON.stringify(data),
+        });
+    }
+
+    async deleteRemoteHost(id: string): Promise<void> {
+        await this.request(`/api/remote-hosts/${id}`, { method: 'DELETE' });
+    }
+
+    async testRemoteHost(
+        id: string
+    ): Promise<{ ok: boolean; latencyMs: number; info?: { home: string; platform: string; hostname?: string }; error?: string }> {
+        return this.request(`/api/remote-hosts/${id}/test`, { method: 'POST' });
+    }
+
+    async browseRemoteHost(id: string, path?: string): Promise<RemoteBrowseResult> {
+        const query = path ? `?path=${encodeURIComponent(path)}` : '';
+        return this.request(`/api/remote-hosts/${id}/browse${query}`);
     }
 
     // Workspace file operations (for artifact sidebar)

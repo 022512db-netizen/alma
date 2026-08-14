@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { resolveHostIdForPath, buildRemoteGitArgs } from './remote/remoteHostService';
 
 // Types
 export type GitFileStatus = 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'untracked' | 'ignored' | 'conflicted';
@@ -71,9 +72,13 @@ export interface GitDiffHunk {
 // Helper to run git commands with optional allowed exit codes.
 // Some commands (e.g. `git diff --no-index`) return exit code 1 when differences exist.
 async function runGitWithAllowedExitCodes(cwd: string, args: string[], allowedExitCodes: number[] = [0], timeoutMs?: number): Promise<string> {
+    // A cwd that is a registered remote workspace routes git through ssh — the
+    // command runs on the host, inside the remote cwd, with identical args.
+    const remoteHostId = resolveHostIdForPath(cwd);
     return new Promise((resolve, reject) => {
-        const gitProcess = spawn('git', args, {
-            cwd,
+        const spawnPlan = remoteHostId ? buildRemoteGitArgs(remoteHostId, cwd, args) : { file: 'git', args };
+        const gitProcess = spawn(spawnPlan.file, spawnPlan.args, {
+            cwd: remoteHostId ? undefined : cwd,
             env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
         });
 
@@ -214,8 +219,8 @@ temp/
 // the one Alma's snapshot service seeds with just `.alma-snapshots` during normal
 // use — so the common defaults (node_modules/, dist/, …) don't get left out.
 const DEFAULT_GITIGNORE_ENTRIES = DEFAULT_GITIGNORE.split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith('#'));
+    .map(line => line.trim())
+    .filter(line => line.length > 0 && !line.startsWith('#'));
 
 // Append the given entries to a workspace's .gitignore when they are not already
 // present (creating the file if needed). Entries are matched ignoring a trailing
@@ -235,7 +240,7 @@ export function ensureGitignoreEntries(workspacePath: string, entries: string[],
         if (normalized) existing.add(normalized);
     }
 
-    const missing = entries.filter((entry) => !existing.has(entry.trim().replace(/\/+$/, '')));
+    const missing = entries.filter(entry => !existing.has(entry.trim().replace(/\/+$/, '')));
     if (missing.length === 0) return;
 
     const separator = content.length === 0 ? '' : content.endsWith('\n') ? '\n' : '\n\n';

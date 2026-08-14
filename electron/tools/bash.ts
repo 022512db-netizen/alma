@@ -1,7 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { startBackgroundCommand, runForegroundCommand, type StreamCallback } from './shellManager';
-import { getWorkspaceRoot, coercedBoolean } from './utils';
+import { getWorkspaceRoot, getWorkspaceHostId, coercedBoolean } from './utils';
 import { getBashStreamingInfo } from './bashStreamingContext';
 import { analyzeBashCommand } from './bash-analyzer';
 import { databaseService } from '../database-sqlite';
@@ -330,7 +330,8 @@ export const bashTool = tool({
 
             // Detect and persist PR info if the command created a GitHub PR
             // This runs asynchronously in the background — fire and forget
-            if (result.exitCode === 0) {
+            // (skipped for remote workspaces: gh runs locally against a local cwd)
+            if (result.exitCode === 0 && !getWorkspaceHostId()) {
                 detectAndPersistPRFromOutput(result.stdout, result.stderr, cwd).catch(() => {
                     // Silently ignore — PR detection is non-critical
                 });

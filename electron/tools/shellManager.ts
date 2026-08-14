@@ -5,8 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
-import { getWorkspaceRoot } from './utils';
+import { getWorkspaceRoot, getWorkspaceHostId } from './utils';
 import { getShellInfo } from '../shellDetector';
+import { buildRemoteShellArgs } from '../remote/remoteHostService';
 import { notifyBackgroundTaskComplete } from '../services/backgroundTaskResume';
 
 /**
@@ -201,6 +202,39 @@ function resolveSpawnCwd(): string {
     const fallback = almaScratchDir();
     console.warn(`[shellManager] Workspace cwd unavailable; falling back to Alma's scratch dir: ${fallback}`);
     return fallback;
+}
+
+/**
+ * Resolve what to spawn for a tool shell command. Local workspaces run the
+ * user's shell directly (unchanged behavior). Remote workspaces spawn the
+ * system `ssh` binary with the command wrapped to run on the host — the child
+ * is still a LOCAL process, so every downstream mechanism (streaming, kill
+ * trees, timeouts, background promotion) works identically for both.
+ */
+function buildShellSpawn(
+    command: string,
+    extraEnv?: Record<string, string>
+): { file: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; label: string } {
+    const hostId = getWorkspaceHostId();
+    if (hostId) {
+        const remote = buildRemoteShellArgs(hostId, getWorkspaceRoot(), command);
+        // ALMA_* env extras are deliberately NOT forwarded: they exist to let the
+        // alma CLI call back into the app, and that CLI does not exist on the host.
+        return { file: remote.file, args: remote.args, cwd: almaScratchDir(), env: process.env, label: `ssh (remote workspace)` };
+    }
+    const shellInfo = getShellInfo();
+    return {
+        file: shellInfo.path,
+        args: [...shellInfo.args, command],
+        cwd: resolveSpawnCwd(),
+        env: {
+            ...getEnhancedEnv(extraEnv),
+            // Signal non-interactive mode to well-behaved CLIs
+            CI: '1',
+            DEBIAN_FRONTEND: 'noninteractive',
+        },
+        label: `${shellInfo.path} (type: ${shellInfo.type})`,
+    };
 }
 
 const OUTPUT_LIMIT = 200_000;
@@ -493,16 +527,11 @@ export async function runForegroundCommand(
 ): Promise<RunResult | PromotedResult> {
     const start = performance.now();
     const startWallTime = Date.now();
-    const shellInfo = getShellInfo();
+    const spawnPlan = buildShellSpawn(command, options?.env);
 
-    const child = spawn(shellInfo.path, [...shellInfo.args, command], {
-        cwd: resolveSpawnCwd(),
-        env: {
-            ...getEnhancedEnv(options?.env),
-            // Signal non-interactive mode to well-behaved CLIs
-            CI: '1',
-            DEBIAN_FRONTEND: 'noninteractive',
-        },
+    const child = spawn(spawnPlan.file, spawnPlan.args, {
+        cwd: spawnPlan.cwd,
+        env: spawnPlan.env,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
         // Own process group so timeout/abort can kill the WHOLE tree (see killTree).
@@ -648,7 +677,7 @@ export async function runForegroundCommand(
             // cwd surfaces as a misleading "spawn <shell> ENOENT" against the shell.
             const annotated =
                 (error as NodeJS.ErrnoException).code === 'ENOENT'
-                    ? new Error(`Failed to start shell "${shellInfo.path}" (type: ${shellInfo.type}, cwd: ${resolveSpawnCwd()}): ${error.message}`)
+                    ? new Error(`Failed to start shell "${spawnPlan.label}" (cwd: ${spawnPlan.cwd}): ${error.message}`)
                     : error;
             reject(annotated);
         });
@@ -681,15 +710,11 @@ export async function startBackgroundCommand(
     timeoutMs?: number,
     originThreadId?: string
 ): Promise<BackgroundShellSnapshot> {
-    const shellInfo = getShellInfo();
+    const spawnPlan = buildShellSpawn(command);
 
-    const child = spawn(shellInfo.path, [...shellInfo.args, command], {
-        cwd: resolveSpawnCwd(),
-        env: {
-            ...getEnhancedEnv(),
-            CI: '1',
-            DEBIAN_FRONTEND: 'noninteractive',
-        },
+    const child = spawn(spawnPlan.file, spawnPlan.args, {
+        cwd: spawnPlan.cwd,
+        env: spawnPlan.env,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
         // Own process group so KillShell/timeout can kill the WHOLE tree (see killTree).

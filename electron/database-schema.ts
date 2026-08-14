@@ -291,11 +291,26 @@ export const prompts = sqliteTable('prompts', {
     updatedAt: text('updated_at').notNull(),
 });
 
+// Remote hosts - SSH targets for remote workspaces. Alma always drives the
+// system `ssh` binary, so a row is either an ~/.ssh/config alias (everything
+// resolved by ssh itself) or a manual user@host with optional port/identity.
+export const remoteHosts = sqliteTable('remote_hosts', {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(), // Display name (defaults to the target/alias)
+    sshTarget: text('ssh_target').notNull(), // What gets passed to ssh: config alias or user@host
+    port: integer('port'), // Optional -p override
+    identityFile: text('identity_file'), // Optional -i override
+    source: text('source').$type<'manual' | 'ssh_config'>().default('manual').notNull(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
 // Workspaces - directories for tool execution context
 export const workspaces = sqliteTable('workspaces', {
     id: text('id').primaryKey(),
     path: text('path').notNull(), // Actual filesystem path
     name: text('name').notNull(), // Display name
+    remoteHostId: text('remote_host_id'), // Set when the path lives on a remote_hosts row (null = local)
     isTemporary: integer('is_temporary', { mode: 'boolean' }).default(false).notNull(), // Whether this is an auto-created temp workspace
     showInList: integer('show_in_list', { mode: 'boolean' }).default(true).notNull(), // Whether to show in workspace selector (for hiding temp workspaces)
     isSession: integer('is_session', { mode: 'boolean' }).default(false).notNull(), // Codex-style per-chat session workspace (~/Documents/Alma/<date>/<slug>) scaffolded with outputs/work/tmp
@@ -691,6 +706,8 @@ export type PromptAppExecution = InferSelectModel<typeof promptAppExecutions>;
 export type NewPromptAppExecution = InferInsertModel<typeof promptAppExecutions>;
 export type Workspace = InferSelectModel<typeof workspaces>;
 export type NewWorkspace = InferInsertModel<typeof workspaces>;
+export type RemoteHost = InferSelectModel<typeof remoteHosts>;
+export type NewRemoteHost = InferInsertModel<typeof remoteHosts>;
 export type Prompt = InferSelectModel<typeof prompts>;
 export type NewPrompt = InferInsertModel<typeof prompts>;
 

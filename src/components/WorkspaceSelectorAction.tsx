@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react';
-import { Folder, FolderOpenIcon, FolderXIcon, PlusIcon, RefreshCwIcon, CheckIcon, Blocks, GitBranchIcon, SearchIcon } from 'lucide-react';
+import { Folder, FolderOpenIcon, FolderXIcon, PlusIcon, RefreshCwIcon, CheckIcon, Blocks, GitBranchIcon, SearchIcon, ServerIcon } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
+import { RemoteFolderPicker } from '@/components/RemoteFolderPicker';
 import { Button } from '@/components/ui/button';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { Input } from '@/components/ui/input';
@@ -41,12 +42,23 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [isOpen, setIsOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
+    const [remotePickerOpen, setRemotePickerOpen] = useState(false);
+    const [remoteHostNames, setRemoteHostNames] = useState<Record<string, string>>({});
 
     // Load workspaces (backend already excludes worktrees by default)
     const loadWorkspaces = useCallback(async () => {
         try {
             const list = await workspaceApiClient.getWorkspaces();
             setWorkspaces(list);
+            // Remote projects render a host badge — resolve host names only when needed.
+            if (list.some(w => w.remoteHostId)) {
+                try {
+                    const hosts = await workspaceApiClient.getRemoteHosts();
+                    setRemoteHostNames(Object.fromEntries(hosts.map(h => [h.id, h.name])));
+                } catch {
+                    /* badge falls back to a bare server icon */
+                }
+            }
         } catch (error) {
             console.error('Failed to load workspaces:', error);
         }
@@ -177,7 +189,7 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                 <TooltipTrigger asChild>
                     <div>
                         <Action disabled label={t('workspace.locked')} className="composer-action text-foreground/85 opacity-60">
-                            <Folder className="size-4" />
+                            {currentWorkspace.remoteHostId ? <ServerIcon className="size-4" /> : <Folder className="size-4" />}
                             {!isDefaultWorkspace && (
                                 <span className="max-w-24 truncate text-[11px] font-medium leading-[1.3]">{workspaceDisplayName(currentWorkspace)}</span>
                             )}
@@ -215,156 +227,187 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
 
     // Show selector for threads without messages
     return (
-        <HoverCard open={isOpen} onOpenChange={setIsOpen} openDelay={80} closeDelay={120}>
-            <HoverCardTrigger asChild>
-                <div>
-                    <Action
-                        label={t('workspace.selectWorkspace')}
-                        disabled={disabled || isLoading}
-                        className={cn('composer-action', isActive ? 'text-foreground/85' : 'text-muted-foreground')}
-                    >
-                        <Folder className="size-4" />
-                        {hasWorkspace && currentWorkspace && !isDefaultWorkspace && (
-                            <span className="max-w-24 truncate text-[11px] font-medium leading-[1.3]">{workspaceDisplayName(currentWorkspace)}</span>
-                        )}
-                    </Action>
-                </div>
-            </HoverCardTrigger>
-            <HoverCardContent
-                side="top"
-                align="start"
-                sideOffset={10}
-                collisionPadding={16}
-                avoidCollisions
-                className="flex w-72 max-h-[var(--radix-hover-card-content-available-height)] flex-col overflow-hidden p-0"
-            >
-                <div className="shrink-0 border-b px-4 py-3">
-                    <div className="flex items-center justify-between">
-                        <p className="text-sm font-medium leading-tight text-foreground">{t('workspace.title')}</p>
-                        <Button variant="ghost" size="icon" type="button" className="size-7" onClick={handleRefresh} disabled={isRefreshing}>
-                            <RefreshCwIcon className={cn('size-4', isRefreshing && 'animate-spin')} />
-                        </Button>
+        <>
+            <HoverCard open={isOpen} onOpenChange={setIsOpen} openDelay={80} closeDelay={120}>
+                <HoverCardTrigger asChild>
+                    <div>
+                        <Action
+                            label={t('workspace.selectWorkspace')}
+                            disabled={disabled || isLoading}
+                            className={cn('composer-action', isActive ? 'text-foreground/85' : 'text-muted-foreground')}
+                        >
+                            {currentWorkspace?.remoteHostId ? <ServerIcon className="size-4" /> : <Folder className="size-4" />}
+                            {hasWorkspace && currentWorkspace && !isDefaultWorkspace && (
+                                <span className="max-w-24 truncate text-[11px] font-medium leading-[1.3]">{workspaceDisplayName(currentWorkspace)}</span>
+                            )}
+                        </Action>
                     </div>
-                    <p className="mt-1 text-xs text-muted-foreground leading-snug">{t('workspace.info')}</p>
-                    <div className="relative mt-2">
-                        <SearchIcon className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                        <Input
-                            value={searchQuery}
-                            onChange={e => setSearchQuery(e.target.value)}
-                            onKeyDown={e => {
-                                if (e.key === 'Enter' && filteredWorkspaces.length > 0) {
-                                    e.preventDefault();
-                                    handleSelectWorkspace(filteredWorkspaces[0].id);
-                                }
-                            }}
-                            placeholder={t('workspace.searchProjects')}
-                            className="h-8 pl-8 text-sm"
-                        />
+                </HoverCardTrigger>
+                <HoverCardContent
+                    side="top"
+                    align="start"
+                    sideOffset={10}
+                    collisionPadding={16}
+                    avoidCollisions
+                    className="flex w-72 max-h-[var(--radix-hover-card-content-available-height)] flex-col overflow-hidden p-0"
+                >
+                    <div className="shrink-0 border-b px-4 py-3">
+                        <div className="flex items-center justify-between">
+                            <p className="text-sm font-medium leading-tight text-foreground">{t('workspace.title')}</p>
+                            <Button variant="ghost" size="icon" type="button" className="size-7" onClick={handleRefresh} disabled={isRefreshing}>
+                                <RefreshCwIcon className={cn('size-4', isRefreshing && 'animate-spin')} />
+                            </Button>
+                        </div>
+                        <p className="mt-1 text-xs text-muted-foreground leading-snug">{t('workspace.info')}</p>
+                        <div className="relative mt-2">
+                            <SearchIcon className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                            <Input
+                                value={searchQuery}
+                                onChange={e => setSearchQuery(e.target.value)}
+                                onKeyDown={e => {
+                                    if (e.key === 'Enter' && filteredWorkspaces.length > 0) {
+                                        e.preventDefault();
+                                        handleSelectWorkspace(filteredWorkspaces[0].id);
+                                    }
+                                }}
+                                placeholder={t('workspace.searchProjects')}
+                                className="h-8 pl-8 text-sm"
+                            />
+                        </div>
                     </div>
-                </div>
 
-                {/* Scrollable middle: workspace list. min-h-0 lets flex-1
+                    {/* Scrollable middle: workspace list. min-h-0 lets flex-1
                     actually shrink below the children's intrinsic size so the
                     popover never overflows the viewport — header / footer stay
                     pinned, the list takes whatever's left. */}
-                <div ref={listRef} className="relative min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pt-3 pb-1">
-                    {!searchQuery.trim() && (
-                        <div
-                            className={cn(
-                                'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
-                                'hover:bg-muted/50',
-                                !currentWorkspaceId && 'bg-muted/60'
-                            )}
-                            onClick={handleClearWorkspace}
-                        >
-                            <FolderXIcon className={cn('size-4 flex-shrink-0', !currentWorkspaceId ? 'text-primary' : 'text-muted-foreground')} />
-                            <div className="flex flex-col items-start overflow-hidden flex-1">
-                                <span className={cn('truncate w-full text-sm', !currentWorkspaceId && 'font-medium text-primary')}>
-                                    {t('workspace.noWorkspace')}
-                                </span>
-                                <span className="text-xs text-muted-foreground truncate w-full">{t('workspace.noWorkspaceDescription')}</span>
-                            </div>
-                            {!currentWorkspaceId && <CheckIcon className="size-4 text-primary flex-shrink-0" />}
-                        </div>
-                    )}
-
-                    {searchQuery.trim() && filteredWorkspaces.length === 0 && (
-                        <p className="px-2 py-3 text-center text-xs text-muted-foreground">{t('workspace.searchNoResults')}</p>
-                    )}
-
-                    {filteredWorkspaces.map(workspace => {
-                        const isSelected = workspace.id === currentWorkspaceId;
-                        return (
+                    <div ref={listRef} className="relative min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pt-3 pb-1">
+                        {!searchQuery.trim() && (
                             <div
-                                key={workspace.id}
-                                data-selected={isSelected || undefined}
                                 className={cn(
                                     'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
                                     'hover:bg-muted/50',
-                                    isSelected && 'bg-muted/60'
+                                    !currentWorkspaceId && 'bg-muted/60'
                                 )}
-                                onClick={() => handleSelectWorkspace(workspace.id)}
+                                onClick={handleClearWorkspace}
                             >
-                                <FolderOpenIcon className={cn('size-4 flex-shrink-0', isSelected ? 'text-primary' : 'text-muted-foreground')} />
+                                <FolderXIcon className={cn('size-4 flex-shrink-0', !currentWorkspaceId ? 'text-primary' : 'text-muted-foreground')} />
                                 <div className="flex flex-col items-start overflow-hidden flex-1">
-                                    <span className={cn('truncate w-full text-sm', isSelected && 'font-medium text-primary')}>
-                                        {workspaceDisplayName(workspace)}
-                                        {workspace.isTemporary && <span className="ml-1 text-xs text-muted-foreground">({t('workspace.temporary')})</span>}
+                                    <span className={cn('truncate w-full text-sm', !currentWorkspaceId && 'font-medium text-primary')}>
+                                        {t('workspace.noWorkspace')}
                                     </span>
-                                    <span className="text-xs text-muted-foreground truncate w-full">{workspace.path}</span>
+                                    <span className="text-xs text-muted-foreground truncate w-full">{t('workspace.noWorkspaceDescription')}</span>
                                 </div>
-                                {isSelected && <CheckIcon className="size-4 text-primary flex-shrink-0" />}
+                                {!currentWorkspaceId && <CheckIcon className="size-4 text-primary flex-shrink-0" />}
                             </div>
-                        );
-                    })}
-                </div>
+                        )}
 
-                {/* Fixed footer: Select Directory + Artifacts toggle */}
-                <div className="shrink-0 border-t px-3 py-3">
-                    <Button variant="outline" size="sm" className="w-full justify-start" onClick={handleSelectDirectory} disabled={isLoading}>
-                        <PlusIcon size={14} className="mr-2" />
-                        {t('workspace.selectDirectory')}
-                    </Button>
-                </div>
+                        {searchQuery.trim() && filteredWorkspaces.length === 0 && (
+                            <p className="px-2 py-3 text-center text-xs text-muted-foreground">{t('workspace.searchNoResults')}</p>
+                        )}
 
-                {onUseWorktreeChange && !currentWorkspace?.isWorktree && !enableArtifacts && (
-                    <div className="shrink-0 border-t px-4 py-3">
-                        <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                                <GitBranchIcon className={cn('size-4', hasWorkspace && worktreeEnabled ? 'text-primary' : 'text-muted-foreground')} />
-                                <div>
-                                    <p className={cn('text-sm font-medium leading-tight', hasWorkspace && worktreeEnabled && 'text-primary')}>
-                                        {t('workspace.worktree.title')}
-                                    </p>
-                                    <p className="text-xs text-muted-foreground leading-snug">
-                                        {hasWorkspace ? t('workspace.worktree.description') : t('workspace.worktree.needsProject')}
-                                    </p>
+                        {filteredWorkspaces.map(workspace => {
+                            const isSelected = workspace.id === currentWorkspaceId;
+                            return (
+                                <div
+                                    key={workspace.id}
+                                    data-selected={isSelected || undefined}
+                                    className={cn(
+                                        'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
+                                        'hover:bg-muted/50',
+                                        isSelected && 'bg-muted/60'
+                                    )}
+                                    onClick={() => handleSelectWorkspace(workspace.id)}
+                                >
+                                    {workspace.remoteHostId ? (
+                                        <ServerIcon className={cn('size-4 flex-shrink-0', isSelected ? 'text-primary' : 'text-muted-foreground')} />
+                                    ) : (
+                                        <FolderOpenIcon className={cn('size-4 flex-shrink-0', isSelected ? 'text-primary' : 'text-muted-foreground')} />
+                                    )}
+                                    <div className="flex flex-col items-start overflow-hidden flex-1">
+                                        <span className={cn('truncate w-full text-sm', isSelected && 'font-medium text-primary')}>
+                                            {workspaceDisplayName(workspace)}
+                                            {workspace.isTemporary && <span className="ml-1 text-xs text-muted-foreground">({t('workspace.temporary')})</span>}
+                                        </span>
+                                        <span className="text-xs text-muted-foreground truncate w-full">
+                                            {workspace.remoteHostId
+                                                ? `${remoteHostNames[workspace.remoteHostId] ?? 'remote'}:${workspace.path}`
+                                                : workspace.path}
+                                        </span>
+                                    </div>
+                                    {isSelected && <CheckIcon className="size-4 text-primary flex-shrink-0" />}
                                 </div>
-                            </div>
-                            <Switch checked={hasWorkspace && worktreeEnabled} onCheckedChange={onUseWorktreeChange} disabled={!hasWorkspace} />
-                        </div>
+                            );
+                        })}
                     </div>
-                )}
 
-                {/* Artifacts mode targets no-project chats (it brings its own dedicated
+                    {/* Fixed footer: Select Directory / Remote Folder + Artifacts toggle */}
+                    <div className="shrink-0 space-y-1.5 border-t px-3 py-3">
+                        <Button variant="outline" size="sm" className="w-full justify-start" onClick={handleSelectDirectory} disabled={isLoading}>
+                            <PlusIcon size={14} className="mr-2" />
+                            {t('workspace.selectDirectory')}
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full justify-start"
+                            onClick={() => {
+                                setIsOpen(false);
+                                setRemotePickerOpen(true);
+                            }}
+                            disabled={isLoading}
+                        >
+                            <ServerIcon size={14} className="mr-2" />
+                            {t('workspace.remote.selectRemoteFolder')}
+                        </Button>
+                    </div>
+
+                    {onUseWorktreeChange && !currentWorkspace?.isWorktree && !enableArtifacts && (
+                        <div className="shrink-0 border-t px-4 py-3">
+                            <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-2">
+                                    <GitBranchIcon className={cn('size-4', hasWorkspace && worktreeEnabled ? 'text-primary' : 'text-muted-foreground')} />
+                                    <div>
+                                        <p className={cn('text-sm font-medium leading-tight', hasWorkspace && worktreeEnabled && 'text-primary')}>
+                                            {t('workspace.worktree.title')}
+                                        </p>
+                                        <p className="text-xs text-muted-foreground leading-snug">
+                                            {hasWorkspace ? t('workspace.worktree.description') : t('workspace.worktree.needsProject')}
+                                        </p>
+                                    </div>
+                                </div>
+                                <Switch checked={hasWorkspace && worktreeEnabled} onCheckedChange={onUseWorktreeChange} disabled={!hasWorkspace} />
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Artifacts mode targets no-project chats (it brings its own dedicated
                     directory); keep the row visible while enabled so it can be turned off. */}
-                {onArtifactsChange && (!hasWorkspace || enableArtifacts) && (
-                    <div className="shrink-0 border-t px-4 py-3">
-                        <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                                <Blocks className={cn('size-4', enableArtifacts ? 'text-primary' : 'text-muted-foreground')} />
-                                <div>
-                                    <p className={cn('text-sm font-medium leading-tight', enableArtifacts && 'text-primary')}>
-                                        {t('workspace.artifacts.title')}
-                                    </p>
-                                    <p className="text-xs text-muted-foreground leading-snug">{t('workspace.artifacts.description')}</p>
+                    {onArtifactsChange && (!hasWorkspace || enableArtifacts) && (
+                        <div className="shrink-0 border-t px-4 py-3">
+                            <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-2">
+                                    <Blocks className={cn('size-4', enableArtifacts ? 'text-primary' : 'text-muted-foreground')} />
+                                    <div>
+                                        <p className={cn('text-sm font-medium leading-tight', enableArtifacts && 'text-primary')}>
+                                            {t('workspace.artifacts.title')}
+                                        </p>
+                                        <p className="text-xs text-muted-foreground leading-snug">{t('workspace.artifacts.description')}</p>
+                                    </div>
                                 </div>
+                                <Switch checked={enableArtifacts} onCheckedChange={onArtifactsChange} />
                             </div>
-                            <Switch checked={enableArtifacts} onCheckedChange={onArtifactsChange} />
                         </div>
-                    </div>
-                )}
-            </HoverCardContent>
-        </HoverCard>
+                    )}
+                </HoverCardContent>
+            </HoverCard>
+            <RemoteFolderPicker
+                open={remotePickerOpen}
+                onOpenChange={setRemotePickerOpen}
+                onSelect={workspaceId => {
+                    onWorkspaceChange(workspaceId);
+                    loadWorkspaces();
+                }}
+            />
+        </>
     );
 });

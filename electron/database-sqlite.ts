@@ -26,6 +26,7 @@ import {
     promptAppExecutions,
     mcpServers,
     workspaces,
+    remoteHosts,
     prompts,
     type ChatThread,
     type NewChatThread,
@@ -61,6 +62,8 @@ import {
     type MCPServerStatus,
     type Workspace,
     type NewWorkspace,
+    type RemoteHost,
+    type NewRemoteHost,
     type Prompt,
     type NewPrompt,
     ChatMessageMetadata,
@@ -536,6 +539,20 @@ export class DatabaseService {
             )
         `;
 
+        // Remote hosts table for SSH-backed remote workspaces
+        const createRemoteHostsTable = `
+            CREATE TABLE IF NOT EXISTS remote_hosts (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                ssh_target TEXT NOT NULL,
+                port INTEGER,
+                identity_file TEXT,
+                source TEXT NOT NULL DEFAULT 'manual',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
         // Quick Prompts table for simple reusable prompts
         const createPromptsTable = `
             CREATE TABLE IF NOT EXISTS prompts (
@@ -956,6 +973,7 @@ export class DatabaseService {
         this.sqlite.exec(createGalleryImagesTable);
         this.sqlite.exec(createMCPServersTable);
         this.sqlite.exec(createWorkspacesTable);
+        this.sqlite.exec(createRemoteHostsTable);
         this.sqlite.exec(createPromptsTable);
         this.sqlite.exec(createSkillsTable);
         this.sqlite.exec(createPluginsTable);
@@ -1484,6 +1502,11 @@ export class DatabaseService {
         // Migration: Add agent_id column to mission_sprints for managed agent routing
         try {
             this.sqlite.exec('ALTER TABLE mission_sprints ADD COLUMN agent_id TEXT');
+        } catch {}
+
+        // Migration: Add remote_host_id to workspaces for SSH remote projects
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN remote_host_id TEXT');
         } catch {}
     }
 
@@ -5540,16 +5563,86 @@ export class DatabaseService {
         return this.db.select().from(workspaces).where(eq(workspaces.id, id)).get();
     }
 
-    getWorkspaceByPath(workspacePath: string): Workspace | undefined {
+    /**
+     * Look up a workspace by path. `remoteHostId` disambiguates when the same
+     * path exists both locally and on a remote host: undefined = any host
+     * (first match), null = local only, string = that specific remote host.
+     */
+    getWorkspaceByPath(workspacePath: string, remoteHostId?: string | null): Workspace | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
-        return this.db.select().from(workspaces).where(eq(workspaces.path, workspacePath)).get();
+        if (remoteHostId === undefined) {
+            return this.db.select().from(workspaces).where(eq(workspaces.path, workspacePath)).get();
+        }
+        const hostCondition = remoteHostId === null ? isNull(workspaces.remoteHostId) : eq(workspaces.remoteHostId, remoteHostId);
+        return this.db
+            .select()
+            .from(workspaces)
+            .where(and(eq(workspaces.path, workspacePath), hostCondition))
+            .get();
+    }
+
+    // ------------------------------------------------------------------
+    // Remote hosts (SSH targets for remote workspaces)
+    // ------------------------------------------------------------------
+
+    getAllRemoteHosts(): RemoteHost[] {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db.select().from(remoteHosts).orderBy(desc(remoteHosts.createdAt)).all();
+    }
+
+    getRemoteHostById(id: string): RemoteHost | undefined {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db.select().from(remoteHosts).where(eq(remoteHosts.id, id)).get();
+    }
+
+    getRemoteHostByTarget(sshTarget: string): RemoteHost | undefined {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db.select().from(remoteHosts).where(eq(remoteHosts.sshTarget, sshTarget)).get();
+    }
+
+    createRemoteHost(data: { name?: string; sshTarget: string; port?: number | null; identityFile?: string | null; source?: 'manual' | 'ssh_config' }): RemoteHost {
+        if (!this.db) throw new Error('Database not initialized');
+        const now = new Date().toISOString();
+        const newHost: NewRemoteHost = {
+            id: this.generateId(),
+            name: data.name?.trim() || data.sshTarget,
+            sshTarget: data.sshTarget,
+            port: data.port ?? null,
+            identityFile: data.identityFile ?? null,
+            source: data.source ?? 'manual',
+            createdAt: now,
+            updatedAt: now,
+        };
+        return this.db.insert(remoteHosts).values(newHost).returning().get();
+    }
+
+    updateRemoteHost(id: string, updates: Partial<Pick<RemoteHost, 'name' | 'sshTarget' | 'port' | 'identityFile'>>): RemoteHost | undefined {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db
+            .update(remoteHosts)
+            .set({ ...updates, updatedAt: new Date().toISOString() })
+            .where(eq(remoteHosts.id, id))
+            .returning()
+            .get();
+    }
+
+    deleteRemoteHost(id: string): boolean {
+        if (!this.db) throw new Error('Database not initialized');
+        const result = this.db.delete(remoteHosts).where(eq(remoteHosts.id, id)).run();
+        return result.changes > 0;
+    }
+
+    getWorkspaceCountByRemoteHostId(remoteHostId: string): number {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db.select().from(workspaces).where(eq(workspaces.remoteHostId, remoteHostId)).all().length;
     }
 
     createWorkspace(data: {
         path: string;
         name: string;
+        remoteHostId?: string | null;
         isTemporary?: boolean;
         showInList?: boolean;
         isWorktree?: boolean;
@@ -5569,6 +5662,7 @@ export class DatabaseService {
             id,
             path: data.path,
             name: data.name,
+            remoteHostId: data.remoteHostId ?? null,
             isTemporary: data.isTemporary ?? false,
             showInList: data.showInList ?? true,
             isWorktree: data.isWorktree ?? false,

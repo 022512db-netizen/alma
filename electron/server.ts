@@ -92,7 +92,10 @@ import { setSubagentContextForThread, clearSubagentContextForThread, type Subage
 import { setBashStreamingContextForThread, clearBashStreamingContextForThread, type BashStreamingContext } from './tools/bashStreamingContext';
 import { killAllForegroundProcesses } from './tools/shellManager';
 import type { SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamEventType, ToolOutputStreamingDelta } from './streaming-delta-types';
-import { runWithWorkspaceAsync, enterWorkspace, setHashlineEnabled } from './tools/utils';
+import { runWithWorkspaceAsync, enterWorkspace, setHashlineEnabled, setWorkspaceHostLookup } from './tools/utils';
+import * as remoteHostService from './remote/remoteHostService';
+import { listSshConfigHosts } from './remote/sshConfig';
+import { getRemoteDaemon, disposeRemoteDaemon } from './remote/daemonManager';
 import { getSnapshotService } from './snapshotService';
 import { resolveAcpSpawn } from './acp-utils';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache } from './acp-launch';
@@ -2363,6 +2366,9 @@ export class APIServer {
         if (!fs.existsSync(this.whisperModelsDir)) {
             fs.mkdirSync(this.whisperModelsDir, { recursive: true });
         }
+        // Let workspace-context entry points (PTC invoke, subagents) resolve a
+        // path's remote host without threading it through every call site.
+        setWorkspaceHostLookup(workspacePath => databaseService.getWorkspaceByPath(workspacePath)?.remoteHostId ?? null);
         this.setupMiddleware();
         this.setupRoutes();
         this.setupTodoManager();
@@ -5420,6 +5426,14 @@ export class APIServer {
         this.app.put('/api/hooks', this.updateHooksConfig.bind(this));
         this.app.get('/api/hooks/path', this.getHooksConfigPath.bind(this));
         this.app.post('/api/hooks/reload', this.reloadHooks.bind(this));
+
+        // Remote host routes (SSH targets for remote workspaces) - specific before :id
+        this.app.get('/api/remote-hosts/ssh-config', this.getSshConfigHosts.bind(this));
+        this.app.get('/api/remote-hosts', this.getRemoteHosts.bind(this));
+        this.app.post('/api/remote-hosts', this.createRemoteHost.bind(this));
+        this.app.delete('/api/remote-hosts/:id', this.deleteRemoteHost.bind(this));
+        this.app.post('/api/remote-hosts/:id/test', this.testRemoteHost.bind(this));
+        this.app.get('/api/remote-hosts/:id/browse', this.browseRemoteHost.bind(this));
 
         // Workspace routes - IMPORTANT: Put specific routes before generic :id routes
         this.app.get('/api/workspaces', this.getWorkspaces.bind(this));
@@ -13551,7 +13565,11 @@ export class APIServer {
                     }
                 };
 
-                workspaceFileWatcher.startWatching(workspaceId, workspace.path, callback);
+                // Remote workspaces have no local files to watch — the initial tree
+                // above came through the daemon; clients refresh on demand.
+                if (!workspace.remoteHostId) {
+                    workspaceFileWatcher.startWatching(workspaceId, workspace.path, callback);
+                }
 
                 ws.on('close', () => {
                     // Clean up the debounce timer
@@ -16085,6 +16103,7 @@ ${memoryList}`;
         // Get the thread's workspace for tool execution context
         const thread = databaseService.getThreadById(threadId);
         let workspacePath: string | null = null;
+        let workspaceHostId: string | null = null;
 
         console.log(
             `[AutoWorktree] Thread info: id=${threadId}, workspaceId=${thread?.workspaceId}, enableArtifacts=${thread?.enableArtifacts}, artifactWorkspaceId=${thread?.artifactWorkspaceId}`
@@ -16097,8 +16116,9 @@ ${memoryList}`;
             console.log(`[Workspace] Using artifact workspace for thread ${threadId}: ${workspacePath}`);
         } else if (thread?.workspaceId) {
             const workspace = databaseService.getWorkspaceById(thread.workspaceId);
+            workspaceHostId = workspace?.remoteHostId ?? null;
             console.log(
-                `[Workspace] Got workspace for thread ${threadId}: workspaceId=${thread.workspaceId}, workspace=${workspace ? `{id: ${workspace.id}, path: ${workspace.path}, isTemporary: ${workspace.isTemporary}}` : 'null'}`
+                `[Workspace] Got workspace for thread ${threadId}: workspaceId=${thread.workspaceId}, workspace=${workspace ? `{id: ${workspace.id}, path: ${workspace.path}, isTemporary: ${workspace.isTemporary}, remoteHostId: ${workspace.remoteHostId ?? 'null'}}` : 'null'}`
             );
 
             // Check if this is the first message and autoWorktree is enabled
@@ -16114,7 +16134,10 @@ ${memoryList}`;
             const threadUseWorktree = (thread.metadata as { useWorktree?: boolean } | null | undefined)?.useWorktree;
             const shouldCreateWorktree = threadUseWorktree ?? workspace?.autoWorktree;
 
-            if (workspace && shouldCreateWorktree && isFirstMessage && !workspace.isWorktree) {
+            // Auto-worktrees are local-only for now: creating them would need
+            // remote mkdir + dependency setup on the host. Remote threads work
+            // directly in the project directory.
+            if (workspace && shouldCreateWorktree && isFirstMessage && !workspace.isWorktree && !workspace.remoteHostId) {
                 // Auto-create a worktree for this thread
                 try {
                     const isGitRepo = await gitService.isGitRepo(workspace.path);
@@ -16293,7 +16316,8 @@ ${memoryList}`;
             `[Snapshot] Pre-check: workspacePath=${workspacePath ? 'present' : 'null'}, userMessage=${userMessage ? 'present' : 'null'}, savedUserMessageId=${savedUserMessageId ?? 'undefined'}`
         );
         let snapshotPromise: Promise<void> | null = null;
-        if (workspacePath && userMessage && typeof savedUserMessageId === 'string') {
+        // Snapshots are local-git based; remote workspaces skip them for now.
+        if (workspacePath && !workspaceHostId && userMessage && typeof savedUserMessageId === 'string') {
             const capturedWorkspacePath = workspacePath;
             const capturedSavedUserMessageId = savedUserMessageId;
             snapshotPromise = (async () => {
@@ -16855,8 +16879,12 @@ Parse the JSON output for structured data, or omit --json for human-readable out
                 const sessionScaffoldGuidance = isSessionScaffold
                     ? `\n\nOUTPUTS CONVENTION - This is an auto-provisioned session workspace with three folders: **outputs/** for final deliverables the user should keep (reports, generated images/assets, exported files, finished code they asked for), **work/** for source and scratch you build along the way, and **tmp/** for throwaway intermediates. Put every finished artifact the user will want into \`outputs/\` (create a descriptive subfolder when one task yields many files); keep intermediates out of \`outputs/\`. When you finish, always tell the user the final path(s) under \`outputs/\`.`
                     : '';
+                const remoteHostForPrompt = workspaceHostId ? databaseService.getRemoteHostById(workspaceHostId) : null;
+                const remoteWorkspaceNote = remoteHostForPrompt
+                    ? `\n\nREMOTE WORKSPACE - This working directory lives on the REMOTE host "${remoteHostForPrompt.name}" (ssh ${remoteHostForPrompt.sshTarget}), not on the user's local machine. Bash commands and file tools (Read/Write/Edit/Glob/Grep) all execute on that remote host transparently — use them normally with the paths above. Limitations: local-only helpers (the \`alma\` CLI, browser/screenshot skills, CLI subagents) are NOT available on the remote host; git works (it runs remotely); prefer relative paths inside the workspace.`
+                    : '';
                 const workspaceInfo = workspacePath
-                    ? `\n\nWORKING DIRECTORY - Your working directory for this conversation is: ${workspacePath}. This directory IS your project root / workspace — files you create here show up in the app's file tree and version snapshots so the user can see and review them. Create ALL files, projects, and subdirectories directly inside THIS directory (use relative paths, or absolute paths under it). Do NOT scaffold the project in a separate location — do NOT \`mkdir ~/some-app && cd\` into it, work in your home directory, or use /tmp — unless the user explicitly gives you a specific path to use. Anything you build outside this directory is INVISIBLE to the user in the app, so always start here and stay here.\n\nARTIFACT SIDEBAR - The app has an Artifact Sidebar on the right that shows THIS working directory live, with tabs: Files (a file tree of everything you create here), Changes (a diff of your edits), Commit (git), Terminal, and **Preview** — a tab that can run and live-preview a web app/site you build here (it starts a local dev server and renders the result). There is also a Tools tab. So: files you Write/Edit appear in Files immediately; when you build anything web-based (HTML page, React/Vite app, etc.), the user can open the Preview tab to see it running live. After building a previewable web project, proactively tell the user they can hit the Preview tab in the sidebar to view it. Build web projects in THIS directory so the sidebar/preview picks them up.\n\nTHREAD ID - Your current thread ID is: ${threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${threadId}.md).${sessionScaffoldGuidance}`
+                    ? `${remoteWorkspaceNote}\n\nWORKING DIRECTORY - Your working directory for this conversation is: ${workspacePath}. This directory IS your project root / workspace — files you create here show up in the app's file tree and version snapshots so the user can see and review them. Create ALL files, projects, and subdirectories directly inside THIS directory (use relative paths, or absolute paths under it). Do NOT scaffold the project in a separate location — do NOT \`mkdir ~/some-app && cd\` into it, work in your home directory, or use /tmp — unless the user explicitly gives you a specific path to use. Anything you build outside this directory is INVISIBLE to the user in the app, so always start here and stay here.\n\nARTIFACT SIDEBAR - The app has an Artifact Sidebar on the right that shows THIS working directory live, with tabs: Files (a file tree of everything you create here), Changes (a diff of your edits), Commit (git), Terminal, and **Preview** — a tab that can run and live-preview a web app/site you build here (it starts a local dev server and renders the result). There is also a Tools tab. So: files you Write/Edit appear in Files immediately; when you build anything web-based (HTML page, React/Vite app, etc.), the user can open the Preview tab to see it running live. After building a previewable web project, proactively tell the user they can hit the Preview tab in the sidebar to view it. Build web projects in THIS directory so the sidebar/preview picks them up.\n\nTHREAD ID - Your current thread ID is: ${threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${threadId}.md).${sessionScaffoldGuidance}`
                     : '';
                 // Check if it's Christmas time (Dec 24th 18:30+ or Dec 25th all day)
                 const month = now.getMonth(); // 0-indexed, December = 11
@@ -19267,7 +19295,7 @@ Never:
                     // run() subtree, so without this getWorkspaceRoot() (bash cwd, etc.)
                     // falls back to DEFAULT and tools execute in the app's own directory.
                     if (workspacePath) {
-                        enterWorkspace(workspacePath);
+                        enterWorkspace(workspacePath, workspaceHostId);
                     }
 
                     // Set the current thread ID for todo management
@@ -20824,8 +20852,8 @@ Never:
             while (emptyStreamRetryCount < MAX_EMPTY_STREAM_RETRIES) {
                 try {
                     if (workspacePath) {
-                        console.log(`[Workspace] Executing generation with workspace: ${workspacePath}`);
-                        await runWithWorkspaceAsync(workspacePath, executeGeneration);
+                        console.log(`[Workspace] Executing generation with workspace: ${workspacePath}${workspaceHostId ? ` (remote host ${workspaceHostId})` : ''}`);
+                        await runWithWorkspaceAsync(workspacePath, executeGeneration, workspaceHostId);
                     } else {
                         console.log('[Workspace] No workspace set, executing with default workspace');
                         await executeGeneration();
@@ -24414,6 +24442,108 @@ Never:
     }
 
     // Workspace API endpoints
+    // ------------------------------------------------------------------
+    // Remote hosts (SSH targets for remote workspaces)
+    // ------------------------------------------------------------------
+
+    private async getRemoteHosts(_req: express.Request, res: express.Response) {
+        try {
+            const hosts = databaseService.getAllRemoteHosts().map(host => ({
+                ...host,
+                status: remoteHostService.getHostStatus(host.id),
+                workspaceCount: databaseService.getWorkspaceCountByRemoteHostId(host.id),
+            }));
+            res.json(hosts);
+        } catch (error) {
+            res.status(500).json({ error: `Failed to get remote hosts: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    private async getSshConfigHosts(_req: express.Request, res: express.Response) {
+        try {
+            // Surface ~/.ssh/config aliases the user hasn't registered yet — the
+            // zero-config path: pick an alias, ssh resolves everything else.
+            const registered = new Set(databaseService.getAllRemoteHosts().map(h => h.sshTarget));
+            res.json(listSshConfigHosts().filter(h => !registered.has(h.alias)));
+        } catch (error) {
+            res.status(500).json({ error: `Failed to read ssh config: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    private async createRemoteHost(req: express.Request, res: express.Response) {
+        try {
+            const { name, sshTarget, port, identityFile, source } = req.body as {
+                name?: string;
+                sshTarget?: string;
+                port?: number;
+                identityFile?: string;
+                source?: 'manual' | 'ssh_config';
+            };
+            if (!sshTarget || !sshTarget.trim()) {
+                return res.status(400).json({ error: 'sshTarget is required (an ~/.ssh/config alias or user@host)' });
+            }
+            const existing = databaseService.getRemoteHostByTarget(sshTarget.trim());
+            if (existing) {
+                return res.status(409).json({ error: 'Remote host with this target already exists', host: existing });
+            }
+            const host = databaseService.createRemoteHost({
+                name,
+                sshTarget: sshTarget.trim(),
+                port: typeof port === 'number' ? port : null,
+                identityFile: identityFile?.trim() || null,
+                source: source === 'ssh_config' ? 'ssh_config' : 'manual',
+            });
+            res.status(201).json(host);
+            this.broadcastThreadSync('remote_host_created', host);
+        } catch (error) {
+            res.status(500).json({ error: `Failed to create remote host: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    private async deleteRemoteHost(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const workspaceCount = databaseService.getWorkspaceCountByRemoteHostId(id);
+            if (workspaceCount > 0) {
+                return res.status(400).json({ error: 'Cannot delete a remote host that still has projects', workspaceCount });
+            }
+            disposeRemoteDaemon(id);
+            const success = databaseService.deleteRemoteHost(id);
+            if (!success) {
+                return res.status(404).json({ error: 'Remote host not found' });
+            }
+            res.status(204).send();
+            this.broadcastThreadSync('remote_host_deleted', { id });
+        } catch (error) {
+            res.status(500).json({ error: `Failed to delete remote host: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    private async testRemoteHost(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            if (!databaseService.getRemoteHostById(id)) {
+                return res.status(404).json({ error: 'Remote host not found' });
+            }
+            res.json(await remoteHostService.testConnection(id));
+        } catch (error) {
+            res.status(500).json({ error: `Failed to test remote host: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    private async browseRemoteHost(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            if (!databaseService.getRemoteHostById(id)) {
+                return res.status(404).json({ error: 'Remote host not found' });
+            }
+            const targetPath = typeof req.query.path === 'string' ? req.query.path : undefined;
+            res.json(await remoteHostService.browseDirectory(id, targetPath));
+        } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+
     private async getWorkspaces(req: express.Request, res: express.Response) {
         try {
             const includeHiddenTemporary = req.query.includeHiddenTemporary === 'true';
@@ -24462,14 +24592,19 @@ Never:
 
     private async createWorkspace(req: express.Request, res: express.Response) {
         try {
-            const { path: workspacePath, name, isTemporary } = req.body;
+            const { path: workspacePath, name, isTemporary, remoteHostId } = req.body;
 
             if (!workspacePath || !name) {
                 return res.status(400).json({ error: 'Path and name are required' });
             }
 
-            // Check if workspace with this path already exists
-            const existing = databaseService.getWorkspaceByPath(workspacePath);
+            if (remoteHostId && !databaseService.getRemoteHostById(remoteHostId)) {
+                return res.status(400).json({ error: 'Unknown remote host' });
+            }
+
+            // Check if workspace with this path already exists (scoped to the same
+            // host — an identical path locally and remotely are different projects)
+            const existing = databaseService.getWorkspaceByPath(workspacePath, remoteHostId ?? null);
             if (existing) {
                 return res.status(409).json({ error: 'Workspace with this path already exists', workspace: existing });
             }
@@ -24477,6 +24612,7 @@ Never:
             const workspace = databaseService.createWorkspace({
                 path: workspacePath,
                 name,
+                remoteHostId: remoteHostId ?? null,
                 isTemporary: isTemporary ?? false,
                 showInList: true,
             });
@@ -24627,6 +24763,26 @@ Never:
 
             if (!workspace) {
                 return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            // Remote workspace: fetch the bytes through the daemon and serve them.
+            if (workspace.remoteHostId) {
+                const remotePath = path.posix.join(workspace.path, filePath);
+                if (!path.posix.resolve(remotePath).startsWith(path.posix.resolve(workspace.path))) {
+                    return res.status(403).json({ error: 'Access denied' });
+                }
+                try {
+                    const file = await getRemoteDaemon(workspace.remoteHostId).call<{ b64: string }>('readFile', { path: remotePath });
+                    const bytes = Buffer.from(file.b64, 'base64');
+                    const tmpName = `alma-remote-bin-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${path.posix.extname(filePath)}`;
+                    const tmpPath = path.join(os.tmpdir(), tmpName);
+                    await fs.promises.writeFile(tmpPath, bytes);
+                    res.on('finish', () => fs.promises.unlink(tmpPath).catch(() => {}));
+                    return this.serveFileBytes(req, res, tmpPath, filePath);
+                } catch (remoteError: any) {
+                    if (remoteError?.code === 'ENOENT') return res.status(404).json({ error: 'File not found' });
+                    throw remoteError;
+                }
             }
 
             const fullPath = path.join(workspace.path, filePath);
@@ -24811,6 +24967,15 @@ Never:
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
+            if (workspace.remoteHostId) {
+                const remotePath = path.posix.join(workspace.path, dirPath);
+                if (!path.posix.resolve(remotePath).startsWith(path.posix.resolve(workspace.path))) {
+                    return res.status(403).json({ error: 'Access denied: path traversal detected' });
+                }
+                await getRemoteDaemon(workspace.remoteHostId).call('mkdir', { path: remotePath, recursive: true });
+                return res.json({ success: true, path: dirPath });
+            }
+
             const fullPath = path.join(workspace.path, dirPath);
 
             // Security check: ensure path is within workspace
@@ -24844,6 +25009,17 @@ Never:
             const workspace = databaseService.getWorkspaceById(id);
             if (!workspace) {
                 return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            if (workspace.remoteHostId) {
+                const remoteOld = path.posix.join(workspace.path, oldPath);
+                const remoteNew = path.posix.join(path.posix.dirname(remoteOld), newName);
+                const root = path.posix.resolve(workspace.path);
+                if (!path.posix.resolve(remoteOld).startsWith(root) || !path.posix.resolve(remoteNew).startsWith(root)) {
+                    return res.status(403).json({ error: 'Access denied: path traversal detected' });
+                }
+                await getRemoteDaemon(workspace.remoteHostId).call('rename', { from: remoteOld, to: remoteNew });
+                return res.json({ success: true, newPath: path.posix.relative(workspace.path, remoteNew) });
             }
 
             const fullOldPath = path.join(workspace.path, oldPath);
@@ -24882,6 +25058,23 @@ Never:
             const workspace = databaseService.getWorkspaceById(id);
             if (!workspace) {
                 return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            if (workspace.remoteHostId) {
+                const daemon = getRemoteDaemon(workspace.remoteHostId);
+                const remoteSource = path.posix.join(workspace.path, sourcePath);
+                const remoteDest = path.posix.join(workspace.path, destinationPath);
+                const root = path.posix.resolve(workspace.path);
+                if (!path.posix.resolve(remoteSource).startsWith(root) || !path.posix.resolve(remoteDest).startsWith(root)) {
+                    return res.status(403).json({ error: 'Access denied: path traversal detected' });
+                }
+                const stat = await daemon.call<{ type: string }>('stat', { path: remoteSource });
+                if (stat.type === 'directory') {
+                    return res.status(400).json({ error: 'Copying directories is not supported on remote workspaces yet' });
+                }
+                const file = await daemon.call<{ b64: string }>('readFile', { path: remoteSource });
+                await daemon.call('writeFile', { path: remoteDest, b64: file.b64, mkdirp: true });
+                return res.json({ success: true, destinationPath });
             }
 
             const fullSourcePath = path.join(workspace.path, sourcePath);
@@ -24927,6 +25120,17 @@ Never:
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
+            if (workspace.remoteHostId) {
+                const remoteSource = path.posix.join(workspace.path, sourcePath);
+                const remoteDest = path.posix.join(workspace.path, destinationPath);
+                const root = path.posix.resolve(workspace.path);
+                if (!path.posix.resolve(remoteSource).startsWith(root) || !path.posix.resolve(remoteDest).startsWith(root)) {
+                    return res.status(403).json({ error: 'Access denied: path traversal detected' });
+                }
+                await getRemoteDaemon(workspace.remoteHostId).call('rename', { from: remoteSource, to: remoteDest });
+                return res.json({ success: true, destinationPath });
+            }
+
             const fullSourcePath = path.join(workspace.path, sourcePath);
             const fullDestPath = path.join(workspace.path, destinationPath);
 
@@ -24962,6 +25166,15 @@ Never:
             const workspace = databaseService.getWorkspaceById(id);
             if (!workspace) {
                 return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            if (workspace.remoteHostId) {
+                const remotePath = path.posix.join(workspace.path, filePath);
+                if (!path.posix.resolve(remotePath).startsWith(path.posix.resolve(workspace.path))) {
+                    return res.status(403).json({ error: 'Access denied: path traversal detected' });
+                }
+                await getRemoteDaemon(workspace.remoteHostId).call('rm', { path: remotePath, recursive: true });
+                return res.json({ success: true });
             }
 
             const fullPath = path.join(workspace.path, filePath);
@@ -25000,6 +25213,10 @@ Never:
 
             if (!workspace) {
                 return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            if (workspace.remoteHostId) {
+                return res.status(400).json({ error: 'Preview servers are not supported for remote projects yet (the dev server would need to run on the remote host).' });
             }
 
             const info = await previewServerManager.startServer(id, workspace.path, entryFile);
@@ -26346,7 +26563,8 @@ ${result.logs}
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            const sessionId = terminalManager.createSession(workspaceId, workspace.path, threadId ?? null, name);
+            const remoteSpawn = workspace.remoteHostId ? remoteHostService.buildRemoteTerminalArgs(workspace.remoteHostId, workspace.path) : undefined;
+            const sessionId = terminalManager.createSession(workspaceId, workspace.path, threadId ?? null, name, remoteSpawn);
             res.json({ sessionId, workspaceId, threadId: threadId ?? null });
         } catch (error) {
             console.error('Error creating terminal:', error);
@@ -26465,7 +26683,12 @@ ${result.logs}
                 if (!workspace) {
                     return res.status(404).json({ error: `Workspace ${workspaceId} not found` });
                 }
-                targetSessionId = terminalManager.getOrCreateAgentSession(workspaceId, workspace.path, threadId ?? null);
+                targetSessionId = terminalManager.getOrCreateAgentSession(
+                    workspaceId,
+                    workspace.path,
+                    threadId ?? null,
+                    workspace.remoteHostId ? remoteHostService.buildRemoteTerminalArgs(workspace.remoteHostId, workspace.path) : undefined
+                );
             }
 
             const result = await terminalManager.execAndWait(targetSessionId, command, typeof timeout === 'number' ? timeout : undefined);

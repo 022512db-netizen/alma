@@ -1,6 +1,8 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { watch as fsWatch, type FSWatcher } from 'node:fs';
+import { resolveHostIdForPath } from './remote/remoteHostService';
+import { getRemoteDaemon } from './remote/daemonManager';
 
 export type FileChangeEventType = 'add' | 'change' | 'unlink' | 'addDir' | 'unlinkDir';
 
@@ -207,6 +209,16 @@ export interface BuildFileTreeOptions {
 // Build file tree for a workspace directory
 export async function buildFileTree(workspacePath: string, relativePath: string = '', options: BuildFileTreeOptions = {}): Promise<FileTreeNode[]> {
     const { showHiddenFiles = false } = options;
+
+    // Remote workspace: the daemon walks the whole tree host-side in one round
+    // trip. Only checked at the top-level call — local recursion skips the lookup.
+    if (relativePath === '') {
+        const hostId = resolveHostIdForPath(workspacePath);
+        if (hostId) {
+            return getRemoteDaemon(hostId).call<FileTreeNode[]>('tree', { path: workspacePath, showHidden: showHiddenFiles });
+        }
+    }
+
     const fullPath = path.join(workspacePath, relativePath);
     const entries = await fs.readdir(fullPath, { withFileTypes: true });
 
@@ -290,6 +302,30 @@ export async function getFileContent(workspacePath: string, relativePath: string
     // An absolute path is an explicitly-chosen external file (e.g. an agent output
     // written to /tmp). Read it directly, bypassing the workspace sandbox — this is a
     // single-user local app where the agent already has full filesystem access.
+    // Remote workspace: stat + read through the per-host daemon, keeping the
+    // same size-limit semantics as the local path.
+    const remoteHostId = workspacePath ? resolveHostIdForPath(workspacePath) : null;
+    if (remoteHostId) {
+        const remotePath = path.posix.isAbsolute(relativePath) ? relativePath : path.posix.join(workspacePath, relativePath);
+        if (!path.posix.isAbsolute(relativePath) && !path.posix.resolve(remotePath).startsWith(path.posix.resolve(workspacePath))) {
+            throw new Error('Path traversal detected');
+        }
+        const daemon = getRemoteDaemon(remoteHostId);
+        const language = detectLanguage(relativePath);
+        const stat = await daemon.call<{ size: number }>('stat', { path: remotePath });
+        const size = stat.size;
+        if (options?.maxBytes === undefined && size > TEXT_PREVIEW_LIMIT) {
+            return { content: '', language, size, tooLarge: true, truncated: false };
+        }
+        const bytesToRead = options?.maxBytes === undefined ? size : Math.min(size, options.maxBytes, TEXT_PREVIEW_HARD_CAP);
+        const file = await daemon.call<{ b64: string }>('readFile', { path: remotePath });
+        const buffer = Buffer.from(file.b64, 'base64');
+        if (bytesToRead >= size) {
+            return { content: buffer.toString('utf8'), language, size, tooLarge: false, truncated: false };
+        }
+        return { content: buffer.subarray(0, bytesToRead).toString('utf8'), language, size, tooLarge: false, truncated: true };
+    }
+
     const isAbsolute = path.isAbsolute(relativePath);
     const fullPath = isAbsolute ? relativePath : path.join(workspacePath, relativePath);
 
@@ -381,6 +417,20 @@ function detectLanguage(filePath: string): string {
 
 // Create an empty file (touch) - creates parent directories if needed
 export async function touchFile(workspacePath: string, relativePath: string): Promise<{ created: boolean }> {
+    // Remote workspace: same semantics through the daemon (no overwrite).
+    const remoteHostId = resolveHostIdForPath(workspacePath);
+    if (remoteHostId) {
+        const daemon = getRemoteDaemon(remoteHostId);
+        const remotePath = path.posix.join(workspacePath, relativePath);
+        if (!path.posix.resolve(remotePath).startsWith(path.posix.resolve(workspacePath))) {
+            throw new Error('Path traversal detected');
+        }
+        const check = await daemon.call<{ exists: boolean }>('exists', { path: remotePath });
+        if (check.exists) return { created: false };
+        await daemon.call('writeFile', { path: remotePath, b64: '', mkdirp: true });
+        return { created: true };
+    }
+
     const fullPath = path.join(workspacePath, relativePath);
 
     // Security check: ensure path is within workspace

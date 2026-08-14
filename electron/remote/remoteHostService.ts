@@ -1,0 +1,285 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { databaseService } from '../database-sqlite';
+import type { RemoteHost } from '../database-schema';
+import { shq, remoteCdExpr } from './sshConfig';
+
+export type { RemoteHost };
+
+/**
+ * Remote hosts — the transport layer for SSH-backed workspaces.
+ *
+ * Alma never re-implements SSH: it drives the system `ssh` binary, so the
+ * user's ~/.ssh/config (aliases, ProxyJump, agent, keychain, hardware keys)
+ * works exactly as it does in their terminal. On POSIX we add ControlMaster
+ * auto-multiplexing so that after the first connection every subsequent
+ * command reuses the live channel and costs milliseconds, not a handshake.
+ */
+
+export interface RemoteHostInfo {
+    home: string;
+    platform: string;
+    hostname?: string;
+}
+
+export interface RemoteHostStatus {
+    state: 'unknown' | 'connected' | 'error';
+    checkedAt: string | null;
+    latencyMs?: number;
+    error?: string;
+}
+
+const hostInfoCache = new Map<string, RemoteHostInfo>();
+const hostStatus = new Map<string, RemoteHostStatus>();
+
+const CONTROL_PERSIST_SECONDS = 600;
+
+function controlSocketDir(): string {
+    const base = process.env.ALMA_USER_DATA_DIR || path.join(os.homedir(), '.config', 'alma');
+    const dir = path.join(base, 'ssh-cm');
+    try {
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    } catch {
+        /* fall through — ssh will error clearly if the dir is unusable */
+    }
+    return dir;
+}
+
+export function getRemoteHost(hostId: string): RemoteHost {
+    const host = databaseService.getRemoteHostById(hostId);
+    if (!host) {
+        throw new Error(`Remote host not found: ${hostId}. It may have been deleted — reselect the project's host in settings.`);
+    }
+    return host;
+}
+
+/**
+ * Common ssh flags for non-interactive use. BatchMode keeps a passworded or
+ * mis-keyed host from silently hanging a tool on a hidden prompt — it fails
+ * fast with a classified error instead. accept-new keeps first contact from
+ * hanging on the host-key question while still pinning known hosts.
+ */
+export function buildSshArgs(host: RemoteHost, opts?: { forTty?: boolean }): string[] {
+    const args: string[] = ['-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4', '-o', 'StrictHostKeyChecking=accept-new'];
+    if (!opts?.forTty) {
+        args.push('-o', 'BatchMode=yes');
+    }
+    // ControlMaster multiplexing: unsupported by Windows OpenSSH — skip there.
+    if (process.platform !== 'win32') {
+        args.push('-o', 'ControlMaster=auto', '-o', `ControlPath=${path.join(controlSocketDir(), '%C')}`, '-o', `ControlPersist=${CONTROL_PERSIST_SECONDS}`);
+    }
+    if (host.port) args.push('-p', String(host.port));
+    if (host.identityFile) args.push('-i', host.identityFile);
+    return args;
+}
+
+export interface HostExecResult {
+    stdout: string;
+    stderr: string;
+    exitCode: number;
+}
+
+/**
+ * Run a POSIX shell script on the host and wait for it. The script is wrapped
+ * in `sh -c '...'` so the user's login shell (fish, csh, …) never parses it.
+ */
+export function execOnHost(hostId: string, script: string, opts?: { stdin?: Buffer | string; timeoutMs?: number }): Promise<HostExecResult> {
+    const host = getRemoteHost(hostId);
+    const args = [...buildSshArgs(host), host.sshTarget, `sh -c ${shq(script)}`];
+    const timeoutMs = opts?.timeoutMs ?? 30_000;
+
+    return new Promise((resolve, reject) => {
+        const child = spawn('ssh', args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+        const stdout: Buffer[] = [];
+        const stderr: Buffer[] = [];
+        let settled = false;
+        const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            child.kill('SIGKILL');
+            markStatus(hostId, { state: 'error', error: `SSH command timed out after ${Math.round(timeoutMs / 1000)}s` });
+            reject(new Error(`SSH command on ${host.name} timed out after ${Math.round(timeoutMs / 1000)}s`));
+        }, timeoutMs);
+
+        child.stdout.on('data', c => stdout.push(c));
+        child.stderr.on('data', c => stderr.push(c));
+        child.on('error', error => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            reject(
+                error.message.includes('ENOENT')
+                    ? new Error('The `ssh` binary was not found on this machine. Install OpenSSH client to use remote projects.')
+                    : error
+            );
+        });
+        child.on('close', code => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            const exitCode = code ?? -1;
+            // 255 is ssh's own "connection failed" — everything else came from the remote command.
+            if (exitCode === 255) {
+                const message = Buffer.concat(stderr).toString('utf8').trim() || 'SSH connection failed';
+                markStatus(hostId, { state: 'error', error: message });
+                reject(new Error(`SSH connection to ${host.name} failed: ${classifySshError(message)}`));
+                return;
+            }
+            resolve({ stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8'), exitCode });
+        });
+
+        if (opts?.stdin !== undefined) {
+            child.stdin.write(opts.stdin);
+        }
+        child.stdin.end();
+    });
+}
+
+/** Turn raw ssh stderr into something a user can act on. */
+export function classifySshError(message: string): string {
+    const m = message.toLowerCase();
+    if (m.includes('permission denied')) {
+        return `${message} — authentication failed. Remote projects require key-based auth (password prompts are disabled); check ssh-agent / IdentityFile for this host.`;
+    }
+    if (m.includes('host key verification failed')) {
+        return `${message} — the host key changed. Verify the server and update ~/.ssh/known_hosts.`;
+    }
+    if (m.includes('could not resolve hostname')) {
+        return `${message} — check the host name / your network.`;
+    }
+    if (m.includes('connection refused') || m.includes('connection timed out') || m.includes('timed out')) {
+        return `${message} — the host is unreachable (network down, VPN off, or sshd not running).`;
+    }
+    return message;
+}
+
+function markStatus(hostId: string, partial: Omit<RemoteHostStatus, 'checkedAt'>): void {
+    hostStatus.set(hostId, { ...partial, checkedAt: new Date().toISOString() });
+}
+
+export function getHostStatus(hostId: string): RemoteHostStatus {
+    return hostStatus.get(hostId) ?? { state: 'unknown', checkedAt: null };
+}
+
+export function getHostInfo(hostId: string): RemoteHostInfo | undefined {
+    return hostInfoCache.get(hostId);
+}
+
+/** Test the connection and cache basic host facts (home dir, platform). */
+export async function testConnection(hostId: string): Promise<{ ok: boolean; latencyMs: number; info?: RemoteHostInfo; error?: string }> {
+    const start = Date.now();
+    try {
+        const result = await execOnHost(hostId, 'printf %s\\\\n "__alma_ok__" "$HOME" "$(uname -s 2>/dev/null)" "$(hostname 2>/dev/null)"', {
+            timeoutMs: 15_000,
+        });
+        const latencyMs = Date.now() - start;
+        const lines = result.stdout.split('\n');
+        const okIndex = lines.indexOf('__alma_ok__');
+        if (okIndex === -1) {
+            const error = result.stderr.trim() || 'Unexpected response from remote shell';
+            markStatus(hostId, { state: 'error', error });
+            return { ok: false, latencyMs, error };
+        }
+        const info: RemoteHostInfo = {
+            home: lines[okIndex + 1] || '',
+            platform: (lines[okIndex + 2] || '').trim(),
+            hostname: (lines[okIndex + 3] || '').trim() || undefined,
+        };
+        hostInfoCache.set(hostId, info);
+        markStatus(hostId, { state: 'connected', latencyMs });
+        return { ok: true, latencyMs, info };
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        markStatus(hostId, { state: 'error', error: message });
+        return { ok: false, latencyMs: Date.now() - start, error: message };
+    }
+}
+
+export interface RemoteDirEntry {
+    name: string;
+    isDirectory: boolean;
+}
+
+export interface RemoteBrowseResult {
+    path: string;
+    parent: string | null;
+    entries: RemoteDirEntry[];
+}
+
+/**
+ * List a directory on the host for the remote folder picker. Deliberately
+ * daemon-free (plain POSIX `ls`) so browsing works even before any runtime
+ * check — picking a folder must never depend on node being installed.
+ */
+export async function browseDirectory(hostId: string, targetPath?: string): Promise<RemoteBrowseResult> {
+    const cd = remoteCdExpr(targetPath || '~');
+    const script = `${cd} 2>/dev/null || exit 90; pwd; echo __ALMA_LS__; ls -1Ap 2>/dev/null`;
+    const result = await execOnHost(hostId, script, { timeoutMs: 20_000 });
+    if (result.exitCode === 90) {
+        throw new Error(`Directory not found on remote host: ${targetPath || '~'}`);
+    }
+    if (result.exitCode !== 0 && !result.stdout.includes('__ALMA_LS__')) {
+        throw new Error(result.stderr.trim() || `Failed to list remote directory (exit ${result.exitCode})`);
+    }
+    const [head, ...rest] = result.stdout.split('__ALMA_LS__\n');
+    const resolvedPath = head.trim().split('\n').pop() || targetPath || '/';
+    const entries: RemoteDirEntry[] = (rest.join('') || '')
+        .split('\n')
+        .map(line => line.trimEnd())
+        .filter(Boolean)
+        .map(line => ({
+            name: line.endsWith('/') ? line.slice(0, -1) : line,
+            isDirectory: line.endsWith('/'),
+        }));
+    markStatus(hostId, { state: 'connected' });
+    return {
+        path: resolvedPath,
+        parent: resolvedPath === '/' ? null : path.posix.dirname(resolvedPath),
+        entries,
+    };
+}
+
+/**
+ * Map a workspace root path to its remote host id (null = local). Used by the
+ * exec layers (git, shells) that receive a bare cwd string. Exact-match on the
+ * registered workspace path — remote workspaces are always registered rows.
+ */
+export function resolveHostIdForPath(workspacePath: string): string | null {
+    if (!workspacePath) return null;
+    try {
+        return databaseService.getWorkspaceByPath(workspacePath)?.remoteHostId ?? null;
+    } catch {
+        return null;
+    }
+}
+
+/** Build the argv for running `git <args>` on the host inside cwd. */
+export function buildRemoteGitArgs(hostId: string, cwd: string, gitArgs: string[]): { file: string; args: string[] } {
+    const host = getRemoteHost(hostId);
+    const script = `export GIT_TERMINAL_PROMPT=0; ${remoteCdExpr(cwd)} || exit 96; exec git ${gitArgs.map(shq).join(' ')}`;
+    return { file: 'ssh', args: [...buildSshArgs(host), host.sshTarget, `sh -c ${shq(script)}`] };
+}
+
+/**
+ * Build the argv for running a user/tool shell command on the host inside cwd.
+ * `sh -lc` gives the command the user's login PATH (nvm, cargo, …) while the
+ * outer `sh -c` wrapper keeps non-POSIX login shells out of the parse path.
+ */
+export function buildRemoteShellArgs(hostId: string, cwd: string, command: string, env?: Record<string, string>): { file: string; args: string[] } {
+    const host = getRemoteHost(hostId);
+    const exports = ['CI=1', 'DEBIAN_FRONTEND=noninteractive', 'GIT_TERMINAL_PROMPT=0'];
+    for (const [key, value] of Object.entries(env ?? {})) {
+        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) exports.push(`${key}=${shq(value)}`);
+    }
+    const script = `export ${exports.join(' ')}; ${remoteCdExpr(cwd)} || { echo ${shq(`alma: remote working directory is missing: ${cwd}`)} >&2; exit 97; }; sh -lc ${shq(command)}`;
+    return { file: 'ssh', args: [...buildSshArgs(host), host.sshTarget, `sh -c ${shq(script)}`] };
+}
+
+/** Build the argv for an interactive remote terminal (node-pty provides the local tty). */
+export function buildRemoteTerminalArgs(hostId: string, cwd: string): { file: string; args: string[] } {
+    const host = getRemoteHost(hostId);
+    const script = `${remoteCdExpr(cwd)} 2>/dev/null; exec "$SHELL" -l`;
+    return { file: 'ssh', args: [...buildSshArgs(host, { forTty: true }), '-t', host.sshTarget, `sh -c ${shq(script)}`] };
+}

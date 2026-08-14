@@ -4,9 +4,23 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { FolderIcon, Trash2Icon, PencilIcon, CheckIcon, XIcon, PlusIcon, FolderOpenIcon, AlertCircleIcon, StarIcon, GitBranchIcon } from 'lucide-react';
+import {
+    FolderIcon,
+    Trash2Icon,
+    PencilIcon,
+    CheckIcon,
+    XIcon,
+    PlusIcon,
+    FolderOpenIcon,
+    AlertCircleIcon,
+    StarIcon,
+    GitBranchIcon,
+    ServerIcon,
+    Loader2Icon,
+} from 'lucide-react';
 import { useI18n, useSettings } from '@/hooks';
-import { workspaceApiClient, type Workspace } from '@/services';
+import { workspaceApiClient, type Workspace, type RemoteHost } from '@/services';
+import { cn } from '@/lib/utils';
 
 export function WorkspaceSettings() {
     const { t } = useI18n();
@@ -18,6 +32,9 @@ export function WorkspaceSettings() {
     const [editingName, setEditingName] = useState('');
     const [deleteError, setDeleteError] = useState<string | null>(null);
     const [gitRepoStatus, setGitRepoStatus] = useState<Record<string, boolean>>({});
+    const [remoteHosts, setRemoteHosts] = useState<RemoteHost[]>([]);
+    const [testingHostId, setTestingHostId] = useState<string | null>(null);
+    const [hostTestResults, setHostTestResults] = useState<Record<string, { ok: boolean; latencyMs?: number; error?: string }>>({});
 
     const defaultWorkspaceId = settings?.general?.defaultWorkspaceId;
 
@@ -58,6 +75,42 @@ export function WorkspaceSettings() {
     useEffect(() => {
         loadWorkspaces();
     }, [loadWorkspaces]);
+
+    const loadRemoteHosts = useCallback(async () => {
+        try {
+            setRemoteHosts(await workspaceApiClient.getRemoteHosts());
+        } catch (error) {
+            console.error('Failed to load remote hosts:', error);
+        }
+    }, []);
+
+    useEffect(() => {
+        loadRemoteHosts();
+    }, [loadRemoteHosts]);
+
+    const handleTestHost = async (host: RemoteHost) => {
+        setTestingHostId(host.id);
+        try {
+            const result = await workspaceApiClient.testRemoteHost(host.id);
+            setHostTestResults(prev => ({ ...prev, [host.id]: result }));
+        } catch (error) {
+            setHostTestResults(prev => ({ ...prev, [host.id]: { ok: false, error: error instanceof Error ? error.message : String(error) } }));
+        } finally {
+            setTestingHostId(null);
+        }
+    };
+
+    const handleDeleteHost = async (host: RemoteHost) => {
+        if (!confirm(t('workspace.remote.deleteHostConfirm'))) return;
+        setDeleteError(null);
+        try {
+            await workspaceApiClient.deleteRemoteHost(host.id);
+            setRemoteHosts(prev => prev.filter(h => h.id !== host.id));
+        } catch (error) {
+            const err = error as Error & { data?: { workspaceCount?: number } };
+            setDeleteError(err.data?.workspaceCount ? t('workspace.remote.deleteHostHasProjects') : err.message);
+        }
+    };
 
     const handleAddWorkspace = async () => {
         if (typeof window === 'undefined' || !window.selectDirectory) {
@@ -258,7 +311,11 @@ export function WorkspaceSettings() {
 
                             return (
                                 <div key={workspace.id} className="flex items-center gap-3 p-3 rounded-lg border bg-card hover:bg-muted transition-colors">
-                                    <FolderOpenIcon size={20} className="flex-shrink-0 text-muted-foreground" />
+                                    {workspace.remoteHostId ? (
+                                        <ServerIcon size={20} className="flex-shrink-0 text-muted-foreground" />
+                                    ) : (
+                                        <FolderOpenIcon size={20} className="flex-shrink-0 text-muted-foreground" />
+                                    )}
                                     <div className="flex-1 min-w-0">
                                         {editingId === workspace.id ? (
                                             <div className="flex items-center gap-2">
@@ -307,7 +364,11 @@ export function WorkspaceSettings() {
                                                         </Badge>
                                                     )}
                                                 </div>
-                                                <p className="text-xs text-muted-foreground truncate">{workspace.path}</p>
+                                                <p className="text-xs text-muted-foreground truncate">
+                                                    {workspace.remoteHostId
+                                                        ? `${remoteHosts.find(h => h.id === workspace.remoteHostId)?.name ?? 'remote'}:${workspace.path}`
+                                                        : workspace.path}
+                                                </p>
                                             </>
                                         )}
                                     </div>
@@ -366,15 +427,17 @@ export function WorkspaceSettings() {
                                             >
                                                 <StarIcon size={16} className={defaultWorkspaceId === workspace.id ? 'fill-current' : ''} />
                                             </Button>
-                                            <Button
-                                                size="icon"
-                                                variant="ghost"
-                                                className="h-8 w-8"
-                                                onClick={() => handleOpenInFinder(workspace.path)}
-                                                title={t('workspace.openInFinder')}
-                                            >
-                                                <FolderOpenIcon size={16} />
-                                            </Button>
+                                            {!workspace.remoteHostId && (
+                                                <Button
+                                                    size="icon"
+                                                    variant="ghost"
+                                                    className="h-8 w-8"
+                                                    onClick={() => handleOpenInFinder(workspace.path)}
+                                                    title={t('workspace.openInFinder')}
+                                                >
+                                                    <FolderOpenIcon size={16} />
+                                                </Button>
+                                            )}
                                             <Button
                                                 size="icon"
                                                 variant="ghost"
@@ -395,6 +458,95 @@ export function WorkspaceSettings() {
                                             </Button>
                                         </div>
                                     )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
+            </Card>
+
+            <Card className="p-6">
+                <div className="mb-4">
+                    <h3 className="text-lg font-medium flex items-center gap-2">
+                        <ServerIcon size={18} />
+                        {t('workspace.remote.hostsTitle')}
+                    </h3>
+                    <p className="text-sm text-muted-foreground mt-1">{t('workspace.remote.hostsDescription')}</p>
+                </div>
+
+                {remoteHosts.length === 0 ? (
+                    <div className="text-center py-6 text-muted-foreground">
+                        <ServerIcon size={40} className="mx-auto mb-2 opacity-50" />
+                        <p className="text-sm">{t('workspace.remote.noHosts')}</p>
+                    </div>
+                ) : (
+                    <div className="space-y-2">
+                        {remoteHosts.map(host => {
+                            const testResult = hostTestResults[host.id];
+                            const status = testResult ? (testResult.ok ? 'connected' : 'error') : (host.status?.state ?? 'unknown');
+                            return (
+                                <div key={host.id} className="flex items-center gap-3 p-3 rounded-lg border bg-card hover:bg-muted transition-colors">
+                                    <span
+                                        className={cn(
+                                            'size-2 flex-shrink-0 rounded-full',
+                                            status === 'connected' && 'bg-emerald-500',
+                                            status === 'error' && 'bg-destructive',
+                                            status === 'unknown' && 'bg-muted-foreground/40'
+                                        )}
+                                        title={
+                                            status === 'connected'
+                                                ? t('workspace.remote.connected')
+                                                : status === 'error'
+                                                  ? t('workspace.remote.connectionFailed')
+                                                  : t('workspace.remote.notChecked')
+                                        }
+                                    />
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex items-center gap-2">
+                                            <span className="font-medium truncate">{host.name}</span>
+                                            {host.source === 'ssh_config' && (
+                                                <Badge variant="outline" className="text-xs text-muted-foreground">
+                                                    ssh config
+                                                </Badge>
+                                            )}
+                                            {(host.workspaceCount ?? 0) > 0 && (
+                                                <span className="text-xs text-muted-foreground">
+                                                    {t('workspace.remote.projectCount', { count: host.workspaceCount })}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <p className="text-xs text-muted-foreground truncate">
+                                            {host.sshTarget}
+                                            {testResult?.ok && typeof testResult.latencyMs === 'number' && ` · ${testResult.latencyMs}ms`}
+                                            {testResult && !testResult.ok && testResult.error && ` · ${testResult.error}`}
+                                            {!testResult && host.status?.state === 'error' && host.status.error && ` · ${host.status.error}`}
+                                        </p>
+                                    </div>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-8"
+                                        disabled={testingHostId === host.id}
+                                        onClick={() => handleTestHost(host)}
+                                    >
+                                        {testingHostId === host.id ? (
+                                            <>
+                                                <Loader2Icon size={14} className="mr-1.5 animate-spin" />
+                                                {t('workspace.remote.testing')}
+                                            </>
+                                        ) : (
+                                            t('workspace.remote.test')
+                                        )}
+                                    </Button>
+                                    <Button
+                                        size="icon"
+                                        variant="ghost"
+                                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                        onClick={() => handleDeleteHost(host)}
+                                        title={t('common.delete')}
+                                    >
+                                        <Trash2Icon size={16} />
+                                    </Button>
                                 </div>
                             );
                         })}

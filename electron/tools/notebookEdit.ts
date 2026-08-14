@@ -1,8 +1,8 @@
-import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { resolveWorkspacePath, relativeToWorkspace, assertFileExists } from './utils';
+import { resolveWorkspacePath, relativeToWorkspace } from './utils';
+import { wfsReadTextFile, wfsWriteFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
 
 const notebookEditInputSchema = z.object({
     notebook_path: z.string(),
@@ -55,7 +55,7 @@ export const notebookEditTool = tool({
     execute: async ({ notebook_path, new_source, cell_id, cell_type, edit_mode = 'replace' }) => {
         const resolved = resolveWorkspacePath(notebook_path);
         await assertFileExists(resolved);
-        const raw = await fs.readFile(resolved, 'utf8');
+        const raw = await wfsReadTextFile(resolved);
         let notebook: NotebookFile;
         try {
             notebook = JSON.parse(raw) as NotebookFile;
@@ -119,7 +119,7 @@ export const notebookEditTool = tool({
                 throw new Error(`Unsupported edit mode: ${edit_mode}`);
         }
 
-        await fs.writeFile(resolved, `${JSON.stringify(notebook, null, 2)}\n`, 'utf8');
+        await wfsWriteFile(resolved, `${JSON.stringify(notebook, null, 2)}\n`);
         return {
             notebook_path: relativeToWorkspace(resolved),
             edit_mode,

@@ -17,7 +17,17 @@ export {
 export { chatApiClient } from './chatApiClient';
 export { settingsApiService } from './settingsApiService';
 export { mcpApiClient } from './mcpApiClient';
-export { workspaceApiClient, type Workspace, type CreateWorkspaceInput, type UpdateWorkspaceInput } from './workspaceApiClient';
+export {
+    workspaceApiClient,
+    type Workspace,
+    type CreateWorkspaceInput,
+    type UpdateWorkspaceInput,
+    type RemoteHost,
+    type RemoteHostStatus,
+    type SshConfigHost,
+    type RemoteDirEntry,
+    type RemoteBrowseResult,
+} from './workspaceApiClient';
 export {
     usageApiClient,
     type UsageSummary,

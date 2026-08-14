@@ -1,5 +1,11 @@
 /// <reference types="@electron-forge/plugin-vite/forge-vite-env" />
 
+// Vite raw imports (used to embed the remote daemon source as a string)
+declare module '*?raw' {
+    const content: string;
+    export default content;
+}
+
 declare namespace NodeJS {
     interface ProcessEnv {
         /**

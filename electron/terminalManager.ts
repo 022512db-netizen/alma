@@ -35,25 +35,38 @@ export function stripTerminalAnsi(s: string): string {
     /* eslint-enable no-control-regex */
 }
 
-
 class TerminalManager {
     private sessions = new Map<string, TerminalSession>();
     private dataCallbacks = new Set<TerminalDataCallback>();
 
-    createSession(workspaceId: string, workspacePath: string, threadId: string | null, name?: string): string {
+    createSession(workspaceId: string, workspacePath: string, threadId: string | null, name?: string, remote?: { file: string; args: string[] }): string {
         const sessionId = this.generateId();
         const shell = getInteractiveShell();
 
-        const ptyProcess = pty.spawn(shell, [], {
-            name: 'xterm-256color',
-            cols: 80,
-            rows: 24,
-            cwd: workspacePath,
-            env: {
-                ...process.env,
-                TERM: 'xterm-256color',
-            },
-        });
+        // Remote workspaces spawn `ssh -t` under the local pty — the pty IS the
+        // local tty ssh needs, so the user gets a real interactive shell on the
+        // host with zero server-side setup.
+        const ptyProcess = remote
+            ? pty.spawn(remote.file, remote.args, {
+                  name: 'xterm-256color',
+                  cols: 80,
+                  rows: 24,
+                  cwd: process.env.HOME || process.cwd(),
+                  env: {
+                      ...process.env,
+                      TERM: 'xterm-256color',
+                  },
+              })
+            : pty.spawn(shell, [], {
+                  name: 'xterm-256color',
+                  cols: 80,
+                  rows: 24,
+                  cwd: workspacePath,
+                  env: {
+                      ...process.env,
+                      TERM: 'xterm-256color',
+                  },
+              });
 
         const session: TerminalSession = {
             id: sessionId,
@@ -145,10 +158,10 @@ class TerminalManager {
      * already-open session means the agent's commands stream into the SAME terminal the user
      * is watching in the sidebar — the whole point of making the sidebar agent-native.
      */
-    getOrCreateAgentSession(workspaceId: string, workspacePath: string, threadId: string | null): string {
+    getOrCreateAgentSession(workspaceId: string, workspacePath: string, threadId: string | null, remote?: { file: string; args: string[] }): string {
         const existing = (threadId ? this.getSessionsByThread(threadId) : this.getSessionsByWorkspace(workspaceId))[0];
         if (existing) return existing.id;
-        return this.createSession(workspaceId, workspacePath, threadId, 'agent');
+        return this.createSession(workspaceId, workspacePath, threadId, 'agent', remote);
     }
 
     /**

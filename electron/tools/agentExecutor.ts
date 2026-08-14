@@ -37,7 +37,23 @@ import * as path from 'path';
 import * as os from 'os';
 import * as fs from 'fs';
 import { fileURLToPath } from 'url';
-import { getWorkspaceRoot } from './utils';
+import { getWorkspaceRoot, getWorkspaceHostId } from './utils';
+import { resolveHostIdForPath } from '../remote/remoteHostService';
+
+/**
+ * CLI/ACP subagents are LOCAL processes; a remote workspace path does not
+ * exist on this machine, so spawning against it fails with a baffling ENOENT.
+ * Fail up front with an actionable message instead.
+ */
+function resolveLocalAgentCwd(workspacePath: string | undefined): string {
+    const cwd = workspacePath || getWorkspaceRoot();
+    if ((workspacePath ? resolveHostIdForPath(workspacePath) : getWorkspaceHostId()) !== null) {
+        throw new Error(
+            "This thread's workspace lives on a remote SSH host. CLI subagents (Claude Code / Codex) run locally and are not yet supported on remote workspaces — use the built-in tools (Bash/Read/Edit) instead, which do run on the remote host."
+        );
+    }
+    return cwd;
+}
 import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt } from './managedAgents';
 import { parseModelString } from '../model-utils';
 import { pluginHooks } from '../plugins/hooks';
@@ -279,7 +295,7 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
         args: resolvedSpawn.args,
         // Prefer the task's captured workspace so resumed/background subagents keep
         // the parent thread's directory even outside the workspace ALS context.
-        cwd: workspacePath || getWorkspaceRoot(),
+        cwd: resolveLocalAgentCwd(workspacePath),
         mcpServers,
         requestThreadId,
         authMethodId,
@@ -900,7 +916,7 @@ async function executeWithClaudeCode(
         if (useAcpx) {
             // Use acpx for structured ACP protocol output
             execPath = acpxPath;
-            args = ['--format', 'json', '--approve-all', '--cwd', task.workspacePath || getWorkspaceRoot(), 'claude', 'exec', '--file', '-'];
+            args = ['--format', 'json', '--approve-all', '--cwd', resolveLocalAgentCwd(task.workspacePath), 'claude', 'exec', '--file', '-'];
             console.log(`[Agent] Using acpx for task: ${task.id}`);
         } else {
             // Fallback to direct Claude Code CLI
@@ -937,12 +953,12 @@ async function executeWithClaudeCode(
         const spawnable = resolveSpawnableCommand(execPath, args);
 
         console.log(`[Agent] Spawning: ${spawnable.command} ${spawnable.args.join(' ')}`);
-        console.log(`[Agent] CWD: ${task.workspacePath || getWorkspaceRoot()}`);
+        console.log(`[Agent] CWD: ${resolveLocalAgentCwd(task.workspacePath)}`);
         console.log(`[Agent] Prompt length: ${taskPrompt.length} chars`);
 
         const proc = spawn(spawnable.command, spawnable.args, {
             env: cleanEnv,
-            cwd: task.workspacePath || getWorkspaceRoot(),
+            cwd: resolveLocalAgentCwd(task.workspacePath),
             stdio: ['pipe', 'pipe', 'pipe'],
             windowsHide: true,
         });
