@@ -135,6 +135,9 @@ export interface BroadcastMessage {
         | 'workspace_created'
         | 'workspace_updated'
         | 'workspace_deleted'
+        | 'remote_host_created'
+        | 'remote_host_deleted'
+        | 'remote_host_status'
         | 'tool_group_summary';
 
     data:

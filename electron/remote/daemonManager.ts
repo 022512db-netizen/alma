@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import readline from 'node:readline';
 import daemonSource from './alma-remote-daemon.mjs?raw';
-import { buildSshArgs, getRemoteHost, classifySshError, execOnHost } from './remoteHostService';
+import { buildSshArgs, getRemoteHost, classifySshError, execOnHost, reportHostStatus } from './remoteHostService';
 import { shq } from './sshConfig';
 
 /**
@@ -94,6 +94,10 @@ class RemoteDaemon {
             const reason = this.stderrTail.includes('__ALMA_NO_RUNTIME__')
                 ? `Remote host "${host.name}" has no Node.js or Bun runtime — file tools need one (Bash commands still work). Install node on the host to enable file editing.`
                 : `SSH connection to "${host.name}" dropped${this.stderrTail.trim() ? `: ${classifySshError(this.stderrTail.trim())}` : ''}`;
+            // A drop with calls in flight is a real disconnect — surface it live.
+            if (this.pending.size > 0) {
+                reportHostStatus(this.hostId, 'error', reason);
+            }
             for (const pending of this.pending.values()) {
                 clearTimeout(pending.timer);
                 pending.reject(new Error(reason));
@@ -136,6 +140,7 @@ class RemoteDaemon {
         const hello = await this.call<{ home: string; platform: string }>('hello', {}, 15_000);
         this.home = hello.home;
         this.platform = hello.platform;
+        reportHostStatus(this.hostId, 'connected');
     }
 
     private readyResolve: (() => void) | null = null;

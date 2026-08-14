@@ -215,6 +215,57 @@ class SkillsManager {
     /**
      * Scan a directory for skill folders
      */
+    /**
+     * Scan a REMOTE workspace's .alma/skills through the per-host daemon.
+     * Same contract as scanSkillsDirectory; the skill's `path` is the remote
+     * directory — scripts referenced by the skill run remotely via Bash anyway.
+     */
+    private async scanRemoteProjectSkills(hostId: string, workspacePath: string): Promise<FileSystemSkill[]> {
+        const skills: FileSystemSkill[] = [];
+        const skillsRoot = path.posix.join(workspacePath, '.alma', 'skills');
+        try {
+            const { getRemoteDaemon } = await import('../remote/daemonManager');
+            const daemon = getRemoteDaemon(hostId);
+            let entries: Array<{ name: string; type: string }>;
+            try {
+                entries = await daemon.call<Array<{ name: string; type: string }>>('readdir', { path: skillsRoot });
+            } catch {
+                return skills; // no .alma/skills on the host
+            }
+            for (const entry of entries) {
+                if (entry.type !== 'directory' && entry.type !== 'symlink') continue;
+                const skillDir = path.posix.join(skillsRoot, entry.name);
+                try {
+                    const file = await daemon.call<{ b64: string }>('readFile', { path: path.posix.join(skillDir, 'SKILL.md') });
+                    const fullContent = Buffer.from(file.b64, 'base64').toString('utf8');
+                    const parsed = this.parseSkillMd(fullContent);
+                    if (!parsed) {
+                        console.warn(`[Skills] Failed to parse remote skill: ${skillDir}`);
+                        continue;
+                    }
+                    skills.push({
+                        id: this.generateSkillId(skillDir),
+                        name: parsed.metadata.name,
+                        description: parsed.metadata.description,
+                        license: parsed.metadata.license,
+                        allowedTools: parsed.metadata['allowed-tools'],
+                        alwaysInject: parsed.metadata['always-inject'],
+                        metadata: parsed.metadata.metadata,
+                        content: parsed.content,
+                        fullContent,
+                        path: skillDir,
+                        source: 'project',
+                    });
+                } catch {
+                    continue; // no SKILL.md in this entry
+                }
+            }
+        } catch (error) {
+            console.error(`[Skills] Error scanning remote project skills:`, error);
+        }
+        return skills;
+    }
+
     private async scanSkillsDirectory(dirPath: string, source: SkillSource): Promise<FileSystemSkill[]> {
         const skills: FileSystemSkill[] = [];
 
@@ -374,11 +425,18 @@ class SkillsManager {
         const marketplaceSkills = await this.scanMarketplacePlugins();
         console.log(`[Skills] Found ${marketplaceSkills.length} marketplace skills`);
 
-        // Scan project skills if workspace provided
+        // Scan project skills if workspace provided (remote workspaces scan
+        // <ws>/.alma/skills on the host through the daemon)
         let projectSkills: FileSystemSkill[] = [];
         if (workspacePath) {
-            const projectPath = this.getProjectSkillsPath(workspacePath);
-            projectSkills = await this.scanSkillsDirectory(projectPath, 'project');
+            const { resolveHostIdForPath } = await import('../remote/remoteHostService');
+            const remoteHostId = resolveHostIdForPath(workspacePath);
+            if (remoteHostId) {
+                projectSkills = await this.scanRemoteProjectSkills(remoteHostId, workspacePath);
+            } else {
+                const projectPath = this.getProjectSkillsPath(workspacePath);
+                projectSkills = await this.scanSkillsDirectory(projectPath, 'project');
+            }
             console.log(`[Skills] Found ${projectSkills.length} project skills`);
         }
 

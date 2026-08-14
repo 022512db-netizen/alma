@@ -2059,6 +2059,9 @@
         "selectDirectory": "ディレクトリを選択...",
         "remote": {
             "selectRemoteFolder": "リモートフォルダ...",
+            "disconnected": "リモートホストとの接続が切断されました",
+            "reconnect": "再接続",
+            "reconnecting": "再接続中...",
             "pickerTitle": "リモートプロジェクト",
             "pickerDescription": "SSH ホストを選び、その上のプロジェクトフォルダを選択します。~/.ssh/config のホストはそのまま使えます。",
             "browseDescription": "このホスト上のプロジェクトフォルダを選択します。",

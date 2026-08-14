@@ -5,6 +5,8 @@ import net from 'node:net';
 import http from 'node:http';
 import type { PreviewProjectType, PreviewServerStatus } from './database-schema';
 import { resolveBunPath } from './bunPath';
+import { execOnHost, buildSshArgs, getRemoteHost } from './remote/remoteHostService';
+import { shq, remoteCdExpr } from './remote/sshConfig';
 
 // Strip ANSI escape codes from string
 function stripAnsi(str: string): string {
@@ -479,6 +481,205 @@ class PreviewServerManager {
      */
     getHtmlFiles(workspacePath: string): string[] {
         return this.findHtmlFiles(workspacePath);
+    }
+
+    /**
+     * Probe a REMOTE workspace for its project type in one ssh round trip:
+     * package.json (vite / dev script), index.html (static via python3), and
+     * which package manager's lockfile is present.
+     */
+    async detectRemoteProjectType(hostId: string, workspacePath: string): Promise<ProjectConfig & { remoteCommand?: string }> {
+        const probeScript = [
+            `${remoteCdExpr(workspacePath)} || exit 96`,
+            `if [ -f package.json ]; then echo __ALMA_PKG__; cat package.json; echo __ALMA_PKG_END__; fi`,
+            `[ -f index.html ] && echo __ALMA_INDEX__`,
+            `[ -f pnpm-lock.yaml ] && echo __ALMA_PM_pnpm__`,
+            `[ -f yarn.lock ] && echo __ALMA_PM_yarn__`,
+            `{ [ -f bun.lockb ] || [ -f bun.lock ]; } && echo __ALMA_PM_bun__`,
+            `command -v python3 >/dev/null 2>&1 && echo __ALMA_PY3__`,
+            `exit 0`,
+        ].join('\n');
+        const probe = await execOnHost(hostId, probeScript, { timeoutMs: 20_000 });
+        if (probe.exitCode === 96) {
+            throw new Error(`Workspace directory not found on remote host: ${workspacePath}`);
+        }
+        const out = probe.stdout;
+        const pm = out.includes('__ALMA_PM_pnpm__') ? 'pnpm' : out.includes('__ALMA_PM_yarn__') ? 'yarn' : out.includes('__ALMA_PM_bun__') ? 'bun' : 'npm';
+
+        let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string>; scripts?: Record<string, string> } | null = null;
+        const pkgMatch = out.match(/__ALMA_PKG__\n([\s\S]*?)\n?__ALMA_PKG_END__/);
+        if (pkgMatch) {
+            try {
+                pkg = JSON.parse(pkgMatch[1]);
+            } catch {
+                /* malformed package.json — fall through */
+            }
+        }
+
+        const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
+        if (deps?.vite) {
+            const runner = pm === 'pnpm' ? 'pnpm exec vite' : pm === 'yarn' ? 'yarn vite' : pm === 'bun' ? 'bun x vite' : 'npx --no-install vite';
+            return {
+                type: 'bun-vite',
+                command: runner,
+                args: [],
+                readyPattern: /Local:\s+http:\/\/localhost:(\d+)|Local:\s+http:\/\/127\.0\.0\.1:(\d+)/,
+                defaultPort: 5173,
+                remoteCommand: `${runner} --port __PORT__ --host 127.0.0.1`,
+            };
+        }
+        if (pkg?.scripts?.dev) {
+            const runCmd = pm === 'yarn' ? 'yarn dev --port __PORT__' : pm === 'bun' ? 'bun run dev --port __PORT__' : `${pm} run dev -- --port __PORT__`;
+            return {
+                type: 'bun-dev',
+                command: runCmd,
+                args: [],
+                readyPattern: /localhost:(\d+)|http:\/\/[\w.]+:(\d+)/,
+                defaultPort: 3000,
+                remoteCommand: runCmd,
+            };
+        }
+        if (out.includes('__ALMA_INDEX__') && out.includes('__ALMA_PY3__')) {
+            return {
+                type: 'static',
+                command: 'python3 -m http.server',
+                args: [],
+                readyPattern: /Serving HTTP/,
+                defaultPort: 3000,
+                remoteCommand: 'python3 -u -m http.server __PORT__ --bind 127.0.0.1',
+            };
+        }
+        return {
+            type: 'unknown',
+            command: '',
+            args: [],
+            readyPattern: /^$/,
+            defaultPort: 3000,
+        };
+    }
+
+    /**
+     * Start a preview for a REMOTE workspace: the dev server runs ON the host,
+     * and the same `ssh` child that launched it carries a `-L` port forward, so
+     * the local Preview tab talks to http://localhost:<port> exactly like a
+     * local project. `-tt` forces a remote tty so killing the local ssh HUPs
+     * the remote server instead of orphaning it.
+     */
+    async startRemoteServer(workspaceId: string, workspacePath: string, hostId: string): Promise<PreviewServerInfo> {
+        if (this.servers.has(workspaceId)) {
+            await this.stopServer(workspaceId);
+        }
+
+        const host = getRemoteHost(hostId);
+        const config = await this.detectRemoteProjectType(hostId, workspacePath);
+
+        if (config.type === 'unknown' || !config.remoteCommand) {
+            const info: PreviewServerInfo = {
+                workspaceId,
+                workspacePath,
+                port: 0,
+                url: '',
+                projectType: 'unknown',
+                command: '',
+                pid: null,
+                status: 'error',
+                lastError:
+                    'Could not detect a previewable project on the remote host. Needs a package.json with vite / a dev script (dependencies installed), or an index.html plus python3.',
+            };
+            this.notifyCallbacks(info);
+            throw new Error(info.lastError);
+        }
+
+        const localPort = await this.findAvailablePort(config.defaultPort);
+        // The remote port only needs to dodge collisions on the host; a random
+        // high port is fine — a bind failure surfaces in the streamed log.
+        const remotePort = 20000 + Math.floor(Math.random() * 20000);
+        const remoteCommand = config.remoteCommand.split('__PORT__').join(String(remotePort));
+
+        const info: PreviewServerInfo = {
+            workspaceId,
+            workspacePath,
+            port: localPort,
+            url: `http://localhost:${localPort}`,
+            projectType: config.type,
+            command: `${remoteCommand} (on ${host.name}, forwarded ${localPort} ← ${remotePort})`,
+            pid: null,
+            status: 'starting',
+        };
+        this.notifyCallbacks(info);
+
+        const remoteScript = `export PORT=${remotePort} CI=true BROWSER=none; ${remoteCdExpr(workspacePath)} || { echo "workspace missing" >&2; exit 96; }; exec sh -lc ${shq(remoteCommand)}`;
+
+        return new Promise((resolve, reject) => {
+            const child = spawn(
+                'ssh',
+                [...buildSshArgs(host), '-tt', '-L', `${localPort}:127.0.0.1:${remotePort}`, host.sshTarget, `sh -c ${shq(remoteScript)}`],
+                {
+                    stdio: ['pipe', 'pipe', 'pipe'],
+                    windowsHide: true,
+                    detached: process.platform !== 'win32',
+                }
+            );
+            child.stdin?.end();
+
+            info.pid = child.pid || null;
+            this.servers.set(workspaceId, { process: child, info });
+
+            const timeout = setTimeout(() => {
+                info.status = 'error';
+                info.lastError = 'Server start timeout (60s)';
+                this.notifyCallbacks(info);
+                reject(new Error(info.lastError));
+            }, 60000);
+
+            let serverReady = false;
+
+            const checkOutput = (data: Buffer) => {
+                const cleanOutput = stripAnsi(data.toString()).replace(/\r/g, '');
+                console.log(`[Preview ${workspaceId} @${host.name}]`, cleanOutput);
+
+                if (!serverReady) {
+                    info.logOutput = (info.logOutput || '') + cleanOutput;
+                    this.notifyCallbacks(info);
+                }
+
+                // Ready when the pattern matches — but the URL stays the LOCAL
+                // forwarded port; the port in the remote output is the host's.
+                if (!serverReady && config.readyPattern.test(cleanOutput)) {
+                    serverReady = true;
+                    clearTimeout(timeout);
+                    info.status = 'running';
+                    info.logOutput = undefined;
+                    this.notifyCallbacks(info);
+                    resolve(info);
+                }
+            };
+
+            child.stdout?.on('data', checkOutput);
+            child.stderr?.on('data', checkOutput);
+
+            child.on('error', error => {
+                clearTimeout(timeout);
+                info.status = 'error';
+                info.lastError = error.message;
+                this.notifyCallbacks(info);
+                reject(error);
+            });
+
+            child.on('exit', code => {
+                clearTimeout(timeout);
+                if (info.status !== 'running') {
+                    info.status = 'error';
+                    info.lastError = `Remote preview exited with code ${code}${info.logOutput ? `\n${info.logOutput.slice(-500)}` : ''}`;
+                    this.notifyCallbacks(info);
+                    reject(new Error(info.lastError));
+                } else {
+                    info.status = 'stopped';
+                    this.notifyCallbacks(info);
+                }
+                this.servers.delete(workspaceId);
+            });
+        });
     }
 
     async startServer(workspaceId: string, workspacePath: string, entryFile?: string): Promise<PreviewServerInfo> {

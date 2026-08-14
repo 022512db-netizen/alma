@@ -9,9 +9,10 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useI18n } from '@/hooks';
+import { newChatThreadManager } from '@/lib/newChatThreads';
 import { cn } from '@/lib/utils';
 import { workspaceDisplayName } from '@/lib/workspaceDisplay';
-import { workspaceApiClient, type Workspace } from '@/services';
+import { workspaceApiClient, type Workspace, type RemoteHostStatus, type BroadcastMessage } from '@/services';
 
 type WorkspaceSelectorActionProps = {
     currentWorkspaceId?: string | null;
@@ -44,23 +45,50 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
     const [searchQuery, setSearchQuery] = useState('');
     const [remotePickerOpen, setRemotePickerOpen] = useState(false);
     const [remoteHostNames, setRemoteHostNames] = useState<Record<string, string>>({});
+    const [remoteHostStatuses, setRemoteHostStatuses] = useState<Record<string, RemoteHostStatus>>({});
+    const [isReconnecting, setIsReconnecting] = useState(false);
 
     // Load workspaces (backend already excludes worktrees by default)
     const loadWorkspaces = useCallback(async () => {
         try {
             const list = await workspaceApiClient.getWorkspaces();
             setWorkspaces(list);
-            // Remote projects render a host badge — resolve host names only when needed.
+            // Remote projects render a host badge + status — resolve only when needed.
             if (list.some(w => w.remoteHostId)) {
                 try {
                     const hosts = await workspaceApiClient.getRemoteHosts();
                     setRemoteHostNames(Object.fromEntries(hosts.map(h => [h.id, h.name])));
+                    setRemoteHostStatuses(Object.fromEntries(hosts.filter(h => h.status).map(h => [h.id, h.status!])));
                 } catch {
                     /* badge falls back to a bare server icon */
                 }
             }
         } catch (error) {
             console.error('Failed to load workspaces:', error);
+        }
+    }, []);
+
+    // Live connect/disconnect transitions pushed by the server on every exec.
+    useEffect(() => {
+        return newChatThreadManager.addListener((message: BroadcastMessage) => {
+            if (message.type !== 'remote_host_status') return;
+            const { hostId, status } = message.data as { hostId: string; status: RemoteHostStatus };
+            if (hostId) setRemoteHostStatuses(prev => ({ ...prev, [hostId]: status }));
+        });
+    }, []);
+
+    const handleReconnect = useCallback(async (hostId: string) => {
+        setIsReconnecting(true);
+        try {
+            const result = await workspaceApiClient.testRemoteHost(hostId);
+            setRemoteHostStatuses(prev => ({
+                ...prev,
+                [hostId]: { state: result.ok ? 'connected' : 'error', checkedAt: new Date().toISOString(), latencyMs: result.latencyMs, error: result.error },
+            }));
+        } catch {
+            /* the status broadcast reflects the failure either way */
+        } finally {
+            setIsReconnecting(false);
         }
     }, []);
 
@@ -182,39 +210,64 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
     // the trigger only grows a name when the user deliberately picked one.
     const isDefaultWorkspace = currentWorkspace?.name === 'Default';
 
+    // Disconnect signal for the current workspace's remote host (quiet amber
+    // dot on the trigger; the panel offers the Reconnect action).
+    const currentHostId = currentWorkspace?.remoteHostId ?? null;
+    const currentHostStatus = currentHostId ? remoteHostStatuses[currentHostId] : undefined;
+    const currentHostDisconnected = !!currentHostId && currentHostStatus?.state === 'error';
+
     // If thread has messages and has a workspace, show locked state with tooltip
     if (threadHasMessages && currentWorkspace) {
         return (
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <div>
-                        <Action disabled label={t('workspace.locked')} className="composer-action text-foreground/85 opacity-60">
-                            {currentWorkspace.remoteHostId ? <ServerIcon className="size-4" /> : <Folder className="size-4" />}
-                            {!isDefaultWorkspace && (
-                                <span className="max-w-24 truncate text-[11px] font-medium leading-[1.3]">{workspaceDisplayName(currentWorkspace)}</span>
-                            )}
-                        </Action>
-                    </div>
-                </TooltipTrigger>
-                <TooltipContent side="top" className="max-w-[300px]">
-                    {enableArtifacts ? (
-                        <>
-                            <p className="text-sm flex items-center gap-1">
-                                <Blocks className="size-3.5" />
-                                {t('workspace.artifacts.enabled')}
-                            </p>
-                            <p className="text-xs text-muted-foreground mt-1 pt-1 border-t">{t('workspace.cannotChange')}</p>
-                        </>
-                    ) : (
-                        <>
-                            <p className="font-medium">{workspaceDisplayName(currentWorkspace)}</p>
-                            <p className="text-xs text-muted-foreground truncate">{currentWorkspace.path}</p>
-                            {currentWorkspace.isTemporary && <p className="text-xs text-muted-foreground mt-1">({t('workspace.temporary')})</p>}
-                            <p className="text-xs text-muted-foreground mt-1 pt-1 border-t">{t('workspace.cannotChange')}</p>
-                        </>
-                    )}
-                </TooltipContent>
-            </Tooltip>
+            <>
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <div>
+                            <Action disabled label={t('workspace.locked')} className="composer-action text-foreground/85 opacity-60">
+                                {currentWorkspace.remoteHostId ? <ServerIcon className="size-4" /> : <Folder className="size-4" />}
+                                {!isDefaultWorkspace && (
+                                    <span className="max-w-24 truncate text-[11px] font-medium leading-[1.3]">{workspaceDisplayName(currentWorkspace)}</span>
+                                )}
+                                {currentHostDisconnected && <span className="size-1.5 flex-shrink-0 rounded-full bg-amber-500" />}
+                            </Action>
+                        </div>
+                    </TooltipTrigger>
+                    <TooltipContent side="top" className="max-w-[300px]">
+                        {enableArtifacts ? (
+                            <>
+                                <p className="text-sm flex items-center gap-1">
+                                    <Blocks className="size-3.5" />
+                                    {t('workspace.artifacts.enabled')}
+                                </p>
+                                <p className="text-xs text-muted-foreground mt-1 pt-1 border-t">{t('workspace.cannotChange')}</p>
+                            </>
+                        ) : (
+                            <>
+                                <p className="font-medium">{workspaceDisplayName(currentWorkspace)}</p>
+                                <p className="text-xs text-muted-foreground truncate">{currentWorkspace.path}</p>
+                                {currentWorkspace.isTemporary && <p className="text-xs text-muted-foreground mt-1">({t('workspace.temporary')})</p>}
+                                {currentHostDisconnected && (
+                                    <p className="text-xs text-amber-500 mt-1">
+                                        {t('workspace.remote.disconnected')}
+                                        {currentHostStatus?.error ? ` — ${currentHostStatus.error}` : ''}
+                                    </p>
+                                )}
+                                <p className="text-xs text-muted-foreground mt-1 pt-1 border-t">{t('workspace.cannotChange')}</p>
+                            </>
+                        )}
+                    </TooltipContent>
+                </Tooltip>
+                {currentHostDisconnected && currentHostId && (
+                    <Action
+                        label={isReconnecting ? t('workspace.remote.reconnecting') : t('workspace.remote.reconnect')}
+                        disabled={isReconnecting}
+                        onClick={() => handleReconnect(currentHostId)}
+                        className="composer-action text-amber-500"
+                    >
+                        <RefreshCwIcon className={cn('size-3.5', isReconnecting && 'animate-spin')} />
+                    </Action>
+                )}
+            </>
         );
     }
 
@@ -240,6 +293,7 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                             {hasWorkspace && currentWorkspace && !isDefaultWorkspace && (
                                 <span className="max-w-24 truncate text-[11px] font-medium leading-[1.3]">{workspaceDisplayName(currentWorkspace)}</span>
                             )}
+                            {currentHostDisconnected && <span className="size-1.5 flex-shrink-0 rounded-full bg-amber-500" />}
                         </Action>
                     </div>
                 </HoverCardTrigger>
@@ -280,6 +334,26 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                     actually shrink below the children's intrinsic size so the
                     popover never overflows the viewport — header / footer stay
                     pinned, the list takes whatever's left. */}
+                    {currentHostDisconnected && currentHostId && (
+                        <div className="flex shrink-0 items-center gap-2 border-b border-amber-500/20 bg-amber-500/5 px-4 py-2">
+                            <span className="size-1.5 flex-shrink-0 rounded-full bg-amber-500" />
+                            <span className="min-w-0 flex-1 truncate text-left text-xs text-amber-600 dark:text-amber-400" title={currentHostStatus?.error}>
+                                {t('workspace.remote.disconnected')}
+                            </span>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                type="button"
+                                className="h-6 px-2 text-xs text-amber-600 hover:text-amber-500 dark:text-amber-400"
+                                disabled={isReconnecting}
+                                onClick={() => handleReconnect(currentHostId)}
+                            >
+                                <RefreshCwIcon className={cn('mr-1 size-3', isReconnecting && 'animate-spin')} />
+                                {isReconnecting ? t('workspace.remote.reconnecting') : t('workspace.remote.reconnect')}
+                            </Button>
+                        </div>
+                    )}
+
                     <div ref={listRef} className="relative min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pt-3 pb-1">
                         {!searchQuery.trim() && (
                             <div

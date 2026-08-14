@@ -2164,6 +2164,9 @@
         "selectDirectory": "Select Directory...",
         "remote": {
             "selectRemoteFolder": "Remote Folder...",
+            "disconnected": "Remote host disconnected",
+            "reconnect": "Reconnect",
+            "reconnecting": "Reconnecting...",
             "pickerTitle": "Remote Project",
             "pickerDescription": "Pick an SSH host, then choose a project folder on it. Hosts from ~/.ssh/config work out of the box.",
             "browseDescription": "Choose the project folder on this host.",

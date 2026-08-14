@@ -2163,6 +2163,9 @@
         "selectDirectory": "选择目录...",
         "remote": {
             "selectRemoteFolder": "远程文件夹...",
+            "disconnected": "远程主机连接已断开",
+            "reconnect": "重连",
+            "reconnecting": "重连中...",
             "pickerTitle": "远程项目",
             "pickerDescription": "先选择一台 SSH 主机，再选择其上的项目文件夹。~/.ssh/config 里的主机开箱即用。",
             "browseDescription": "选择这台主机上的项目文件夹。",

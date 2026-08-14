@@ -2369,6 +2369,10 @@ export class APIServer {
         // Let workspace-context entry points (PTC invoke, subagents) resolve a
         // path's remote host without threading it through every call site.
         setWorkspaceHostLookup(workspacePath => databaseService.getWorkspaceByPath(workspacePath)?.remoteHostId ?? null);
+        // Surface remote host connect/disconnect transitions to the renderer live.
+        remoteHostService.onHostStatusChange((hostId, status) => {
+            this.broadcastThreadSync('remote_host_status', { hostId, status });
+        });
         this.setupMiddleware();
         this.setupRoutes();
         this.setupTodoManager();
@@ -20852,7 +20856,9 @@ Never:
             while (emptyStreamRetryCount < MAX_EMPTY_STREAM_RETRIES) {
                 try {
                     if (workspacePath) {
-                        console.log(`[Workspace] Executing generation with workspace: ${workspacePath}${workspaceHostId ? ` (remote host ${workspaceHostId})` : ''}`);
+                        console.log(
+                            `[Workspace] Executing generation with workspace: ${workspacePath}${workspaceHostId ? ` (remote host ${workspaceHostId})` : ''}`
+                        );
                         await runWithWorkspaceAsync(workspacePath, executeGeneration, workspaceHostId);
                     } else {
                         console.log('[Workspace] No workspace set, executing with default workspace');
@@ -25215,11 +25221,12 @@ Never:
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            if (workspace.remoteHostId) {
-                return res.status(400).json({ error: 'Preview servers are not supported for remote projects yet (the dev server would need to run on the remote host).' });
-            }
-
-            const info = await previewServerManager.startServer(id, workspace.path, entryFile);
+            // Remote workspace: the dev server runs on the host, the launching
+            // ssh child carries a -L forward, and the Preview tab uses the
+            // forwarded localhost port transparently.
+            const info = workspace.remoteHostId
+                ? await previewServerManager.startRemoteServer(id, workspace.path, workspace.remoteHostId)
+                : await previewServerManager.startServer(id, workspace.path, entryFile);
             res.json(info);
         } catch (error: any) {
             console.error('Error starting preview server:', error);
@@ -25227,13 +25234,23 @@ Never:
         }
     }
 
-    private getPreviewHtmlFiles(req: express.Request, res: express.Response) {
+    private async getPreviewHtmlFiles(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
             const workspace = databaseService.getWorkspaceById(id);
 
             if (!workspace) {
                 return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            if (workspace.remoteHostId) {
+                const matches = await getRemoteDaemon(workspace.remoteHostId).call<Array<{ path: string; type: string }>>('glob', {
+                    cwd: workspace.path,
+                    pattern: '**/*.html',
+                    limit: 50,
+                    dot: false,
+                });
+                return res.json({ htmlFiles: matches.filter(m => m.type === 'file').map(m => m.path) });
             }
 
             const htmlFiles = previewServerManager.getHtmlFiles(workspace.path);
@@ -25276,7 +25293,7 @@ Never:
         }
     }
 
-    private detectProjectType(req: express.Request, res: express.Response) {
+    private async detectProjectType(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
             const workspace = databaseService.getWorkspaceById(id);
@@ -25285,7 +25302,9 @@ Never:
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            const config = previewServerManager.detectProjectType(workspace.path);
+            const config = workspace.remoteHostId
+                ? await previewServerManager.detectRemoteProjectType(workspace.remoteHostId, workspace.path)
+                : previewServerManager.detectProjectType(workspace.path);
             res.json({
                 type: config.type,
                 command: config.command,

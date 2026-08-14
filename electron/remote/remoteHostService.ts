@@ -155,12 +155,37 @@ export function classifySshError(message: string): string {
     return message;
 }
 
+/**
+ * Registered by the server: fires when a host's connection state CHANGES
+ * (connected↔error), so the renderer can surface disconnects live without
+ * polling. Every exec/browse/test updates status as a side effect.
+ */
+let statusChangeListener: ((hostId: string, status: RemoteHostStatus) => void) | null = null;
+
+export function onHostStatusChange(listener: (hostId: string, status: RemoteHostStatus) => void): void {
+    statusChangeListener = listener;
+}
+
 function markStatus(hostId: string, partial: Omit<RemoteHostStatus, 'checkedAt'>): void {
-    hostStatus.set(hostId, { ...partial, checkedAt: new Date().toISOString() });
+    const previous = hostStatus.get(hostId);
+    const next: RemoteHostStatus = { ...partial, checkedAt: new Date().toISOString() };
+    hostStatus.set(hostId, next);
+    if (previous?.state !== next.state) {
+        try {
+            statusChangeListener?.(hostId, next);
+        } catch {
+            /* a broken listener must not break the exec path */
+        }
+    }
 }
 
 export function getHostStatus(hostId: string): RemoteHostStatus {
     return hostStatus.get(hostId) ?? { state: 'unknown', checkedAt: null };
+}
+
+/** For other transport layers (daemon) to report connection transitions. */
+export function reportHostStatus(hostId: string, state: 'connected' | 'error', error?: string): void {
+    markStatus(hostId, state === 'error' ? { state, error } : { state });
 }
 
 export function getHostInfo(hostId: string): RemoteHostInfo | undefined {
