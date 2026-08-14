@@ -25,6 +25,7 @@
 
 import { databaseService } from '../database-sqlite';
 import type { AgentOpTrace, AgentOpTraceStep, AgentOpTraceStatus, NewAgentOpTrace, TurnEndReasonSource } from '../database-schema';
+import { normalizeTraceProviderId, normalizeTurnEndReason } from './traceIdentity';
 
 const SENTINEL_UNRECORDED = 'unrecorded';
 
@@ -76,7 +77,11 @@ class AgentTracingService {
      * (re)initialised so retries within the same turn keep appending steps.
      */
     start(params: { messageId: string; threadId: string; surface?: TraceSurface; model?: string | null; providerId?: string | null }): string {
-        const { messageId, threadId, surface = 'chat', model = null, providerId = null } = params;
+        const { messageId, threadId, surface = 'chat', model = null } = params;
+        // Normalised here rather than at each call site: the chat path passes
+        // Alma's own id and the subagent path passed the AI SDK's label, and a
+        // field that is grouped by has to mean one thing regardless of who wrote it.
+        const providerId = normalizeTraceProviderId(params.providerId);
         const id = opIdFor(messageId);
         const now = Date.now();
         const existing = this.ops.get(id);
@@ -208,8 +213,8 @@ class AgentTracingService {
                 durationMs: Math.max(0, now - state.startedAtMs),
                 ...(reason
                     ? {
-                          turnEndReason: reason,
-                          turnEndReasonNormalized: finishReason ?? null,
+                          turnEndReason: normalizeTurnEndReason(reason) ?? reason,
+                          turnEndReasonNormalized: normalizeTurnEndReason(finishReason) ?? finishReason ?? null,
                           turnEndReasonSource: 'step' as TurnEndReasonSource,
                       }
                     : {}),

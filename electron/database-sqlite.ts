@@ -1048,6 +1048,32 @@ export class DatabaseService {
         try {
             this.sqlite.exec("ALTER TABLE activity_sessions ADD COLUMN topics TEXT NOT NULL DEFAULT '[]'");
         } catch {}
+
+        // One-time repair of trace identity, so history groups the same way new
+        // rows will. Reported: 136 grok rows carried a doubled `plugin-` prefix
+        // and a `.chat` suffix from the AI SDK's own provider label, splitting one
+        // provider into two rows in every GROUP BY; and the same finish reason
+        // was written as both `tool-calls` and `tool_calls` depending on who sent
+        // it. Both are now normalised on write; these fix what is already stored.
+        try {
+            this.sqlite.exec(`
+                UPDATE agent_op_traces
+                SET provider_id = REPLACE(REPLACE(provider_id, 'plugin-plugin:', 'plugin:'), '.chat', '')
+                WHERE provider_id LIKE 'plugin-plugin:%'
+            `);
+        } catch {}
+        try {
+            this.sqlite.exec(`
+                UPDATE agent_op_traces SET turn_end_reason = REPLACE(turn_end_reason, '_', '-')
+                WHERE turn_end_reason LIKE '%!_%' ESCAPE '!'
+            `);
+        } catch {}
+        try {
+            this.sqlite.exec(`
+                UPDATE agent_op_traces SET turn_end_reason_normalized = REPLACE(turn_end_reason_normalized, '_', '-')
+                WHERE turn_end_reason_normalized LIKE '%!_%' ESCAPE '!'
+            `);
+        } catch {}
         try {
             this.sqlite.exec('ALTER TABLE activity_sessions ADD COLUMN project TEXT');
         } catch {}
