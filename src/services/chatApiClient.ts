@@ -254,6 +254,15 @@ export class ChatAPIClient {
         return this.request(`/api/threads/${id}/goal`, { method: 'PUT', body: JSON.stringify({ condition, model }) });
     }
 
+    /** Pause keeps the goal and its history; only clearThreadGoal discards it. */
+    async setThreadGoalPaused(id: string, paused: boolean): Promise<{ goal: ThreadGoal }> {
+        return this.request(`/api/threads/${id}/goal`, { method: 'PUT', body: JSON.stringify({ condition: 'x', paused }) });
+    }
+
+    async editThreadGoal(id: string, condition: string): Promise<{ goal: ThreadGoal }> {
+        return this.request(`/api/threads/${id}/goal`, { method: 'PUT', body: JSON.stringify({ condition, edit: true }) });
+    }
+
     async clearThreadGoal(id: string): Promise<{ cleared: string | null }> {
         return this.request(`/api/threads/${id}/goal`, { method: 'DELETE' });
     }
@@ -609,6 +618,7 @@ export class ChatAPIClient {
 
 export type ThreadGoal = {
     condition: string;
+    pausedAt?: number;
     setAt: number;
     turnsEvaluated: number;
     lastReason?: string;

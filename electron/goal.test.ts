@@ -8,7 +8,17 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { applyDecision, buildTranscript, createGoal, decideAfterTurn, isGoalActive, MAX_CONDITION_LENGTH, MAX_GOAL_TURNS, parseVerdict } from './goal';
+import {
+    applyDecision,
+    buildTranscript,
+    createGoal,
+    decideAfterTurn,
+    isGoalActive,
+    isGoalRunning,
+    MAX_CONDITION_LENGTH,
+    MAX_GOAL_TURNS,
+    parseVerdict,
+} from './goal';
 
 describe('createGoal', () => {
     it('trims and keeps the condition', () => {
@@ -122,5 +132,27 @@ describe('buildTranscript', () => {
         ]);
         expect(out).not.toContain('omitted');
         expect(out).toContain('user: hi');
+    });
+});
+
+describe('pausing', () => {
+    it('keeps the goal but stops it spending turns', () => {
+        // Pause must not be a disguised clear: the condition, the turn count and
+        // the last verdict all have to survive so it can resume where it was.
+        const paused = { ...createGoal('tests pass'), turnsEvaluated: 3, lastReason: 'two left', pausedAt: Date.now() };
+        expect(isGoalActive(paused)).toBe(true);
+        expect(isGoalRunning(paused)).toBe(false);
+        expect(decideAfterTurn(paused, { met: false, reason: 'still two left' }).action).toBe('none');
+        expect(paused.turnsEvaluated).toBe(3);
+    });
+
+    it('runs again once resumed', () => {
+        const resumed = { ...createGoal('tests pass'), turnsEvaluated: 3, pausedAt: undefined };
+        expect(isGoalRunning(resumed)).toBe(true);
+        expect(decideAfterTurn(resumed, { met: false, reason: 'x' }).action).toBe('continue');
+    });
+
+    it('does not resurrect a finished goal', () => {
+        expect(isGoalRunning({ ...createGoal('c'), achievedAt: Date.now() })).toBe(false);
     });
 });

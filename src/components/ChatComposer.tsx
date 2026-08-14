@@ -13,6 +13,7 @@ import {
     type SkillToken,
 } from '@/components/ai-elements/prompt-input';
 import { GoalLoopComposerAction } from '@/components/GoalLoopComposerAction';
+import { GoalLoopIndicator } from '@/components/GoalLoopIndicator';
 import { SpeechInputAction } from '@/components/SpeechInputAction';
 import { WorkspaceSelectorAction } from '@/components/WorkspaceSelectorAction';
 import { CapabilitiesAction } from '@/components/CapabilitiesAction';
@@ -404,6 +405,9 @@ function ChatComposerInner({
     return (
         <div className={cn('composer-shared relative', className)} data-appshot-drop-target="true">
             {overlay}
+            {/* Above the input, inside the conversation column — the strip used to
+                float over the window and cover the header. */}
+            <GoalLoopIndicator />
             <PromptInput
                 onSubmit={handleFormSubmit}
                 onFileDrop={onFileSelect}

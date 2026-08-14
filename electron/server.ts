@@ -135,7 +135,17 @@ import {
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection } from './contextLimits';
-import { applyDecision, buildEvaluatorPrompt, buildTranscript, createGoal, decideAfterTurn, isGoalActive, parseVerdict, type GoalState } from './goal';
+import {
+    applyDecision,
+    buildEvaluatorPrompt,
+    buildTranscript,
+    createGoal,
+    decideAfterTurn,
+    isGoalActive,
+    isGoalRunning,
+    parseVerdict,
+    type GoalState,
+} from './goal';
 import { createLoop, decideLoopTick, describeInterval, isLoopActive, markFired, normalizeInterval, parseInterval, stopLoop, type LoopState } from './loop';
 import { generateToolGroupSummary, type ToolGroupCall } from './tool-group-summary';
 import { parseModelString, extractModelId } from './model-utils';
@@ -13939,6 +13949,24 @@ export class APIServer {
             res.status(404).json({ error: 'thread not found' });
             return;
         }
+        const existing = this.getGoal(threadId);
+
+        // Pausing and editing operate on the goal that is already there: both
+        // must keep its turn count and last verdict, or "pause" and "edit"
+        // silently become "start over".
+        if (existing && isGoalActive(existing) && req.body?.paused !== undefined) {
+            const next = { ...existing, pausedAt: req.body.paused ? Date.now() : undefined };
+            this.setGoal(threadId, next);
+            res.json({ goal: next, started: false });
+            return;
+        }
+        if (existing && isGoalActive(existing) && req.body?.edit) {
+            const next = { ...existing, condition: condition.slice(0, 4000) };
+            this.setGoal(threadId, next);
+            res.json({ goal: next, started: false });
+            return;
+        }
+
         const goal = createGoal(condition);
         this.setGoal(threadId, goal);
 
@@ -13999,6 +14027,7 @@ export class APIServer {
 
         const goal = this.getGoal(threadId);
         if (!goal) return;
+        if (!isGoalRunning(goal)) return;
         // Only threads that actually carry a goal say anything, so this is not
         // noise on every turn — and when a goal fails to advance, this line is
         // the first thing that tells you whether the hook ran at all.

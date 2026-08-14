@@ -37,6 +37,8 @@ export type GoalState = {
     achievedAt?: number;
     /** Output tokens attributed to goal-driven turns, so the cost is visible. */
     tokensSpent?: number;
+    /** Set while the user has paused it: kept, shown, but not spending turns. */
+    pausedAt?: number;
 };
 
 /** The condition is user prose. Keep it bounded — it is prepended to every evaluation. */
@@ -72,7 +74,18 @@ export function createGoal(condition: string): GoalState {
     };
 }
 
+/** Still the user's goal: shown in the UI, whether or not it is currently running. */
 export const isGoalActive = (goal: GoalState | null | undefined): boolean => !!goal && !goal.achievedAt;
+
+/**
+ * Actually allowed to spend a turn.
+ *
+ * Pausing has to be distinct from clearing: a paused goal keeps its condition,
+ * its turn count and its last verdict, and resumes where it was. Clearing
+ * throws all of that away, and a control that silently did one when it looked
+ * like the other would be the worst kind of button.
+ */
+export const isGoalRunning = (goal: GoalState | null | undefined): boolean => isGoalActive(goal) && !goal!.pausedAt;
 
 /**
  * The evaluator's prompt.
@@ -135,7 +148,7 @@ export function parseVerdict(raw: string): EvaluatorVerdict {
  * without a model or a turn.
  */
 export function decideAfterTurn(goal: GoalState | null | undefined, verdict: EvaluatorVerdict): GoalDecision {
-    if (!isGoalActive(goal) || !goal) return { action: 'none' };
+    if (!isGoalRunning(goal) || !goal) return { action: 'none' };
 
     if (verdict.met) return { action: 'achieved', reason: verdict.reason };
 
