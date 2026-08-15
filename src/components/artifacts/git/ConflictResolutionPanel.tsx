@@ -1,4 +1,5 @@
 import { memo, useState, useCallback } from 'react';
+import i18n from '@/lib/i18n';
 import useSWR from 'swr';
 import { Loader2, Wand2, Check, X, AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -109,7 +110,7 @@ export const ConflictResolutionPanel = memo(function ConflictResolutionPanel({ w
         return (
             <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
                 <Loader2 className="size-4 animate-spin mr-2" />
-                Loading conflicts...
+                {i18n.t('artifactsUi.loadingConflicts')}
             </div>
         );
     }
@@ -118,8 +119,8 @@ export const ConflictResolutionPanel = memo(function ConflictResolutionPanel({ w
         return (
             <div className="h-full flex flex-col items-center justify-center text-muted-foreground text-sm gap-3 p-4">
                 <Check className="size-8 text-green-500" />
-                <p>No conflicts to resolve</p>
-                <Button onClick={onResolved}>Continue</Button>
+                <p>{i18n.t('artifactsUi.noConflicts')}</p>
+                <Button onClick={onResolved}>{i18n.t('common.continue')}</Button>
             </div>
         );
     }
@@ -131,7 +132,7 @@ export const ConflictResolutionPanel = memo(function ConflictResolutionPanel({ w
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                         <AlertTriangle className="size-4 text-yellow-500" />
-                        <span className="text-sm font-medium">{conflicts.length} conflict(s)</span>
+                        <span className="text-sm font-medium">{i18n.t('artifactsUi.conflictsCount', { n: conflicts.length })}</span>
                     </div>
                     <Button
                         size="sm"
@@ -141,14 +142,14 @@ export const ConflictResolutionPanel = memo(function ConflictResolutionPanel({ w
                         disabled={isResolvingAll || resolvingFile !== null || allResolved}
                     >
                         {isResolvingAll ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <Wand2 className="size-3.5 mr-1.5" />}
-                        Resolve All with AI
+                        {i18n.t('artifactsUi.resolveAllWithAI')}
                     </Button>
                 </div>
                 {progress && (
                     <div className="mt-2">
                         <Progress value={(progress.current / progress.total) * 100} className="h-1" />
                         <p className="text-xs text-muted-foreground mt-1">
-                            Resolving {progress.current} of {progress.total}...
+                            {i18n.t('artifactsUi.resolvingProgress', { current: progress.current, total: progress.total })}
                         </p>
                     </div>
                 )}
@@ -185,11 +186,11 @@ export const ConflictResolutionPanel = memo(function ConflictResolutionPanel({ w
             <div className="px-3 py-2 border-t border-border flex items-center justify-between gap-2">
                 <Button variant="outline" size="sm" onClick={handleAbort} disabled={isContinuing || isAborting}>
                     {isAborting ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <X className="size-3.5 mr-1.5" />}
-                    Abort Rebase
+                    {i18n.t('artifactsUi.abortRebase')}
                 </Button>
                 <Button size="sm" onClick={handleContinue} disabled={!allResolved || isContinuing || isAborting}>
                     {isContinuing ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <Check className="size-3.5 mr-1.5" />}
-                    Continue Rebase
+                    {i18n.t('artifactsUi.continueRebase')}
                 </Button>
             </div>
         </div>
@@ -240,12 +241,12 @@ const ConflictFileItem = memo(function ConflictFileItem({ file, resolution, isRe
                     <div className="px-3 pb-3 space-y-2">
                         {resolution ? (
                             <div className="text-xs">
-                                <p className="text-muted-foreground mb-1">Resolution:</p>
+                                <p className="text-muted-foreground mb-1">{i18n.t('artifactsUi.resolutionLabel')}</p>
                                 <p className="text-foreground">{resolution.explanation}</p>
                             </div>
                         ) : (
                             <div className="text-xs text-muted-foreground">
-                                <p>Click the wand icon to resolve this conflict with AI</p>
+                                <p>{i18n.t('artifactsUi.clickWandToResolve')}</p>
                             </div>
                         )}
                     </div>

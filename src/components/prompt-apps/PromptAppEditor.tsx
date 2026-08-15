@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import i18n from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -679,7 +680,12 @@ function PlaceholderEditor({ placeholder, expanded, onToggleExpand, onUpdate, on
                         {/* Label */}
                         <div className="space-y-1">
                             <Label className="text-xs">{t('promptApps.placeholder.label') || 'Display Label'}</Label>
-                            <Input value={placeholder.label} onChange={e => onUpdate({ label: e.target.value })} placeholder="Enter topic..." className="h-8" />
+                            <Input
+                                value={placeholder.label}
+                                onChange={e => onUpdate({ label: e.target.value })}
+                                placeholder={i18n.t('promptApps.enterTopic')}
+                                className="h-8"
+                            />
                         </div>
 
                         {/* Placeholder text */}
@@ -688,7 +694,7 @@ function PlaceholderEditor({ placeholder, expanded, onToggleExpand, onUpdate, on
                             <Input
                                 value={placeholder.placeholder || ''}
                                 onChange={e => onUpdate({ placeholder: e.target.value })}
-                                placeholder="Type here..."
+                                placeholder={i18n.t('promptApps.typeHere')}
                                 className="h-8"
                             />
                         </div>

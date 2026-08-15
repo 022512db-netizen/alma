@@ -1,4 +1,5 @@
 import { memo, useState, useCallback, useRef, useEffect } from 'react';
+import i18n from '@/lib/i18n';
 import {
     Play,
     Square,
@@ -285,17 +286,17 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                     targetPartition: PREVIEW_BROWSER_PARTITION,
                 });
                 if (res.success) {
-                    toast.success(`Imported ${res.imported} cookies from ${profile.appName}`, {
-                        description: 'Reloading the preview so your logins take effect.',
+                    toast.success(i18n.t('artifactsUi.importedCookies', { n: res.imported, app: profile.appName }), {
+                        description: i18n.t('artifactsUi.importedCookiesDesc'),
                     });
                     setShowProfilePicker(false);
                     // Reload so the freshly-imported cookies are sent on the next request.
                     if (currentUrl) tabRefs.current.get(activeTabId)?.reload();
                 } else {
-                    toast.error('Could not import browser profile', { description: res.error });
+                    toast.error(i18n.t('artifactsUi.importProfileFailed'), { description: res.error });
                 }
             } catch (e) {
-                toast.error('Could not import browser profile', { description: e instanceof Error ? e.message : String(e) });
+                toast.error(i18n.t('artifactsUi.importProfileFailed'), { description: e instanceof Error ? e.message : String(e) });
             } finally {
                 setImportingId(null);
             }
@@ -602,7 +603,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                                 'group flex items-center gap-1.5 h-6 pl-2.5 pr-1 rounded-md cursor-default select-none shrink-0 max-w-[160px] transition-colors',
                                 isActive ? 'bg-background border border-border shadow-sm' : 'hover:bg-muted/60 border border-transparent'
                             )}
-                            title={(tab.origin === 'agent' ? 'Opened by agent · ' : '') + (tab.url || tabLabel(tab))}
+                            title={(tab.origin === 'agent' ? i18n.t('artifactsUi.openedByAgent') + ' · ' : '') + (tab.url || tabLabel(tab))}
                         >
                             {tab.loading ? (
                                 <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" />
@@ -624,7 +625,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                                     'flex items-center justify-center size-4 rounded shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors',
                                     !isActive && 'opacity-0 group-hover:opacity-100'
                                 )}
-                                title="Close tab"
+                                title={i18n.t('artifactsUi.closeTab')}
                             >
                                 <X className="size-3" />
                             </button>
@@ -635,7 +636,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                     type="button"
                     onClick={handleNewTab}
                     className="flex items-center justify-center size-6 rounded-md shrink-0 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
-                    title="New tab"
+                    title={i18n.t('artifactsUi.newTab')}
                 >
                     <Plus className="size-3.5" />
                 </button>
@@ -650,7 +651,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                             <PopoverTrigger asChild>
                                 <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={handleStartPreview} disabled={!workspaceId}>
                                     <Play className="size-3 mr-1" />
-                                    Run dev server
+                                    {i18n.t('artifactsUi.runDevServer')}
                                     {selectedHtmlFile && (
                                         <>
                                             <span className="mx-1 text-muted-foreground">·</span>
@@ -661,10 +662,10 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                             </PopoverTrigger>
                             <PopoverContent className="w-64 p-0" align="start">
                                 <Command>
-                                    <CommandInput placeholder="Search HTML files..." />
+                                    <CommandInput placeholder={i18n.t('artifactsUi.searchHtmlFiles')} />
                                     <CommandList>
-                                        <CommandEmpty>No HTML files found</CommandEmpty>
-                                        <CommandGroup heading="Select entry file">
+                                        <CommandEmpty>{i18n.t('artifactsUi.noHtmlFiles')}</CommandEmpty>
+                                        <CommandGroup heading={i18n.t('artifactsUi.selectEntryFile')}>
                                             {htmlFiles.map(file => (
                                                 <CommandItem key={file} value={file} onSelect={() => handleSelectFile(file)}>
                                                     <FileCode className="mr-2 size-4" />
@@ -680,12 +681,12 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                     ) : isInstalling ? (
                         <span className="flex items-center gap-1 text-xs text-muted-foreground px-2">
                             <Download className="size-3 animate-pulse" />
-                            Installing...
+                            {i18n.t('artifactsUi.installing')}
                         </span>
                     ) : isStarting ? (
                         <span className="flex items-center gap-1 text-xs text-muted-foreground px-2">
                             <Loader2 className="size-3 animate-spin" />
-                            Starting...
+                            {i18n.t('artifactsUi.starting')}
                         </span>
                     ) : (
                         <>
@@ -694,7 +695,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                                 onClick={handleStop}
                             >
                                 <Square className="size-2.5 mr-1" />
-                                Stop
+                                {i18n.t('common.stop')}
                             </button>
                             {previewServer?.projectType && (
                                 <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{previewServer.projectType}</span>
@@ -707,13 +708,20 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
 
                 {/* Navigation Buttons */}
                 <div className="flex items-center gap-0.5">
-                    <Button variant="ghost" size="icon" className="size-6" onClick={handleGoBack} disabled={!canGoBack} title="Go back">
+                    <Button variant="ghost" size="icon" className="size-6" onClick={handleGoBack} disabled={!canGoBack} title={i18n.t('artifactsUi.goBack')}>
                         <ArrowLeft className="size-3.5" />
                     </Button>
-                    <Button variant="ghost" size="icon" className="size-6" onClick={handleGoForward} disabled={!canGoForward} title="Go forward">
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-6"
+                        onClick={handleGoForward}
+                        disabled={!canGoForward}
+                        title={i18n.t('artifactsUi.goForward')}
+                    >
                         <ArrowRight className="size-3.5" />
                     </Button>
-                    <Button variant="ghost" size="icon" className="size-6" onClick={handleRefresh} title="Refresh" disabled={!currentUrl}>
+                    <Button variant="ghost" size="icon" className="size-6" onClick={handleRefresh} title={i18n.t('common.refresh')} disabled={!currentUrl}>
                         <RefreshCw className="size-3.5" />
                     </Button>
                     <Button
@@ -721,33 +729,30 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                         size="icon"
                         className={cn('size-6', isInspecting && 'bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary')}
                         onClick={handleToggleInspect}
-                        title={isInspecting ? 'Click elements to describe changes, then Send (Esc to cancel)' : 'Select elements to edit with AI'}
+                        title={isInspecting ? i18n.t('artifactsUi.inspectActiveHint') : i18n.t('artifactsUi.inspectHint')}
                         disabled={!currentUrl}
                     >
                         <SquareDashedMousePointer className="size-3.5" />
                     </Button>
                     <Popover open={showProfilePicker} onOpenChange={handleProfilePickerOpen}>
                         <PopoverTrigger asChild>
-                            <Button variant="ghost" size="icon" className="size-6" title="Reuse a browser login (import cookies from Chrome, Edge, Brave…)">
+                            <Button variant="ghost" size="icon" className="size-6" title={i18n.t('artifactsUi.reuseBrowserLoginTitle')}>
                                 <KeyRound className="size-3.5" />
                             </Button>
                         </PopoverTrigger>
                         <PopoverContent className="w-72 p-0" align="start">
                             <div className="px-3 py-2.5 border-b border-border">
-                                <p className="text-xs font-medium text-left">Reuse a browser login</p>
-                                <p className="text-[11px] text-muted-foreground text-left mt-0.5">
-                                    Import cookies from a browser profile so this preview is already signed in. macOS may ask for Keychain access the first
-                                    time.
-                                </p>
+                                <p className="text-xs font-medium text-left">{i18n.t('artifactsUi.reuseBrowserLogin')}</p>
+                                <p className="text-[11px] text-muted-foreground text-left mt-0.5">{i18n.t('artifactsUi.reuseBrowserLoginDesc')}</p>
                             </div>
                             <div className="max-h-64 overflow-y-auto py-1">
                                 {profilesLoading ? (
                                     <div className="flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground">
                                         <Loader2 className="size-3.5 animate-spin" />
-                                        Finding browser profiles…
+                                        {i18n.t('artifactsUi.findingProfiles')}
                                     </div>
                                 ) : profiles.length === 0 ? (
-                                    <div className="px-3 py-3 text-xs text-muted-foreground text-left">No Chromium-based browser profiles found.</div>
+                                    <div className="px-3 py-3 text-xs text-muted-foreground text-left">{i18n.t('artifactsUi.noProfilesFound')}</div>
                                 ) : (
                                     profiles.map(profile => (
                                         <button
@@ -783,11 +788,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                         size="icon"
                         className={cn('size-6', pipOpen && 'bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary')}
                         onClick={handleTogglePip}
-                        title={
-                            pipOpen
-                                ? 'Close the floating Picture-in-Picture mirror'
-                                : 'Picture in Picture — float this browser tab on top so you can watch it anywhere'
-                        }
+                        title={pipOpen ? i18n.t('artifactsUi.closePip') : i18n.t('artifactsUi.openPip')}
                         disabled={!currentUrl}
                     >
                         <PictureInPicture2 className="size-3.5" />
@@ -813,7 +814,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                             type="text"
                             value={addressBarValue}
                             onChange={e => setAddressBarValue(e.target.value)}
-                            placeholder="Search or enter a URL"
+                            placeholder={i18n.t('artifactsUi.addressPlaceholder')}
                             className={cn(
                                 'w-full h-6 pl-7 pr-2 text-xs rounded-md',
                                 'bg-muted/50 border border-transparent',
@@ -826,7 +827,14 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                 </form>
 
                 {/* External Link */}
-                <Button variant="ghost" size="icon" className="size-6" onClick={handleOpenExternal} title="Open in Browser" disabled={!currentUrl}>
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-6"
+                    onClick={handleOpenExternal}
+                    title={i18n.t('artifactsUi.openInBrowser')}
+                    disabled={!currentUrl}
+                >
                     <ExternalLink className="size-3.5" />
                 </Button>
             </div>
@@ -881,13 +889,13 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                             <div className="flex items-start gap-2 px-3 py-2.5 border-b border-border">
                                 <AlertCircle className="size-4 shrink-0 text-destructive mt-0.5" />
                                 <div className="flex-1 min-w-0 text-left">
-                                    <p className="text-sm font-medium text-destructive">Failed to start preview server</p>
-                                    <p className="text-xs text-muted-foreground truncate">{previewServer?.lastError || 'An unknown error occurred'}</p>
+                                    <p className="text-sm font-medium text-destructive">{i18n.t('artifactsUi.previewStartFailed')}</p>
+                                    <p className="text-xs text-muted-foreground truncate">{previewServer?.lastError || i18n.t('artifactsUi.unknownError')}</p>
                                 </div>
                                 <div className="flex items-center gap-1.5 shrink-0">
                                     <Button variant="outline" size="sm" className="h-7" onClick={handleStartPreview}>
                                         <RefreshCw className="size-3 mr-1" />
-                                        Retry
+                                        {i18n.t('artifactsUi.retry')}
                                     </Button>
                                     {(previewServer?.logOutput || previewServer?.lastError) && (
                                         <Button
@@ -895,17 +903,17 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                                             size="sm"
                                             className="h-7"
                                             onClick={handleSendErrorToChat}
-                                            title="Send the error to the AI to diagnose and fix"
+                                            title={i18n.t('artifactsUi.sendErrorToAI')}
                                         >
                                             <Wand2 className="size-3 mr-1" />
-                                            Fix with AI
+                                            {i18n.t('artifactsUi.fixWithAI')}
                                         </Button>
                                     )}
                                 </div>
                             </div>
                             <OverflowContainer className="flex-1 min-h-0 bg-muted/30">
                                 <pre className="p-3 text-xs font-mono whitespace-pre-wrap break-words text-destructive/90">
-                                    {stripAnsi(previewServer?.logOutput || '').trim() || previewServer?.lastError || 'No error output was captured.'}
+                                    {stripAnsi(previewServer?.logOutput || '').trim() || previewServer?.lastError || i18n.t('artifactsUi.noErrorOutput')}
                                 </pre>
                             </OverflowContainer>
                         </div>
@@ -915,18 +923,18 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                                 {isInstalling ? (
                                     <>
                                         <Download className="size-4 animate-pulse text-primary" />
-                                        <span className="text-sm font-medium">Installing dependencies...</span>
+                                        <span className="text-sm font-medium">{i18n.t('artifactsUi.installingDeps')}</span>
                                     </>
                                 ) : (
                                     <>
                                         <Loader2 className="size-4 animate-spin text-primary" />
-                                        <span className="text-sm font-medium">Starting server...</span>
+                                        <span className="text-sm font-medium">{i18n.t('artifactsUi.startingServer')}</span>
                                     </>
                                 )}
                             </div>
                             <OverflowContainer className="flex-1 min-h-0 bg-muted/30">
                                 <pre className="p-3 text-xs font-mono whitespace-pre-wrap text-muted-foreground">
-                                    {logOutput || (isInstalling ? 'Preparing to install...' : 'Initializing...')}
+                                    {logOutput || (isInstalling ? i18n.t('artifactsUi.preparingInstall') : i18n.t('artifactsUi.initializing'))}
                                     <div ref={logEndRef} />
                                 </pre>
                             </OverflowContainer>
@@ -941,13 +949,11 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                             >
                                 <Globe className="size-8 opacity-40" />
                             </div>
-                            <p className="text-sm font-medium mb-1">Ready to browse</p>
-                            <p className="text-xs text-muted-foreground/60 mb-4 max-w-[260px] text-center">
-                                Type a URL in the address bar to browse, or run this project's dev server
-                            </p>
+                            <p className="text-sm font-medium mb-1">{i18n.t('artifactsUi.readyToBrowse')}</p>
+                            <p className="text-xs text-muted-foreground/60 mb-4 max-w-[260px] text-center">{i18n.t('artifactsUi.readyToBrowseHint')}</p>
                             <Button variant="outline" size="sm" onClick={handleStartPreview} disabled={!workspaceId}>
                                 <Play className="size-3 mr-1" />
-                                Run dev server
+                                {i18n.t('artifactsUi.runDevServer')}
                             </Button>
                         </div>
                     ))}

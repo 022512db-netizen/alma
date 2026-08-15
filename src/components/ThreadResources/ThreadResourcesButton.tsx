@@ -1,4 +1,5 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import i18n from '@/lib/i18n';
 import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { createPortal } from 'react-dom';
 import { ListTree, PanelRight, AppWindow, FolderOpen, Copy, Globe } from 'lucide-react';
@@ -416,7 +417,7 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
                     >
                         {outputs.length > 0 && (
                             <>
-                                <SectionLabel>Outputs</SectionLabel>
+                                <SectionLabel>{i18n.t('threadResources.outputs')}</SectionLabel>
                                 {(showAllOutputs ? outputs : outputs.slice(0, SECTION_LIMIT)).map((r, i) => (
                                     <OutputRow key={`${r.path ?? r.target}-${i}`} resource={r} ctx={rowCtx} />
                                 ))}
@@ -431,7 +432,7 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
                         )}
                         {sources.length > 0 && (
                             <>
-                                <SectionLabel>Sources</SectionLabel>
+                                <SectionLabel>{i18n.t('threadResources.sources')}</SectionLabel>
                                 {(showAllSources ? sources : sources.slice(0, SECTION_LIMIT)).map((s, i) => (
                                     <SourceRow key={`${s.url}-${i}`} source={s} ctx={rowCtx} />
                                 ))}

@@ -1,6 +1,7 @@
 'use client';
 
 import { Action } from '@/components/ai-elements/actions';
+import i18n from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { VList, VListHandle } from 'virtua';
@@ -245,7 +246,7 @@ export const PromptInput = ({ className, onFileDrop, accept = '*/*', maxSizeInMB
                 <div className="absolute inset-0 flex items-center justify-center bg-primary/5 backdrop-blur-[1px] pointer-events-none z-10">
                     <div className="flex flex-col items-center gap-2 text-primary">
                         <PaperclipIcon className="size-8" />
-                        <span className="text-sm font-medium">Drop files here</span>
+                        <span className="text-sm font-medium">{i18n.t('chat.dropFilesHere')}</span>
                     </div>
                 </div>
             )}
@@ -1604,7 +1605,7 @@ class ModelComboboxErrorBoundary extends Component<{ children: ReactNode; models
                     onClick={this.handleRetry}
                 >
                     <AlertCircle className="h-3 w-3 text-destructive" />
-                    <span className="text-destructive text-xs">Model selector error</span>
+                    <span className="text-destructive text-xs">{i18n.t('chat.modelSelectorError')}</span>
                 </Button>
             );
         }

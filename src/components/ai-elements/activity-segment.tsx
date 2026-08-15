@@ -30,6 +30,10 @@ import { BrainIcon, SearchIcon, PencilIcon, TerminalSquareIcon, WrenchIcon, Chev
 import { cn } from '@/lib/utils';
 import { Response } from '@/components/ai-elements/response';
 import { useI18n } from '@/hooks/useI18n';
+// Module-level label builders (rowForToolPart / phaseLabel) run outside any
+// component, so they use the i18n instance directly; the components that call
+// them subscribe via useI18n and re-render on language change.
+import i18n from '@/lib/i18n';
 import { useToolGroupSummary, pickToolGroupTitle } from '@/hooks/useToolGroupSummary';
 import { CollapseRegion } from './collapse-region';
 import { LoadingOrb } from '@/components/ui/loading-orb';
@@ -163,46 +167,51 @@ function rowForToolPart(part: ToolUIPart | DynamicToolUIPart): ActivityRow {
 
     switch (name) {
         case 'Read':
-            return { verb: 'Read', object: filePath || '…', error, running };
+            return { verb: i18n.t('activity.verb.read'), object: filePath || '…', error, running };
         case 'Glob':
-            return { verb: 'Globbed', object: String(input.pattern ?? ''), error, running };
+            return { verb: i18n.t('activity.verb.globbed'), object: String(input.pattern ?? ''), error, running };
         case 'Grep':
-            return { verb: 'Searched', object: String(input.pattern ?? ''), error, running };
+            return { verb: i18n.t('activity.verb.searched'), object: String(input.pattern ?? ''), error, running };
         case 'WebSearch':
-            return { verb: 'Searched web', object: String(input.query ?? ''), error, running };
+            return { verb: i18n.t('activity.verb.searchedWeb'), object: String(input.query ?? ''), error, running };
         case 'WebFetch':
-            return { verb: 'Fetched', object: String(input.url ?? ''), error, running };
+            return { verb: i18n.t('activity.verb.fetched'), object: String(input.url ?? ''), error, running };
         case 'Edit': {
             const minus = countLines(input.old_string);
             const plus = countLines(input.new_string);
-            return { verb: 'Edited', object: filePath || '…', plus, minus, error, running };
+            return { verb: i18n.t('activity.verb.edited'), object: filePath || '…', plus, minus, error, running };
         }
         case 'MultiEdit':
-            return { verb: 'Edited', object: filePath || '…', error, running };
+            return { verb: i18n.t('activity.verb.edited'), object: filePath || '…', error, running };
         case 'Write': {
             const plus = countLines(input.content);
-            return { verb: 'Wrote', object: filePath || '…', plus, error, running };
+            return { verb: i18n.t('activity.verb.wrote'), object: filePath || '…', plus, error, running };
         }
         case 'NotebookEdit':
-            return { verb: 'Edited', object: filePath || String(input.notebook_path ?? '…'), error, running };
+            return { verb: i18n.t('activity.verb.edited'), object: filePath || String(input.notebook_path ?? '…'), error, running };
         case 'Bash': {
             const label = typeof input.description === 'string' && input.description ? input.description : String(input.command ?? '').slice(0, 80);
-            return { verb: 'Ran', object: label, error, running };
+            return { verb: i18n.t('activity.verb.ran'), object: label, error, running };
         }
         case 'BashOutput':
-            return { verb: 'Checked', object: 'shell output', error, running };
+            return { verb: i18n.t('activity.verb.checked'), object: i18n.t('activity.object.shellOutput'), error, running };
         case 'TaskOutput':
-            return { verb: 'Checked', object: `task ${String(input.task_id ?? '').slice(0, 9)}`.trim(), error, running };
+            return {
+                verb: i18n.t('activity.verb.checked'),
+                object: i18n.t('activity.object.task', { id: String(input.task_id ?? '').slice(0, 9) }).trim(),
+                error,
+                running,
+            };
         case 'KillShell':
-            return { verb: 'Killed', object: 'shell', error, running };
+            return { verb: i18n.t('activity.verb.killed'), object: i18n.t('activity.object.shell'), error, running };
         case 'run_script': {
-            const label = typeof input.description === 'string' && input.description ? input.description : 'code script';
-            return { verb: 'Ran', object: label, error, running };
+            const label = typeof input.description === 'string' && input.description ? input.description : i18n.t('activity.object.codeScript');
+            return { verb: i18n.t('activity.verb.ran'), object: label, error, running };
         }
         case 'Skill':
-            return { verb: 'Used skill', object: String(input.skill ?? input.name ?? ''), error, running };
+            return { verb: i18n.t('activity.verb.usedSkill'), object: String(input.skill ?? input.name ?? ''), error, running };
         case 'TodoWrite':
-            return { verb: 'Updated', object: 'todos', error, running };
+            return { verb: i18n.t('activity.verb.updated'), object: i18n.t('activity.object.todos'), error, running };
         default: {
             // Generic: prettify tool name, show the most identifying input value.
             const firstString = Object.values(input).find(v => typeof v === 'string' && v.length > 0 && v.length < 200) as string | undefined;
@@ -254,12 +263,15 @@ function phaseLabel(phase: ActivityPhase, live: boolean, thinkingSeconds?: numbe
     const n = phase.items.length;
     switch (phase.kind) {
         case 'thinking':
-            if (live) return { verb: 'Thinking', rest: '' };
-            return thinkingSeconds ? { verb: 'Thought', rest: `for ${thinkingSeconds}s` } : { verb: 'Thought', rest: '' };
+            if (live) return { verb: i18n.t('activity.phase.thinking'), rest: '' };
+            return {
+                verb: i18n.t('activity.phase.thought'),
+                rest: thinkingSeconds ? i18n.t('activity.phase.thoughtFor', { seconds: thinkingSeconds }) : '',
+            };
         case 'exploring': {
             const reads = phase.items.filter(({ part }) => isToolish(part) && toolNameOf(part as ToolUIPart | DynamicToolUIPart) === 'Read').length;
-            const rest = reads === n ? `${n} file${n === 1 ? '' : 's'}` : `${n} place${n === 1 ? '' : 's'}`;
-            return { verb: live ? 'Exploring' : 'Explored', rest };
+            const rest = reads === n ? i18n.t('activity.phase.files', { count: n }) : i18n.t('activity.phase.places', { count: n });
+            return { verb: live ? i18n.t('activity.phase.exploring') : i18n.t('activity.phase.explored'), rest };
         }
         case 'making': {
             let creates = 0;
@@ -269,19 +281,25 @@ function phaseLabel(phase: ActivityPhase, live: boolean, thinkingSeconds?: numbe
                 else edits++;
             }
             const pieces: string[] = [];
-            if (creates) pieces.push(`${creates} create${creates === 1 ? '' : 's'}`);
-            if (edits) pieces.push(`${edits} edit${edits === 1 ? '' : 's'}`);
-            return { verb: live ? 'Making' : 'Made', rest: pieces.join(', ') };
+            if (creates) pieces.push(i18n.t('activity.phase.creates', { count: creates }));
+            if (edits) pieces.push(i18n.t('activity.phase.edits', { count: edits }));
+            return { verb: live ? i18n.t('activity.phase.making') : i18n.t('activity.phase.made'), rest: pieces.join(', ') };
         }
         case 'running':
-            return { verb: live ? 'Running' : 'Ran', rest: `${n} command${n === 1 ? '' : 's'}` };
+            return {
+                verb: live ? i18n.t('activity.phase.running') : i18n.t('activity.phase.ran'),
+                rest: i18n.t('activity.phase.commands', { count: n }),
+            };
         default: {
             const names = new Set(phase.items.filter(({ part }) => isToolish(part)).map(({ part }) => toolNameOf(part as ToolUIPart | DynamicToolUIPart)));
             if (names.size === 1) {
                 const nm = [...names][0].replace(/[_-]+/g, ' ');
-                return { verb: live ? 'Using' : 'Used', rest: n === 1 ? nm : `${nm} ×${n}` };
+                return { verb: live ? i18n.t('activity.phase.using') : i18n.t('activity.phase.used'), rest: n === 1 ? nm : `${nm} ×${n}` };
             }
-            return { verb: live ? 'Working' : 'Worked', rest: `${n} step${n === 1 ? '' : 's'}` };
+            return {
+                verb: live ? i18n.t('activity.phase.working') : i18n.t('activity.phase.worked'),
+                rest: i18n.t('activity.phase.steps', { count: n }),
+            };
         }
     }
 }
@@ -727,21 +745,21 @@ export const ActivitySegment = memo(function ActivitySegment({
                             {allThinking ? (
                                 // A pure-thinking segment is a pause, not tool use.
                                 <span>
-                                    <span className="font-medium text-foreground">Thought</span>
+                                    <span className="font-medium text-foreground">{i18n.t('activity.phase.thought')}</span>
                                     {(() => {
                                         const s = secondsForThinkingPhase(phases[0]);
-                                        return s ? <span className="text-muted-foreground"> for {s}s</span> : null;
+                                        return s ? <span className="text-muted-foreground"> {i18n.t('activity.phase.thoughtFor', { seconds: s })}</span> : null;
                                     })()}
                                 </span>
                             ) : (
-                                <span className="truncate font-medium text-foreground">{summaryTitle ?? `${units} tool${units === 1 ? '' : 's'} used`}</span>
+                                <span className="truncate font-medium text-foreground">{summaryTitle ?? i18n.t('activity.toolsUsed', { count: units })}</span>
                             )}
                         </button>
                         {!allThinking && phases.length > 1 && (
                             <button
                                 type="button"
-                                aria-label="Timeline view"
-                                title="Timeline view"
+                                aria-label={i18n.t('activity.timelineView')}
+                                title={i18n.t('activity.timelineView')}
                                 onClick={() => {
                                     anchorBeforeToggle();
                                     const next = !timelineMode;
@@ -760,7 +778,7 @@ export const ActivitySegment = memo(function ActivitySegment({
                         )}
                         <button
                             type="button"
-                            aria-label={railOpen ? 'Collapse activity' : 'Expand activity'}
+                            aria-label={railOpen ? i18n.t('activity.collapse') : i18n.t('activity.expand')}
                             onClick={() => {
                                 anchorBeforeToggle();
                                 if (railOpen) {

@@ -1,4 +1,5 @@
 import { chatApiClient, type ChatMessage } from '@/services';
+import i18n from '@/lib/i18n';
 import { useSettings } from '@/hooks/useSettings';
 import isEqual from 'react-fast-compare';
 import { SkillExtractionCard } from '@/components/SkillExtractionCard';
@@ -1295,7 +1296,9 @@ const ToolCallBlock = memo(function ToolCallBlock({
                             <ShieldAlert className="size-3.5" />
                         </div>
                         <div className="min-w-0 flex-1">
-                            <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground/80">Permission Request</div>
+                            <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground/80">
+                                {i18n.t('chat.permissionRequest')}
+                            </div>
                             <div className="mt-0.5 text-sm font-semibold leading-tight">{approval.title || 'Tool permission required'}</div>
                             <pre className="mt-2 max-h-36 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-background/45 px-2.5 py-2 text-[12px] leading-relaxed text-foreground/85">
                                 {approval.message}
@@ -1305,7 +1308,7 @@ const ToolCallBlock = memo(function ToolCallBlock({
                                     type="text"
                                     value={denyReason}
                                     onChange={event => setDenyReason(event.target.value)}
-                                    placeholder="Enter denial reason..."
+                                    placeholder={i18n.t('chat.denialReasonPlaceholder')}
                                     className={cn(
                                         'mt-2 h-9 w-full rounded-lg border bg-background/70 px-3 text-xs text-foreground placeholder:text-muted-foreground/70',
                                         'focus-visible:outline-none focus-visible:ring-2',
@@ -1481,7 +1484,7 @@ const SystemReminderNote = memo(function SystemReminderNote({ content }: { conte
                 className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-muted-foreground transition-colors hover:text-foreground"
             >
                 <Info className="size-3.5 shrink-0 opacity-70" />
-                <span className="shrink-0 font-medium">System note</span>
+                <span className="shrink-0 font-medium">{i18n.t('chat.systemNote')}</span>
                 {!open && <span className="flex-1 truncate text-left opacity-60">{summary}</span>}
                 <ChevronDown className={cn('ml-auto size-3.5 shrink-0 opacity-60 transition-transform', !open && '-rotate-90')} />
             </button>
@@ -2728,7 +2731,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                                                     link.download = fileName;
                                                                     link.click();
                                                                 }}
-                                                                title="Download file"
+                                                                title={i18n.t('chat.downloadFile')}
                                                             >
                                                                 <DownloadIcon className="w-4 h-4" />
                                                             </Button>

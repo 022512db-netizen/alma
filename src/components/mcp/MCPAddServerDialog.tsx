@@ -257,7 +257,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
             resetForm();
             onOpenChange(false);
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Failed to add server');
+            setError(err instanceof Error ? err.message : t('settings.mcp.failedAddServer'));
         } finally {
             setIsSaving(false);
         }
@@ -299,7 +299,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
                         <div className="space-y-4">
                             <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                                 <Settings2 size={14} />
-                                <span>Basic Information</span>
+                                <span>{t('settings.mcp.basicInformation')}</span>
                             </div>
                             <div className="space-y-3 pl-5 border-l-2 border-muted">
                                 <div className="space-y-1.5">
@@ -362,7 +362,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
                             <div className="space-y-4">
                                 <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                                     <Terminal size={14} />
-                                    <span>Command Configuration</span>
+                                    <span>{t('settings.mcp.commandConfiguration')}</span>
                                 </div>
                                 <div className="space-y-3 pl-5 border-l-2 border-muted">
                                     <div className="space-y-1.5">
@@ -412,7 +412,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
                             <div className="space-y-4">
                                 <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                                     <Globe size={14} />
-                                    <span>Remote Configuration</span>
+                                    <span>{t('settings.mcp.remoteConfiguration')}</span>
                                 </div>
                                 <div className="space-y-3 pl-5 border-l-2 border-muted">
                                     <div className="space-y-1.5">

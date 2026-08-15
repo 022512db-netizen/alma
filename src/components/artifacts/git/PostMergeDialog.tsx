@@ -1,4 +1,5 @@
 import { memo, useState, useCallback } from 'react';
+import i18n from '@/lib/i18n';
 import { Loader2, Trash2, Archive, FolderOpen } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -30,7 +31,7 @@ export const PostMergeDialog = memo(function PostMergeDialog({ open, onOpenChang
                 onComplete(action);
                 onOpenChange(false);
             } catch (err) {
-                setError(err instanceof Error ? err.message : 'Failed to process');
+                setError(err instanceof Error ? err.message : i18n.t('artifactsUi.failedProcess'));
             } finally {
                 setIsProcessing(false);
                 setSelectedAction(null);
@@ -43,38 +44,38 @@ export const PostMergeDialog = memo(function PostMergeDialog({ open, onOpenChang
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="sm:max-w-[450px]">
                 <DialogHeader>
-                    <DialogTitle>PR #{prNumber} Merged</DialogTitle>
-                    <DialogDescription>Your pull request has been successfully merged. What would you like to do with this worktree?</DialogDescription>
+                    <DialogTitle>{i18n.t('artifactsUi.prMerged', { number: prNumber })}</DialogTitle>
+                    <DialogDescription>{i18n.t('artifactsUi.prMergedDesc')}</DialogDescription>
                 </DialogHeader>
                 <div className="space-y-2 py-4 px-6">
                     <Button variant="outline" className="w-full justify-start h-auto py-3 px-4" onClick={() => handleAction('keep')} disabled={isProcessing}>
                         {selectedAction === 'keep' && isProcessing ? <Loader2 className="size-5 mr-3 animate-spin" /> : <FolderOpen className="size-5 mr-3" />}
                         <div className="text-left">
-                            <div className="font-medium">Keep worktree</div>
-                            <div className="text-xs text-muted-foreground">Continue working in this worktree</div>
+                            <div className="font-medium">{i18n.t('artifactsUi.keepWorktree')}</div>
+                            <div className="text-xs text-muted-foreground">{i18n.t('artifactsUi.continueWorktree')}</div>
                         </div>
                     </Button>
                     <Button variant="outline" className="w-full justify-start h-auto py-3 px-4" onClick={() => handleAction('delete')} disabled={isProcessing}>
                         {selectedAction === 'delete' && isProcessing ? <Loader2 className="size-5 mr-3 animate-spin" /> : <Trash2 className="size-5 mr-3" />}
                         <div className="text-left">
-                            <div className="font-medium">Delete worktree</div>
+                            <div className="font-medium">{i18n.t('artifactsUi.deleteWorktree')}</div>
                             <div className="text-xs text-muted-foreground">
-                                Remove the worktree and branch <code className="bg-muted px-1 rounded">{branchName}</code>
+                                {i18n.t('artifactsUi.removeWorktreeAndBranch')} <code className="bg-muted px-1 rounded">{branchName}</code>
                             </div>
                         </div>
                     </Button>
                     <Button variant="outline" className="w-full justify-start h-auto py-3 px-4" onClick={() => handleAction('archive')} disabled={isProcessing}>
                         {selectedAction === 'archive' && isProcessing ? <Loader2 className="size-5 mr-3 animate-spin" /> : <Archive className="size-5 mr-3" />}
                         <div className="text-left">
-                            <div className="font-medium">Delete and archive thread</div>
-                            <div className="text-xs text-muted-foreground">Remove worktree and archive associated conversations</div>
+                            <div className="font-medium">{i18n.t('artifactsUi.deleteArchiveThread')}</div>
+                            <div className="text-xs text-muted-foreground">{i18n.t('artifactsUi.removeWorktreeArchiveDesc')}</div>
                         </div>
                     </Button>
                     {error && <p className="text-sm text-destructive mt-2">{error}</p>}
                 </div>
                 <DialogFooter>
                     <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={isProcessing}>
-                        Decide later
+                        {i18n.t('artifactsUi.decideLater')}
                     </Button>
                 </DialogFooter>
             </DialogContent>

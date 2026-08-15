@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import i18n from '@/lib/i18n';
 import { useI18n, useModelsWithSync, useModelUsage, useSettings, useAnalytics, AnalyticsEvents } from '@/hooks';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import {
@@ -1018,10 +1019,16 @@ export function QuickChat() {
                     >
                         {clickThrough ? <EyeOffIcon className="h-3 w-3" /> : <EyeIcon className="h-3 w-3" />}
                     </Button>
-                    <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleNewChat} title="New chat">
+                    <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleNewChat} title={i18n.t('quickChat.newChat')}>
                         <PlusIcon className="h-3 w-3" />
                     </Button>
-                    <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => handleExpand(currentThread?.id)} title="Expand to main window">
+                    <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-6 w-6"
+                        onClick={() => handleExpand(currentThread?.id)}
+                        title={i18n.t('quickChat.expandToMain')}
+                    >
                         <ExpandIcon className="h-3 w-3" />
                     </Button>
                     <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleClose} title="Close (Esc)">
@@ -1115,7 +1122,7 @@ export function QuickChat() {
                         setFollowBottom(true);
                         scrollToBottom('smooth');
                     }}
-                    title="Scroll to bottom"
+                    title={i18n.t('quickChat.scrollToBottom')}
                     size="icon"
                     variant="outline"
                     className="scroll-to-bottom-button absolute w-10 h-10 rounded-full left-1/2 -translate-x-1/2 z-10 border border-border/60 bg-background/70 text-foreground/80 shadow-2xl transition-transform duration-200 hover:scale-110 hover:text-foreground supports-[backdrop-filter]:backdrop-blur-lg dark:border-white/10 dark:bg-background/30 dark:text-white/80"
@@ -1204,7 +1211,7 @@ export function QuickChat() {
                                     open={isModelSelectOpen}
                                     onOpenChange={handleModelSelectOpenChange}
                                     models={modelOptions}
-                                    placeholder="Select model..."
+                                    placeholder={i18n.t('quickChat.selectModel')}
                                     emptyText="No models available"
                                 />
                             </PromptInputTools>

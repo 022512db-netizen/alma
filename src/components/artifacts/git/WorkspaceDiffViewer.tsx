@@ -1,4 +1,5 @@
 import { memo, useMemo, useCallback, useState, useEffect } from 'react';
+import i18n from '@/lib/i18n';
 import useSWR from 'swr';
 import { diffLines } from 'diff';
 import { chatApiClient } from '@/services/chatApiClient';
@@ -113,7 +114,7 @@ const FileWriteItem = memo(function FileWriteItem({ fileChange, isExpanded, onTo
                 <span className="flex-1 truncate text-left text-sm font-medium text-foreground/80">{getFileName(fileChange.filePath)}</span>
                 <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground shrink-0 font-medium min-w-[38px] text-center">write</span>
                 <span className="text-xs text-muted-foreground/70 shrink-0">{formatBytes(fileChange.bytesWritten)}</span>
-                <span className="text-xs text-muted-foreground/70 shrink-0 hidden sm:inline">{lineCount} lines</span>
+                <span className="text-xs text-muted-foreground/70 shrink-0 hidden sm:inline">{i18n.t('artifactsUi.linesCount', { n: lineCount })}</span>
             </button>
 
             {/* File path */}
@@ -240,7 +241,7 @@ const FileEditItem = memo(function FileEditItem({ fileChange, isExpanded, onTogg
                         {diffResult.lines.length > 0 ? (
                             diffResult.lines.map((item, idx) => <DiffLine key={idx} line={item.line} type={item.type} />)
                         ) : (
-                            <div className="px-3 py-2 text-xs text-muted-foreground">(no changes)</div>
+                            <div className="px-3 py-2 text-xs text-muted-foreground">({i18n.t('artifactsUi.noChanges')})</div>
                         )}
                     </div>
                 </div>
@@ -349,8 +350,8 @@ export const WorkspaceDiffViewer = memo(function WorkspaceDiffViewer() {
             <div className="h-full flex flex-col items-center justify-center text-muted-foreground gap-3 p-4">
                 <FileText className="size-8 opacity-50" />
                 <div className="text-center">
-                    <p className="text-sm font-medium">No thread selected</p>
-                    <p className="text-xs text-muted-foreground/70 mt-1">Select a conversation to view file changes</p>
+                    <p className="text-sm font-medium">{i18n.t('artifactsUi.noThreadSelected')}</p>
+                    <p className="text-xs text-muted-foreground/70 mt-1">{i18n.t('artifactsUi.selectConversationHint')}</p>
                 </div>
             </div>
         );
@@ -360,7 +361,7 @@ export const WorkspaceDiffViewer = memo(function WorkspaceDiffViewer() {
         return (
             <div className="h-full flex items-center justify-center text-muted-foreground">
                 <Loader2 className="size-4 animate-spin mr-2" />
-                Loading file changes...
+                {i18n.t('artifactsUi.loadingFileChanges')}
             </div>
         );
     }
@@ -369,10 +370,10 @@ export const WorkspaceDiffViewer = memo(function WorkspaceDiffViewer() {
         return (
             <div className="h-full flex flex-col items-center justify-center text-muted-foreground gap-2 p-4">
                 <AlertCircle className="size-8 text-destructive/50" />
-                <p className="text-sm">Failed to load file changes</p>
+                <p className="text-sm">{i18n.t('artifactsUi.failedFileChanges')}</p>
                 <Button variant="outline" size="sm" onClick={() => refreshFileChanges()}>
                     <RefreshCw className="size-3.5 mr-1.5" />
-                    Retry
+                    {i18n.t('artifactsUi.retry')}
                 </Button>
             </div>
         );
@@ -383,12 +384,12 @@ export const WorkspaceDiffViewer = memo(function WorkspaceDiffViewer() {
             <div className="h-full flex flex-col items-center justify-center text-muted-foreground gap-3 p-4">
                 <FileText className="size-8 opacity-50" />
                 <div className="text-center">
-                    <p className="text-sm font-medium">No file changes</p>
-                    <p className="text-xs text-muted-foreground/70 mt-1">Files modified by the AI will appear here</p>
+                    <p className="text-sm font-medium">{i18n.t('artifactsUi.noFileChanges')}</p>
+                    <p className="text-xs text-muted-foreground/70 mt-1">{i18n.t('artifactsUi.aiFilesHint')}</p>
                 </div>
                 <Button variant="outline" size="sm" onClick={() => refreshFileChanges()}>
                     <RefreshCw className="size-3.5 mr-1.5" />
-                    Refresh
+                    {i18n.t('common.refresh')}
                 </Button>
             </div>
         );
@@ -399,20 +400,18 @@ export const WorkspaceDiffViewer = memo(function WorkspaceDiffViewer() {
             {/* Header with stats */}
             <div className="flex items-center justify-between p-3 border-b border-border/50">
                 <div className="flex items-center gap-3 min-w-0 flex-wrap">
-                    <span className="text-sm font-medium text-foreground/80">
-                        {stats.totalCount} change{stats.totalCount !== 1 ? 's' : ''}
-                    </span>
+                    <span className="text-sm font-medium text-foreground/80">{i18n.t('artifactsUi.changesCount', { n: stats.totalCount })}</span>
                     <div className="flex items-center gap-2 text-xs text-muted-foreground/70">
                         {stats.writeCount > 0 && (
                             <span className="flex items-center gap-1">
                                 <FileCode className="size-3 text-emerald-600/60 dark:text-emerald-400/60" />
-                                {stats.writeCount} write{stats.writeCount !== 1 ? 's' : ''}
+                                {i18n.t('artifactsUi.writesCount', { n: stats.writeCount })}
                             </span>
                         )}
                         {stats.editCount > 0 && (
                             <span className="flex items-center gap-1">
                                 <FilePen className="size-3 text-sky-600/60 dark:text-sky-400/60" />
-                                {stats.editCount} edit{stats.editCount !== 1 ? 's' : ''}
+                                {i18n.t('artifactsUi.editsCount', { n: stats.editCount })}
                             </span>
                         )}
                         {stats.totalBytes > 0 && <span>{formatBytes(stats.totalBytes)}</span>}

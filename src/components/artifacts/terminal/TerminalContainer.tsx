@@ -1,4 +1,5 @@
 import { memo, useRef, useEffect, useCallback, useState } from 'react';
+import i18n from '@/lib/i18n';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
@@ -120,7 +121,7 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
             } else if (data.type === 'terminal_exit') {
                 instance.isConnected = false;
                 setConnectionStates(prev => new Map(prev).set(sessionId, { isConnected: false, isConnecting: false }));
-                instance.xterm.write('\r\n\x1b[90mTerminal process exited.\x1b[0m\r\n');
+                instance.xterm.write(`\r\n\x1b[90m${i18n.t('artifactsUi.terminalExited')}\x1b[0m\r\n`);
             } else if (data.type === 'terminal_killed') {
                 instance.isConnected = false;
                 setConnectionStates(prev => new Map(prev).set(sessionId, { isConnected: false, isConnecting: false }));
@@ -377,7 +378,7 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
                                     e.stopPropagation();
                                     handleKillTerminal(session.id);
                                 }}
-                                title="Close terminal"
+                                title={i18n.t('artifactsUi.closeTerminal')}
                             >
                                 <X className="size-3" />
                             </button>
@@ -389,7 +390,7 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
                         className="size-6 flex-shrink-0"
                         onClick={handleCreateTerminal}
                         disabled={!workspaceId}
-                        title="New Terminal"
+                        title={i18n.t('artifactsUi.newTerminal')}
                     >
                         <Plus className="size-3" />
                     </Button>
@@ -402,18 +403,24 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
                             {activeConnectionState?.isConnected ? (
                                 <span className="flex items-center gap-1">
                                     <span className="size-1.5 bg-green-500 rounded-full" />
-                                    Connected
+                                    {i18n.t('artifactsUi.connected')}
                                 </span>
                             ) : activeConnectionState?.isConnecting ? (
-                                'Connecting...'
+                                i18n.t('artifactsUi.connecting')
                             ) : (
                                 <span className="flex items-center gap-1">
                                     <span className="size-1.5 bg-red-500 rounded-full" />
-                                    Disconnected
+                                    {i18n.t('artifactsUi.disconnected')}
                                 </span>
                             )}
                         </span>
-                        <Button variant="ghost" size="icon" className="size-6" onClick={() => handleRestartTerminal(activeSession.id)} title="Restart">
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-6"
+                            onClick={() => handleRestartTerminal(activeSession.id)}
+                            title={i18n.t('artifactsUi.restart')}
+                        >
                             <RefreshCw className="size-3" />
                         </Button>
                     </div>
@@ -436,10 +443,10 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
                 {terminalSessions.length === 0 && (
                     <div className="absolute inset-0 flex items-center justify-center bg-background/80">
                         <div className="text-center text-muted-foreground">
-                            <p className="text-sm mb-2">No active terminal</p>
+                            <p className="text-sm mb-2">{i18n.t('artifactsUi.noActiveTerminal')}</p>
                             <Button variant="outline" size="sm" onClick={handleCreateTerminal} disabled={!workspaceId}>
                                 <Plus className="size-3 mr-1" />
-                                Create Terminal
+                                {i18n.t('artifactsUi.createTerminal')}
                             </Button>
                         </div>
                     </div>

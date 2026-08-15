@@ -1,4 +1,5 @@
 import { memo, useCallback, useState, useEffect, useMemo } from 'react';
+import i18n from '@/lib/i18n';
 import { useAtom } from 'jotai';
 import { X, FileCode, Quote } from 'lucide-react';
 import { fileQuoteAtom } from '@/atoms/quote';
@@ -151,7 +152,7 @@ export const QuoteDisplay = memo(function QuoteDisplay({ className }: QuoteDispl
             {/* Header */}
             <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border/40 bg-muted/20">
                 <Quote className="size-3.5 text-primary/70" />
-                <span className="text-xs font-medium text-foreground/80">Quote</span>
+                <span className="text-xs font-medium text-foreground/80">{i18n.t('common.quote')}</span>
                 <div className="flex items-center gap-1.5 ml-auto">
                     <FileCode className="size-3 text-muted-foreground" />
                     <span className="text-[11px] font-mono text-muted-foreground truncate max-w-[300px]" title={displayPath}>
@@ -163,7 +164,7 @@ export const QuoteDisplay = memo(function QuoteDisplay({ className }: QuoteDispl
                     type="button"
                     onClick={handleClear}
                     className="ml-2 p-0.5 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
-                    aria-label="Remove quote"
+                    aria-label={i18n.t('common.removeQuote')}
                 >
                     <X className="size-3.5" />
                 </button>

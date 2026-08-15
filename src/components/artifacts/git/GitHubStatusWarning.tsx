@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import i18n from '@/lib/i18n';
 import { AlertTriangle, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { GitHubStatus } from '@/types/github';
@@ -22,10 +23,10 @@ export const GitHubStatusWarning = memo(function GitHubStatusWarning({ status }:
                 <div className="flex items-center gap-2">
                     <AlertTriangle className="size-4 text-destructive" />
                     <div className="flex-1 flex items-center justify-between gap-2">
-                        <span className="text-xs text-destructive">GitHub CLI is not installed</span>
+                        <span className="text-xs text-destructive">{i18n.t('artifactsUi.ghNotInstalled')}</span>
                         <Button variant="outline" size="sm" className="h-6 text-xs" onClick={openGitHubCLIDocs}>
                             <ExternalLink className="size-3 mr-1" />
-                            Install
+                            {i18n.t('artifactsUi.install')}
                         </Button>
                     </div>
                 </div>
@@ -39,7 +40,7 @@ export const GitHubStatusWarning = memo(function GitHubStatusWarning({ status }:
                 <div className="flex items-center gap-2">
                     <AlertTriangle className="size-4 text-destructive" />
                     <div className="flex flex-col gap-1.5">
-                        <span className="text-xs text-destructive">GitHub CLI is not authenticated</span>
+                        <span className="text-xs text-destructive">{i18n.t('artifactsUi.ghNotAuthed')}</span>
                         <code className="text-xs bg-muted px-1.5 py-0.5 rounded">gh auth login</code>
                     </div>
                 </div>

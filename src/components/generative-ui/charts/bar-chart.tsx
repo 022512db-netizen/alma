@@ -5,6 +5,7 @@
  */
 
 import { memo, useState } from 'react';
+import i18n from '@/lib/i18n';
 import { CHART_COLORS } from './config';
 
 export interface BarChartProps {
@@ -26,7 +27,7 @@ export const BarChart = memo(function BarChart({ title, description, data }: Bar
                     <h3 className="text-lg font-bold">{title}</h3>
                     <p className="text-sm text-muted-foreground">{description}</p>
                 </div>
-                <p className="py-8 text-center text-muted-foreground">No data available</p>
+                <p className="py-8 text-center text-muted-foreground">{i18n.t('common.noData')}</p>
             </div>
         );
     }

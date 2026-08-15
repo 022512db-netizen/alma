@@ -1,4 +1,5 @@
 import { memo, useCallback, useState } from 'react';
+import i18n from '@/lib/i18n';
 import { GitFileChange, statusColors, statusIcons } from '@/types/git';
 import { Checkbox } from '@/components/ui/checkbox';
 import { RotateCcw, Loader2 } from 'lucide-react';
@@ -73,8 +74,8 @@ export const GitFileItem = memo(function GitFileItem({ file, onStage, onUnstage,
                     )}
                     onClick={handleDiscard}
                     disabled={isDiscarding}
-                    title="Discard changes"
-                    aria-label="Discard changes"
+                    title={i18n.t('artifactsUi.discardChanges')}
+                    aria-label={i18n.t('artifactsUi.discardChanges')}
                 >
                     {isDiscarding ? <Loader2 className="size-3 animate-spin" /> : <RotateCcw className="size-3" />}
                 </button>

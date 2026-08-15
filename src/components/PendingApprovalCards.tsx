@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import i18n from '@/lib/i18n';
 import { ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -82,7 +83,7 @@ const ApprovalCard = memo(function ApprovalCard({ approval }: ApprovalCardProps)
                     <ShieldAlert className="size-3.5" />
                 </div>
                 <div className="min-w-0 flex-1">
-                    <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground/80">Permission Request</div>
+                    <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground/80">{i18n.t('chat.permissionRequest')}</div>
                     <div className="mt-0.5 text-sm font-semibold leading-tight">{approval.title || 'Tool permission required'}</div>
                     <pre className="mt-2 max-h-36 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-background/45 px-2.5 py-2 text-[12px] leading-relaxed text-foreground/85">
                         {approval.message}
@@ -92,7 +93,7 @@ const ApprovalCard = memo(function ApprovalCard({ approval }: ApprovalCardProps)
                             type="text"
                             value={denyReason}
                             onChange={event => setDenyReason(event.target.value)}
-                            placeholder="Enter denial reason..."
+                            placeholder={i18n.t('chat.denialReasonPlaceholder')}
                             className={cn(
                                 'mt-2 h-9 w-full rounded-lg border bg-background/70 px-3 text-xs text-foreground placeholder:text-muted-foreground/70',
                                 'focus-visible:outline-none focus-visible:ring-2',

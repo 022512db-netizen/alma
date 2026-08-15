@@ -1,6 +1,7 @@
 'use client';
 
 import { memo, useState, useEffect, useRef, useContext, useCallback } from 'react';
+import i18n from '@/lib/i18n';
 import { Maximize2, ZoomIn, ZoomOut, RotateCcw, Copy, Check, Wand2, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useZoomPan, useI18n } from '@/hooks';
@@ -188,7 +189,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
                     onClick={zoomOut}
                     disabled={scale <= MIN_SCALE}
                     className="flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-40"
-                    title="Zoom out"
+                    title={i18n.t('infographic.zoomOut')}
                 >
                     <ZoomOut className="size-3.5" />
                 </button>
@@ -198,7 +199,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
                     onClick={zoomIn}
                     disabled={scale >= MAX_SCALE}
                     className="flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-40"
-                    title="Zoom in"
+                    title={i18n.t('infographic.zoomIn')}
                 >
                     <ZoomIn className="size-3.5" />
                 </button>
@@ -207,7 +208,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
                     onClick={reset}
                     disabled={isReset}
                     className="flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-40"
-                    title="Reset view"
+                    title={i18n.t('infographic.resetView')}
                 >
                     <RotateCcw className="size-3.5" />
                 </button>
@@ -225,7 +226,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
                         type="button"
                         onClick={handleExpand}
                         className="flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground"
-                        title="Expand diagram"
+                        title={i18n.t('infographic.expandDiagram')}
                     >
                         <Maximize2 className="size-3.5" />
                     </button>

@@ -1,4 +1,5 @@
 import { memo, useCallback, useState } from 'react';
+import i18n from '@/lib/i18n';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { GitFileChange } from '@/types/git';
 import { GitFileItem } from './GitFileItem';
@@ -53,8 +54,8 @@ const CollapsibleSection = memo(function CollapsibleSection({
                             checked={allSelected}
                             onCheckedChange={checked => onToggleAll(checked === true)}
                             className="size-3.5 shrink-0"
-                            title={allSelected ? 'Unselect all' : 'Select all'}
-                            aria-label={allSelected ? `Unselect all ${count} files` : `Select all ${count} files`}
+                            title={allSelected ? i18n.t('artifactsUi.unselectAll') : i18n.t('artifactsUi.selectAll')}
+                            aria-label={allSelected ? i18n.t('artifactsUi.unselectAllFiles', { n: count }) : i18n.t('artifactsUi.selectAllFiles', { n: count })}
                         />
                     ))}
 
@@ -159,13 +160,13 @@ export const GitChangesSection = memo(function GitChangesSection({
     const totalChanges = staged.length + unstaged.length + conflicted.length;
 
     if (totalChanges === 0) {
-        return <div className="text-center py-4 text-sm text-muted-foreground">No uncommitted changes</div>;
+        return <div className="text-center py-4 text-sm text-muted-foreground">{i18n.t('artifactsUi.noUncommitted')}</div>;
     }
 
     return (
         <div className="space-y-3 min-w-0">
             {/* Conflicted files */}
-            <CollapsibleSection title="Conflicts" count={conflicted.length} variant="conflicted" defaultOpen={true}>
+            <CollapsibleSection title={i18n.t('artifactsUi.conflicts')} count={conflicted.length} variant="conflicted" defaultOpen={true}>
                 {conflicted.map(file => (
                     <div key={file.path} className="flex items-center gap-2 py-1 px-2 rounded-sm bg-orange-500/10">
                         <AlertTriangle className="size-3.5 text-orange-500" />
@@ -176,7 +177,7 @@ export const GitChangesSection = memo(function GitChangesSection({
 
             {/* Staged changes */}
             <CollapsibleSection
-                title="Staged Changes"
+                title={i18n.t('artifactsUi.stagedChanges')}
                 count={staged.length}
                 variant="staged"
                 allSelected={true}
@@ -193,7 +194,7 @@ export const GitChangesSection = memo(function GitChangesSection({
 
             {/* Unstaged changes */}
             <CollapsibleSection
-                title="Changes"
+                title={i18n.t('artifactsUi.changes')}
                 count={unstaged.length}
                 variant="unstaged"
                 allSelected={false}

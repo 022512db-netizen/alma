@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo, useRef, useEffect, useLayoutEffect, useState } from 'react';
+import i18n from '@/lib/i18n';
 import { useParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { motion } from 'framer-motion';
@@ -28,12 +29,12 @@ import { ThreadFileChange } from '@/types';
 // etc.). On iOS the renderer points at a remote alma backend (e.g. the
 // user's Mac), so these tabs work as a thin remote-control client.
 const allTabs = [
-    { id: 'files' as const, label: 'Files', icon: FolderTree },
-    { id: 'diff' as const, label: 'Changes', icon: FileDiff },
-    { id: 'commit' as const, label: 'Commit', icon: GitCommitHorizontal },
-    { id: 'terminal' as const, label: 'Terminal', icon: Terminal },
-    { id: 'preview' as const, label: 'Browser', icon: Globe },
-    { id: 'tools' as const, label: 'Tools', icon: Wrench },
+    { id: 'files' as const, labelKey: 'artifactsUi.tabFiles', icon: FolderTree },
+    { id: 'diff' as const, labelKey: 'artifactsUi.tabChanges', icon: FileDiff },
+    { id: 'commit' as const, labelKey: 'artifactsUi.tabCommit', icon: GitCommitHorizontal },
+    { id: 'terminal' as const, labelKey: 'artifactsUi.tabTerminal', icon: Terminal },
+    { id: 'preview' as const, labelKey: 'artifactsUi.tabBrowser', icon: Globe },
+    { id: 'tools' as const, labelKey: 'artifactsUi.tabTools', icon: Wrench },
 ];
 
 const ANIMATION_DURATION = 300; // ms
@@ -578,7 +579,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                     )}
                                 </button>
                             </TooltipTrigger>
-                            <TooltipContent side="left">{tab.label}</TooltipContent>
+                            <TooltipContent side="left">{i18n.t(tab.labelKey)}</TooltipContent>
                         </Tooltip>
                     );
                 })}
@@ -667,7 +668,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                             onClick={() => setActiveTab(tab.id)}
                                         >
                                             <Icon className="size-3.5" />
-                                            {tab.label}
+                                            {i18n.t(tab.labelKey)}
                                             {hasUncommittedChanges && (
                                                 <span className="min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] leading-none font-medium">
                                                     {uncommittedCount > 99 ? '99+' : uncommittedCount}
@@ -699,7 +700,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                         {!workspaceReady ? (
                             <div className="flex-1 flex flex-col items-center justify-center gap-3 text-muted-foreground">
                                 <Loader2 className="size-5 animate-spin" />
-                                <div className="text-xs">Preparing workspace…</div>
+                                <div className="text-xs">{i18n.t('artifactsUi.preparingWorkspace')}</div>
                             </div>
                         ) : (
                             <div className="flex-1 flex flex-col overflow-hidden min-h-0 min-w-0">
@@ -742,12 +743,12 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                                                         <PanelLeftOpen className="size-4" />
                                                                     </button>
                                                                 </TooltipTrigger>
-                                                                <TooltipContent side="right">Show explorer</TooltipContent>
+                                                                <TooltipContent side="right">{i18n.t('artifactsUi.showExplorer')}</TooltipContent>
                                                             </Tooltip>
                                                         </div>
                                                     )}
                                                     <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-                                                        Select a file to preview
+                                                        {i18n.t('artifactsUi.selectFileToPreview')}
                                                     </div>
                                                 </div>
                                             )}

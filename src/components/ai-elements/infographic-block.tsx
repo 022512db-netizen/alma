@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
+import i18n from '@/lib/i18n';
 import { memo, useEffect, useRef, useState, useCallback, useId, useLayoutEffect } from 'react';
 import { Infographic } from '@antv/infographic';
 import { useTheme, useSettings } from '@/hooks';
@@ -485,14 +486,14 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                     <button
                         onClick={handleZoomOut}
                         className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted hover:text-foreground"
-                        title="Zoom out"
+                        title={i18n.t('infographic.zoomOut')}
                     >
                         <ZoomOut className="size-3.5" />
                     </button>
                     <button
                         onClick={handleZoomIn}
                         className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted hover:text-foreground"
-                        title="Zoom in"
+                        title={i18n.t('infographic.zoomIn')}
                     >
                         <ZoomIn className="size-3.5" />
                     </button>
@@ -500,7 +501,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                         <button
                             onClick={handleResetZoom}
                             className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted hover:text-foreground"
-                            title="Reset zoom"
+                            title={i18n.t('infographic.resetZoom')}
                         >
                             <RotateCcw className="size-3.5" />
                         </button>
@@ -516,7 +517,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                     <button
                         onClick={handleDownloadSvg}
                         className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted hover:text-foreground"
-                        title="Download as SVG"
+                        title={i18n.t('infographic.downloadSvg')}
                     >
                         <Download className="size-3.5" />
                     </button>
@@ -531,7 +532,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                     <button
                         onClick={handleOpenFullscreen}
                         className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted hover:text-foreground"
-                        title="View fullscreen"
+                        title={i18n.t('infographic.viewFullscreen')}
                     >
                         <Maximize2 className="size-3.5" />
                     </button>
@@ -580,7 +581,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                                 <button
                                     onClick={handleFullscreenZoomOut}
                                     className="flex items-center gap-1 rounded px-2 py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                    title="Zoom out"
+                                    title={i18n.t('infographic.zoomOut')}
                                 >
                                     <ZoomOut className="size-4" />
                                 </button>
@@ -588,7 +589,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                                 <button
                                     onClick={handleFullscreenZoomIn}
                                     className="flex items-center gap-1 rounded px-2 py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                    title="Zoom in"
+                                    title={i18n.t('infographic.zoomIn')}
                                 >
                                     <ZoomIn className="size-4" />
                                 </button>
@@ -596,7 +597,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                                     <button
                                         onClick={handleFullscreenResetZoom}
                                         className="flex items-center gap-1 rounded px-2 py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                        title="Reset zoom"
+                                        title={i18n.t('infographic.resetZoom')}
                                     >
                                         <RotateCcw className="size-4" />
                                     </button>

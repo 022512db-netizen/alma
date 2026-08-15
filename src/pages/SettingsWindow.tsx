@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import i18n from '@/lib/i18n';
 import * as Sentry from '@sentry/electron/renderer';
 import { Button } from '@/components/ui/button';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -684,7 +685,7 @@ export function SettingsWindow() {
                                     type="button"
                                     onClick={() => setSettingsSearch('')}
                                     className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                                    aria-label="Clear"
+                                    aria-label={i18n.t('common.clear')}
                                 >
                                     <X size={12} />
                                 </button>

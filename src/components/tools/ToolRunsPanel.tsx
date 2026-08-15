@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
+import i18n from '@/lib/i18n';
 import type { DynamicToolUIPart, ToolUIPart, UIMessage } from 'ai';
 import { isToolUIPart } from 'ai';
 
@@ -191,7 +192,7 @@ export const ToolRunsPanel = memo(function ToolRunsPanel({ className }: { classN
     return (
         <div className={cn('h-full w-full flex flex-col', className)}>
             <div className="px-3 py-2 border-b border-border">
-                <div className="text-sm font-medium">Tool Runs</div>
+                <div className="text-sm font-medium">{i18n.t('toolRuns.title')}</div>
                 <div className="text-xs text-muted-foreground">Per-call status from message parts (state/error/duration).</div>
             </div>
 

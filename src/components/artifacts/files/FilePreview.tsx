@@ -1,4 +1,5 @@
 import { memo, useMemo, useState, useEffect, useDeferredValue, useRef, useCallback, Suspense, lazy, type AnchorHTMLAttributes } from 'react';
+import i18n from '@/lib/i18n';
 import { Loader2, FileCode, PenLine, Quote, Code, Eye, PanelLeftOpen, FileWarning } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
@@ -121,15 +122,18 @@ function LargeFileWarning({ size, onPreviewAnyway }: { size: number | null; onPr
         <div className="h-full flex flex-col items-center justify-center gap-3 px-6 text-center text-muted-foreground">
             <FileWarning className="size-12 opacity-50" />
             <div className="space-y-1">
-                <p className="text-sm font-medium text-foreground">This file is large{size ? ` (${formatBytes(size)})` : ''}</p>
-                <p className="text-xs">Previewing it inline may freeze the app. Open it in an editor instead, or preview the first part anyway.</p>
+                <p className="text-sm font-medium text-foreground">
+                    {i18n.t('artifactsUi.fileIsLarge')}
+                    {size ? ` (${formatBytes(size)})` : ''}
+                </p>
+                <p className="text-xs">{i18n.t('artifactsUi.largeFileHint')}</p>
             </div>
             <button
                 type="button"
                 onClick={onPreviewAnyway}
                 className="rounded-md border border-border px-3 py-1.5 text-xs text-foreground transition-colors hover:bg-muted"
             >
-                Preview anyway
+                {i18n.t('artifactsUi.previewAnyway')}
             </button>
         </div>
     );
@@ -219,7 +223,7 @@ export const FilePreview = memo(function FilePreview({
         return (
             <div className="h-full flex flex-col items-center justify-center text-muted-foreground">
                 <FileCode className="size-12 mb-2 opacity-50" />
-                <p className="text-sm">No file selected</p>
+                <p className="text-sm">{i18n.t('artifactsUi.noFileSelected')}</p>
             </div>
         );
     }
@@ -296,7 +300,7 @@ export const FilePreview = memo(function FilePreview({
                     <button
                         type="button"
                         onClick={onExpandExplorer}
-                        title="Show explorer"
+                        title={i18n.t('artifactsUi.showExplorer')}
                         className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                     >
                         <PanelLeftOpen className="size-3.5" />
@@ -306,7 +310,7 @@ export const FilePreview = memo(function FilePreview({
                 {isStreaming && (
                     <span className="flex items-center gap-1 text-[10px] text-primary">
                         <PenLine className="size-3 animate-pulse" />
-                        Writing...
+                        {i18n.t('artifactsUi.writing')}
                     </span>
                 )}
                 {/* Markdown preview toggle */}
@@ -321,7 +325,7 @@ export const FilePreview = memo(function FilePreview({
                             )}
                         >
                             <Eye className="size-3" />
-                            Preview
+                            {i18n.t('artifactsUi.preview')}
                         </button>
                         <button
                             type="button"
@@ -332,7 +336,7 @@ export const FilePreview = memo(function FilePreview({
                             )}
                         >
                             <Code className="size-3" />
-                            Code
+                            {i18n.t('artifactsUi.code')}
                         </button>
                     </div>
                 )}
@@ -341,8 +345,9 @@ export const FilePreview = memo(function FilePreview({
             {/* Truncated notice: only the leading slice of a large file was loaded. */}
             {selectedFileTruncated && !isTooLargeTextFile && (
                 <div className="shrink-0 border-b border-border bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-600 dark:text-amber-400">
-                    Large file — showing the first {formatBytes(5 * 1024 * 1024)}
-                    {selectedFileSize ? ` of ${formatBytes(selectedFileSize)}` : ''}.
+                    {selectedFileSize
+                        ? i18n.t('artifactsUi.truncatedNoticeOfTotal', { shown: formatBytes(5 * 1024 * 1024), total: formatBytes(selectedFileSize) })
+                        : i18n.t('artifactsUi.truncatedNotice', { shown: formatBytes(5 * 1024 * 1024) })}
                 </div>
             )}
 
@@ -355,7 +360,7 @@ export const FilePreview = memo(function FilePreview({
                 ) : isEmptyTextFile ? (
                     <div className="h-full flex flex-col items-center justify-center text-muted-foreground">
                         <FileCode className="size-12 mb-2 opacity-50" />
-                        <p className="text-sm">No content to display</p>
+                        <p className="text-sm">{i18n.t('artifactsUi.noContent')}</p>
                     </div>
                 ) : (
                     <Suspense fallback={<LoadingFallback />}>
@@ -795,7 +800,7 @@ const ShikiHighlighter = memo(
                             )}
                         >
                             <Quote className="size-3.5" />
-                            <span>Quote</span>
+                            <span>{i18n.t('common.quote')}</span>
                         </button>
                         <span className="pr-1 text-[10px] text-muted-foreground font-mono">
                             L{selectionPopup.startLine}

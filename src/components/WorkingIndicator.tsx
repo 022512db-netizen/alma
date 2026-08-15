@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import i18n from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 // The canonical ora/npm "dots" spinner. Every frame lights 7 of 8 braille dots
@@ -39,7 +40,7 @@ export function WorkingIndicator({ className }: { className?: string }) {
     const glyph = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
     return (
         <span
-            aria-label="Working"
+            aria-label={i18n.t('common.working')}
             className={cn('inline-flex h-3 w-3 items-center justify-center font-mono text-[12px] leading-none text-muted-foreground/60 select-none', className)}
         >
             {glyph}

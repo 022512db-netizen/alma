@@ -1,4 +1,5 @@
 import * as React from 'react';
+import i18n from '@/lib/i18n';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { TitleBar } from '@/components/TitleBar';
 import { Win98WindowControls } from '@/components/Win98WindowControls';
@@ -393,12 +394,12 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                                     'p-0 transition-opacity duration-200',
                                     isIOS ? 'h-11 w-11 opacity-80 active:opacity-50' : 'h-7 w-7 opacity-60 hover:opacity-100'
                                 )}
-                                title="Search"
+                                title={i18n.t('common.search')}
                             >
                                 <SearchIcon size={isIOS ? 20 : 14} />
                             </Button>
                         </TooltipTrigger>
-                        <TooltipContent side="bottom">Search threads</TooltipContent>
+                        <TooltipContent side="bottom">{i18n.t('common.searchThreads')}</TooltipContent>
                     </Tooltip>
                 </div>
                 <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import i18n from '@/lib/i18n';
 import useSWR from 'swr';
 import { useNavigate } from 'react-router-dom';
 import { useSetAtom } from 'jotai';
@@ -566,7 +567,7 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
                     <div
                         onMouseDown={startResize}
                         onClick={e => e.stopPropagation()}
-                        title="Drag to resize"
+                        title={i18n.t('common.dragToResize')}
                         className="group absolute inset-y-0 left-0 z-20 flex w-2 cursor-ew-resize items-center justify-center"
                     >
                         <span className="h-10 w-1 rounded-full bg-border/70 transition-colors group-hover:bg-primary/60" />

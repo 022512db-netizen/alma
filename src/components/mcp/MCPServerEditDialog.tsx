@@ -143,7 +143,7 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
 
             onOpenChange(false);
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Failed to save');
+            setError(err instanceof Error ? err.message : t('settings.mcp.failedSave'));
         } finally {
             setIsSaving(false);
         }
@@ -173,7 +173,7 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
                         <div className="space-y-4">
                             <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                                 <Settings2 size={14} />
-                                <span>Basic Information</span>
+                                <span>{t('settings.mcp.basicInformation')}</span>
                             </div>
                             <div className="space-y-3 pl-5 border-l-2 border-muted">
                                 <div className="space-y-1.5">
@@ -209,7 +209,7 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
                             <div className="space-y-4">
                                 <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                                     <Terminal size={14} />
-                                    <span>Command Configuration</span>
+                                    <span>{t('settings.mcp.commandConfiguration')}</span>
                                 </div>
                                 <div className="space-y-3 pl-5 border-l-2 border-muted">
                                     <div className="space-y-1.5">
@@ -259,7 +259,7 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
                             <div className="space-y-4">
                                 <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                                     <Globe size={14} />
-                                    <span>Remote Configuration</span>
+                                    <span>{t('settings.mcp.remoteConfiguration')}</span>
                                 </div>
                                 <div className="space-y-3 pl-5 border-l-2 border-muted">
                                     <div className="space-y-1.5">
@@ -273,7 +273,7 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
                                             placeholder="https://api.example.com/mcp/"
                                             className="h-9 font-mono text-xs"
                                         />
-                                        <p className="text-[11px] text-muted-foreground">The HTTP endpoint URL for the MCP server</p>
+                                        <p className="text-[11px] text-muted-foreground">{t('settings.mcp.endpointUrlDesc')}</p>
                                     </div>
 
                                     {/* Remote Transport Type Selection */}
@@ -304,7 +304,7 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
 
                                     <div className="space-y-1.5">
                                         <Label htmlFor="headers" className="text-xs text-muted-foreground">
-                                            Headers
+                                            {t('settings.mcp.headers')}
                                         </Label>
                                         <Textarea
                                             id="headers"
@@ -313,7 +313,7 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
                                             placeholder={'Authorization: Bearer token\nContent-Type: application/json'}
                                             className="font-mono text-xs min-h-[72px] resize-none"
                                         />
-                                        <p className="text-[11px] text-muted-foreground">HTTP headers in &quot;Key: Value&quot; format, one per line</p>
+                                        <p className="text-[11px] text-muted-foreground">{t('settings.mcp.headersHint')}</p>
                                     </div>
                                 </div>
                             </div>

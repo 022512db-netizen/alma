@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import i18n from '@/lib/i18n';
 import { useLocation } from 'react-router-dom';
 import { Target } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -59,7 +60,7 @@ export function GoalLoopComposerAction({ model, disabled }: { model?: string; di
                     size="sm"
                     disabled={disabled}
                     className="composer-action h-7 gap-1 px-2 text-xs"
-                    title="Keep this thread working"
+                    title={i18n.t('goalLoop.keepWorking')}
                 >
                     <Target size={14} />
                 </Button>
@@ -67,7 +68,7 @@ export function GoalLoopComposerAction({ model, disabled }: { model?: string; di
             <PopoverContent align="start" className="w-[340px] p-3">
                 <div className="space-y-3">
                     <div className="space-y-1.5">
-                        <div className="text-left text-xs font-medium">Work until a condition holds</div>
+                        <div className="text-left text-xs font-medium">{i18n.t('goalLoop.untilCondition')}</div>
                         <Input
                             value={condition}
                             onChange={e => setCondition(e.target.value)}
@@ -88,7 +89,7 @@ export function GoalLoopComposerAction({ model, disabled }: { model?: string; di
                     <div className="h-px bg-border" />
 
                     <div className="space-y-1.5">
-                        <div className="text-left text-xs font-medium">Repeat on a schedule</div>
+                        <div className="text-left text-xs font-medium">{i18n.t('goalLoop.repeatSchedule')}</div>
                         <Input
                             value={loopPrompt}
                             onChange={e => setLoopPrompt(e.target.value)}

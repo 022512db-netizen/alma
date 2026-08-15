@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
+import i18n from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { UIMessage } from 'ai';
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
@@ -110,7 +111,7 @@ export const BranchPrevious = ({ className, children, ...props }: BranchPrevious
 
     return (
         <Button
-            aria-label="Previous branch"
+            aria-label={i18n.t('branchNav.previous')}
             className={cn(
                 'size-7 shrink-0 rounded-full text-muted-foreground transition-colors',
                 'hover:bg-primary/15 hover:text-primary dark:hover:bg-primary/25 dark:hover:text-primary-foreground',
@@ -136,7 +137,7 @@ export const BranchNext = ({ className, children, ...props }: BranchNextProps) =
 
     return (
         <Button
-            aria-label="Next branch"
+            aria-label={i18n.t('branchNav.next')}
             className={cn(
                 'size-7 shrink-0 rounded-full text-muted-foreground transition-colors',
                 'hover:bg-primary/15 hover:text-primary dark:hover:bg-primary/25 dark:hover:text-primary-foreground',

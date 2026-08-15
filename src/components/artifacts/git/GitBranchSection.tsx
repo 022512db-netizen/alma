@@ -1,4 +1,5 @@
 import { memo, useCallback, useState } from 'react';
+import i18n from '@/lib/i18n';
 import useSWR from 'swr';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { GitBranch } from '@/types/git';
@@ -112,7 +113,7 @@ export const GitBranchSection = memo(function GitBranchSection({ workspaceId, br
                 <PopoverTrigger asChild>
                     <Button variant="ghost" size="sm" className="h-7 px-2 gap-1.5 font-normal">
                         <GitBranchIcon className="size-3.5" />
-                        <span className="max-w-[120px] truncate">{branch ?? 'No branch'}</span>
+                        <span className="max-w-[120px] truncate">{branch ?? i18n.t('artifactsUi.noBranch')}</span>
                         <ChevronDown className="size-3" />
                     </Button>
                 </PopoverTrigger>
@@ -120,7 +121,7 @@ export const GitBranchSection = memo(function GitBranchSection({ workspaceId, br
                     <div className="p-2 border-b border-border">
                         <div className="flex gap-1.5">
                             <Input
-                                placeholder="New branch name..."
+                                placeholder={i18n.t('artifactsUi.newBranchPlaceholder')}
                                 value={newBranchName}
                                 onChange={e => setNewBranchName(e.target.value)}
                                 className="h-7 text-xs"
@@ -138,7 +139,7 @@ export const GitBranchSection = memo(function GitBranchSection({ workspaceId, br
                     <OverflowContainer className="max-h-[300px]">
                         {localBranches.length > 0 && (
                             <div className="p-1">
-                                <div className="px-2 py-1 text-xs font-medium text-muted-foreground">Local</div>
+                                <div className="px-2 py-1 text-xs font-medium text-muted-foreground">{i18n.t('artifactsUi.local')}</div>
                                 {localBranches.map(b => (
                                     <button
                                         key={b.name}
@@ -164,7 +165,7 @@ export const GitBranchSection = memo(function GitBranchSection({ workspaceId, br
                         )}
                         {remoteBranches.length > 0 && (
                             <div className="p-1 border-t border-border">
-                                <div className="px-2 py-1 text-xs font-medium text-muted-foreground">Remote</div>
+                                <div className="px-2 py-1 text-xs font-medium text-muted-foreground">{i18n.t('artifactsUi.remote')}</div>
                                 {remoteBranches.map(b => (
                                     <button
                                         key={b.name}
@@ -207,7 +208,7 @@ export const GitBranchSection = memo(function GitBranchSection({ workspaceId, br
 
             {/* Remote actions */}
             <div className="flex items-center gap-0.5">
-                <Button variant="ghost" size="icon" className="size-6" onClick={handleFetch} disabled={isFetching} title="Fetch">
+                <Button variant="ghost" size="icon" className="size-6" onClick={handleFetch} disabled={isFetching} title={i18n.t('artifactsUi.fetch')}>
                     {isFetching ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
                 </Button>
                 <Button
@@ -216,7 +217,7 @@ export const GitBranchSection = memo(function GitBranchSection({ workspaceId, br
                     className="size-6"
                     onClick={handlePull}
                     disabled={isPulling || !upstream}
-                    title={upstream ? 'Pull' : 'No upstream set'}
+                    title={upstream ? i18n.t('artifactsUi.pull') : i18n.t('artifactsUi.noUpstream')}
                 >
                     {isPulling ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowDown className="size-3.5" />}
                 </Button>
@@ -226,7 +227,7 @@ export const GitBranchSection = memo(function GitBranchSection({ workspaceId, br
                     className="size-6"
                     onClick={handlePush}
                     disabled={isPushing}
-                    title={upstream ? 'Push' : 'Push and set upstream'}
+                    title={upstream ? i18n.t('artifactsUi.push') : i18n.t('artifactsUi.pushSetUpstream')}
                 >
                     {isPushing ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowUp className="size-3.5" />}
                 </Button>

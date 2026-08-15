@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
+import i18n from '@/lib/i18n';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -96,7 +97,16 @@ export const WebPreviewUrl = ({ value, onChange, onKeyDown, ...props }: WebPrevi
         onKeyDown?.(event);
     };
 
-    return <Input className="h-8 flex-1 text-sm" onChange={onChange} onKeyDown={handleKeyDown} placeholder="Enter URL..." value={value ?? url} {...props} />;
+    return (
+        <Input
+            className="h-8 flex-1 text-sm"
+            onChange={onChange}
+            onKeyDown={handleKeyDown}
+            placeholder={i18n.t('webPreview.enterUrl')}
+            value={value ?? url}
+            {...props}
+        />
+    );
 };
 
 export type WebPreviewBodyProps = ComponentProps<'iframe'> & {
@@ -112,7 +122,7 @@ export const WebPreviewBody = ({ className, loading, src, ...props }: WebPreview
                 className={cn('size-full', className)}
                 sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"
                 src={(src ?? url) || undefined}
-                title="Preview"
+                title={i18n.t('webPreview.preview')}
                 {...props}
             />
             {loading}
@@ -147,7 +157,7 @@ export const WebPreviewConsole = ({ className, logs = [], children, ...props }: 
             >
                 <div className="max-h-48 space-y-1 overflow-y-auto">
                     {logs.length === 0 ? (
-                        <p className="text-muted-foreground">No console output</p>
+                        <p className="text-muted-foreground">{i18n.t('webPreview.noConsoleOutput')}</p>
                     ) : (
                         logs.map((log, index) => (
                             <div

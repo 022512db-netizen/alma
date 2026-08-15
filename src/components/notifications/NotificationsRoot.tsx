@@ -1,4 +1,5 @@
 import { AnimatePresence, motion, type PanInfo } from 'framer-motion';
+import i18n from '@/lib/i18n';
 import { X } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AlmaNotification } from '@/types/notification';
@@ -286,7 +287,7 @@ function DismissButton({ onDismiss }: { onDismiss: () => void }) {
             transition={{ type: 'spring', stiffness: 400, damping: 22, mass: 0.6 }}
             whileTap={{ scale: 0.85 }}
             whileHover={{ scale: 1.05 }}
-            aria-label="Dismiss notification"
+            aria-label={i18n.t('common.dismissNotification')}
             className={[
                 'absolute -left-2 -top-2 z-50 flex size-[22px] items-center justify-center',
                 'rounded-full bg-card text-muted-foreground hover:text-foreground',
@@ -319,7 +320,7 @@ function ClearAllButton({ onClearAll }: { onClearAll: () => void }) {
                 'focus:outline-none',
             ].join(' ')}
         >
-            <span className="text-[10px] font-semibold tracking-wide">Clear All</span>
+            <span className="text-[10px] font-semibold tracking-wide">{i18n.t('common.clearAll')}</span>
         </motion.button>
     );
 }

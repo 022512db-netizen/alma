@@ -1,4 +1,5 @@
 import { Moon, Sun, LaptopMinimal } from 'lucide-react';
+import i18n from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useI18n, useTheme } from '@/hooks';
@@ -46,7 +47,7 @@ export function ThemeToggle() {
                 <TooltipTrigger asChild>
                     <Button variant="ghost" size="icon" onClick={handleToggle} className="relative h-9 w-9">
                         {getIcon()}
-                        <span className="sr-only">Toggle theme</span>
+                        <span className="sr-only">{i18n.t('common.toggleTheme')}</span>
                     </Button>
                 </TooltipTrigger>
                 <TooltipContent>

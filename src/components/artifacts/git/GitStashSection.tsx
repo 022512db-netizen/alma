@@ -1,4 +1,5 @@
 import { memo, useState, useCallback } from 'react';
+import i18n from '@/lib/i18n';
 import useSWR from 'swr';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { GitStash } from '@/types/git';
@@ -82,7 +83,7 @@ export const GitStashSection = memo(function GitStashSection({ workspaceId, onRe
                 <button className="flex items-center gap-1 text-xs font-medium hover:text-foreground text-muted-foreground" onClick={() => setIsOpen(!isOpen)}>
                     {isOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
                     <Archive className="size-3" />
-                    <span>Stashes</span>
+                    <span>{i18n.t('artifactsUi.stashes')}</span>
                     {stashes.length > 0 && <span className="text-muted-foreground">({stashes.length})</span>}
                 </button>
 
@@ -91,14 +92,14 @@ export const GitStashSection = memo(function GitStashSection({ workspaceId, onRe
                 {/* Stash button */}
                 <Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
                     <PopoverTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-5 px-1.5" title="Stash changes">
+                        <Button variant="ghost" size="sm" className="h-5 px-1.5" title={i18n.t('artifactsUi.stashChanges')}>
                             <Plus className="size-3" />
                         </Button>
                     </PopoverTrigger>
                     <PopoverContent className="w-64 p-2" align="end">
                         <div className="space-y-2">
                             <Input
-                                placeholder="Stash message (optional)"
+                                placeholder={i18n.t('artifactsUi.stashMessagePlaceholder')}
                                 value={stashMessage}
                                 onChange={e => setStashMessage(e.target.value)}
                                 className="h-7 text-xs"
@@ -112,10 +113,10 @@ export const GitStashSection = memo(function GitStashSection({ workspaceId, onRe
                                 {isStashing ? (
                                     <>
                                         <Loader2 className="size-3 mr-1 animate-spin" />
-                                        Stashing...
+                                        {i18n.t('artifactsUi.stashing')}
                                     </>
                                 ) : (
-                                    'Stash Changes'
+                                    i18n.t('artifactsUi.stashChanges')
                                 )}
                             </Button>
                         </div>
@@ -128,10 +129,10 @@ export const GitStashSection = memo(function GitStashSection({ workspaceId, onRe
                     {isLoading ? (
                         <div className="flex items-center justify-center py-2 text-muted-foreground">
                             <Loader2 className="size-3 animate-spin mr-1.5" />
-                            <span className="text-xs">Loading stashes...</span>
+                            <span className="text-xs">{i18n.t('artifactsUi.loadingStashes')}</span>
                         </div>
                     ) : stashes.length === 0 ? (
-                        <div className="py-2 text-center text-xs text-muted-foreground">No stashes</div>
+                        <div className="py-2 text-center text-xs text-muted-foreground">{i18n.t('artifactsUi.noStashes')}</div>
                     ) : (
                         stashes.map(stash => (
                             <div key={stash.index} className="group flex items-center gap-2 py-1.5 px-2 rounded-sm hover:bg-muted/50">
@@ -149,7 +150,7 @@ export const GitStashSection = memo(function GitStashSection({ workspaceId, onRe
                                         className="h-5 w-5 p-0"
                                         onClick={() => handleStashPop(stash.index)}
                                         disabled={loadingIndex !== null}
-                                        title="Pop stash"
+                                        title={i18n.t('artifactsUi.popStash')}
                                     >
                                         {loadingIndex === stash.index ? <Loader2 className="size-3 animate-spin" /> : <ArchiveRestore className="size-3" />}
                                     </Button>
@@ -159,7 +160,7 @@ export const GitStashSection = memo(function GitStashSection({ workspaceId, onRe
                                         className="h-5 w-5 p-0 text-destructive hover:text-destructive"
                                         onClick={() => handleStashDrop(stash.index)}
                                         disabled={loadingIndex !== null}
-                                        title="Drop stash"
+                                        title={i18n.t('artifactsUi.dropStash')}
                                     >
                                         <Trash2 className="size-3" />
                                     </Button>

@@ -1,6 +1,7 @@
 'use client';
 
 import { Badge } from '@/components/ui/badge';
+import i18n from '@/lib/i18n';
 import { Carousel, CarouselContent, CarouselItem, type CarouselApi } from '@/components/ui/carousel';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { cn } from '@/lib/utils';
@@ -123,7 +124,7 @@ export const InlineCitationCarouselPrev = ({ className, ...props }: InlineCitati
     }, [api]);
 
     return (
-        <button aria-label="Previous" className={cn('shrink-0', className)} onClick={handleClick} type="button" {...props}>
+        <button aria-label={i18n.t('common.previous')} className={cn('shrink-0', className)} onClick={handleClick} type="button" {...props}>
             <ArrowLeftIcon className="size-4 text-muted-foreground" />
         </button>
     );
@@ -141,7 +142,7 @@ export const InlineCitationCarouselNext = ({ className, ...props }: InlineCitati
     }, [api]);
 
     return (
-        <button aria-label="Next" className={cn('shrink-0', className)} onClick={handleClick} type="button" {...props}>
+        <button aria-label={i18n.t('common.next')} className={cn('shrink-0', className)} onClick={handleClick} type="button" {...props}>
             <ArrowRightIcon className="size-4 text-muted-foreground" />
         </button>
     );

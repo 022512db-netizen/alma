@@ -1,4 +1,5 @@
 import { memo, useMemo, useCallback, useRef, useState, useEffect } from 'react';
+import i18n from '@/lib/i18n';
 import useSWR from 'swr';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { GitCommitDetail as GitCommitDetailType } from '@/types/git';
@@ -306,7 +307,7 @@ export const GitCommitDetail = memo(function GitCommitDetail({ workspaceId, hash
         return (
             <div className="h-full flex items-center justify-center text-muted-foreground">
                 <Loader2 className="size-4 animate-spin mr-2" />
-                Loading commit details...
+                {i18n.t('artifactsUi.loadingCommitDetails')}
             </div>
         );
     }
@@ -314,9 +315,9 @@ export const GitCommitDetail = memo(function GitCommitDetail({ workspaceId, hash
     if (error || !data) {
         return (
             <div className="h-full flex flex-col items-center justify-center text-muted-foreground gap-2">
-                <p className="text-sm">Failed to load commit details</p>
+                <p className="text-sm">{i18n.t('artifactsUi.failedCommitDetails')}</p>
                 <Button variant="outline" size="sm" onClick={onClose}>
-                    Close
+                    {i18n.t('common.close')}
                 </Button>
             </div>
         );
@@ -374,21 +375,15 @@ export const GitCommitDetail = memo(function GitCommitDetail({ workspaceId, hash
                             </div>
                             {/* Summary line */}
                             <div className="px-3 py-1.5 border-t text-xs text-muted-foreground">
-                                {parsedDiff.length} file{parsedDiff.length !== 1 ? 's' : ''} changed
+                                {i18n.t('artifactsUi.filesChanged', { n: parsedDiff.length })}
                                 {totalStats.additions > 0 && (
                                     <span>
-                                        ,{' '}
-                                        <span className="text-green-500">
-                                            {totalStats.additions} insertion{totalStats.additions !== 1 ? 's' : ''}(+)
-                                        </span>
+                                        , <span className="text-green-500">{i18n.t('artifactsUi.insertions', { n: totalStats.additions })}</span>
                                     </span>
                                 )}
                                 {totalStats.deletions > 0 && (
                                     <span>
-                                        ,{' '}
-                                        <span className="text-red-500">
-                                            {totalStats.deletions} deletion{totalStats.deletions !== 1 ? 's' : ''}(-)
-                                        </span>
+                                        , <span className="text-red-500">{i18n.t('artifactsUi.deletions', { n: totalStats.deletions })}</span>
                                     </span>
                                 )}
                             </div>

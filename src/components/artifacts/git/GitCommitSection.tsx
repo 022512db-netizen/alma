@@ -1,4 +1,5 @@
 import { memo, useCallback, useState, useRef } from 'react';
+import i18n from '@/lib/i18n';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -30,7 +31,7 @@ export const GitCommitSection = memo(function GitCommitSection({ workspaceId, ha
             onCommit();
         } catch (err) {
             console.error('Failed to commit:', err);
-            setError(err instanceof Error ? err.message : 'Failed to create commit');
+            setError(err instanceof Error ? err.message : i18n.t('artifactsUi.failedCreateCommit'));
         } finally {
             setIsCommitting(false);
         }
@@ -49,7 +50,7 @@ export const GitCommitSection = memo(function GitCommitSection({ workspaceId, ha
             textareaRef.current?.focus();
         } catch (err) {
             console.error('Failed to generate commit message:', err);
-            setError(err instanceof Error ? err.message : 'Failed to generate commit message');
+            setError(err instanceof Error ? err.message : i18n.t('artifactsUi.failedGenerateCommitMessage'));
         } finally {
             setIsGenerating(false);
         }
@@ -73,7 +74,7 @@ export const GitCommitSection = memo(function GitCommitSection({ workspaceId, ha
             <div className="relative">
                 <Textarea
                     ref={textareaRef}
-                    placeholder="Commit message..."
+                    placeholder={i18n.t('artifactsUi.commitMessagePlaceholder')}
                     value={message}
                     onChange={e => setMessage(e.target.value)}
                     onKeyDown={handleKeyDown}
@@ -86,7 +87,7 @@ export const GitCommitSection = memo(function GitCommitSection({ workspaceId, ha
                     className="absolute top-2 right-2 text-muted-foreground hover:text-foreground disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     onClick={handleGenerateMessage}
                     disabled={!hasStaged || isGenerating || isCommitting}
-                    title="Generate commit message with AI"
+                    title={i18n.t('artifactsUi.generateCommitMessage')}
                 >
                     {isGenerating ? <Loader2 className="size-4 animate-spin" /> : <Wand2 className="size-4" />}
                 </button>
@@ -98,11 +99,11 @@ export const GitCommitSection = memo(function GitCommitSection({ workspaceId, ha
                 {isCommitting ? (
                     <>
                         <Loader2 className="size-3.5 mr-1.5 animate-spin" />
-                        Committing...
+                        {i18n.t('artifactsUi.committing')}
                     </>
                 ) : (
                     <>
-                        Commit
+                        {i18n.t('artifactsUi.commit')}
                         <kbd className="ml-2 pointer-events-none inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
                             <span className="text-xs">⌘</span>↵
                         </kbd>
@@ -110,7 +111,7 @@ export const GitCommitSection = memo(function GitCommitSection({ workspaceId, ha
                 )}
             </Button>
 
-            {!hasStaged && message.trim().length > 0 && <p className="text-xs text-muted-foreground text-center">Stage changes to commit</p>}
+            {!hasStaged && message.trim().length > 0 && <p className="text-xs text-muted-foreground text-center">{i18n.t('artifactsUi.stageToCommit')}</p>}
         </div>
     );
 });

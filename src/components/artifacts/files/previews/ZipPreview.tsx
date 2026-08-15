@@ -1,4 +1,5 @@
 import { memo, useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import i18n from '@/lib/i18n';
 import { Loader2, FileArchive, Folder, File, ChevronRight, ChevronDown, ArrowLeft, FileQuestion } from 'lucide-react';
 import { OverflowContainer } from '@/components/ui/overflow-container';
 import { cn } from '@/lib/utils';
@@ -196,7 +197,7 @@ function TreeItem({ node, depth, selectedPath, onFileClick }: TreeItemProps) {
                 )}
                 <Folder className="size-3.5 shrink-0 text-blue-500" />
                 <span className="flex-1 truncate text-left">{node.name}</span>
-                <span className="text-xs text-muted-foreground shrink-0">{node.children.size} items</span>
+                <span className="text-xs text-muted-foreground shrink-0">{i18n.t('artifactsUi.itemsCount', { n: node.children.size })}</span>
             </button>
             {expanded &&
                 sortedChildren.map(child => (
@@ -260,7 +261,7 @@ function FileContentPreview({ filePath, zip }: { filePath: string; zip: JSZipTyp
                     const size = internal._data?.uncompressedSize ?? 0;
                     if (size > MAX_PREVIEW_SIZE) {
                         if (mounted) {
-                            setError(`File too large to preview (${formatSize(size)})`);
+                            setError(i18n.t('artifactsUi.fileTooLargePreview', { size: formatSize(size) }));
                             setIsLoading(false);
                         }
                         return;
@@ -284,7 +285,7 @@ function FileContentPreview({ filePath, zip }: { filePath: string; zip: JSZipTyp
                 } else {
                     // Binary file - show info only
                     if (mounted) {
-                        setError(`Binary file (${fileInfo.extension.toUpperCase()}) — preview not supported inside archives`);
+                        setError(i18n.t('artifactsUi.binaryFileInArchive', { type: fileInfo.extension.toUpperCase() }));
                         setIsLoading(false);
                     }
                 }
@@ -453,7 +454,9 @@ export const ZipPreview = memo(function ZipPreview({ src }: ZipPreviewProps) {
     if (error) {
         return (
             <div className="flex items-center justify-center h-full text-destructive">
-                <p>Failed to load archive: {error}</p>
+                <p>
+                    {i18n.t('artifactsUi.failedLoadArchive')}: {error}
+                </p>
             </div>
         );
     }
@@ -470,7 +473,7 @@ export const ZipPreview = memo(function ZipPreview({ src }: ZipPreviewProps) {
                         className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors"
                     >
                         <ArrowLeft className="size-3.5" />
-                        <span>Back</span>
+                        <span>{i18n.t('common.back')}</span>
                     </button>
                     <span className="text-muted-foreground/50">/</span>
                     <span className="font-mono text-muted-foreground truncate">{selectedFile}</span>
@@ -489,15 +492,15 @@ export const ZipPreview = memo(function ZipPreview({ src }: ZipPreviewProps) {
             <div className="flex items-center gap-3 px-4 py-2 border-b border-border/50 text-xs text-muted-foreground">
                 <div className="flex items-center gap-1.5">
                     <FileArchive className="size-3.5" />
-                    <span>{fileCount} files</span>
+                    <span>{i18n.t('artifactsUi.filesCount', { n: fileCount })}</span>
                 </div>
                 {dirCount > 0 && (
                     <div className="flex items-center gap-1.5">
                         <Folder className="size-3.5" />
-                        <span>{dirCount} folders</span>
+                        <span>{i18n.t('artifactsUi.foldersCount', { n: dirCount })}</span>
                     </div>
                 )}
-                <span>Total: {formatSize(totalSize)}</span>
+                <span>{i18n.t('artifactsUi.totalSize', { size: formatSize(totalSize) })}</span>
             </div>
 
             {/* Tree view */}

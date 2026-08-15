@@ -1,4 +1,5 @@
 import { memo, useState, useCallback, useEffect, useRef } from 'react';
+import i18n from '@/lib/i18n';
 import useSWR, { useSWRConfig } from 'swr';
 import { GitPullRequest, RefreshCw, GitMerge, Loader2, ExternalLink, AlertTriangle, Check, GitCommitHorizontal, Wrench, ArrowUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -146,7 +147,7 @@ export const GitPRSection = memo(function GitPRSection({ workspaceId, branchName
 Please read this file to understand the CI failures, then make the necessary code changes to fix them. After fixing, commit and push the changes using git.`
                 );
             } catch (err) {
-                setError(err instanceof Error ? err.message : 'Failed to get CI logs');
+                setError(err instanceof Error ? err.message : i18n.t('artifactsUi.failedGetCILogs'));
                 setIsFixingCI(false);
             }
         }
@@ -252,10 +253,10 @@ Please read this file to understand the CI failures, then make the necessary cod
                 // Invalidate sidebar's merged badge cache so it updates immediately
                 globalMutate(key => Array.isArray(key) && key[0] === 'workspace-pr-merged-batch');
             } else {
-                setError(result.error || 'Failed to merge PR');
+                setError(result.error || i18n.t('artifactsUi.failedMergePR'));
             }
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Failed to merge PR');
+            setError(err instanceof Error ? err.message : i18n.t('artifactsUi.failedMergePR'));
         } finally {
             setIsMerging(false);
         }
@@ -275,7 +276,7 @@ Please read this file to understand the CI failures, then make the necessary cod
                 onRefresh();
             }
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Failed to update from main');
+            setError(err instanceof Error ? err.message : i18n.t('artifactsUi.failedUpdateFromMain'));
         } finally {
             setIsUpdating(false);
         }
@@ -339,7 +340,12 @@ Please read this file to understand the CI failures, then make the necessary cod
               ? 'bg-violet-500/10 text-violet-600 dark:text-violet-400/80 border-violet-500/20'
               : 'bg-rose-500/10 text-rose-600 dark:text-rose-400/80 border-rose-500/20';
 
-    const mergeableStatus = prInfo.mergeable === 'MERGEABLE' ? 'Can be merged' : prInfo.mergeable === 'CONFLICTING' ? 'Has conflicts' : 'Unknown';
+    const mergeableStatus =
+        prInfo.mergeable === 'MERGEABLE'
+            ? i18n.t('artifactsUi.canBeMerged')
+            : prInfo.mergeable === 'CONFLICTING'
+              ? i18n.t('artifactsUi.hasConflicts')
+              : i18n.t('artifactsUi.unknownStatus');
 
     const mergeableColor =
         prInfo.mergeable === 'MERGEABLE'
@@ -370,7 +376,7 @@ Please read this file to understand the CI failures, then make the necessary cod
                             size="icon"
                             className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
                             onClick={openPRInBrowser}
-                            title="Open in browser"
+                            title={i18n.t('artifactsUi.openInBrowser')}
                         >
                             <ExternalLink className="size-3.5" />
                         </Button>

@@ -1,6 +1,7 @@
 'use client';
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import i18n from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { ToolUIPart } from 'ai';
 import {
@@ -501,7 +502,7 @@ const BashOutputDisplay = ({
     return (
         <div className="space-y-2 p-4 pt-2">
             <div className="flex items-center gap-2">
-                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Output</h4>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.output')}</h4>
                 {isStreaming && hasStreamingOutput && (
                     <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                         <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
@@ -559,7 +560,7 @@ export const BashToolContent = ({ input, output, errorText, streamingOutput, isS
             {/* Command */}
             {command && (
                 <div className="space-y-2 p-4 pb-2">
-                    <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Command</h4>
+                    <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.command')}</h4>
                     <CodeBlock code={command} language="bash" className="border border-dashed border-border/60 bg-muted/40" />
                 </div>
             )}
@@ -673,7 +674,7 @@ const formatScalar = (value: unknown): string => {
 const ToolArgumentsView = ({ input, toolName }: { input: Record<string, unknown>; toolName?: string }) => {
     const entries = Object.entries(input);
     if (entries.length === 0) {
-        return <span className="text-sm text-muted-foreground italic">No arguments</span>;
+        return <span className="text-sm text-muted-foreground italic">{i18n.t('toolBlock.noArguments')}</span>;
     }
 
     const langHint = typeof input.language === 'string' ? (input.language as string) : undefined;
@@ -746,9 +747,9 @@ export const ToolInput = ({ className, input: rawInput, output, toolName, bareDi
     if (!hasBeenOpened) {
         return (
             <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
-                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Arguments</h4>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.arguments')}</h4>
                 <div className="rounded-md border border-dashed border-border/60 bg-muted/40 p-4 text-sm text-muted-foreground">
-                    <span className="italic">Expand to view arguments</span>
+                    <span className="italic">{i18n.t('toolBlock.expandArguments')}</span>
                 </div>
             </div>
         );
@@ -783,7 +784,7 @@ export const ToolInput = ({ className, input: rawInput, output, toolName, bareDi
         const startLine = isEditToolOutput(output) ? output.start_line : undefined;
         return (
             <div className={cn('space-y-2 overflow-hidden', bareDiff ? 'py-1' : 'p-4', className)} {...props}>
-                {!bareDiff && <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Changes</h4>}
+                {!bareDiff && <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.changes')}</h4>}
                 <EditToolDiff
                     oldString={editInput.old_string}
                     newString={editInput.new_string}
@@ -799,7 +800,7 @@ export const ToolInput = ({ className, input: rawInput, output, toolName, bareDi
         const writeInput = input as WriteToolInput;
         return (
             <div className={cn('space-y-2 overflow-hidden', bareDiff ? 'py-1' : 'p-4', className)} {...props}>
-                {!bareDiff && <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Content</h4>}
+                {!bareDiff && <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.content')}</h4>}
                 <EditToolDiff oldString="" newString={writeInput.content} filePath={bareDiff ? undefined : writeInput.file_path} />
             </div>
         );
@@ -807,7 +808,7 @@ export const ToolInput = ({ className, input: rawInput, output, toolName, bareDi
 
     return (
         <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
-            <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Arguments</h4>
+            <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.arguments')}</h4>
             {isObjectInput ? (
                 <ToolArgumentsView input={input as Record<string, unknown>} toolName={toolName} />
             ) : (
@@ -840,7 +841,7 @@ const StreamingOutputDisplay = ({ className, streamingOutput, ...props }: Stream
     return (
         <div className={cn('space-y-2 p-4', className)} {...props}>
             <div className="flex items-center gap-2">
-                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Output</h4>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.output')}</h4>
                 <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                     <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
                     Running
@@ -1059,7 +1060,7 @@ const isScriptResultOutput = (toolName: string | undefined, output: unknown): ou
 // Markdown result (Skill) — rendered via the shared Response renderer.
 const SkillResultView = ({ className, markdown, ...props }: ComponentProps<'div'> & { markdown: string }) => (
     <div className={cn('space-y-2 p-4', className)} {...props}>
-        <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+        <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.result')}</h4>
         <div className="rounded-md border border-muted bg-muted/40 px-4 py-3 text-sm max-h-[60vh] overflow-auto">
             <Response className="text-sm">{markdown}</Response>
         </div>
@@ -1082,7 +1083,7 @@ const ScriptResultView = ({ className, result, ...props }: ComponentProps<'div'>
     return (
         <div className={cn('space-y-2 p-4', className)} {...props}>
             <div className="flex flex-wrap items-center gap-2">
-                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.result')}</h4>
                 <span
                     className={cn(
                         'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
@@ -1115,7 +1116,7 @@ const ScriptResultView = ({ className, result, ...props }: ComponentProps<'div'>
                     </div>
                 </div>
             ) : (
-                !error && !stderr && <p className="text-xs text-muted-foreground italic">No output</p>
+                !error && !stderr && <p className="text-xs text-muted-foreground italic">{i18n.t('toolBlock.noOutput')}</p>
             )}
             {(stderr || error) && (
                 <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
@@ -1221,7 +1222,7 @@ export const ToolOutput = ({
     if (webSearchResult && !errorText) {
         return (
             <div className={cn('space-y-2 p-4', className)} {...props}>
-                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.result')}</h4>
                 <div className="space-y-2 rounded-md border border-muted bg-muted/40 px-4 py-3 text-sm">
                     <p className="break-words text-sm text-foreground">{webSearchResult.query}</p>
                     <WebSearchSources results={webSearchResult.results} />
@@ -1234,7 +1235,7 @@ export const ToolOutput = ({
     if (!hasBeenOpened && !errorText) {
         return (
             <div className={cn('space-y-2 p-4', className)} {...props}>
-                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.result')}</h4>
                 <div className="rounded-md border border-muted bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
                     <span className="italic">Expand to view output ({formatBytes(outputSizeBytes)})</span>
                 </div>
@@ -1246,7 +1247,7 @@ export const ToolOutput = ({
     if (hasDiffContent && hasBeenOpened) {
         return (
             <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
-                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">File Changes</h4>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.fileChanges')}</h4>
                 {diffContents.map((diff, index) => (
                     <div key={`${diff.path}-${index}`} className="space-y-1">
                         <div className="truncate font-mono text-xs text-muted-foreground">{diff.path}</div>
@@ -1263,7 +1264,7 @@ export const ToolOutput = ({
         if (!imagePayload.caption) return null;
         return (
             <div className={cn('space-y-2 p-4', className)} {...props}>
-                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.result')}</h4>
                 <p className="whitespace-pre-wrap rounded-md border border-muted bg-muted/40 px-4 py-3 text-xs text-muted-foreground">{imagePayload.caption}</p>
             </div>
         );
@@ -1274,7 +1275,7 @@ export const ToolOutput = ({
     if (imagePayload && hasBeenOpened && !errorText) {
         return (
             <div className={cn('space-y-2 p-4', className)} {...props}>
-                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.result')}</h4>
                 <div className="space-y-2 rounded-md border border-muted bg-muted/40 p-3">
                     {imagePayload.images.map((img, idx) => (
                         <img
@@ -1311,7 +1312,7 @@ export const ToolOutput = ({
                     onClick={() => setIsCollapsed(false)}
                 >
                     <ChevronDownIcon className="size-3.5 -rotate-90" />
-                    <span className="font-medium uppercase tracking-wide">Result</span>
+                    <span className="font-medium uppercase tracking-wide">{i18n.t('toolBlock.result')}</span>
                     <span className="text-muted-foreground/60">({formatBytes(outputSizeBytes)})</span>
                 </button>
             </div>
@@ -1323,7 +1324,7 @@ export const ToolOutput = ({
         const preview = formattedOutput.slice(0, PREVIEW_LENGTH);
         return (
             <div className={cn('space-y-2 p-4', className)} {...props}>
-                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.result')}</h4>
                 <div className="rounded-md border border-muted bg-muted/40 px-4 py-3 text-sm">
                     <div className="space-y-2">
                         <div className="relative rounded border border-border/60 bg-background/60 p-3 max-h-32 overflow-hidden">

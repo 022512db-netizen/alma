@@ -1,4 +1,5 @@
 import { memo, useState, useEffect, useMemo } from 'react';
+import i18n from '@/lib/i18n';
 import { Loader2 } from 'lucide-react';
 import { OverflowContainer } from '@/components/ui/overflow-container';
 import { useTheme } from '@/hooks';
@@ -81,7 +82,9 @@ export const ExcelPreview = memo(function ExcelPreview({ src }: ExcelPreviewProp
     if (error) {
         return (
             <div className="flex items-center justify-center h-full text-destructive">
-                <p>Failed to load spreadsheet: {error}</p>
+                <p>
+                    {i18n.t('artifactsUi.failedLoadSpreadsheet')}: {error}
+                </p>
             </div>
         );
     }
@@ -143,7 +146,9 @@ export const ExcelPreview = memo(function ExcelPreview({ src }: ExcelPreviewProp
                             </tbody>
                         </table>
                     )}
-                    {currentSheet && currentSheet.data.length === 0 && <div className="text-center text-muted-foreground py-8">This sheet is empty</div>}
+                    {currentSheet && currentSheet.data.length === 0 && (
+                        <div className="text-center text-muted-foreground py-8">{i18n.t('artifactsUi.sheetEmpty')}</div>
+                    )}
                 </div>
             </OverflowContainer>
         </div>

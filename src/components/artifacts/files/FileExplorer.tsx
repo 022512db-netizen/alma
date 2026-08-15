@@ -1,4 +1,5 @@
 import { memo, useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import i18n from '@/lib/i18n';
 import {
     ChevronRight,
     ChevronDown,
@@ -285,7 +286,7 @@ const FileTreeItem = memo(function FileTreeItem({
                         <span className="text-sm truncate min-w-0 flex-1" title={node.name}>
                             {node.name}
                         </span>
-                        {isStreaming && <span className="text-[10px] shrink-0 text-primary/70 ml-1">writing...</span>}
+                        {isStreaming && <span className="text-[10px] shrink-0 text-primary/70 ml-1">{i18n.t('artifactsUi.writing')}</span>}
                     </div>
                 </ContextMenuTrigger>
                 <ContextMenuContent>
@@ -700,7 +701,7 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
     return (
         <div className="h-full flex flex-col">
             <div className="flex items-center justify-between px-2 py-1 border-b border-border">
-                <span className="text-xs font-medium text-muted-foreground uppercase">Explorer</span>
+                <span className="text-xs font-medium text-muted-foreground uppercase">{i18n.t('artifactsUi.explorer')}</span>
                 <div className="flex items-center gap-0.5">
                     <Button
                         variant="ghost"
@@ -732,7 +733,7 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
                     <OverflowContainer className="flex-1 min-h-0">
                         <div className="py-1 min-h-full">
                             {mergedTree.length === 0 && !isLoadingFiles && streamingFiles.length === 0 && (
-                                <div className="px-4 py-8 text-center text-sm text-muted-foreground">No files yet. AI will create files here.</div>
+                                <div className="px-4 py-8 text-center text-sm text-muted-foreground">{i18n.t('artifactsUi.noFilesYet')}</div>
                             )}
                             {mergedTree.map(node => (
                                 <FileTreeItem

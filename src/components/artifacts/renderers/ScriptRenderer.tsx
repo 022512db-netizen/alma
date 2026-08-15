@@ -1,4 +1,5 @@
 import { memo, useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import i18n from '@/lib/i18n';
 import type { Artifact } from '@/types/artifact';
 import type { BunExecutionResult } from '@/types/bun';
 import { getDisplayLanguage } from '@/lib/artifactParser';
@@ -115,7 +116,7 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
                 setError(session.result.error);
             }
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Execution failed');
+            setError(err instanceof Error ? err.message : i18n.t('artifactsUi.executionFailed'));
             setExecutionState('error');
         }
     }, [artifact.content, language]);
@@ -153,12 +154,12 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
                 {executionState === 'running' ? (
                     <Button size="sm" variant="destructive" onClick={handleStop}>
                         <Square className="h-4 w-4 mr-1" />
-                        Stop
+                        {i18n.t('common.stop')}
                     </Button>
                 ) : (
                     <Button size="sm" onClick={handleRun}>
                         <Play className="h-4 w-4 mr-1" />
-                        Run
+                        {i18n.t('artifactsUi.run')}
                     </Button>
                 )}
 
@@ -202,7 +203,7 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
             {/* Output Section */}
             {(output || error) && (
                 <div className="border-t border-border">
-                    <div className="px-3 py-1.5 text-xs font-medium text-muted-foreground bg-muted/30 border-b border-border">Output</div>
+                    <div className="px-3 py-1.5 text-xs font-medium text-muted-foreground bg-muted/30 border-b border-border">{i18n.t('toolBlock.output')}</div>
                     <OverflowContainer className="h-32" ref={outputRef}>
                         <pre className={cn('p-3 font-mono text-xs whitespace-pre-wrap', error && 'text-red-500')}>
                             {output}

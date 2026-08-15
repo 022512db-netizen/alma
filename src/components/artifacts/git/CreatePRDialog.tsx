@@ -1,4 +1,5 @@
 import { memo, useState, useCallback } from 'react';
+import i18n from '@/lib/i18n';
 import { Loader2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -26,7 +27,7 @@ export const CreatePRDialog = memo(function CreatePRDialog({ open, onOpenChange,
 
     const handleCreate = useCallback(async () => {
         if (!title.trim()) {
-            setError('Title is required');
+            setError(i18n.t('artifactsUi.titleRequired'));
             return;
         }
 
@@ -47,7 +48,7 @@ export const CreatePRDialog = memo(function CreatePRDialog({ open, onOpenChange,
             setBody('');
             setIsDraft(false);
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Failed to create PR');
+            setError(err instanceof Error ? err.message : i18n.t('artifactsUi.failedCreatePR'));
         } finally {
             setIsCreating(false);
         }
@@ -57,23 +58,29 @@ export const CreatePRDialog = memo(function CreatePRDialog({ open, onOpenChange,
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="sm:max-w-[500px]">
                 <DialogHeader>
-                    <DialogTitle>Create Pull Request</DialogTitle>
+                    <DialogTitle>{i18n.t('artifactsUi.createPR')}</DialogTitle>
                     <DialogDescription>
-                        Create a pull request for branch <code className="text-xs bg-muted px-1 py-0.5 rounded">{branchName}</code>
+                        {i18n.t('artifactsUi.createPRForBranch')} <code className="text-xs bg-muted px-1 py-0.5 rounded">{branchName}</code>
                     </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4 py-4 px-6">
                     <div className="space-y-2">
-                        <Label htmlFor="pr-title">Title</Label>
-                        <Input id="pr-title" value={title} onChange={e => setTitle(e.target.value)} placeholder="Pull request title" disabled={isCreating} />
+                        <Label htmlFor="pr-title">{i18n.t('common.title')}</Label>
+                        <Input
+                            id="pr-title"
+                            value={title}
+                            onChange={e => setTitle(e.target.value)}
+                            placeholder={i18n.t('artifactsUi.prTitlePlaceholder')}
+                            disabled={isCreating}
+                        />
                     </div>
                     <div className="space-y-2">
-                        <Label htmlFor="pr-body">Description</Label>
+                        <Label htmlFor="pr-body">{i18n.t('common.description')}</Label>
                         <Textarea
                             id="pr-body"
                             value={body}
                             onChange={e => setBody(e.target.value)}
-                            placeholder="Describe your changes..."
+                            placeholder={i18n.t('artifactsUi.prBodyPlaceholder')}
                             rows={4}
                             disabled={isCreating}
                         />
@@ -81,18 +88,18 @@ export const CreatePRDialog = memo(function CreatePRDialog({ open, onOpenChange,
                     <div className="flex items-center space-x-2">
                         <Checkbox id="pr-draft" checked={isDraft} onCheckedChange={checked => setIsDraft(checked === true)} disabled={isCreating} />
                         <Label htmlFor="pr-draft" className="text-sm font-normal cursor-pointer">
-                            Create as draft
+                            {i18n.t('artifactsUi.createAsDraft')}
                         </Label>
                     </div>
                     {error && <p className="text-sm text-destructive">{error}</p>}
                 </div>
                 <DialogFooter>
                     <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isCreating}>
-                        Cancel
+                        {i18n.t('common.cancel')}
                     </Button>
                     <Button onClick={handleCreate} disabled={isCreating || !title.trim()}>
                         {isCreating && <Loader2 className="size-4 mr-2 animate-spin" />}
-                        Create PR
+                        {i18n.t('artifactsUi.createPRShort')}
                     </Button>
                 </DialogFooter>
             </DialogContent>

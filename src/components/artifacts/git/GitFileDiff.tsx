@@ -1,4 +1,5 @@
 import { memo, useMemo, useState, useEffect } from 'react';
+import i18n from '@/lib/i18n';
 import useSWR from 'swr';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { Button } from '@/components/ui/button';
@@ -234,7 +235,7 @@ export const GitFileDiff = memo(function GitFileDiff({ workspaceId, filePath, st
         return (
             <div className="h-full flex items-center justify-center text-muted-foreground">
                 <Loader2 className="size-4 animate-spin mr-2" />
-                Loading diff...
+                {i18n.t('artifactsUi.loadingDiff')}
             </div>
         );
     }
@@ -242,9 +243,9 @@ export const GitFileDiff = memo(function GitFileDiff({ workspaceId, filePath, st
     if (error || !data) {
         return (
             <div className="h-full flex flex-col items-center justify-center text-muted-foreground gap-2">
-                <p className="text-sm">Failed to load diff</p>
+                <p className="text-sm">{i18n.t('artifactsUi.failedDiff')}</p>
                 <Button variant="outline" size="sm" onClick={onClose}>
-                    Close
+                    {i18n.t('common.close')}
                 </Button>
             </div>
         );
@@ -253,9 +254,9 @@ export const GitFileDiff = memo(function GitFileDiff({ workspaceId, filePath, st
     if (!parsedDiff || parsedDiff.chunks.length === 0) {
         return (
             <div className="h-full flex flex-col items-center justify-center text-muted-foreground gap-2">
-                <p className="text-sm">No changes</p>
+                <p className="text-sm">{i18n.t('artifactsUi.noChanges')}</p>
                 <Button variant="outline" size="sm" onClick={onClose}>
-                    Close
+                    {i18n.t('common.close')}
                 </Button>
             </div>
         );
@@ -273,7 +274,9 @@ export const GitFileDiff = memo(function GitFileDiff({ workspaceId, filePath, st
                     <span className="text-sm font-medium truncate" title={filePath}>
                         {fileName}
                     </span>
-                    <span className="text-xs text-muted-foreground shrink-0">{staged ? '(staged)' : '(unstaged)'}</span>
+                    <span className="text-xs text-muted-foreground shrink-0">
+                        {staged ? i18n.t('artifactsUi.stagedTag') : i18n.t('artifactsUi.unstagedTag')}
+                    </span>
                     <div className="flex items-center gap-2 text-xs shrink-0">
                         <span className="text-green-500">+{parsedDiff.additions}</span>
                         <span className="text-red-500">-{parsedDiff.deletions}</span>

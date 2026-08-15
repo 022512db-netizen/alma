@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import i18n from '@/lib/i18n';
 import type { ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -266,7 +267,7 @@ export function ThreadSearchModal({ open, onOpenChange }: ThreadSearchModalProps
                             <Search size={16} className="opacity-70 shrink-0" />
                             <Input
                                 ref={inputRef}
-                                placeholder="Search threads..."
+                                placeholder={i18n.t('commandPalette.placeholder')}
                                 value={query}
                                 onChange={e => {
                                     setQuery(e.target.value);
@@ -298,7 +299,7 @@ export function ThreadSearchModal({ open, onOpenChange }: ThreadSearchModalProps
                                 ) : error ? (
                                     <div className="px-4 py-10 text-sm text-destructive">{error}</div>
                                 ) : results.length === 0 ? (
-                                    <div className="px-4 py-10 text-sm text-muted-foreground">No results</div>
+                                    <div className="px-4 py-10 text-sm text-muted-foreground">{i18n.t('commandPalette.noResults')}</div>
                                 ) : (
                                     results.map((r, i) => (
                                         <button

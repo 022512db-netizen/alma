@@ -20,6 +20,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import i18n from '@/lib/i18n';
 import { Accessibility, CheckCircle2, ExternalLink } from 'lucide-react';
 import almaIcon from '@/../public/AppIcons/alma.png';
 
@@ -103,11 +104,8 @@ export function AccessibilityRequestModal({ open, onDismiss, appName = 'Alma' }:
 
                 {/* Title + subtitle */}
                 <div className="flex flex-col items-center gap-1.5 text-center">
-                    <h2 className="text-base font-semibold text-zinc-50">Enable {appName} Live Context</h2>
-                    <p className="text-[13px] leading-snug text-zinc-400">
-                        QuickChat answers questions about whatever you're looking at — code, docs, errors, web pages. To read your focused window it needs
-                        Accessibility access.
-                    </p>
+                    <h2 className="text-base font-semibold text-zinc-50">{i18n.t('a11yRequest.title', { appName })}</h2>
+                    <p className="text-[13px] leading-snug text-zinc-400">{i18n.t('a11yRequest.subtitle')}</p>
                 </div>
 
                 {/* Permission row */}
@@ -120,13 +118,13 @@ export function AccessibilityRequestModal({ open, onDismiss, appName = 'Alma' }:
                             <Accessibility className="h-5 w-5 text-blue-400" />
                         </div>
                         <div className="flex flex-1 flex-col leading-tight">
-                            <span className="text-sm font-medium text-zinc-100">Accessibility</span>
-                            <span className="text-[11px] text-zinc-400">Lets {appName} read the focused window's text content.</span>
+                            <span className="text-sm font-medium text-zinc-100">{i18n.t('a11yRequest.permissionName')}</span>
+                            <span className="text-[11px] text-zinc-400">{i18n.t('a11yRequest.permissionDesc', { appName })}</span>
                         </div>
                         {granted ? (
                             <span className="flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-400">
                                 <CheckCircle2 className="h-3.5 w-3.5" />
-                                Done
+                                {i18n.t('a11yRequest.done')}
                             </span>
                         ) : (
                             <button
@@ -140,10 +138,10 @@ export function AccessibilityRequestModal({ open, onDismiss, appName = 'Alma' }:
                                 {opening ? (
                                     <span className="flex items-center gap-1">
                                         <ExternalLink className="h-3 w-3" />
-                                        Opening…
+                                        {i18n.t('a11yRequest.opening')}
                                     </span>
                                 ) : (
-                                    'Allow'
+                                    i18n.t('a11yRequest.allow')
                                 )}
                             </button>
                         )}
@@ -152,9 +150,9 @@ export function AccessibilityRequestModal({ open, onDismiss, appName = 'Alma' }:
 
                 {/* Footer actions */}
                 <div className="flex w-full items-center justify-between text-[11px]">
-                    <span className="text-zinc-500">{granted ? 'All set.' : 'Complete in System Settings.'}</span>
+                    <span className="text-zinc-500">{granted ? i18n.t('a11yRequest.allSet') : i18n.t('a11yRequest.completeInSettings')}</span>
                     <button onClick={onDismiss} className="text-zinc-400 hover:text-zinc-200">
-                        {granted ? 'Close' : 'Maybe later'}
+                        {granted ? i18n.t('a11yRequest.close') : i18n.t('a11yRequest.maybeLater')}
                     </button>
                 </div>
             </div>

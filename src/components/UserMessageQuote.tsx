@@ -1,4 +1,5 @@
 import { memo, useState, useEffect, useMemo } from 'react';
+import i18n from '@/lib/i18n';
 import { FileCode, Quote } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { highlightCode } from '@/lib/shikiHighlighter';
@@ -123,7 +124,7 @@ export const UserMessageQuote = memo(function UserMessageQuote({ quote, classNam
             {/* Header */}
             <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border/30 bg-black/5 dark:bg-white/5">
                 <Quote className="size-3 text-primary/70" />
-                <span className="text-[11px] font-medium text-foreground/70">Quote</span>
+                <span className="text-[11px] font-medium text-foreground/70">{i18n.t('common.quote')}</span>
                 <div className="flex items-center gap-1.5 ml-auto">
                     <FileCode className="size-3 text-muted-foreground/70" />
                     <span className="text-[10px] font-mono text-muted-foreground/70 truncate max-w-[250px]" title={quote.filePath}>

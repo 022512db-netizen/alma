@@ -1,4 +1,5 @@
 import { memo, useState, useCallback, useEffect } from 'react';
+import i18n from '@/lib/i18n';
 import useSWR from 'swr';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { GitCommit } from '@/types/git';
@@ -57,10 +58,10 @@ export const GitHistorySection = memo(function GitHistorySection({ workspaceId, 
                     {isLoading && commits.length === 0 ? (
                         <div className="flex items-center justify-center py-4 text-muted-foreground">
                             <Loader2 className="size-4 animate-spin mr-2" />
-                            <span className="text-sm">Loading history...</span>
+                            <span className="text-sm">{i18n.t('artifactsUi.loadingHistory')}</span>
                         </div>
                     ) : commits.length === 0 ? (
-                        <div className="py-4 text-center text-sm text-muted-foreground">No commits yet</div>
+                        <div className="py-4 text-center text-sm text-muted-foreground">{i18n.t('artifactsUi.noCommits')}</div>
                     ) : (
                         <>
                             {commits.map(commit => (
@@ -83,10 +84,10 @@ export const GitHistorySection = memo(function GitHistorySection({ workspaceId, 
                                     {isLoading ? (
                                         <>
                                             <Loader2 className="size-3 mr-1 animate-spin" />
-                                            Loading...
+                                            {i18n.t('common.loading')}
                                         </>
                                     ) : (
-                                        'Load more'
+                                        i18n.t('artifactsUi.loadMore')
                                     )}
                                 </Button>
                             )}

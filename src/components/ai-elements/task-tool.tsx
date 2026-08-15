@@ -5,6 +5,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
+// getStatusBadge/getTaskDescription run outside components — they use the
+// i18n instance directly; TaskToolBlock subscribes via useI18n for re-render.
+import i18n from '@/lib/i18n';
 import type { ToolUIPart } from 'ai';
 import { CheckCircleIcon, ChevronDownIcon, ClockIcon, WrenchIcon, XCircleIcon, BotIcon, Loader2Icon, RotateCcwIcon } from 'lucide-react';
 import type { SubagentMessage } from '@/types/streaming';
@@ -51,7 +54,13 @@ const getStatusBadge = (status: ToolState, isStreaming?: boolean, asyncRunning?:
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/70">
                 <WorkingDotGrid />
                 <span className="whitespace-nowrap">
-                    {asyncRunning && !isStreaming ? 'Running' : isStreaming ? 'Streaming' : status === 'input-streaming' ? 'Pending' : 'Running'}
+                    {asyncRunning && !isStreaming
+                        ? i18n.t('taskTool.running')
+                        : isStreaming
+                          ? i18n.t('taskTool.streaming')
+                          : status === 'input-streaming'
+                            ? i18n.t('taskTool.pending')
+                            : i18n.t('taskTool.running')}
                 </span>
             </span>
         );
@@ -62,7 +71,7 @@ const getStatusBadge = (status: ToolState, isStreaming?: boolean, asyncRunning?:
         return (
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/70">
                 <CheckCircleIcon className="size-3.5 text-emerald-500/70 dark:text-emerald-400/60" />
-                {status === 'output-available' ? 'Completed' : 'Responded'}
+                {status === 'output-available' ? i18n.t('taskTool.completed') : i18n.t('taskTool.approvalResponded')}
             </span>
         );
     }
@@ -72,7 +81,7 @@ const getStatusBadge = (status: ToolState, isStreaming?: boolean, asyncRunning?:
         return (
             <span className="inline-flex items-center gap-1 text-xs text-red-500/80 dark:text-red-400/70">
                 <XCircleIcon className="size-3.5" />
-                {status === 'output-error' ? 'Error' : 'Denied'}
+                {status === 'output-error' ? i18n.t('taskTool.error') : i18n.t('taskTool.denied')}
             </span>
         );
     }
@@ -82,7 +91,7 @@ const getStatusBadge = (status: ToolState, isStreaming?: boolean, asyncRunning?:
         return (
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/70">
                 <ClockIcon className="size-3.5 animate-pulse" />
-                Approval
+                {i18n.t('taskTool.approvalRequested')}
             </span>
         );
     }
@@ -98,7 +107,7 @@ const getTaskDescription = (input: unknown): string => {
             return inputObj.description;
         }
     }
-    return 'Task';
+    return i18n.t('activity.taskFallback');
 };
 
 const getTaskOutputTaskId = (input: unknown): string | null => {
@@ -705,7 +714,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                 {/* Final result */}
                                 {displayResult && part.state === 'output-available' && !displayError && !shouldHideResult && (
                                     <div className="space-y-2 pt-2 border-t mt-3">
-                                        <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+                                        <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('taskTool.result')}</h4>
                                         <div className="rounded-md border border-muted bg-muted/40 p-3 text-sm">
                                             <Response>{displayResult}</Response>
                                         </div>
@@ -714,7 +723,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
 
                                 {displayError && part.state === 'output-available' && (
                                     <div className="space-y-2 pt-2 border-t mt-3">
-                                        <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Error</h4>
+                                        <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('taskTool.errorLabel')}</h4>
                                         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
                                             {displayError}
                                         </div>
@@ -737,7 +746,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                 {/* Error output */}
                                 {part.state === 'output-error' && part.errorText && (
                                     <div className="space-y-2 pt-2 border-t mt-3">
-                                        <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Error</h4>
+                                        <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('taskTool.errorLabel')}</h4>
                                         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
                                             {part.errorText}
                                         </div>

@@ -19,6 +19,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
+import i18n from '@/lib/i18n';
 import { useLocation } from 'react-router-dom';
 import { ArrowUp, Check } from 'lucide-react';
 import type { PermissionKey, PlatformPermissions } from '@/hooks/usePermissions';
@@ -275,7 +276,7 @@ function OverlayShell({ palette, children }: { palette: Palette; children: React
                     onClick={handleClose}
                     className="flex size-[22px] shrink-0 cursor-pointer items-center justify-center self-start rounded-full text-[13px] leading-none transition-colors hover:bg-black/10 dark:hover:bg-white/10"
                     style={{ color: palette.subText }}
-                    title="Dismiss"
+                    title={i18n.t('common.dismiss')}
                 >
                     ×
                 </button>
