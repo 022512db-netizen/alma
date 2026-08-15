@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import i18n from '@/lib/i18n';
 import { Blocks, ChevronDown, Loader2, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -48,7 +49,7 @@ export function ProviderIconPicker({ value, onChange, className, defaultIcon }: 
             <PopoverTrigger asChild>
                 <Button type="button" variant="outline" className={cn('h-10 w-full justify-start gap-2 font-normal', className)}>
                     {value ? <ProviderBrandIcon iconId={value} className="size-5 shrink-0 text-foreground/70" fallback={defaultGlyph} /> : defaultGlyph}
-                    <span className="flex-1 truncate text-left">{value ? selectedTitle : 'Default icon'}</span>
+                    <span className="flex-1 truncate text-left">{value ? selectedTitle : i18n.t('settings.providerIcon.defaultIcon')}</span>
                     <ChevronDown className="size-4 shrink-0 opacity-50" />
                 </Button>
             </PopoverTrigger>
@@ -59,7 +60,7 @@ export function ProviderIconPicker({ value, onChange, className, defaultIcon }: 
                         autoFocus
                         value={search}
                         onChange={e => setSearch(e.target.value)}
-                        placeholder="Search icons…"
+                        placeholder={i18n.t('settings.providerIcon.searchIcons')}
                         className="h-10 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                     />
                 </div>
@@ -67,14 +68,14 @@ export function ProviderIconPicker({ value, onChange, className, defaultIcon }: 
                     {!list ? (
                         <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
                             <Loader2 className="size-4 animate-spin" />
-                            Loading icons…
+                            {i18n.t('settings.providerIcon.loadingIcons')}
                         </div>
                     ) : (
                         <div className="grid grid-cols-7 gap-1">
                             {/* Reset to default */}
                             <button
                                 type="button"
-                                title="Default icon"
+                                title={i18n.t('settings.providerIcon.defaultIcon')}
                                 onClick={() => {
                                     onChange(null);
                                     setOpen(false);
@@ -103,7 +104,9 @@ export function ProviderIconPicker({ value, onChange, className, defaultIcon }: 
                                     <ProviderBrandIcon iconId={item.id} className="size-5 text-foreground/70" />
                                 </button>
                             ))}
-                            {filtered.length === 0 && <div className="col-span-7 py-10 text-center text-sm text-muted-foreground">No icons found</div>}
+                            {filtered.length === 0 && (
+                                <div className="col-span-7 py-10 text-center text-sm text-muted-foreground">{i18n.t('settings.providerIcon.noIconsFound')}</div>
+                            )}
                         </div>
                     )}
                 </div>

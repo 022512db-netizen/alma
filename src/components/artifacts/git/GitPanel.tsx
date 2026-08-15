@@ -1,4 +1,5 @@
 import { memo, useCallback, useState, useRef, useEffect } from 'react';
+import i18n from '@/lib/i18n';
 import useSWR, { mutate } from 'swr';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { workspaceApiClient, Workspace } from '@/services/workspaceApiClient';
@@ -121,14 +122,14 @@ export const GitPanel = memo(function GitPanel() {
     }, [workspaceId, refreshStatus]);
 
     if (!workspaceId) {
-        return <div className="h-full flex items-center justify-center text-muted-foreground text-sm p-4">No workspace selected</div>;
+        return <div className="h-full flex items-center justify-center text-muted-foreground text-sm p-4">{i18n.t('artifactsUi.noWorkspaceSelected')}</div>;
     }
 
     if (isLoading) {
         return (
             <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
                 <Loader2 className="size-4 animate-spin mr-2" />
-                Loading git status...
+                {i18n.t('artifactsUi.loadingGitStatus')}
             </div>
         );
     }
@@ -136,10 +137,10 @@ export const GitPanel = memo(function GitPanel() {
     if (error) {
         return (
             <div className="h-full flex flex-col items-center justify-center text-muted-foreground text-sm p-4 gap-2">
-                <p>Failed to load git status</p>
+                <p>{i18n.t('artifactsUi.failedLoadGitStatus')}</p>
                 <Button variant="outline" size="sm" onClick={handleRefresh}>
                     <RefreshCw className="size-3.5 mr-1.5" />
-                    Retry
+                    {i18n.t('artifactsUi.retry')}
                 </Button>
             </div>
         );
@@ -150,9 +151,9 @@ export const GitPanel = memo(function GitPanel() {
         return (
             <div className="h-full flex flex-col items-center justify-center text-muted-foreground text-sm p-4 gap-3">
                 <GitBranch className="size-8 opacity-50" />
-                <p>Not a git repository</p>
+                <p>{i18n.t('artifactsUi.notGitRepo')}</p>
                 <Button variant="outline" size="sm" onClick={handleInitRepo}>
-                    Initialize Repository
+                    {i18n.t('artifactsUi.initializeRepository')}
                 </Button>
             </div>
         );

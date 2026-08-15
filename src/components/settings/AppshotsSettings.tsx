@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
+import i18n from '@/lib/i18n';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -15,21 +16,21 @@ interface AppshotState {
     error?: { code: string; message: string } | null;
 }
 
-const HOTKEY_OPTIONS: Array<{ value: Hotkey; label: string; hint: string }> = [
+const HOTKEY_OPTIONS: Array<{ value: Hotkey; label: string; hintKey: string }> = [
     {
         value: 'DoubleCommand',
         label: '⌘ + ⌘',
-        hint: 'Press both ⌘ keys together — or quickly tap ⌘ twice',
+        hintKey: 'settings.appshots.hintDoubleCommand',
     },
     {
         value: 'DoubleOption',
         label: '⌥ + ⌥',
-        hint: 'Press both ⌥ keys together — or quickly tap ⌥ twice',
+        hintKey: 'settings.appshots.hintDoubleOption',
     },
     {
         value: 'DoubleShift',
         label: '⇧ + ⇧',
-        hint: 'Press both ⇧ keys together — or quickly tap ⇧ twice',
+        hintKey: 'settings.appshots.hintDoubleShift',
     },
 ];
 
@@ -76,7 +77,7 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
             .then(r => {
                 if (cancelled) return;
                 if (!r.ok && r.error) {
-                    setError(`Computer Use helper unreachable: ${r.error}`);
+                    setError(i18n.t('settings.appshots.helperUnreachable', { error: r.error }));
                 }
             })
             .finally(() => {
@@ -125,8 +126,8 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
 
     const supported = state?.supported ?? false;
     const current = pending !== undefined ? pending : (state?.configuredHotkey ?? null);
-    const currentLabel = HOTKEY_OPTIONS.find(o => o.value === current)?.label ?? 'None';
-    const currentHint = HOTKEY_OPTIONS.find(o => o.value === current)?.hint ?? null;
+    const currentLabel = HOTKEY_OPTIONS.find(o => o.value === current)?.label ?? i18n.t('settings.appshots.none');
+    const currentHintKey = HOTKEY_OPTIONS.find(o => o.value === current)?.hintKey ?? null;
     const showSpinner = warmingDaemon || pending !== undefined;
 
     return (
@@ -137,11 +138,11 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
                     <Camera size={24} strokeWidth={1.6} />
                 </div>
                 <div className="min-w-0 flex flex-col gap-1">
-                    <div className="text-base leading-tight font-medium text-foreground">Take an appshot to show Alma your frontmost window</div>
+                    <div className="text-base leading-tight font-medium text-foreground">{i18n.t('settings.appshots.heroTitle')}</div>
                     <div className="text-sm text-muted-foreground">
-                        Appshots capture your frontmost window — both the visible pixels and the accessibility text outline — and attach it to the chat
-                        composer. From any app, either <strong>press the two ⌘ keys together</strong> or quickly tap the modifier twice. Alma comes forward with
-                        the snapshot already attached; the AX text rides invisibly into the message so the model sees the full window context.
+                        {i18n.t('settings.appshots.heroDesc1')}
+                        <strong>{i18n.t('settings.appshots.heroDescStrong')}</strong>
+                        {i18n.t('settings.appshots.heroDesc2')}
                     </div>
                 </div>
             </Card>
@@ -149,10 +150,7 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
             {!supported && (
                 <Card className="p-4 flex items-start gap-3 border-amber-500/40 bg-amber-500/5">
                     <ShieldAlert size={18} className="shrink-0 mt-0.5 text-amber-600" />
-                    <div className="text-sm text-muted-foreground">
-                        Appshots requires macOS and the Alma Computer Use helper with Accessibility + Screen Recording permissions. Grant them in the Computer
-                        Use settings, then come back here to arm the hotkey.
-                    </div>
+                    <div className="text-sm text-muted-foreground">{i18n.t('settings.appshots.unsupportedNotice')}</div>
                 </Card>
             )}
 
@@ -160,13 +158,13 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
             <Card className="divide-y divide-border">
                 <div className="flex items-start justify-between gap-4 p-4">
                     <div className="flex flex-col gap-1 min-w-0">
-                        <div className="text-sm font-medium">Hotkey</div>
-                        {currentHint != null ? (
-                            <div className="text-xs text-muted-foreground">{currentHint}</div>
+                        <div className="text-sm font-medium">{i18n.t('settings.appshots.hotkey')}</div>
+                        {currentHintKey != null ? (
+                            <div className="text-xs text-muted-foreground">{i18n.t(currentHintKey)}</div>
                         ) : (
-                            <div className="text-xs text-muted-foreground">No hotkey configured — Appshots is off.</div>
+                            <div className="text-xs text-muted-foreground">{i18n.t('settings.appshots.noHotkey')}</div>
                         )}
-                        {warmingDaemon && <div className="text-xs text-muted-foreground">Warming up Computer Use helper…</div>}
+                        {warmingDaemon && <div className="text-xs text-muted-foreground">{i18n.t('settings.appshots.warmingUp')}</div>}
                         {error && (
                             <div className="text-xs text-destructive flex items-center gap-2 flex-wrap">
                                 <span>{error}</span>
@@ -179,7 +177,7 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
                                             void window.accessibility?.openSettings();
                                         }}
                                     >
-                                        Open Accessibility settings
+                                        {i18n.t('settings.appshots.openAccessibilitySettings')}
                                     </Button>
                                 )}
                             </div>
@@ -207,7 +205,7 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
                                 </SelectItem>
                             ))}
                             <SelectItem value="__none__" className="focus:bg-muted focus:text-foreground">
-                                None
+                                {i18n.t('settings.appshots.none')}
                             </SelectItem>
                         </SelectContent>
                     </Select>
@@ -215,11 +213,12 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
 
                 <div className="flex items-start justify-between gap-4 p-4">
                     <div className="flex flex-col gap-1 min-w-0">
-                        <div className="text-sm font-medium">Where it lands</div>
+                        <div className="text-sm font-medium">{i18n.t('settings.appshots.whereItLands')}</div>
                         <div className="text-xs text-muted-foreground">
-                            <strong>Current thread</strong> (default) drops the appshot into whichever chat is already open, so you can keep the conversation
-                            going about the window you're inspecting. <strong>New thread</strong> always opens a fresh chat for the appshot — Codex-style
-                            dedicated hotkey-window behaviour.
+                            <strong>{i18n.t('settings.appshots.currentThread')}</strong>
+                            {i18n.t('settings.appshots.whereDesc1')}
+                            <strong>{i18n.t('settings.appshots.newThread')}</strong>
+                            {i18n.t('settings.appshots.whereDesc2')}
                         </div>
                     </div>
                     <Select
@@ -238,10 +237,10 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem value="new" className="focus:bg-muted focus:text-foreground">
-                                New thread
+                                {i18n.t('settings.appshots.newThread')}
                             </SelectItem>
                             <SelectItem value="current" className="focus:bg-muted focus:text-foreground">
-                                Current thread
+                                {i18n.t('settings.appshots.currentThread')}
                             </SelectItem>
                         </SelectContent>
                     </Select>
@@ -249,10 +248,8 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
 
                 <div className="flex items-start justify-between gap-4 p-4">
                     <div className="flex flex-col gap-1 min-w-0">
-                        <div className="text-sm font-medium">Test it</div>
-                        <div className="text-xs text-muted-foreground">
-                            Trigger a capture of whatever Alma thinks is the user's frontmost window, ignoring the hotkey. Useful for verifying permissions.
-                        </div>
+                        <div className="text-sm font-medium">{i18n.t('settings.appshots.testIt')}</div>
+                        <div className="text-xs text-muted-foreground">{i18n.t('settings.appshots.testItDesc')}</div>
                     </div>
                     <Button
                         variant="outline"
@@ -265,7 +262,7 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
                             }
                         }}
                     >
-                        Capture now
+                        {i18n.t('settings.appshots.captureNow')}
                     </Button>
                 </div>
             </Card>

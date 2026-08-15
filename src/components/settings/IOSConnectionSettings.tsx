@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import i18n from '@/lib/i18n';
 import { Loader2, Plug2, CheckCircle2, AlertTriangle, Smartphone, Laptop, QrCode, Wifi } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -61,7 +62,7 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
         setModeError(null);
         try {
             const cfg = window.almaIOSConfig;
-            if (!cfg) throw new Error('Native config bridge unavailable — is this the iOS app?');
+            if (!cfg) throw new Error(i18n.t('settings.iosConnection.bridgeUnavailable'));
             await cfg.setBackendMode(next);
             setModeState(next);
         } catch (err) {
@@ -97,7 +98,7 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             setStatus('ok');
-            setStatusMessage('Backend reachable');
+            setStatusMessage(i18n.t('settings.iosConnection.backendReachable'));
         } catch (err) {
             setStatus('error');
             setStatusMessage(err instanceof Error ? err.message : String(err));
@@ -111,8 +112,8 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
                     <Plug2 className="h-5 w-5" />
                 </div>
                 <div>
-                    <h2 className="text-base font-semibold">Backend</h2>
-                    <p className="text-sm text-muted-foreground">Pick how Alma stores data and runs models.</p>
+                    <h2 className="text-base font-semibold">{i18n.t('settings.iosConnection.backendTitle')}</h2>
+                    <p className="text-sm text-muted-foreground">{i18n.t('settings.iosConnection.backendDesc')}</p>
                 </div>
             </div>
 
@@ -127,11 +128,8 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
                 >
                     <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
                     <div className="flex-1">
-                        <div className="text-sm font-medium">Local (recommended)</div>
-                        <div className="mt-1 text-xs text-muted-foreground">
-                            Stores chats and providers on this device. Calls AI providers (OpenAI, Anthropic, Google, …) directly from your phone. Works
-                            offline; no Mac needed.
-                        </div>
+                        <div className="text-sm font-medium">{i18n.t('settings.iosConnection.localTitle')}</div>
+                        <div className="mt-1 text-xs text-muted-foreground">{i18n.t('settings.iosConnection.localDesc')}</div>
                     </div>
                     {mode === 'local' && <CheckCircle2 className="h-5 w-5 shrink-0 text-primary" />}
                 </button>
@@ -145,11 +143,8 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
                 >
                     <Laptop className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
                     <div className="flex-1">
-                        <div className="text-sm font-medium">Connect to your Mac (relay)</div>
-                        <div className="mt-1 text-xs text-muted-foreground">
-                            Control a running desktop Alma from your phone — anywhere, over the relay. Unlocks Terminal, Computer Use, local MCP servers, git,
-                            and the workspace file watcher.
-                        </div>
+                        <div className="text-sm font-medium">{i18n.t('settings.iosConnection.remoteTitle')}</div>
+                        <div className="mt-1 text-xs text-muted-foreground">{i18n.t('settings.iosConnection.remoteDesc')}</div>
                     </div>
                     {mode === 'remote' && <CheckCircle2 className="h-5 w-5 shrink-0 text-primary" />}
                 </button>
@@ -168,16 +163,18 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
                     <div className="flex flex-col gap-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
                         <div className="flex items-center gap-2">
                             <QrCode className="h-5 w-5 text-primary" />
-                            <h3 className="text-sm font-semibold">Pair over the relay</h3>
+                            <h3 className="text-sm font-semibold">{i18n.t('settings.iosConnection.pairOverRelay')}</h3>
                         </div>
                         <ol className="ml-1 flex flex-col gap-1.5 text-xs text-muted-foreground">
                             <li>
-                                1. On the desktop, open <span className="font-medium text-foreground">Settings → Remote Access</span> and enable the relay.
+                                {i18n.t('settings.iosConnection.step1Prefix')}
+                                <span className="font-medium text-foreground">{i18n.t('settings.iosConnection.step1Path')}</span>
+                                {i18n.t('settings.iosConnection.step1Suffix')}
                             </li>
-                            <li>2. Point your phone camera at the QR code shown there — Alma opens and connects automatically. No typing.</li>
+                            <li>{i18n.t('settings.iosConnection.step2')}</li>
                         </ol>
                         <p className="text-xs text-muted-foreground">
-                            Or paste the relay link below. It looks like <code className="rounded bg-muted px-1">https://relay…/c/…</code>.
+                            {i18n.t('settings.iosConnection.pasteRelayHint')} <code className="rounded bg-muted px-1">https://relay…/c/…</code>.
                         </p>
                         <Input
                             id="ios-api-url"
@@ -194,11 +191,11 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
                         <div className="flex flex-wrap items-center gap-2">
                             <Button onClick={handleTest} disabled={!url.trim() || status === 'testing'} variant="outline" size="sm">
                                 {status === 'testing' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                                Test connection
+                                {i18n.t('settings.iosConnection.testConnection')}
                             </Button>
                             <Button onClick={handleSave} disabled={!dirty || saving || !url.trim()} size="sm">
                                 {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                                Save
+                                {i18n.t('common.save')}
                             </Button>
                         </div>
                     </div>
@@ -207,8 +204,8 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
                     <div className="flex items-start gap-2 rounded-lg border border-border p-3">
                         <Wifi className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                         <p className="text-xs text-muted-foreground">
-                            On the same Wi-Fi? You can also paste your Mac's LAN address above, e.g.{' '}
-                            <code className="rounded bg-muted px-1">http://192.168.1.20:23001</code> (port 23001; find the IP in System Settings → Network).
+                            {i18n.t('settings.iosConnection.lanHintPrefix')} <code className="rounded bg-muted px-1">http://192.168.1.20:23001</code>{' '}
+                            {i18n.t('settings.iosConnection.lanHintSuffix')}
                         </p>
                     </div>
 

@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from 'react';
+import i18n from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -106,11 +107,11 @@ export function GithubCopilotSettings({
                 setVerificationUri(response.verification_uri);
                 setAddAccountStep('waiting_auth');
             } else {
-                throw new Error('Failed to get device code');
+                throw new Error(i18n.t('settings.copilot.failedGetDeviceCode'));
             }
         } catch (err) {
             console.error('Failed to get device code:', err);
-            setError(err instanceof Error ? err.message : 'Failed to start authentication');
+            setError(err instanceof Error ? err.message : i18n.t('settings.copilot.failedStartAuth'));
             setAddAccountStep('error');
         }
     }, []);
@@ -150,16 +151,16 @@ export function GithubCopilotSettings({
                     await reloadAccounts();
                     onAuthSuccess(accountInfo.id);
                 } else {
-                    throw new Error('Failed to save token');
+                    throw new Error(i18n.t('settings.copilot.failedSaveToken'));
                 }
             } else if (tokenResponse?.error) {
                 throw new Error(tokenResponse.error_description || tokenResponse.error);
             } else {
-                throw new Error('Failed to get access token');
+                throw new Error(i18n.t('settings.copilot.failedGetAccessToken'));
             }
         } catch (err) {
             console.error('Failed to get token:', err);
-            setError(err instanceof Error ? err.message : 'Failed to complete authentication');
+            setError(err instanceof Error ? err.message : i18n.t('settings.copilot.failedCompleteAuth'));
             setAddAccountStep('error');
         }
     }, [deviceCode, onAuthSuccess, reloadAccounts]);
@@ -226,7 +227,9 @@ export function GithubCopilotSettings({
             <div className="space-y-4">
                 {/* Cancel bar */}
                 <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium">{isAuthed ? 'Add another GitHub account' : 'Connect GitHub account'}</span>
+                    <span className="text-sm font-medium">
+                        {isAuthed ? i18n.t('settings.copilot.addAnotherAccount') : i18n.t('settings.copilot.connectAccount')}
+                    </span>
                     <Button variant="ghost" size="sm" onClick={handleCancelAddAccount}>
                         <X className="h-4 w-4" />
                     </Button>
@@ -235,7 +238,7 @@ export function GithubCopilotSettings({
                 {addAccountStep === 'getting_code' && (
                     <div className="flex items-center justify-center py-4">
                         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                        <span className="ml-2 text-sm text-muted-foreground">Getting authorization code...</span>
+                        <span className="ml-2 text-sm text-muted-foreground">{i18n.t('settings.copilot.gettingCode')}</span>
                     </div>
                 )}
 
@@ -243,8 +246,8 @@ export function GithubCopilotSettings({
                     <div className="space-y-4">
                         <div className="rounded-lg border p-4 space-y-3">
                             <div className="flex items-center justify-between">
-                                <span className="text-sm font-medium">Step 1: Copy this code</span>
-                                <Badge variant="outline">Required</Badge>
+                                <span className="text-sm font-medium">{i18n.t('settings.copilot.step1')}</span>
+                                <Badge variant="outline">{i18n.t('settings.copilot.requiredBadge')}</Badge>
                             </div>
                             <div className="flex items-center gap-2">
                                 <code className="flex-1 px-4 py-3 bg-muted rounded-md text-center text-lg font-mono font-bold tracking-widest">{userCode}</code>
@@ -256,22 +259,22 @@ export function GithubCopilotSettings({
 
                         <div className="rounded-lg border p-4 space-y-3">
                             <div className="flex items-center justify-between">
-                                <span className="text-sm font-medium">Step 2: Open GitHub & paste the code</span>
-                                <Badge variant="outline">Required</Badge>
+                                <span className="text-sm font-medium">{i18n.t('settings.copilot.step2')}</span>
+                                <Badge variant="outline">{i18n.t('settings.copilot.requiredBadge')}</Badge>
                             </div>
                             <Button variant="outline" onClick={handleOpenVerificationUrl} className="w-full">
                                 <ExternalLink className="h-4 w-4 mr-2" />
-                                Open GitHub Verification Page
+                                {i18n.t('settings.copilot.openVerificationPage')}
                             </Button>
                         </div>
 
                         <div className="rounded-lg border p-4 space-y-3">
                             <div className="flex items-center justify-between">
-                                <span className="text-sm font-medium">Step 3: Click here after authorizing</span>
-                                <Badge variant="outline">Final step</Badge>
+                                <span className="text-sm font-medium">{i18n.t('settings.copilot.step3')}</span>
+                                <Badge variant="outline">{i18n.t('settings.copilot.finalStepBadge')}</Badge>
                             </div>
                             <Button onClick={handleCompleteAuth} className="w-full">
-                                I've Authorized on GitHub
+                                {i18n.t('settings.copilot.authorizedButton')}
                             </Button>
                         </div>
                     </div>
@@ -280,21 +283,21 @@ export function GithubCopilotSettings({
                 {addAccountStep === 'getting_token' && (
                     <div className="flex items-center justify-center py-4">
                         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                        <span className="ml-2 text-sm text-muted-foreground">Completing authentication...</span>
+                        <span className="ml-2 text-sm text-muted-foreground">{i18n.t('settings.copilot.completingAuth')}</span>
                     </div>
                 )}
 
                 {addAccountStep === 'error' && (
                     <div className="space-y-3">
                         <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 p-4">
-                            <p className="text-sm text-red-600 dark:text-red-400">{error || 'An error occurred during authentication'}</p>
+                            <p className="text-sm text-red-600 dark:text-red-400">{error || i18n.t('settings.copilot.authError')}</p>
                         </div>
                         <div className="flex gap-2">
                             <Button variant="outline" onClick={handleStartAddAccount} className="flex-1">
-                                Try Again
+                                {i18n.t('settings.copilot.tryAgain')}
                             </Button>
                             <Button variant="outline" onClick={handleCancelAddAccount} className="flex-1">
-                                Cancel
+                                {i18n.t('common.cancel')}
                             </Button>
                         </div>
                     </div>
@@ -309,7 +312,7 @@ export function GithubCopilotSettings({
         return (
             <div className="flex items-center justify-center py-8">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                <span className="ml-2 text-muted-foreground">Checking authentication status...</span>
+                <span className="ml-2 text-muted-foreground">{i18n.t('settings.copilot.checkingAuth')}</span>
             </div>
         );
     }
@@ -331,28 +334,30 @@ export function GithubCopilotSettings({
                             <div className="flex items-center gap-2">
                                 <Badge variant="secondary" className="text-xs font-medium">
                                     <Check className="h-3 w-3 mr-1 text-emerald-600 dark:text-emerald-400" />
-                                    Authenticated
+                                    {i18n.t('settings.copilot.authenticated')}
                                 </Badge>
                             </div>
-                            <p className="text-sm text-muted-foreground mt-1 truncate">Signed in as @{linkedAccount.username}</p>
+                            <p className="text-sm text-muted-foreground mt-1 truncate">
+                                {i18n.t('settings.copilot.signedInAs', { username: linkedAccount.username })}
+                            </p>
                         </div>
                     </div>
                     <div className="flex items-center gap-2">
                         {accounts.length > 1 && (
                             <Button variant="outline" size="sm" onClick={() => setShowAccountPicker(!showAccountPicker)}>
                                 <Users className="h-4 w-4 mr-2" />
-                                Switch
+                                {i18n.t('settings.copilot.switch')}
                             </Button>
                         )}
                         {!addAccountStep && (
                             <Button variant="outline" size="sm" onClick={handleStartAddAccount}>
                                 <Plus className="h-4 w-4 mr-2" />
-                                Add Account
+                                {i18n.t('settings.copilot.addAccount')}
                             </Button>
                         )}
                         <Button variant="outline" size="sm" onClick={handleLogout}>
                             <LogOut className="h-4 w-4 mr-2" />
-                            Disconnect
+                            {i18n.t('settings.copilot.disconnect')}
                         </Button>
                     </div>
                 </div>
@@ -360,7 +365,7 @@ export function GithubCopilotSettings({
                 {/* Account picker */}
                 {showAccountPicker && (
                     <div className="rounded-lg border p-4 space-y-3">
-                        <span className="text-sm font-medium">Switch GitHub Account</span>
+                        <span className="text-sm font-medium">{i18n.t('settings.copilot.switchAccount')}</span>
                         <div className="space-y-2">
                             {accounts.map(account => (
                                 <div
@@ -379,7 +384,7 @@ export function GithubCopilotSettings({
                                     <span className="flex-1 text-left text-sm font-medium truncate">@{account.username}</span>
                                     {linkedAccount.id === account.id && (
                                         <Badge variant="secondary" className="text-xs shrink-0">
-                                            Active
+                                            {i18n.t('settings.copilot.active')}
                                         </Badge>
                                     )}
                                     <Button
@@ -403,8 +408,8 @@ export function GithubCopilotSettings({
                 {renderOAuthFlow()}
 
                 <p className="text-xs text-muted-foreground">
-                    Your GitHub Copilot subscription is connected. You can now use Copilot models in your chats.
-                    {accounts.length > 1 && ` (${accounts.length} accounts available)`}
+                    {i18n.t('settings.copilot.connectedFooter')}
+                    {accounts.length > 1 && ` ${i18n.t('settings.copilot.accountsAvailable', { count: accounts.length })}`}
                 </p>
             </div>
         );
@@ -417,10 +422,8 @@ export function GithubCopilotSettings({
                 <div className="flex items-start gap-3">
                     <Github className="h-5 w-5 mt-0.5 text-muted-foreground" />
                     <div className="flex-1">
-                        <p className="text-sm font-medium">GitHub Copilot Authentication</p>
-                        <p className="text-xs text-muted-foreground mt-1">
-                            Connect your GitHub account to use models through your Copilot subscription. You'll need an active GitHub Copilot subscription.
-                        </p>
+                        <p className="text-sm font-medium">{i18n.t('settings.copilot.authTitle')}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{i18n.t('settings.copilot.authDesc')}</p>
                     </div>
                 </div>
             </div>
@@ -428,7 +431,7 @@ export function GithubCopilotSettings({
             {/* If there are existing accounts, show option to pick one */}
             {accounts.length > 0 && !addAccountStep && (
                 <div className="rounded-lg border p-4 space-y-3">
-                    <span className="text-sm font-medium">Use an existing account</span>
+                    <span className="text-sm font-medium">{i18n.t('settings.copilot.useExistingAccount')}</span>
                     <div className="space-y-2">
                         {accounts.map(account => (
                             <div
@@ -444,7 +447,7 @@ export function GithubCopilotSettings({
                                 </Avatar>
                                 <span className="flex-1 text-left text-sm font-medium truncate">@{account.username}</span>
                                 <Button variant="outline" size="sm">
-                                    Use
+                                    {i18n.t('settings.copilot.use')}
                                 </Button>
                             </div>
                         ))}
@@ -454,7 +457,7 @@ export function GithubCopilotSettings({
                             <span className="w-full border-t" />
                         </div>
                         <div className="relative flex justify-center text-xs uppercase">
-                            <span className="bg-background px-2 text-muted-foreground">or</span>
+                            <span className="bg-background px-2 text-muted-foreground">{i18n.t('settings.copilot.or')}</span>
                         </div>
                     </div>
                 </div>
@@ -466,7 +469,7 @@ export function GithubCopilotSettings({
             ) : (
                 <Button onClick={handleStartAddAccount} className="w-full">
                     <Github className="h-4 w-4 mr-2" />
-                    {accounts.length > 0 ? 'Connect Another GitHub Account' : 'Connect GitHub Account'}
+                    {accounts.length > 0 ? i18n.t('settings.copilot.connectAnotherAccountTitle') : i18n.t('settings.copilot.connectAccountTitle')}
                 </Button>
             )}
         </div>

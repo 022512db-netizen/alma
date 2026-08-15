@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import i18n from '@/lib/i18n';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -126,14 +127,14 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
             <Card className="p-5">
                 <div className="flex items-center gap-3 mb-4">
                     <Bot size={20} className="text-muted-foreground" />
-                    <h3 className="text-lg font-medium">Discord Bot</h3>
+                    <h3 className="text-lg font-medium">{i18n.t('settings.discord.discordBot')}</h3>
                 </div>
 
                 <div className="space-y-4">
                     <div className="flex items-center justify-between">
                         <div>
-                            <Label className="text-sm font-medium">Enable Discord Bot</Label>
-                            <p className="text-xs text-muted-foreground mt-0.5">Connect Alma to Discord for server chat access</p>
+                            <Label className="text-sm font-medium">{i18n.t('settings.discord.enableBot')}</Label>
+                            <p className="text-xs text-muted-foreground mt-0.5">{i18n.t('settings.discord.enableBotDescription')}</p>
                         </div>
                         <Switch checked={discord.enabled} onCheckedChange={checked => updateDiscord({ enabled: checked })} />
                     </div>
@@ -141,7 +142,7 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
                     {discord.enabled && (
                         <>
                             <div className="space-y-2">
-                                <Label className="text-sm">Bot Token</Label>
+                                <Label className="text-sm">{i18n.t('settings.discord.botToken')}</Label>
                                 <div className="flex gap-2">
                                     <Input
                                         type={showBotToken ? 'text' : 'password'}
@@ -155,7 +156,7 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
                                     </Button>
                                 </div>
                                 <p className="text-xs text-muted-foreground">
-                                    Create a bot at{' '}
+                                    {i18n.t('settings.discord.createBotAt')}{' '}
                                     <a
                                         href="#"
                                         onClick={e => {
@@ -166,7 +167,8 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
                                     >
                                         Discord Developer Portal
                                     </a>
-                                    . Enable <strong>MESSAGE CONTENT</strong> intent in Bot settings.
+                                    . {i18n.t('settings.discord.enableIntentBefore')} <strong>MESSAGE CONTENT</strong>{' '}
+                                    {i18n.t('settings.discord.enableIntentAfter')}
                                 </p>
                             </div>
 
@@ -174,16 +176,14 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
                             <div className="space-y-2">
                                 <div className="flex items-center gap-2">
                                     <Cpu size={16} className="text-muted-foreground" />
-                                    <Label className="text-sm font-medium">Default Model</Label>
+                                    <Label className="text-sm font-medium">{i18n.t('settings.discord.defaultModel')}</Label>
                                 </div>
-                                <p className="text-xs text-muted-foreground">
-                                    The AI model used for Discord conversations. Falls back to Chat default model if not set.
-                                </p>
+                                <p className="text-xs text-muted-foreground">{i18n.t('settings.discord.defaultModelDescription')}</p>
                                 <SafePromptInputModelCombobox
                                     value={discord.defaultModel || settings.chat?.defaultModel || ''}
                                     onValueChange={value => updateDiscord({ defaultModel: value })}
                                     models={modelOptions}
-                                    placeholder="Select a model..."
+                                    placeholder={i18n.t('settings.discord.selectModelPlaceholder')}
                                     showLabel
                                     className="h-9 rounded-md border border-input bg-transparent !px-3 text-sm hover:!bg-transparent"
                                 />
@@ -199,30 +199,28 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
                     <Card className="p-5">
                         <div className="flex items-center gap-3 mb-4">
                             <Shield size={20} className="text-muted-foreground" />
-                            <h3 className="text-lg font-medium">Access Control</h3>
+                            <h3 className="text-lg font-medium">{i18n.t('settings.discord.accessControl')}</h3>
                         </div>
-                        <p className="text-xs text-muted-foreground mb-4">
-                            Restrict which servers and channels Alma can interact with. Leave empty to allow all.
-                        </p>
+                        <p className="text-xs text-muted-foreground mb-4">{i18n.t('settings.discord.accessControlDescription')}</p>
 
                         <div className="space-y-4">
                             {/* Allowed Guild IDs */}
                             <div className="space-y-2">
                                 <div className="flex items-center gap-2">
                                     <Shield size={14} className="text-muted-foreground" />
-                                    <Label className="text-sm">Allowed Server IDs</Label>
+                                    <Label className="text-sm">{i18n.t('settings.discord.allowedServerIds')}</Label>
                                 </div>
-                                <p className="text-xs text-muted-foreground">Only respond in these Discord servers. Right-click a server → Copy Server ID.</p>
+                                <p className="text-xs text-muted-foreground">{i18n.t('settings.discord.allowedServerIdsDescription')}</p>
                                 <div className="flex gap-2">
                                     <Input
                                         value={guildIdInput}
                                         onChange={e => setGuildIdInput(e.target.value)}
-                                        placeholder="Server ID (e.g. 123456789)"
+                                        placeholder={i18n.t('settings.discord.serverIdPlaceholder')}
                                         className="font-mono text-sm"
                                         onKeyDown={e => e.key === 'Enter' && addGuildId()}
                                     />
                                     <Button variant="outline" size="sm" onClick={addGuildId}>
-                                        Add
+                                        {i18n.t('settings.discord.add')}
                                     </Button>
                                 </div>
                                 {(discord.allowedGuildIds || []).length > 0 && (
@@ -243,19 +241,19 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
                             <div className="space-y-2">
                                 <div className="flex items-center gap-2">
                                     <Hash size={14} className="text-muted-foreground" />
-                                    <Label className="text-sm">Allowed Channel IDs</Label>
+                                    <Label className="text-sm">{i18n.t('settings.discord.allowedChannelIds')}</Label>
                                 </div>
-                                <p className="text-xs text-muted-foreground">Only respond in these channels. Right-click a channel → Copy Channel ID.</p>
+                                <p className="text-xs text-muted-foreground">{i18n.t('settings.discord.allowedChannelIdsDescription')}</p>
                                 <div className="flex gap-2">
                                     <Input
                                         value={channelIdInput}
                                         onChange={e => setChannelIdInput(e.target.value)}
-                                        placeholder="Channel ID (e.g. 987654321)"
+                                        placeholder={i18n.t('settings.discord.channelIdPlaceholder')}
                                         className="font-mono text-sm"
                                         onKeyDown={e => e.key === 'Enter' && addChannelId()}
                                     />
                                     <Button variant="outline" size="sm" onClick={addChannelId}>
-                                        Add
+                                        {i18n.t('settings.discord.add')}
                                     </Button>
                                 </div>
                                 {(discord.allowedChannelIds || []).length > 0 && (
@@ -276,11 +274,9 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
                                 <div>
                                     <div className="flex items-center gap-2">
                                         <AtSign size={14} className="text-muted-foreground" />
-                                        <Label className="text-sm font-medium">Mention-only Mode</Label>
+                                        <Label className="text-sm font-medium">{i18n.t('settings.discord.mentionOnlyMode')}</Label>
                                     </div>
-                                    <p className="text-xs text-muted-foreground mt-0.5">
-                                        Only respond when @mentioned, replied to, or DMed. Ignores all other messages.
-                                    </p>
+                                    <p className="text-xs text-muted-foreground mt-0.5">{i18n.t('settings.discord.mentionOnlyDescription')}</p>
                                 </div>
                                 <Switch
                                     checked={discord.ignoreNonMentionMessages || false}
@@ -294,11 +290,11 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
                     <Card className="p-5">
                         <div className="flex items-center gap-3 mb-4">
                             <Bot size={20} className="text-muted-foreground" />
-                            <h3 className="text-lg font-medium">Setup Guide</h3>
+                            <h3 className="text-lg font-medium">{i18n.t('settings.discord.setupGuide')}</h3>
                         </div>
                         <ol className="text-sm text-muted-foreground space-y-2 list-decimal list-inside">
                             <li>
-                                Go to{' '}
+                                {i18n.t('settings.discord.setupStep1Before')}{' '}
                                 <a
                                     href="#"
                                     onClick={e => {
@@ -309,17 +305,18 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
                                 >
                                     Discord Developer Portal
                                 </a>{' '}
-                                → New Application
+                                {i18n.t('settings.discord.setupStep1After')}
                             </li>
-                            <li>Go to Bot tab → Copy Token → Paste above</li>
+                            <li>{i18n.t('settings.discord.setupStep2')}</li>
                             <li>
-                                Enable <strong>MESSAGE CONTENT Intent</strong> in Bot → Privileged Gateway Intents
+                                {i18n.t('settings.discord.setupStep3Before')} <strong>MESSAGE CONTENT Intent</strong>{' '}
+                                {i18n.t('settings.discord.setupStep3After')}
                             </li>
                             <li>
-                                Go to OAuth2 → URL Generator → Select <strong>bot</strong> scope
+                                {i18n.t('settings.discord.setupStep4Before')} <strong>bot</strong> {i18n.t('settings.discord.setupStep4After')}
                             </li>
-                            <li>Select permissions: Send Messages, Read Messages/View Channels, Attach Files, Add Reactions, Read Message History</li>
-                            <li>Copy the generated URL and open it to invite the bot to your server</li>
+                            <li>{i18n.t('settings.discord.setupStep5')}</li>
+                            <li>{i18n.t('settings.discord.setupStep6')}</li>
                         </ol>
                     </Card>
 
@@ -327,8 +324,8 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
                         platform="discord"
                         bindings={discord.channelWorkspaceMap || {}}
                         onChange={map => updateDiscord({ channelWorkspaceMap: map })}
-                        channelLabel="Channel ID"
-                        channelPlaceholder="e.g. 987654321"
+                        channelLabel={i18n.t('settings.discord.channelId')}
+                        channelPlaceholder={i18n.t('settings.discord.bindingChannelPlaceholder')}
                     />
                 </>
             )}

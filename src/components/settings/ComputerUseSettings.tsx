@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import i18n from '@/lib/i18n';
 import useSWR from 'swr';
 import { Card } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
@@ -56,13 +57,13 @@ interface HelperStatus {
 }
 
 function formatRelative(isoOrNull: string | null): string {
-    if (!isoOrNull) return 'never';
+    if (!isoOrNull) return i18n.t('settings.computerUse.never');
     const t = new Date(isoOrNull).getTime();
     const diff = Date.now() - t;
-    if (diff < 60_000) return 'just now';
-    if (diff < 3_600_000) return `${Math.round(diff / 60_000)}m ago`;
-    if (diff < 86_400_000) return `${Math.round(diff / 3_600_000)}h ago`;
-    return `${Math.round(diff / 86_400_000)}d ago`;
+    if (diff < 60_000) return i18n.t('settings.computerUse.justNow');
+    if (diff < 3_600_000) return i18n.t('settings.computerUse.minutesAgo', { n: Math.round(diff / 60_000) });
+    if (diff < 86_400_000) return i18n.t('settings.computerUse.hoursAgo', { n: Math.round(diff / 3_600_000) });
+    return i18n.t('settings.computerUse.daysAgo', { n: Math.round(diff / 86_400_000) });
 }
 
 interface Props {
@@ -128,14 +129,14 @@ export function ComputerUseSettings({ settings, onUpdate }: Props) {
         try {
             const s = await cuFetch<HelperStatus>('/api/computer-use/status');
             if (!s.available) {
-                setTestResult('✗ Helper binary not found. Run `pnpm build:computer-use`.');
+                setTestResult(i18n.t('settings.computerUse.helperNotFound'));
                 return;
             }
             const p = await cuFetch<PingStatus>('/api/computer-use/ping');
             const perm = await cuFetch<PermStatus>('/api/computer-use/permissions');
-            const bits: string[] = [`✓ Helper v${p.version} alive (uptime ${p.uptime_s}s)`];
-            bits.push(perm.accessibility ? '✓ Accessibility permission granted' : '✗ Accessibility permission missing');
-            bits.push(perm.screen_recording ? '✓ Screen Recording permission granted' : '✗ Screen Recording permission missing');
+            const bits: string[] = [i18n.t('settings.computerUse.helperAlive', { version: p.version, uptime: p.uptime_s })];
+            bits.push(perm.accessibility ? i18n.t('settings.computerUse.axGranted') : i18n.t('settings.computerUse.axMissing'));
+            bits.push(perm.screen_recording ? i18n.t('settings.computerUse.srGranted') : i18n.t('settings.computerUse.srMissing'));
             setTestResult(bits.join('\n'));
         } catch (e) {
             setTestResult(`✗ ${e instanceof Error ? e.message : String(e)}`);
@@ -149,20 +150,21 @@ export function ComputerUseSettings({ settings, onUpdate }: Props) {
             <Card className="p-4 space-y-4">
                 <div className="flex items-center gap-2">
                     <Cpu className="size-4 text-muted-foreground" />
-                    <h3 className="font-medium">Computer Use</h3>
+                    <h3 className="font-medium">{i18n.t('settings.computerUse.title')}</h3>
                 </div>
                 <p className="text-sm text-muted-foreground">
-                    Lets Alma drive native Mac apps in the background without stealing focus from your current app. Requires a signed helper (
-                    <code className="text-xs">Alma Computer Use.app</code>) and macOS permissions.
+                    {i18n.t('settings.computerUse.desc1')}
+                    <code className="text-xs">Alma Computer Use.app</code>
+                    {i18n.t('settings.computerUse.desc2')}
                 </p>
 
                 {/* Helper status */}
                 <div className="space-y-2">
-                    <div className="text-xs font-medium uppercase text-muted-foreground">Helper</div>
+                    <div className="text-xs font-medium uppercase text-muted-foreground">{i18n.t('settings.computerUse.helperSection')}</div>
                     <div className="flex items-center justify-between rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-sm">
                         <div className="flex items-center gap-2">
                             {helper?.available ? <CheckCircle2 className="size-4 text-green-500" /> : <XCircle className="size-4 text-destructive" />}
-                            <span className="font-mono text-xs">{helper?.helper_path ?? '(not found — run `pnpm build:computer-use`)'}</span>
+                            <span className="font-mono text-xs">{helper?.helper_path ?? i18n.t('settings.computerUse.helperPathMissing')}</span>
                         </div>
                         {ping && <span className="text-xs text-muted-foreground">v{ping.version}</span>}
                     </div>
@@ -170,10 +172,10 @@ export function ComputerUseSettings({ settings, onUpdate }: Props) {
 
                 {/* Permissions */}
                 <div className="space-y-2">
-                    <div className="text-xs font-medium uppercase text-muted-foreground">Permissions</div>
+                    <div className="text-xs font-medium uppercase text-muted-foreground">{i18n.t('settings.computerUse.permissionsSection')}</div>
                     <div className="grid grid-cols-2 gap-2">
-                        <PermRow label="Accessibility" ok={perms?.accessibility === true} />
-                        <PermRow label="Screen Recording" ok={perms?.screen_recording === true} />
+                        <PermRow label={i18n.t('settings.computerUse.accessibility')} ok={perms?.accessibility === true} />
+                        <PermRow label={i18n.t('settings.computerUse.screenRecording')} ok={perms?.screen_recording === true} />
                     </div>
                     {/* Only shown once it has actually failed: before the first
                         action the guard is simply not armed yet, which is normal
@@ -182,19 +184,15 @@ export function ComputerUseSettings({ settings, onUpdate }: Props) {
                         <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
                             <ShieldAlert className="mt-0.5 size-3.5 shrink-0" />
                             <div className="space-y-0.5">
-                                <div className="font-medium">Focus protection is not active</div>
-                                <div className="text-destructive/90">
-                                    Alma could not arm the guard that keeps apps from stealing your frontmost window while it works, so actions may pull your
-                                    focus away. This usually means Accessibility needs to be granted again for the helper — macOS resets that for each new
-                                    build. Re-grant it above, then retry.
-                                </div>
+                                <div className="font-medium">{i18n.t('settings.computerUse.focusGuardTitle')}</div>
+                                <div className="text-destructive/90">{i18n.t('settings.computerUse.focusGuardBody')}</div>
                             </div>
                         </div>
                     )}
                     <div className="flex items-center gap-2 pt-1">
                         <Button size="sm" variant="outline" onClick={grantAX} disabled={granting}>
                             {granting ? <Loader2 className="size-3.5 animate-spin mr-1.5" /> : <ShieldCheck className="size-3.5 mr-1.5" />}
-                            Trigger AX dialog
+                            {i18n.t('settings.computerUse.triggerAxDialog')}
                         </Button>
                         <Button
                             size="sm"
@@ -205,11 +203,11 @@ export function ComputerUseSettings({ settings, onUpdate }: Props) {
                                 refreshHelper();
                             }}
                         >
-                            <RefreshCw className="size-3.5 mr-1.5" /> Refresh
+                            <RefreshCw className="size-3.5 mr-1.5" /> {i18n.t('common.refresh')}
                         </Button>
                         <Button size="sm" variant="outline" onClick={runTest} disabled={testBusy}>
                             {testBusy ? <Loader2 className="size-3.5 animate-spin mr-1.5" /> : <Eye className="size-3.5 mr-1.5" />}
-                            Test my setup
+                            {i18n.t('settings.computerUse.testMySetup')}
                         </Button>
                     </div>
                     {testResult && (
@@ -221,22 +219,22 @@ export function ComputerUseSettings({ settings, onUpdate }: Props) {
                 <div className="space-y-3">
                     <ToggleRow
                         icon={<Lock className="size-3.5" />}
-                        title="Strict per-app approval"
-                        desc="When on, Alma blocks any new app until you explicitly approve it below. When off, any app is auto-approved on first use (you can still revoke later)."
+                        title={i18n.t('settings.computerUse.strictTitle')}
+                        desc={i18n.t('settings.computerUse.strictDesc')}
                         checked={strict}
                         onChange={v => onUpdate({ computerUseStrictApproval: v } as unknown as Partial<AppSettings>)}
                     />
                     <ToggleRow
                         icon={<ShieldAlert className="size-3.5" />}
-                        title="Record action log"
-                        desc="Keeps a local rolling log of every Computer Use action (tool, app, args, duration) for debugging. Nothing leaves your Mac."
+                        title={i18n.t('settings.computerUse.actionLogTitle')}
+                        desc={i18n.t('settings.computerUse.actionLogDesc')}
                         checked={logging}
                         onChange={v => onUpdate({ computerUseActionLogging: v } as unknown as Partial<AppSettings>)}
                     />
                     <ToggleRow
                         icon={<Eye className="size-3.5" />}
-                        title="Picture-in-picture"
-                        desc="A floating panel that mirrors the screen while Alma drives your desktop, so you can watch the whole run from any Space — even while working in another app."
+                        title={i18n.t('settings.computerUse.pipTitle')}
+                        desc={i18n.t('settings.computerUse.pipDesc')}
                         checked={pipEnabled}
                         onChange={async v => {
                             onUpdate({ computerUsePipEnabled: v });
@@ -263,7 +261,7 @@ export function ComputerUseSettings({ settings, onUpdate }: Props) {
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                         <ShieldCheck className="size-4 text-muted-foreground" />
-                        <h3 className="font-medium">Approved apps</h3>
+                        <h3 className="font-medium">{i18n.t('settings.computerUse.approvedApps')}</h3>
                         <span className="text-xs text-muted-foreground">({approvals.length})</span>
                     </div>
                     <Button size="sm" variant="ghost" onClick={() => refreshApprovals()}>
@@ -271,9 +269,7 @@ export function ComputerUseSettings({ settings, onUpdate }: Props) {
                     </Button>
                 </div>
                 {approvals.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">
-                        No approved apps yet. The first time Alma drives an app, it'll appear here (auto-approved unless strict mode is on).
-                    </p>
+                    <p className="text-sm text-muted-foreground">{i18n.t('settings.computerUse.noApprovedApps')}</p>
                 ) : (
                     <div className="divide-y divide-border/60">
                         {approvals.map(a => (
@@ -283,16 +279,14 @@ export function ComputerUseSettings({ settings, onUpdate }: Props) {
                                     <span className="font-mono text-xs text-muted-foreground">{a.bundleId}</span>
                                 </div>
                                 <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                                    <span>
-                                        {a.useCount}× used · last {formatRelative(a.lastUsedAt)}
-                                    </span>
+                                    <span>{i18n.t('settings.computerUse.usedLast', { count: a.useCount, last: formatRelative(a.lastUsedAt) })}</span>
                                     <Button
                                         size="sm"
                                         variant="outline"
                                         className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
                                         onClick={() => setConfirmRevoke(a.bundleId)}
                                     >
-                                        <Trash2 className="size-3.5 mr-1.5" /> Revoke
+                                        <Trash2 className="size-3.5 mr-1.5" /> {i18n.t('settings.computerUse.revoke')}
                                     </Button>
                                 </div>
                             </div>
@@ -304,18 +298,20 @@ export function ComputerUseSettings({ settings, onUpdate }: Props) {
             <AlertDialog open={!!confirmRevoke} onOpenChange={o => !o && setConfirmRevoke(null)}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
-                        <AlertDialogTitle>Revoke approval?</AlertDialogTitle>
+                        <AlertDialogTitle>{i18n.t('settings.computerUse.revokeTitle')}</AlertDialogTitle>
                         <AlertDialogDescription>
-                            Alma will no longer be allowed to drive <code className="text-xs">{confirmRevoke}</code> until you approve it again.
+                            {i18n.t('settings.computerUse.revokeDesc1')}
+                            <code className="text-xs">{confirmRevoke}</code>
+                            {i18n.t('settings.computerUse.revokeDesc2')}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogCancel>{i18n.t('common.cancel')}</AlertDialogCancel>
                         <AlertDialogAction
                             className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
                             onClick={() => confirmRevoke && revoke(confirmRevoke)}
                         >
-                            Revoke
+                            {i18n.t('settings.computerUse.revoke')}
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>

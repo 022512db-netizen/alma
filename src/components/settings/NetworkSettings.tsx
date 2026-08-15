@@ -92,7 +92,7 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
                                         type="text"
                                         value={settings.network.proxy.host}
                                         onChange={e => handleProxyUpdate('host', e.target.value)}
-                                        placeholder="e.g. 127.0.0.1"
+                                        placeholder={t('settings.networkUi.hostPlaceholder')}
                                     />
                                 </div>
                                 <div>
@@ -103,7 +103,7 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
                                         max="65535"
                                         value={settings.network.proxy.port}
                                         onChange={e => handleProxyUpdate('port', parseInt(e.target.value))}
-                                        placeholder="e.g. 8080"
+                                        placeholder={t('settings.networkUi.portPlaceholder')}
                                     />
                                 </div>
                             </div>

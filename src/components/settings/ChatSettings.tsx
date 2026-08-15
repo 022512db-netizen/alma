@@ -285,14 +285,14 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                 <div className="space-y-6">
                     <label className="flex items-center gap-3">
                         <Checkbox checked={soundEffects.enabled} onCheckedChange={checked => handleSoundConfigUpdate({ enabled: !!checked })} />
-                        <span className="text-sm font-medium">Enable streaming sound effects</span>
+                        <span className="text-sm font-medium">{t('settings.chatUi.enableStreamingSoundEffects')}</span>
                     </label>
-                    <p className="text-xs text-muted-foreground ml-7">Play synthesized sounds during AI response streaming</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.chatUi.streamingSoundEffectsDesc')}</p>
 
                     {soundEffects.enabled && (
                         <div className="space-y-4 ml-7">
                             <div>
-                                <label className="block text-sm font-medium mb-2">Sound Preset</label>
+                                <label className="block text-sm font-medium mb-2">{t('settings.chatUi.soundPreset')}</label>
                                 <RadioGroup
                                     value={soundEffects.synthPreset}
                                     onValueChange={value =>
@@ -311,10 +311,10 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                                             {preset.name}
                                                         </Label>
                                                         <p className="text-xs text-muted-foreground">
-                                                            {key === 'classic' && 'Warm triangle wave with gentle reverb'}
-                                                            {key === 'ethereal' && 'Soft sine wave with spacious atmosphere'}
-                                                            {key === 'digital' && 'Crisp square wave with minimal effects'}
-                                                            {key === 'retro' && 'Nostalgic sawtooth with warm filtering'}
+                                                            {key === 'classic' && t('settings.chatUi.presetClassicDesc')}
+                                                            {key === 'ethereal' && t('settings.chatUi.presetEtherealDesc')}
+                                                            {key === 'digital' && t('settings.chatUi.presetDigitalDesc')}
+                                                            {key === 'retro' && t('settings.chatUi.presetRetroDesc')}
                                                         </p>
                                                     </div>
                                                 </div>
@@ -332,12 +332,12 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                             </div>
                                         ))}
                                 </RadioGroup>
-                                <p className="text-xs text-muted-foreground mt-2">Choose a synth preset and click "{t('settings.preview')}" to hear it</p>
+                                <p className="text-xs text-muted-foreground mt-2">{t('settings.chatUi.presetHint', { preview: t('settings.preview') })}</p>
                             </div>
 
                             <div>
                                 <div className="flex items-center justify-between mb-6">
-                                    <label className="text-sm font-medium">Volume: {Math.round(soundVolume * 100)}%</label>
+                                    <label className="text-sm font-medium">{t('settings.chatUi.volumeLabel', { volume: Math.round(soundVolume * 100) })}</label>
                                     <Button
                                         type="button"
                                         variant="outline"
@@ -358,7 +358,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                     onValueChange={value => handleSoundConfigUpdate({ volume: value[0] })}
                                     className="w-full"
                                 />
-                                <p className="text-xs text-muted-foreground mt-1">Adjust synth volume</p>
+                                <p className="text-xs text-muted-foreground mt-1">{t('settings.chatUi.adjustSynthVolume')}</p>
                             </div>
                         </div>
                     )}

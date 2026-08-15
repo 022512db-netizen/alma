@@ -308,7 +308,7 @@ Please read this file to understand the CI failures, then make the necessary cod
             <div className="border border-border rounded-lg p-3.5">
                 <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
                     <Loader2 className="size-4 animate-spin" />
-                    Loading PR status...
+                    {i18n.t('artifactsUi.loadingPRStatus')}
                 </div>
             </div>
         );
@@ -321,11 +321,11 @@ Please read this file to understand the CI failures, then make the necessary cod
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
                         <GitPullRequest className="size-4 text-muted-foreground/70" />
-                        <span className="text-sm text-muted-foreground">No pull request</span>
+                        <span className="text-sm text-muted-foreground">{i18n.t('artifactsUi.noPullRequest')}</span>
                     </div>
                     <Button size="sm" className="h-8 text-xs font-medium" onClick={handleCreatePR} disabled={!sendMessage || isCreatePRLoading}>
                         {isCreatePRLoading && <Loader2 className="size-3.5 mr-1.5 animate-spin" />}
-                        Create PR
+                        {i18n.t('artifactsUi.createPRShort')}
                     </Button>
                 </div>
             </div>
@@ -368,7 +368,7 @@ Please read this file to understand the CI failures, then make the necessary cod
                         </Badge>
                         {prInfo.isDraft && (
                             <Badge variant="outline" className="text-[10px] font-medium px-1.5 py-0 text-muted-foreground border-muted-foreground/30 shrink-0">
-                                Draft
+                                {i18n.t('artifactsUi.draftBadge')}
                             </Badge>
                         )}
                         <Button
@@ -386,16 +386,16 @@ Please read this file to understand the CI failures, then make the necessary cod
                 {/* PR Stats */}
                 <div className="px-3.5 py-2.5 text-xs space-y-1.5">
                     <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground/80">Changes</span>
+                        <span className="text-muted-foreground/80">{i18n.t('artifactsUi.changes')}</span>
                         <span className="font-medium">
                             <span className="text-emerald-600 dark:text-emerald-400/70">+{prInfo.additions}</span>
                             <span className="mx-1 text-muted-foreground/50">/</span>
                             <span className="text-rose-600 dark:text-rose-400/70">-{prInfo.deletions}</span>
-                            <span className="text-muted-foreground/70 ml-1.5">({prInfo.changedFiles} files)</span>
+                            <span className="text-muted-foreground/70 ml-1.5">({i18n.t('artifactsUi.filesCount', { n: prInfo.changedFiles })})</span>
                         </span>
                     </div>
                     <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground/80">Status</span>
+                        <span className="text-muted-foreground/80">{i18n.t('artifactsUi.statusLabel')}</span>
                         <span className={cn('font-medium', mergeableColor)}>
                             {prInfo.mergeable === 'CONFLICTING' && <AlertTriangle className="size-3 inline mr-1" />}
                             {prInfo.mergeable === 'MERGEABLE' && <Check className="size-3 inline mr-1" />}
@@ -404,7 +404,7 @@ Please read this file to understand the CI failures, then make the necessary cod
                     </div>
                     {prInfo.checksStatus && (
                         <div className="flex items-center justify-between">
-                            <span className="text-muted-foreground/80">Checks</span>
+                            <span className="text-muted-foreground/80">{i18n.t('artifactsUi.checksLabel')}</span>
                             <div className="flex items-center gap-2">
                                 <span
                                     className={cn(
@@ -425,7 +425,7 @@ Please read this file to understand the CI failures, then make the necessary cod
                                         disabled={!sendMessage || isFixingCI}
                                     >
                                         {isFixingCI ? <Loader2 className="size-3 animate-spin" /> : <Wrench className="size-3" />}
-                                        <span className="text-[10px] font-medium">Fix</span>
+                                        <span className="text-[10px] font-medium">{i18n.t('artifactsUi.fix')}</span>
                                     </button>
                                 )}
                             </div>
@@ -433,7 +433,7 @@ Please read this file to understand the CI failures, then make the necessary cod
                     )}
                     {prInfo.reviewDecision && (
                         <div className="flex items-center justify-between">
-                            <span className="text-muted-foreground/80">Review</span>
+                            <span className="text-muted-foreground/80">{i18n.t('artifactsUi.reviewLabel')}</span>
                             <span
                                 className={cn(
                                     'font-medium',
@@ -472,12 +472,12 @@ Please read this file to understand the CI failures, then make the necessary cod
                                 ) : (
                                     <GitCommitHorizontal className="size-3.5 mr-1.5" />
                                 )}
-                                Commit & Push
+                                {i18n.t('artifactsUi.commitAndPush')}
                             </Button>
                         ) : ahead > 0 ? (
                             <Button size="sm" className="h-8 flex-1 text-xs font-medium" onClick={handlePush} disabled={!sendMessage || isCommitAndPushLoading}>
                                 {isCommitAndPushLoading ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <ArrowUp className="size-3.5 mr-1.5" />}
-                                Push
+                                {i18n.t('artifactsUi.push')}
                             </Button>
                         ) : (
                             <>
@@ -489,7 +489,7 @@ Please read this file to understand the CI failures, then make the necessary cod
                                     disabled={isUpdating || isMerging}
                                 >
                                     {isUpdating ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="size-3.5 mr-1.5" />}
-                                    Update
+                                    {i18n.t('common.update')}
                                 </Button>
                                 <Button
                                     size="sm"
@@ -498,7 +498,7 @@ Please read this file to understand the CI failures, then make the necessary cod
                                     disabled={prInfo.mergeable !== 'MERGEABLE' || isMerging || isUpdating}
                                 >
                                     {isMerging ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <GitMerge className="size-3.5 mr-1.5" />}
-                                    Merge
+                                    {i18n.t('artifactsUi.merge')}
                                 </Button>
                             </>
                         )}

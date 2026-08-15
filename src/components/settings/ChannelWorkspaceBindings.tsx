@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import i18n from '@/lib/i18n';
 import useSWR from 'swr';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -77,12 +78,9 @@ export function ChannelWorkspaceBindings({ platform, bindings, onChange, channel
         <Card className="p-6 space-y-4">
             <div className="flex items-center gap-2">
                 <FolderGit2 size={18} className="text-muted-foreground" />
-                <h3 className="text-lg font-medium">Channel Workspace Bindings</h3>
+                <h3 className="text-lg font-medium">{i18n.t('settings.channelBindings.title')}</h3>
             </div>
-            <p className="text-xs text-muted-foreground">
-                Bind channels/chats to specific workspaces so tools (Bash, Read, Write) run in the correct project directory. Unbound channels use the global
-                default workspace.
-            </p>
+            <p className="text-xs text-muted-foreground">{i18n.t('settings.channelBindings.desc')}</p>
 
             {/* Add binding */}
             <div className="flex items-end gap-2">
@@ -98,9 +96,9 @@ export function ChannelWorkspaceBindings({ platform, bindings, onChange, channel
                             </PopoverTrigger>
                             <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
                                 <Command>
-                                    <CommandInput placeholder={`Search ${channelLabel.toLowerCase()}...`} />
+                                    <CommandInput placeholder={i18n.t('settings.channelBindings.searchChannel', { label: channelLabel.toLowerCase() })} />
                                     <CommandList>
-                                        <CommandEmpty>No channels found. Type an ID manually below.</CommandEmpty>
+                                        <CommandEmpty>{i18n.t('settings.channelBindings.noChannelsFound')}</CommandEmpty>
                                         <CommandGroup>
                                             {availableChannels.map(ch => (
                                                 <CommandItem
@@ -125,7 +123,7 @@ export function ChannelWorkspaceBindings({ platform, bindings, onChange, channel
                                     <Input
                                         value={channelIdInput}
                                         onChange={e => setChannelIdInput(e.target.value)}
-                                        placeholder="Or type ID manually..."
+                                        placeholder={i18n.t('settings.channelBindings.typeIdManually')}
                                         className="font-mono text-sm h-8"
                                     />
                                 </div>
@@ -141,10 +139,10 @@ export function ChannelWorkspaceBindings({ platform, bindings, onChange, channel
                     )}
                 </div>
                 <div className="flex-1 space-y-1">
-                    <Label className="text-xs">Workspace</Label>
+                    <Label className="text-xs">{i18n.t('settings.channelBindings.workspace')}</Label>
                     <Select value={selectedWorkspaceId} onValueChange={setSelectedWorkspaceId}>
                         <SelectTrigger className="h-9 text-sm">
-                            <SelectValue placeholder="Select workspace..." />
+                            <SelectValue placeholder={i18n.t('settings.channelBindings.selectWorkspace')} />
                         </SelectTrigger>
                         <SelectContent>
                             {workspaces
@@ -159,7 +157,7 @@ export function ChannelWorkspaceBindings({ platform, bindings, onChange, channel
                 </div>
                 <Button size="sm" variant="outline" onClick={addBinding} disabled={!channelIdInput.trim() || !selectedWorkspaceId} className="h-9">
                     <Plus size={14} className="mr-1" />
-                    Add
+                    {i18n.t('common.add')}
                 </Button>
             </div>
 

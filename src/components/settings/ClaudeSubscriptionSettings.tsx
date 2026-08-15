@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
+import i18n from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -43,7 +44,7 @@ function formatResetTime(isoString: string): string {
         if (isToday) {
             return timeStr;
         } else if (isTomorrow) {
-            return `tomorrow, ${timeStr}`;
+            return i18n.t('settings.claudeSubscription.tomorrowAt', { time: timeStr });
         } else {
             const dateStr = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
             return `${dateStr}, ${timeStr}`;
@@ -165,11 +166,11 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                 // Focus the input after a short delay
                 setTimeout(() => inputRef.current?.focus(), 100);
             } else {
-                throw new Error('Failed to start authorization');
+                throw new Error(i18n.t('settings.claudeSubscription.failedStartAuth'));
             }
         } catch (err) {
             console.error('Failed to start auth:', err);
-            setError(err instanceof Error ? err.message : 'Failed to start authorization');
+            setError(err instanceof Error ? err.message : i18n.t('settings.claudeSubscription.failedStartAuth'));
             setAuthStep('error');
         }
     }, []);
@@ -191,11 +192,11 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                 setCodeVerifier(null);
                 onAuthSuccess();
             } else {
-                throw new Error('Failed to get tokens');
+                throw new Error(i18n.t('settings.claudeSubscription.failedGetTokens'));
             }
         } catch (err) {
             console.error('Failed to complete auth:', err);
-            setError(err instanceof Error ? err.message : 'Failed to complete authentication');
+            setError(err instanceof Error ? err.message : i18n.t('settings.claudeSubscription.failedCompleteAuth'));
             setAuthStep('error');
         }
     }, [authCode, codeVerifier, onAuthSuccess]);
@@ -240,7 +241,7 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
         return (
             <div className="flex items-center justify-center py-8">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                <span className="ml-2 text-muted-foreground">Checking authentication status...</span>
+                <span className="ml-2 text-muted-foreground">{i18n.t('settings.claudeSubscription.checkingAuth')}</span>
             </div>
         );
     }
@@ -258,22 +259,22 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                             <div className="flex items-center gap-2">
                                 <Badge variant="secondary" className="text-xs font-medium">
                                     <Check className="h-3 w-3 mr-1 text-emerald-600 dark:text-emerald-400" />
-                                    Authenticated
+                                    {i18n.t('settings.claudeSubscription.authenticated')}
                                 </Badge>
                             </div>
-                            <p className="text-sm text-muted-foreground mt-1">{userEmail || 'Connected to Claude Pro/Max'}</p>
+                            <p className="text-sm text-muted-foreground mt-1">{userEmail || i18n.t('settings.claudeSubscription.connectedFallback')}</p>
                         </div>
                     </div>
                     <Button variant="outline" size="sm" onClick={handleLogout} className="ml-auto">
                         <LogOut className="h-4 w-4 mr-2" />
-                        Logout
+                        {i18n.t('settings.claudeSubscription.logout')}
                     </Button>
                 </div>
 
                 {/* Usage Quota Section */}
                 <div className="rounded-lg border p-4 space-y-3">
                     <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium">Usage Quota</span>
+                        <span className="text-sm font-medium">{i18n.t('settings.claudeSubscription.usageQuota')}</span>
                         <Button variant="ghost" size="sm" onClick={handleRefreshQuota} disabled={isLoadingQuota} className="h-7 w-7 p-0">
                             <RefreshCw className={`h-3.5 w-3.5 ${isLoadingQuota ? 'animate-spin' : ''}`} />
                         </Button>
@@ -282,15 +283,15 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                     {isLoadingQuota && !quota ? (
                         <div className="flex items-center gap-2 py-2">
                             <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                            <span className="text-xs text-muted-foreground">Loading quota...</span>
+                            <span className="text-xs text-muted-foreground">{i18n.t('settings.claudeSubscription.loadingQuota')}</span>
                         </div>
                     ) : quota?.fiveHour || quota?.sevenDay ? (
                         <div className="space-y-3">
                             {[
-                                { label: '5-hour', window: quota.fiveHour },
-                                { label: '7-day', window: quota.sevenDay },
-                                { label: 'Opus 7-day', window: quota.sevenDayOpus },
-                                { label: 'Sonnet 7-day', window: quota.sevenDaySonnet },
+                                { label: i18n.t('settings.claudeSubscription.fiveHour'), window: quota.fiveHour },
+                                { label: i18n.t('settings.claudeSubscription.sevenDay'), window: quota.sevenDay },
+                                { label: i18n.t('settings.claudeSubscription.opusSevenDay'), window: quota.sevenDayOpus },
+                                { label: i18n.t('settings.claudeSubscription.sonnetSevenDay'), window: quota.sevenDaySonnet },
                             ]
                                 .filter((row): row is { label: string; window: QuotaWindow } => !!row.window)
                                 .map(({ label, window }) => (
@@ -300,7 +301,9 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                                             <div className="flex items-center gap-2">
                                                 <span className="text-xs font-medium">{window.utilization}%</span>
                                                 {window.resetsAt && (
-                                                    <span className="text-xs text-muted-foreground">resets {formatResetTime(window.resetsAt)}</span>
+                                                    <span className="text-xs text-muted-foreground">
+                                                        {i18n.t('settings.claudeSubscription.resetsAt', { time: formatResetTime(window.resetsAt) })}
+                                                    </span>
                                                 )}
                                             </div>
                                         </div>
@@ -309,9 +312,7 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                                 ))}
                         </div>
                     ) : (
-                        <p className="text-xs text-muted-foreground py-1">
-                            Couldn't load quota — the usage endpoint may be rate limited. Try refreshing in a moment.
-                        </p>
+                        <p className="text-xs text-muted-foreground py-1">{i18n.t('settings.claudeSubscription.quotaLoadFailed')}</p>
                     )}
                 </div>
             </div>
@@ -325,11 +326,8 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                 <div className="flex items-start gap-3">
                     <Sparkles className="h-5 w-5 mt-0.5 text-orange-500" />
                     <div className="flex-1">
-                        <p className="text-sm font-medium">Claude Pro/Max Authentication</p>
-                        <p className="text-xs text-muted-foreground mt-1">
-                            Connect your Anthropic account to use Claude models through your Pro or Max subscription. You'll be redirected to Anthropic's
-                            authorization page, then paste the code back here.
-                        </p>
+                        <p className="text-sm font-medium">{i18n.t('settings.claudeSubscription.authTitle')}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{i18n.t('settings.claudeSubscription.authDesc')}</p>
                     </div>
                 </div>
             </div>
@@ -337,7 +335,7 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
             {authStep === 'idle' && (
                 <Button onClick={handleStartAuth} className="w-full">
                     <Sparkles className="h-4 w-4 mr-2" />
-                    Connect Claude Pro/Max
+                    {i18n.t('settings.claudeSubscription.connectButton')}
                 </Button>
             )}
 
@@ -345,15 +343,15 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                 <div className="space-y-4">
                     <div className="rounded-lg border p-4 space-y-3">
                         <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium">Enter Authorization Code</span>
-                            <Badge variant="outline">Step 2 of 2</Badge>
+                            <span className="text-sm font-medium">{i18n.t('settings.claudeSubscription.enterCode')}</span>
+                            <Badge variant="outline">{i18n.t('settings.claudeSubscription.stepBadge')}</Badge>
                         </div>
-                        <p className="text-xs text-muted-foreground">After authorizing in your browser, copy the code from the page and paste it below.</p>
+                        <p className="text-xs text-muted-foreground">{i18n.t('settings.claudeSubscription.enterCodeDesc')}</p>
                         <div className="flex gap-2">
                             <Input
                                 ref={inputRef}
                                 type="text"
-                                placeholder="Paste authorization code here..."
+                                placeholder={i18n.t('settings.claudeSubscription.codePlaceholder')}
                                 value={authCode}
                                 onChange={e => setAuthCode(e.target.value)}
                                 onKeyDown={e => {
@@ -365,13 +363,13 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                                 className="flex-1"
                             />
                             <Button onClick={handleSubmitCode} disabled={!authCode.trim() || authStep === 'submitting'}>
-                                {authStep === 'submitting' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Submit'}
+                                {authStep === 'submitting' ? <Loader2 className="h-4 w-4 animate-spin" /> : i18n.t('common.submit')}
                             </Button>
                         </div>
                     </div>
                     <Button variant="ghost" onClick={handleCancelAuth} className="w-full" disabled={authStep === 'submitting'}>
                         <X className="h-4 w-4 mr-2" />
-                        Cancel
+                        {i18n.t('common.cancel')}
                     </Button>
                 </div>
             )}
@@ -379,10 +377,10 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
             {authStep === 'error' && (
                 <div className="space-y-3">
                     <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 p-4">
-                        <p className="text-sm text-red-600 dark:text-red-400">{error || 'An error occurred during authentication'}</p>
+                        <p className="text-sm text-red-600 dark:text-red-400">{error || i18n.t('settings.claudeSubscription.authError')}</p>
                     </div>
                     <Button variant="outline" onClick={handleReset} className="w-full">
-                        Try Again
+                        {i18n.t('settings.claudeSubscription.tryAgain')}
                     </Button>
                 </div>
             )}

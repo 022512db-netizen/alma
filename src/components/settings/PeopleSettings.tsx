@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import i18n from '@/lib/i18n';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -149,20 +150,22 @@ export function PeopleSettings(_props: { settings?: unknown; onUpdate?: unknown 
             <Card className="p-5">
                 <div className="flex items-center gap-3 mb-4">
                     <Users size={20} className="text-muted-foreground" />
-                    <h3 className="text-lg font-medium">People Profiles</h3>
+                    <h3 className="text-lg font-medium">{i18n.t('settings.people.title')}</h3>
                 </div>
-                <p className="text-sm text-muted-foreground mb-4">
-                    Manage people profiles for cross-platform identity matching. Each person can have platform IDs (Telegram, Discord, Feishu) and a markdown
-                    profile.
-                </p>
+                <p className="text-sm text-muted-foreground mb-4">{i18n.t('settings.people.description')}</p>
 
                 <div className="flex gap-2">
                     <div className="relative flex-1">
                         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                        <Input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search people..." className="pl-9" />
+                        <Input
+                            value={searchQuery}
+                            onChange={e => setSearchQuery(e.target.value)}
+                            placeholder={i18n.t('settings.people.searchPlaceholder')}
+                            className="pl-9"
+                        />
                     </div>
                     <Button onClick={startNew} size="sm">
-                        <Plus size={16} className="mr-1" /> Add Person
+                        <Plus size={16} className="mr-1" /> {i18n.t('settings.people.addPerson')}
                     </Button>
                 </div>
             </Card>
@@ -170,7 +173,7 @@ export function PeopleSettings(_props: { settings?: unknown; onUpdate?: unknown 
             {/* New person form */}
             {isNew && editingPerson && (
                 <Card className="p-5 border-primary/30">
-                    <h4 className="text-sm font-medium mb-4">New Person</h4>
+                    <h4 className="text-sm font-medium mb-4">{i18n.t('settings.people.newPerson')}</h4>
                     <PersonForm
                         person={editingPerson}
                         onChange={setEditingPerson}
@@ -187,11 +190,11 @@ export function PeopleSettings(_props: { settings?: unknown; onUpdate?: unknown 
             {/* People list */}
             <Card className="p-5">
                 {loading ? (
-                    <div className="text-center py-8 text-muted-foreground">Loading...</div>
+                    <div className="text-center py-8 text-muted-foreground">{i18n.t('settings.people.loading')}</div>
                 ) : filtered.length === 0 ? (
                     <div className="text-center py-8">
                         <Users className="w-12 h-12 mx-auto text-gray-300 dark:text-gray-600 mb-3" />
-                        <p className="text-muted-foreground">{searchQuery ? 'No people match your search' : 'No people profiles yet'}</p>
+                        <p className="text-muted-foreground">{searchQuery ? i18n.t('settings.people.noSearchMatch') : i18n.t('settings.people.noPeopleYet')}</p>
                     </div>
                 ) : (
                     <VirtualizedPeopleList
@@ -220,14 +223,12 @@ export function PeopleSettings(_props: { settings?: unknown; onUpdate?: unknown 
             >
                 <AlertDialogContent>
                     <AlertDialogHeader>
-                        <AlertDialogTitle>Delete Person</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            Are you sure you want to delete "{deleteTarget}"? This will remove their profile and avatar. This action cannot be undone.
-                        </AlertDialogDescription>
+                        <AlertDialogTitle>{i18n.t('settings.people.deletePersonTitle')}</AlertDialogTitle>
+                        <AlertDialogDescription>{i18n.t('settings.people.deletePersonDescription', { name: deleteTarget })}</AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={() => deleteTarget && deletePerson(deleteTarget)}>Delete</AlertDialogAction>
+                        <AlertDialogCancel>{i18n.t('settings.people.cancel')}</AlertDialogCancel>
+                        <AlertDialogAction onClick={() => deleteTarget && deletePerson(deleteTarget)}>{i18n.t('settings.people.delete')}</AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
@@ -394,31 +395,31 @@ function VirtualizedPeopleList({
                                                 <div className="grid grid-cols-2 gap-2 text-sm">
                                                     {person.frontmatter.telegram_id && (
                                                         <div>
-                                                            <span className="text-muted-foreground">Telegram ID:</span>{' '}
+                                                            <span className="text-muted-foreground">{i18n.t('settings.people.telegramId')}:</span>{' '}
                                                             <span className="font-mono">{person.frontmatter.telegram_id}</span>
                                                         </div>
                                                     )}
                                                     {person.frontmatter.discord_id && (
                                                         <div>
-                                                            <span className="text-muted-foreground">Discord ID:</span>{' '}
+                                                            <span className="text-muted-foreground">{i18n.t('settings.people.discordId')}:</span>{' '}
                                                             <span className="font-mono">{person.frontmatter.discord_id}</span>
                                                         </div>
                                                     )}
                                                     {person.frontmatter.discord_username && (
                                                         <div>
-                                                            <span className="text-muted-foreground">Discord Username:</span>{' '}
+                                                            <span className="text-muted-foreground">{i18n.t('settings.people.discordUsername')}:</span>{' '}
                                                             <span className="font-mono">{person.frontmatter.discord_username}</span>
                                                         </div>
                                                     )}
                                                     {person.frontmatter.feishu_id && (
                                                         <div>
-                                                            <span className="text-muted-foreground">Feishu ID:</span>{' '}
+                                                            <span className="text-muted-foreground">{i18n.t('settings.people.feishuId')}:</span>{' '}
                                                             <span className="font-mono">{person.frontmatter.feishu_id}</span>
                                                         </div>
                                                     )}
                                                     {person.frontmatter.username && (
                                                         <div>
-                                                            <span className="text-muted-foreground">Username:</span>{' '}
+                                                            <span className="text-muted-foreground">{i18n.t('settings.people.username')}:</span>{' '}
                                                             <span className="font-mono">{person.frontmatter.username}</span>
                                                         </div>
                                                     )}
@@ -428,7 +429,7 @@ function VirtualizedPeopleList({
                                                 )}
                                                 <div className="flex gap-2 pt-2">
                                                     <Button size="sm" variant="outline" onClick={() => startEdit(person)}>
-                                                        Edit
+                                                        {i18n.t('settings.people.edit')}
                                                     </Button>
                                                     <Button
                                                         size="sm"
@@ -436,7 +437,7 @@ function VirtualizedPeopleList({
                                                         className="text-destructive hover:text-destructive"
                                                         onClick={() => setDeleteTarget(person.name)}
                                                     >
-                                                        <Trash2 size={14} className="mr-1" /> Delete
+                                                        <Trash2 size={14} className="mr-1" /> {i18n.t('settings.people.delete')}
                                                     </Button>
                                                 </div>
                                             </div>
@@ -480,11 +481,11 @@ function PersonForm({
     return (
         <div className="space-y-4">
             <div className="space-y-2">
-                <Label className="text-sm">Name</Label>
+                <Label className="text-sm">{i18n.t('settings.people.name')}</Label>
                 <Input
                     value={person.name}
                     onChange={e => onChange({ ...person, name: e.target.value })}
-                    placeholder="Person name (used as filename)"
+                    placeholder={i18n.t('settings.people.namePlaceholder')}
                     disabled={!isNew}
                     className="font-mono text-sm"
                 />
@@ -492,58 +493,58 @@ function PersonForm({
 
             <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                    <Label className="text-sm">Telegram ID</Label>
+                    <Label className="text-sm">{i18n.t('settings.people.telegramId')}</Label>
                     <Input
                         value={person.frontmatter.telegram_id || ''}
                         onChange={e => updateFM('telegram_id', e.target.value)}
-                        placeholder="e.g. 403000703"
+                        placeholder={i18n.t('settings.people.telegramIdPlaceholder')}
                         className="font-mono text-sm"
                     />
                 </div>
                 <div className="space-y-2">
-                    <Label className="text-sm">Discord ID</Label>
+                    <Label className="text-sm">{i18n.t('settings.people.discordId')}</Label>
                     <Input
                         value={person.frontmatter.discord_id || ''}
                         onChange={e => updateFM('discord_id', e.target.value)}
-                        placeholder="e.g. 123456789"
+                        placeholder={i18n.t('settings.people.discordIdPlaceholder')}
                         className="font-mono text-sm"
                     />
                 </div>
                 <div className="space-y-2">
-                    <Label className="text-sm">Discord Username</Label>
+                    <Label className="text-sm">{i18n.t('settings.people.discordUsername')}</Label>
                     <Input
                         value={person.frontmatter.discord_username || ''}
                         onChange={e => updateFM('discord_username', e.target.value)}
-                        placeholder="e.g. someone#1234"
+                        placeholder={i18n.t('settings.people.discordUsernamePlaceholder')}
                         className="font-mono text-sm"
                     />
                 </div>
                 <div className="space-y-2">
-                    <Label className="text-sm">Feishu ID</Label>
+                    <Label className="text-sm">{i18n.t('settings.people.feishuId')}</Label>
                     <Input
                         value={person.frontmatter.feishu_id || ''}
                         onChange={e => updateFM('feishu_id', e.target.value)}
-                        placeholder="e.g. ou_xxxxx"
+                        placeholder={i18n.t('settings.people.feishuIdPlaceholder')}
                         className="font-mono text-sm"
                     />
                 </div>
                 <div className="space-y-2">
-                    <Label className="text-sm">Username</Label>
+                    <Label className="text-sm">{i18n.t('settings.people.username')}</Label>
                     <Input
                         value={person.frontmatter.username || ''}
                         onChange={e => updateFM('username', e.target.value)}
-                        placeholder="e.g. someone"
+                        placeholder={i18n.t('settings.people.usernamePlaceholder')}
                         className="font-mono text-sm"
                     />
                 </div>
             </div>
 
             <div className="space-y-2">
-                <Label className="text-sm">Profile Content</Label>
+                <Label className="text-sm">{i18n.t('settings.people.profileContent')}</Label>
                 <Textarea
                     value={person.content}
                     onChange={e => onChange({ ...person, content: e.target.value })}
-                    placeholder="Markdown profile content..."
+                    placeholder={i18n.t('settings.people.profileContentPlaceholder')}
                     className="min-h-[120px] font-mono text-sm"
                 />
             </div>
@@ -551,7 +552,7 @@ function PersonForm({
             {/* Avatar upload (only for existing people) */}
             {!isNew && onAvatarUpload && (
                 <div className="space-y-2">
-                    <Label className="text-sm">Avatar</Label>
+                    <Label className="text-sm">{i18n.t('settings.people.avatar')}</Label>
                     <div className="flex items-center gap-3">
                         <label className="cursor-pointer">
                             <input
@@ -565,12 +566,12 @@ function PersonForm({
                                 }}
                             />
                             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-sm hover:bg-muted transition-colors">
-                                <Upload size={14} /> Upload Image
+                                <Upload size={14} /> {i18n.t('settings.people.uploadImage')}
                             </span>
                         </label>
                         {hasAvatar && onAvatarDelete && (
                             <Button size="sm" variant="ghost" className="text-destructive" onClick={onAvatarDelete}>
-                                <X size={14} className="mr-1" /> Remove Avatar
+                                <X size={14} className="mr-1" /> {i18n.t('settings.people.removeAvatar')}
                             </Button>
                         )}
                     </div>
@@ -579,10 +580,10 @@ function PersonForm({
 
             <div className="flex gap-2 pt-2">
                 <Button size="sm" onClick={onSave} disabled={!person.name.trim()}>
-                    {isNew ? 'Create' : 'Save'}
+                    {isNew ? i18n.t('settings.people.create') : i18n.t('settings.people.save')}
                 </Button>
                 <Button size="sm" variant="ghost" onClick={onCancel}>
-                    Cancel
+                    {i18n.t('settings.people.cancel')}
                 </Button>
             </div>
         </div>

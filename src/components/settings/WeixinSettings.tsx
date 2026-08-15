@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import i18n from '@/lib/i18n';
 import { Card } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -34,13 +35,13 @@ interface WeixinQRCode {
 function formatTimeAgo(timestamp: number | null): string {
     if (!timestamp) return '—';
     const seconds = Math.floor((Date.now() - timestamp) / 1000);
-    if (seconds < 60) return `${seconds}s ago`;
+    if (seconds < 60) return i18n.t('settings.weixin.secondsAgo', { seconds });
     const minutes = Math.floor(seconds / 60);
-    if (minutes < 60) return `${minutes}m ago`;
+    if (minutes < 60) return i18n.t('settings.weixin.minutesAgo', { minutes });
     const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${hours}h ${minutes % 60}m ago`;
+    if (hours < 24) return i18n.t('settings.weixin.hoursMinutesAgo', { hours, minutes: minutes % 60 });
     const days = Math.floor(hours / 24);
-    return `${days}d ${hours % 24}h ago`;
+    return i18n.t('settings.weixin.daysHoursAgo', { days, hours: hours % 24 });
 }
 
 export function WeixinSettings({ settings, onUpdate }: WeixinSettingsProps) {
@@ -198,8 +199,8 @@ export function WeixinSettings({ settings, onUpdate }: WeixinSettingsProps) {
                 <div className="space-y-4">
                     <div className="flex items-center justify-between">
                         <div>
-                            <Label className="text-sm font-medium">Enable WeChat Bot</Label>
-                            <p className="text-xs text-muted-foreground mt-0.5">Connect Alma to WeChat for messaging</p>
+                            <Label className="text-sm font-medium">{i18n.t('settings.weixin.enableBot')}</Label>
+                            <p className="text-xs text-muted-foreground mt-0.5">{i18n.t('settings.weixin.enableBotDescription')}</p>
                         </div>
                         <Switch checked={weixin.enabled} onCheckedChange={checked => updateWeixin({ enabled: checked })} />
                     </div>
@@ -212,7 +213,7 @@ export function WeixinSettings({ settings, onUpdate }: WeixinSettingsProps) {
                                     <div className="flex items-center justify-between">
                                         <div className="flex items-center gap-2">
                                             <span className="inline-block h-2 w-2 rounded-full bg-green-500" />
-                                            <span className="text-sm font-medium">Logged in</span>
+                                            <span className="text-sm font-medium">{i18n.t('settings.weixin.loggedIn')}</span>
                                         </div>
                                         <Button
                                             variant="outline"
@@ -222,40 +223,40 @@ export function WeixinSettings({ settings, onUpdate }: WeixinSettingsProps) {
                                             disabled={loggingOut}
                                         >
                                             <LogOut size={12} />
-                                            {loggingOut ? 'Logging out...' : 'Logout'}
+                                            {loggingOut ? i18n.t('settings.weixin.loggingOut') : i18n.t('settings.weixin.logout')}
                                         </Button>
                                     </div>
                                 ) : (
                                     <div className="flex flex-col items-center gap-3">
-                                        <p className="text-sm text-muted-foreground">Scan QR code with WeChat to log in</p>
+                                        <p className="text-sm text-muted-foreground">{i18n.t('settings.weixin.scanQrHint')}</p>
                                         {qrCode?.qrcode ? (
                                             <div className="flex flex-col items-center gap-2">
                                                 <img
                                                     src={qrCode.qrcode.startsWith('data:') ? qrCode.qrcode : `data:image/png;base64,${qrCode.qrcode}`}
-                                                    alt="WeChat QR Code"
+                                                    alt={i18n.t('settings.weixin.qrCodeAlt')}
                                                     className="w-48 h-48 rounded-lg border border-border"
                                                 />
-                                                <p className="text-xs text-muted-foreground">Waiting for scan...</p>
+                                                <p className="text-xs text-muted-foreground">{i18n.t('settings.weixin.waitingForScan')}</p>
                                             </div>
                                         ) : qrCode?.expired ? (
                                             <div className="flex flex-col items-center gap-2">
-                                                <p className="text-sm text-yellow-500">QR code expired</p>
+                                                <p className="text-sm text-yellow-500">{i18n.t('settings.weixin.qrExpired')}</p>
                                                 <Button variant="outline" size="sm" className="gap-1" onClick={fetchQrCode} disabled={qrLoading}>
                                                     <RefreshCw size={14} />
-                                                    Refresh
+                                                    {i18n.t('settings.weixin.refresh')}
                                                 </Button>
                                             </div>
                                         ) : qrCode && !qrCode.qrcode && !qrCode.expired && !qrCode.loggedIn ? (
                                             <div className="flex flex-col items-center gap-2">
-                                                <p className="text-sm text-muted-foreground">Generating QR code...</p>
+                                                <p className="text-sm text-muted-foreground">{i18n.t('settings.weixin.generatingQr')}</p>
                                                 <Button variant="outline" size="sm" className="gap-1" onClick={fetchQrCode} disabled={qrLoading}>
                                                     <RefreshCw size={14} />
-                                                    {qrLoading ? 'Loading...' : 'Retry'}
+                                                    {qrLoading ? i18n.t('settings.weixin.loading') : i18n.t('settings.weixin.retry')}
                                                 </Button>
                                             </div>
                                         ) : (
                                             <Button variant="outline" size="sm" className="gap-1" onClick={fetchQrCode} disabled={qrLoading}>
-                                                {qrLoading ? 'Loading...' : 'Show QR Code'}
+                                                {qrLoading ? i18n.t('settings.weixin.loading') : i18n.t('settings.weixin.showQrCode')}
                                             </Button>
                                         )}
                                     </div>
@@ -266,14 +267,14 @@ export function WeixinSettings({ settings, onUpdate }: WeixinSettingsProps) {
                             <div className="space-y-2">
                                 <div className="flex items-center gap-2">
                                     <Cpu size={16} className="text-muted-foreground" />
-                                    <Label className="text-sm font-medium">Default Model</Label>
+                                    <Label className="text-sm font-medium">{i18n.t('settings.weixin.defaultModel')}</Label>
                                 </div>
-                                <p className="text-xs text-muted-foreground">AI model for WeChat conversations. Falls back to global default if not set.</p>
+                                <p className="text-xs text-muted-foreground">{i18n.t('settings.weixin.defaultModelDescription')}</p>
                                 <SafePromptInputModelCombobox
                                     value={weixin.defaultModel || settings.chat?.defaultModel || ''}
                                     onValueChange={value => updateWeixin({ defaultModel: value })}
                                     models={modelOptions}
-                                    placeholder="Select model..."
+                                    placeholder={i18n.t('settings.weixin.selectModelPlaceholder')}
                                     showLabel
                                     className="h-9 rounded-md border border-input bg-transparent !px-3 text-sm hover:!bg-transparent"
                                 />
@@ -288,30 +289,32 @@ export function WeixinSettings({ settings, onUpdate }: WeixinSettingsProps) {
                 <Card className="p-5">
                     <div className="flex items-center gap-3 mb-4">
                         <Activity size={20} className="text-muted-foreground" />
-                        <h3 className="text-lg font-medium">Status</h3>
+                        <h3 className="text-lg font-medium">{i18n.t('settings.weixin.status')}</h3>
                     </div>
 
                     <div className="space-y-3">
                         {/* Running status */}
                         <div className="flex items-center justify-between">
-                            <Label className="text-sm text-muted-foreground">Connection</Label>
+                            <Label className="text-sm text-muted-foreground">{i18n.t('settings.weixin.connection')}</Label>
                             <div className="flex items-center gap-2">
                                 <span className={`inline-block h-2 w-2 rounded-full ${status.running ? 'bg-green-500' : 'bg-red-500'}`} />
-                                <span className="text-sm font-medium">{status.running ? 'Running' : 'Stopped'}</span>
+                                <span className="text-sm font-medium">
+                                    {status.running ? i18n.t('settings.weixin.running') : i18n.t('settings.weixin.stopped')}
+                                </span>
                             </div>
                         </div>
 
                         {/* Started at */}
                         {status.startedAt && (
                             <div className="flex items-center justify-between">
-                                <Label className="text-sm text-muted-foreground">Started</Label>
+                                <Label className="text-sm text-muted-foreground">{i18n.t('settings.weixin.started')}</Label>
                                 <span className="text-sm font-mono">{new Date(status.startedAt).toLocaleString()}</span>
                             </div>
                         )}
 
                         {/* Last event time */}
                         <div className="flex items-center justify-between">
-                            <Label className="text-sm text-muted-foreground">Last Event</Label>
+                            <Label className="text-sm text-muted-foreground">{i18n.t('settings.weixin.lastEvent')}</Label>
                             <span
                                 className={`text-sm font-mono ${
                                     status.lastEventTime && Date.now() - status.lastEventTime > 30 * 60 * 1000 ? 'text-yellow-500' : ''
@@ -319,13 +322,13 @@ export function WeixinSettings({ settings, onUpdate }: WeixinSettingsProps) {
                             >
                                 {status.lastEventTime
                                     ? `${new Date(status.lastEventTime).toLocaleTimeString()} (${formatTimeAgo(status.lastEventTime)})`
-                                    : 'No events yet'}
+                                    : i18n.t('settings.weixin.noEventsYet')}
                             </span>
                         </div>
 
                         {/* Log files */}
                         <div className="flex items-center justify-between pt-2 border-t border-border">
-                            <Label className="text-sm text-muted-foreground">Debug Logs</Label>
+                            <Label className="text-sm text-muted-foreground">{i18n.t('settings.weixin.debugLogs')}</Label>
                             <div className="flex gap-2">
                                 <Button
                                     variant="outline"
@@ -335,7 +338,7 @@ export function WeixinSettings({ settings, onUpdate }: WeixinSettingsProps) {
                                     disabled={!status.logFile}
                                 >
                                     <FolderOpen size={12} />
-                                    Bot Log
+                                    {i18n.t('settings.weixin.botLog')}
                                 </Button>
                                 <Button
                                     variant="outline"
@@ -345,7 +348,7 @@ export function WeixinSettings({ settings, onUpdate }: WeixinSettingsProps) {
                                     disabled={!status.bridgeLogFile}
                                 >
                                     <FolderOpen size={12} />
-                                    Bridge Log
+                                    {i18n.t('settings.weixin.bridgeLog')}
                                 </Button>
                             </div>
                         </div>
@@ -358,8 +361,8 @@ export function WeixinSettings({ settings, onUpdate }: WeixinSettingsProps) {
                     platform="weixin"
                     bindings={weixin.channelWorkspaceMap || {}}
                     onChange={map => updateWeixin({ channelWorkspaceMap: map })}
-                    channelLabel="Conversation ID"
-                    channelPlaceholder="e.g. wxid_xxxxx"
+                    channelLabel={i18n.t('settings.weixin.conversationId')}
+                    channelPlaceholder={i18n.t('settings.weixin.conversationIdPlaceholder')}
                 />
             )}
         </div>

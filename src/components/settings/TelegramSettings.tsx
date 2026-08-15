@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import i18n from '@/lib/i18n';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -39,13 +40,13 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
             const count = result.count ?? 0;
             if (count === 0) {
                 setInactiveScan({ status: 'idle', count: 0 });
-                setCleanupMessage('No inactive Telegram sessions found.');
+                setCleanupMessage(i18n.t('settings.telegram.noInactiveSessions'));
             } else {
                 setInactiveScan({ status: 'confirm', count });
             }
         } catch (e: unknown) {
             setInactiveScan({ status: 'idle', count: 0 });
-            setCleanupMessage(e instanceof Error ? e.message : 'Scan failed');
+            setCleanupMessage(e instanceof Error ? e.message : i18n.t('settings.telegram.scanFailed'));
         }
     };
 
@@ -53,9 +54,9 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
         setInactiveScan(prev => ({ ...prev, status: 'clearing' }));
         try {
             const result = await chatApiClient.clearInactiveTelegramSessions();
-            setCleanupMessage(`Deleted ${result.deletedCount ?? 0} inactive session(s).`);
+            setCleanupMessage(i18n.t('settings.telegram.deletedInactiveSessions', { num: result.deletedCount ?? 0 }));
         } catch (e: unknown) {
-            setCleanupMessage(e instanceof Error ? e.message : 'Cleanup failed');
+            setCleanupMessage(e instanceof Error ? e.message : i18n.t('settings.telegram.cleanupFailed'));
         }
         setInactiveScan({ status: 'idle', count: 0 });
     };
@@ -63,15 +64,19 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
     const deleteByTitlePattern = async () => {
         const pattern = titlePattern.trim();
         if (!pattern) return;
-        if (!confirm(`Delete ALL threads whose title contains "${pattern}"? This cannot be undone.`)) return;
+        if (!confirm(i18n.t('settings.telegram.deleteByPatternConfirm', { pattern }))) return;
         setPatternDeleting(true);
         setCleanupMessage('');
         try {
             const result = await chatApiClient.batchDeleteThreads({ titlePattern: pattern });
-            setCleanupMessage(`Deleted ${result.deletedCount} thread(s)${result.skipped.length ? `, skipped ${result.skipped.length} (busy)` : ''}.`);
+            setCleanupMessage(
+                result.skipped.length
+                    ? i18n.t('settings.telegram.deletedThreadsWithSkipped', { num: result.deletedCount, skipped: result.skipped.length })
+                    : i18n.t('settings.telegram.deletedThreads', { num: result.deletedCount })
+            );
             setTitlePattern('');
         } catch (e: unknown) {
-            setCleanupMessage(e instanceof Error ? e.message : 'Batch delete failed');
+            setCleanupMessage(e instanceof Error ? e.message : i18n.t('settings.telegram.batchDeleteFailed'));
         }
         setPatternDeleting(false);
     };
@@ -91,16 +96,16 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
             if (data.ok) {
                 setTestStatus('success');
                 const parts = [`@${data.bot?.username} (${data.bot?.first_name})`];
-                if (data.messageSent) parts.push('test message sent!');
-                else if (data.sendError) parts.push(`token valid, but send failed: ${data.sendError}`);
+                if (data.messageSent) parts.push(i18n.t('settings.telegram.testMessageSent'));
+                else if (data.sendError) parts.push(i18n.t('settings.telegram.sendFailed', { error: data.sendError }));
                 setTestResult(parts.join(' — '));
             } else {
                 setTestStatus('error');
-                setTestResult(data.error || 'Test failed');
+                setTestResult(data.error || i18n.t('settings.telegram.testFailed'));
             }
         } catch (e: unknown) {
             setTestStatus('error');
-            setTestResult(e instanceof Error ? e.message : 'Connection error');
+            setTestResult(e instanceof Error ? e.message : i18n.t('settings.telegram.connectionError'));
         }
     };
     const detectUsers = async () => {
@@ -112,13 +117,13 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
             const data = await settingsApiService.detectTelegramUsers(telegram.botToken);
             if (data.ok && data.users?.length > 0) {
                 setDetectedUsers(data.users);
-                setDetectMessage(`Found ${data.users.length} user(s)`);
+                setDetectMessage(i18n.t('settings.telegram.foundUsers', { num: data.users.length }));
             } else {
                 setDetectedUsers([]);
-                setDetectMessage('No users found. Send a message to the bot first, then try again.');
+                setDetectMessage(i18n.t('settings.telegram.noUsersFound'));
             }
         } catch {
-            setDetectMessage('Detection failed');
+            setDetectMessage(i18n.t('settings.telegram.detectionFailed'));
         }
         setDetectStatus('idle');
     };
@@ -200,14 +205,14 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
             <Card className="p-5">
                 <div className="flex items-center gap-3 mb-4">
                     <Bot size={20} className="text-muted-foreground" />
-                    <h3 className="text-lg font-medium">Telegram Bot</h3>
+                    <h3 className="text-lg font-medium">{i18n.t('settings.telegram.telegramBot')}</h3>
                 </div>
 
                 <div className="space-y-4">
                     <div className="flex items-center justify-between">
                         <div>
-                            <Label className="text-sm font-medium">Enable Telegram Bot</Label>
-                            <p className="text-xs text-muted-foreground mt-0.5">Connect Alma to Telegram for mobile chat access</p>
+                            <Label className="text-sm font-medium">{i18n.t('settings.telegram.enableBot')}</Label>
+                            <p className="text-xs text-muted-foreground mt-0.5">{i18n.t('settings.telegram.enableBotDescription')}</p>
                         </div>
                         <Switch checked={telegram.enabled} onCheckedChange={checked => updateTelegram({ enabled: checked })} />
                     </div>
@@ -215,7 +220,7 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                     {telegram.enabled && (
                         <>
                             <div className="space-y-2">
-                                <Label className="text-sm">Bot Token</Label>
+                                <Label className="text-sm">{i18n.t('settings.telegram.botToken')}</Label>
                                 <div className="flex gap-2">
                                     <Input
                                         type={showBotToken ? 'text' : 'password'}
@@ -230,7 +235,7 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                                 </div>
                                 <div className="flex items-center gap-2">
                                     <p className="text-xs text-muted-foreground">
-                                        Get a token from{' '}
+                                        {i18n.t('settings.telegram.getTokenFrom')}{' '}
                                         <a
                                             href="#"
                                             onClick={e => {
@@ -252,10 +257,10 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                                         {testStatus === 'testing' ? (
                                             <>
                                                 <Loader2 size={12} className="animate-spin mr-1" />
-                                                Testing...
+                                                {i18n.t('settings.telegram.testing')}
                                             </>
                                         ) : (
-                                            'Send Test Message'
+                                            i18n.t('settings.telegram.sendTestMessage')
                                         )}
                                     </Button>
                                 </div>
@@ -270,37 +275,34 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                             </div>
 
                             <div className="space-y-2">
-                                <Label className="text-sm">Allowed User IDs</Label>
-                                <p className="text-xs text-muted-foreground">
-                                    Only these Telegram users can interact with the bot. Leave empty to allow everyone. Send a message to the bot first, then
-                                    click Detect to auto-discover user IDs.
-                                </p>
+                                <Label className="text-sm">{i18n.t('settings.telegram.allowedUserIds')}</Label>
+                                <p className="text-xs text-muted-foreground">{i18n.t('settings.telegram.allowedUserIdsDescription')}</p>
                                 <div className="flex gap-2">
                                     <Input
                                         value={userIdInput}
                                         onChange={e => setUserIdInput(e.target.value)}
-                                        placeholder="Telegram user ID"
+                                        placeholder={i18n.t('settings.telegram.userIdPlaceholder')}
                                         className="font-mono text-sm"
                                         onKeyDown={e => e.key === 'Enter' && addUserId()}
                                     />
                                     <Button variant="outline" size="sm" onClick={addUserId}>
-                                        Add
+                                        {i18n.t('settings.telegram.add')}
                                     </Button>
                                     <Button variant="outline" size="sm" disabled={!telegram.botToken || detectStatus === 'detecting'} onClick={detectUsers}>
                                         {detectStatus === 'detecting' ? (
                                             <>
                                                 <Loader2 className="w-3 h-3 animate-spin mr-1" />
-                                                Detecting...
+                                                {i18n.t('settings.telegram.detecting')}
                                             </>
                                         ) : (
-                                            'Detect'
+                                            i18n.t('settings.telegram.detect')
                                         )}
                                     </Button>
                                 </div>
                                 {detectMessage && detectedUsers.length === 0 && <p className="text-xs text-muted-foreground mt-1">{detectMessage}</p>}
                                 {detectedUsers.length > 0 && (
                                     <div className="space-y-1 mt-2">
-                                        <p className="text-xs text-muted-foreground">Detected users (click to add):</p>
+                                        <p className="text-xs text-muted-foreground">{i18n.t('settings.telegram.detectedUsersHint')}</p>
                                         <div className="flex flex-wrap gap-2">
                                             {detectedUsers.map(u => (
                                                 <button
@@ -342,16 +344,14 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                             <div className="space-y-2">
                                 <div className="flex items-center gap-2">
                                     <Cpu size={16} className="text-muted-foreground" />
-                                    <Label className="text-sm font-medium">Default Model</Label>
+                                    <Label className="text-sm font-medium">{i18n.t('settings.telegram.defaultModel')}</Label>
                                 </div>
-                                <p className="text-xs text-muted-foreground">
-                                    The AI model used for Telegram conversations. New threads created via Telegram will use this model.
-                                </p>
+                                <p className="text-xs text-muted-foreground">{i18n.t('settings.telegram.defaultModelDescription')}</p>
                                 <SafePromptInputModelCombobox
                                     value={telegram.defaultModel || settings.chat?.defaultModel || ''}
                                     onValueChange={value => updateTelegram({ defaultModel: value })}
                                     models={modelOptions}
-                                    placeholder="Select a model..."
+                                    placeholder={i18n.t('settings.telegram.selectModelPlaceholder')}
                                     showLabel
                                     className="h-9 rounded-md border border-input bg-transparent !px-3 text-sm hover:!bg-transparent"
                                 />
@@ -366,8 +366,8 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                     platform="telegram"
                     bindings={telegram.channelWorkspaceMap || {}}
                     onChange={map => updateTelegram({ channelWorkspaceMap: map })}
-                    channelLabel="Chat ID"
-                    channelPlaceholder="e.g. 123456789"
+                    channelLabel={i18n.t('settings.telegram.chatId')}
+                    channelPlaceholder={i18n.t('settings.telegram.chatIdPlaceholder')}
                 />
             )}
 
@@ -376,28 +376,27 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                     <div className="space-y-4">
                         <div className="flex items-center gap-2">
                             <Trash2 size={16} className="text-muted-foreground" />
-                            <Label className="text-sm font-medium">Session Cleanup</Label>
+                            <Label className="text-sm font-medium">{i18n.t('settings.telegram.sessionCleanup')}</Label>
                         </div>
-                        <p className="text-xs text-muted-foreground">
-                            Remove leftover Telegram threads. Inactive sessions are threads that were superseded and are no longer bound to any chat.
-                        </p>
+                        <p className="text-xs text-muted-foreground">{i18n.t('settings.telegram.sessionCleanupDescription')}</p>
 
                         {/* One-click clear inactive sessions */}
                         <div className="flex items-center gap-2">
                             {inactiveScan.status === 'confirm' ? (
                                 <>
                                     <span className="text-sm">
-                                        Found <span className="font-medium">{inactiveScan.count}</span> inactive session(s). Delete them?
+                                        {i18n.t('settings.telegram.foundInactivePrefix')} <span className="font-medium">{inactiveScan.count}</span>{' '}
+                                        {i18n.t('settings.telegram.foundInactiveSuffix')}
                                     </span>
                                     <Button
                                         size="sm"
                                         className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
                                         onClick={clearInactiveSessions}
                                     >
-                                        Delete
+                                        {i18n.t('settings.telegram.delete')}
                                     </Button>
                                     <Button size="sm" variant="ghost" onClick={() => setInactiveScan({ status: 'idle', count: 0 })}>
-                                        Cancel
+                                        {i18n.t('settings.telegram.cancel')}
                                     </Button>
                                 </>
                             ) : (
@@ -410,20 +409,22 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                                     {(inactiveScan.status === 'scanning' || inactiveScan.status === 'clearing') && (
                                         <Loader2 size={14} className="mr-1 animate-spin" />
                                     )}
-                                    {inactiveScan.status === 'clearing' ? 'Clearing…' : 'Clear Inactive Sessions'}
+                                    {inactiveScan.status === 'clearing'
+                                        ? i18n.t('settings.telegram.clearing')
+                                        : i18n.t('settings.telegram.clearInactiveSessions')}
                                 </Button>
                             )}
                         </div>
 
                         {/* Batch delete by title match */}
                         <div className="space-y-2">
-                            <Label className="text-sm font-medium">Batch Delete by Title</Label>
-                            <p className="text-xs text-muted-foreground">Delete all threads whose title contains the text below (e.g. "Telegram:").</p>
+                            <Label className="text-sm font-medium">{i18n.t('settings.telegram.batchDeleteByTitle')}</Label>
+                            <p className="text-xs text-muted-foreground">{i18n.t('settings.telegram.batchDeleteDescription')}</p>
                             <div className="flex items-center gap-2">
                                 <Input
                                     value={titlePattern}
                                     onChange={e => setTitlePattern(e.target.value)}
-                                    placeholder="e.g. Telegram:"
+                                    placeholder={i18n.t('settings.telegram.patternPlaceholder')}
                                     className="h-9 max-w-xs"
                                 />
                                 <Button
@@ -433,7 +434,7 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                                     onClick={deleteByTitlePattern}
                                 >
                                     {patternDeleting && <Loader2 size={14} className="mr-1 animate-spin" />}
-                                    Delete Matching
+                                    {i18n.t('settings.telegram.deleteMatching')}
                                 </Button>
                             </div>
                         </div>

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import i18n from '@/lib/i18n';
 import useSWR from 'swr';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -63,7 +64,7 @@ export function ChromeRelaySettings({ settings, onUpdate }: ChromeRelaySettingsP
 
     const handleRegenerateToken = async () => {
         if (!baseURL) return;
-        if (!confirm('Are you sure you want to regenerate the auth token? Any connected extensions will need to be updated with the new token.')) return;
+        if (!confirm(i18n.t('settings.chromeRelay.regenerateConfirm'))) return;
         setRegenerating(true);
         try {
             const res = await fetch(`${baseURL}/api/chrome-relay/token/regenerate`, { method: 'POST' });
@@ -106,18 +107,20 @@ export function ChromeRelaySettings({ settings, onUpdate }: ChromeRelaySettingsP
             <Card className="p-5">
                 <div className="flex items-center gap-3 mb-4">
                     <MonitorSmartphone size={20} className="text-muted-foreground" />
-                    <h3 className="text-lg font-medium">Connection Status</h3>
+                    <h3 className="text-lg font-medium">{i18n.t('settings.chromeRelay.connectionStatus')}</h3>
                 </div>
                 <div className="space-y-3">
                     <div className="flex items-center justify-between">
-                        <span className="text-sm text-muted-foreground">Status</span>
+                        <span className="text-sm text-muted-foreground">{i18n.t('settings.chromeRelay.status')}</span>
                         <div className="flex items-center gap-2">
                             <span className={`inline-block h-2 w-2 rounded-full ${status?.connected ? 'bg-green-500' : 'bg-red-500'}`} />
-                            <span className="text-sm font-medium">{status?.connected ? 'Connected' : 'Disconnected'}</span>
+                            <span className="text-sm font-medium">
+                                {status?.connected ? i18n.t('settings.chromeRelay.connected') : i18n.t('settings.chromeRelay.disconnected')}
+                            </span>
                         </div>
                     </div>
                     <div className="flex items-center justify-between">
-                        <span className="text-sm text-muted-foreground">Attached Tabs</span>
+                        <span className="text-sm text-muted-foreground">{i18n.t('settings.chromeRelay.attachedTabs')}</span>
                         <span className="text-sm font-mono">{status?.attachedTabs?.length ?? 0}</span>
                     </div>
                 </div>
@@ -127,14 +130,14 @@ export function ChromeRelaySettings({ settings, onUpdate }: ChromeRelaySettingsP
             <Card className="p-5">
                 <div className="flex items-center gap-3 mb-4">
                     <ExternalLink size={20} className="text-muted-foreground" />
-                    <h3 className="text-lg font-medium">Auth Token</h3>
+                    <h3 className="text-lg font-medium">{i18n.t('settings.chromeRelay.authToken')}</h3>
                 </div>
                 <div className="space-y-4">
                     <div className="flex items-center gap-3">
                         <code className="flex-1 text-left rounded-md bg-muted px-3 py-2 text-sm font-mono select-all">{maskedToken}</code>
                         <Button variant="outline" size="sm" onClick={handleCopyToken} disabled={!tokenData?.token}>
                             {copiedToken ? <Check size={14} className="mr-1.5" /> : <Copy size={14} className="mr-1.5" />}
-                            {copiedToken ? 'Copied' : 'Copy'}
+                            {copiedToken ? i18n.t('settings.chromeRelay.copied') : i18n.t('settings.chromeRelay.copy')}
                         </Button>
                         <Button
                             variant="outline"
@@ -144,10 +147,10 @@ export function ChromeRelaySettings({ settings, onUpdate }: ChromeRelaySettingsP
                             className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
                         >
                             {regenerating ? <Loader2 size={14} className="animate-spin mr-1.5" /> : <RefreshCw size={14} className="mr-1.5" />}
-                            Regenerate
+                            {i18n.t('settings.chromeRelay.regenerate')}
                         </Button>
                     </div>
-                    <p className="text-xs text-muted-foreground">This token is used to authenticate the Chrome extension with Alma. Keep it secret.</p>
+                    <p className="text-xs text-muted-foreground">{i18n.t('settings.chromeRelay.tokenDescription')}</p>
                 </div>
             </Card>
 
@@ -155,25 +158,23 @@ export function ChromeRelaySettings({ settings, onUpdate }: ChromeRelaySettingsP
             <Card className="p-5">
                 <div className="flex items-center gap-3 mb-4">
                     <Chrome size={20} className="text-muted-foreground" />
-                    <h3 className="text-lg font-medium">Launch Chrome</h3>
+                    <h3 className="text-lg font-medium">{i18n.t('settings.chromeRelay.launchChrome')}</h3>
                 </div>
                 <div className="space-y-4">
-                    <p className="text-xs text-muted-foreground">
-                        Launch a Chrome instance with the relay extension pre-loaded. The extension will connect automatically.
-                    </p>
+                    <p className="text-xs text-muted-foreground">{i18n.t('settings.chromeRelay.launchDescription')}</p>
                     <div className="rounded-md bg-yellow-500/10 border border-yellow-500/30 px-3 py-2">
-                        <p className="text-xs text-yellow-600 dark:text-yellow-400">For best results, close all Chrome windows first.</p>
+                        <p className="text-xs text-yellow-600 dark:text-yellow-400">{i18n.t('settings.chromeRelay.closeChromeFirst')}</p>
                     </div>
                     <Button variant="outline" onClick={handleLaunchChrome} disabled={launching || !baseURL}>
                         {launching ? (
                             <>
                                 <Loader2 size={16} className="animate-spin mr-2" />
-                                Launching...
+                                {i18n.t('settings.chromeRelay.launching')}
                             </>
                         ) : (
                             <>
                                 <Chrome size={16} className="mr-2" />
-                                Launch Chrome with Extension
+                                {i18n.t('settings.chromeRelay.launchWithExtension')}
                             </>
                         )}
                     </Button>
@@ -185,7 +186,7 @@ export function ChromeRelaySettings({ settings, onUpdate }: ChromeRelaySettingsP
                 <button className="flex w-full items-center justify-between text-left" onClick={() => setShowManualInstall(!showManualInstall)}>
                     <div className="flex items-center gap-3">
                         <ExternalLink size={20} className="text-muted-foreground" />
-                        <h3 className="text-lg font-medium">Manual Install</h3>
+                        <h3 className="text-lg font-medium">{i18n.t('settings.chromeRelay.manualInstall')}</h3>
                     </div>
                     {showManualInstall ? (
                         <ChevronUp size={18} className="text-muted-foreground" />
@@ -197,32 +198,33 @@ export function ChromeRelaySettings({ settings, onUpdate }: ChromeRelaySettingsP
                 {showManualInstall && (
                     <div className="mt-4 space-y-4">
                         <div className="space-y-2">
-                            <span className="text-sm font-medium">Extension Path</span>
+                            <span className="text-sm font-medium">{i18n.t('settings.chromeRelay.extensionPath')}</span>
                             <div className="flex items-center gap-2">
                                 <code className="flex-1 text-left rounded-md bg-muted px-3 py-2 text-xs font-mono break-all select-all">
-                                    {status?.extensionPath || 'Loading...'}
+                                    {status?.extensionPath || i18n.t('settings.chromeRelay.loading')}
                                 </code>
                                 <Button variant="outline" size="sm" onClick={handleCopyPath} disabled={!status?.extensionPath}>
                                     {copied ? <Check size={14} className="mr-1.5" /> : <Copy size={14} className="mr-1.5" />}
-                                    {copied ? 'Copied' : 'Copy'}
+                                    {copied ? i18n.t('settings.chromeRelay.copied') : i18n.t('settings.chromeRelay.copy')}
                                 </Button>
                             </div>
                         </div>
 
                         <div className="space-y-2">
-                            <span className="text-sm font-medium">Steps</span>
+                            <span className="text-sm font-medium">{i18n.t('settings.chromeRelay.steps')}</span>
                             <ol className="text-sm text-muted-foreground space-y-2 list-decimal list-inside">
-                                <li>Copy the extension path above</li>
+                                <li>{i18n.t('settings.chromeRelay.step1')}</li>
                                 <li>
-                                    Open Chrome and navigate to <code className="rounded bg-muted px-1.5 py-0.5 text-xs font-mono">chrome://extensions</code>
+                                    {i18n.t('settings.chromeRelay.step2')}{' '}
+                                    <code className="rounded bg-muted px-1.5 py-0.5 text-xs font-mono">chrome://extensions</code>
                                 </li>
                                 <li>
-                                    Enable <strong>Developer mode</strong> (toggle in the top-right corner)
+                                    {i18n.t('settings.chromeRelay.step3Before')} <strong>Developer mode</strong> {i18n.t('settings.chromeRelay.step3After')}
                                 </li>
                                 <li>
-                                    Click <strong>Load unpacked</strong> and paste the extension path
+                                    {i18n.t('settings.chromeRelay.step4Before')} <strong>Load unpacked</strong> {i18n.t('settings.chromeRelay.step4After')}
                                 </li>
-                                <li>Open the extension popup and enter the auth token shown above</li>
+                                <li>{i18n.t('settings.chromeRelay.step5')}</li>
                             </ol>
                         </div>
                     </div>
@@ -233,19 +235,19 @@ export function ChromeRelaySettings({ settings, onUpdate }: ChromeRelaySettingsP
             <Card className="p-5">
                 <div className="flex items-center gap-3 mb-4">
                     <MonitorSmartphone size={20} className="text-muted-foreground" />
-                    <h3 className="text-lg font-medium">Attached Tabs</h3>
+                    <h3 className="text-lg font-medium">{i18n.t('settings.chromeRelay.attachedTabs')}</h3>
                 </div>
                 <div className="space-y-2">
                     {status?.attachedTabs && status.attachedTabs.length > 0 ? (
                         <div className="flex flex-wrap gap-2">
                             {status.attachedTabs.map(tabId => (
                                 <span key={tabId} className="inline-flex items-center px-2.5 py-1 rounded-md bg-muted text-sm font-mono">
-                                    Tab {tabId}
+                                    {i18n.t('settings.chromeRelay.tab', { id: tabId })}
                                 </span>
                             ))}
                         </div>
                     ) : (
-                        <p className="text-sm text-muted-foreground">(none)</p>
+                        <p className="text-sm text-muted-foreground">{i18n.t('settings.chromeRelay.none')}</p>
                     )}
                 </div>
             </Card>

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import i18n from '@/lib/i18n';
 import useSWR from 'swr';
 import { Card } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
@@ -36,10 +37,10 @@ function formatDurationMin(ms: number): string {
 
 function formatRelative(ts: number): string {
     const diff = Date.now() - ts;
-    if (diff < 60_000) return 'just now';
-    if (diff < 3600_000) return `${Math.round(diff / 60_000)}m ago`;
-    if (diff < 86400_000) return `${Math.round(diff / 3_600_000)}h ago`;
-    return `${Math.round(diff / 86_400_000)}d ago`;
+    if (diff < 60_000) return i18n.t('settings.activityRecorder.justNow');
+    if (diff < 3600_000) return i18n.t('settings.activityRecorder.minutesAgo', { n: Math.round(diff / 60_000) });
+    if (diff < 86400_000) return i18n.t('settings.activityRecorder.hoursAgo', { n: Math.round(diff / 3_600_000) });
+    return i18n.t('settings.activityRecorder.daysAgo', { n: Math.round(diff / 86_400_000) });
 }
 
 interface Props {
@@ -153,24 +154,21 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                     <div className="flex-1">
                         <div className="flex items-center gap-2">
                             <Activity size={18} strokeWidth={1.7} />
-                            <h3 className="text-base font-semibold">Activity Recorder</h3>
+                            <h3 className="text-base font-semibold">{i18n.t('settings.activityRecorder.title')}</h3>
                             {running && (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-xs text-red-600 dark:text-red-400">
                                     <span className="size-1.5 rounded-full bg-red-500 animate-pulse" />
-                                    recording
+                                    {i18n.t('settings.activityRecorder.recording')}
                                 </span>
                             )}
                             {screenLocked && (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-xs text-amber-600 dark:text-amber-400">
                                     <Lock size={11} />
-                                    screen locked
+                                    {i18n.t('settings.activityRecorder.screenLocked')}
                                 </span>
                             )}
                         </div>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            Silently captures screenshots, OCRs them, and tracks input events so Chat can answer &ldquo;what was I just doing?&rdquo;. Nothing
-                            leaves your machine.
-                        </p>
+                        <p className="mt-1 text-sm text-muted-foreground">{i18n.t('settings.activityRecorder.desc')}</p>
                     </div>
                     <div className="flex items-center gap-2">
                         {isToggling && <Loader2 size={16} className="animate-spin text-muted-foreground" />}
@@ -181,10 +179,14 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
 
                 {enabled && (
                     <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                        <Stat label="Sessions" value={String(status?.sessionCount ?? 0)} icon={<Clock size={14} />} />
-                        <Stat label="Snapshots" value={formatBytes(totalBytes)} icon={<Database size={14} />} />
-                        <Stat label="Current session" value={status?.currentSessionId ? 'active' : 'idle'} icon={<Zap size={14} />} />
-                        <Stat label="Front app" value={status?.frontmost?.appName ?? '—'} icon={<Focus size={14} />} />
+                        <Stat label={i18n.t('settings.activityRecorder.statSessions')} value={String(status?.sessionCount ?? 0)} icon={<Clock size={14} />} />
+                        <Stat label={i18n.t('settings.activityRecorder.statSnapshots')} value={formatBytes(totalBytes)} icon={<Database size={14} />} />
+                        <Stat
+                            label={i18n.t('settings.activityRecorder.statCurrentSession')}
+                            value={status?.currentSessionId ? i18n.t('settings.activityRecorder.active') : i18n.t('settings.activityRecorder.idle')}
+                            icon={<Zap size={14} />}
+                        />
+                        <Stat label={i18n.t('settings.activityRecorder.statFrontApp')} value={status?.frontmost?.appName ?? '—'} icon={<Focus size={14} />} />
                     </div>
                 )}
 
@@ -192,10 +194,11 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                     <div className="mt-3">
                         <div className="mb-1 flex items-center justify-between text-xs text-muted-foreground">
                             <span>
-                                Storage used: <span className="font-medium text-foreground">{formatBytes(totalBytes)}</span> of {formatBytes(maxBytes)} (
-                                {storagePct}%)
+                                {i18n.t('settings.activityRecorder.storageUsedLabel')}{' '}
+                                <span className="font-medium text-foreground">{formatBytes(totalBytes)}</span>{' '}
+                                {i18n.t('settings.activityRecorder.storageUsedOf', { max: formatBytes(maxBytes), pct: storagePct })}
                             </span>
-                            <span className="text-[11px]">old snapshots auto-deleted past cap</span>
+                            <span className="text-[11px]">{i18n.t('settings.activityRecorder.autoDeleteHint')}</span>
                         </div>
                         <div className="h-2 overflow-hidden rounded-full bg-muted">
                             <div className="h-full rounded-full bg-blue-500 transition-all" style={{ width: `${storagePct}%` }} />
@@ -210,7 +213,7 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                     <div className="flex items-center justify-between">
                         <h4 className="flex items-center gap-2 text-sm font-semibold">
                             <ShieldCheck size={16} strokeWidth={1.7} />
-                            macOS Permissions
+                            {i18n.t('settings.activityRecorder.macosPermissions')}
                         </h4>
                         <Button size="sm" variant="ghost" onClick={() => refreshPerms()}>
                             <RefreshCw size={14} />
@@ -218,15 +221,15 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                     </div>
                     <div className="mt-3 space-y-2">
                         <PermissionRow
-                            label="Screen Recording"
+                            label={i18n.t('settings.activityRecorder.screenRecording')}
                             granted={perms.screenRecording === 'granted'}
                             detail={perms.screenRecording}
                             onOpen={() => activityRecorderApi.openPermissionPrefs('screen').then(() => refreshPerms())}
                         />
                         <PermissionRow
-                            label="Accessibility (for global keyboard/mouse)"
+                            label={i18n.t('settings.activityRecorder.accessibilityLabel')}
                             granted={perms.accessibility}
-                            detail={perms.accessibility ? 'granted' : 'not granted'}
+                            detail={perms.accessibility ? i18n.t('settings.activityRecorder.granted') : i18n.t('settings.activityRecorder.notGranted')}
                             onOpen={() => activityRecorderApi.openPermissionPrefs('accessibility').then(() => refreshPerms())}
                         />
                     </div>
@@ -237,12 +240,12 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
             <Card className="p-4">
                 <h4 className="flex items-center gap-2 text-sm font-semibold">
                     <Zap size={16} strokeWidth={1.7} />
-                    Capture
+                    {i18n.t('settings.activityRecorder.captureSection')}
                 </h4>
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <NumberField
-                        label="Snapshot debounce (ms)"
-                        hint="Minimum gap between captures"
+                        label={i18n.t('settings.activityRecorder.snapshotDebounceLabel')}
+                        hint={i18n.t('settings.activityRecorder.snapshotDebounceHint')}
                         value={cfg?.snapshotDebounceMs ?? 4000}
                         onChange={n => updateActivity({ snapshotDebounceMs: n })}
                         min={3000}
@@ -251,8 +254,8 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                         disabled={!enabled}
                     />
                     <NumberField
-                        label="Heartbeat interval (ms)"
-                        hint="Force capture this often even when idle"
+                        label={i18n.t('settings.activityRecorder.heartbeatIntervalLabel')}
+                        hint={i18n.t('settings.activityRecorder.heartbeatIntervalHint')}
                         value={cfg?.heartbeatIntervalMs ?? 120_000}
                         onChange={n => updateActivity({ heartbeatIntervalMs: n })}
                         min={60_000}
@@ -261,8 +264,8 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                         disabled={!enabled}
                     />
                     <NumberField
-                        label="Idle threshold (ms)"
-                        hint="Close session after no input for this long"
+                        label={i18n.t('settings.activityRecorder.idleThresholdLabel')}
+                        hint={i18n.t('settings.activityRecorder.idleThresholdHint')}
                         value={cfg?.idleThresholdMs ?? 30_000}
                         onChange={n => updateActivity({ idleThresholdMs: n })}
                         min={10_000}
@@ -271,8 +274,8 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                         disabled={!enabled}
                     />
                     <NumberField
-                        label="Typing pause (ms)"
-                        hint="Capture after N ms of no keypress"
+                        label={i18n.t('settings.activityRecorder.typingPauseLabel')}
+                        hint={i18n.t('settings.activityRecorder.typingPauseHint')}
                         value={cfg?.typingPauseMs ?? 1200}
                         onChange={n => updateActivity({ typingPauseMs: n })}
                         min={800}
@@ -281,8 +284,8 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                         disabled={!enabled}
                     />
                     <NumberField
-                        label="Visual-change poll (ms)"
-                        hint="Detect animations / video without input (0 = off)"
+                        label={i18n.t('settings.activityRecorder.visualPollLabel')}
+                        hint={i18n.t('settings.activityRecorder.visualPollHint')}
                         value={cfg?.visualCheckIntervalMs ?? 12000}
                         onChange={n => updateActivity({ visualCheckIntervalMs: n })}
                         min={0}
@@ -291,8 +294,8 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                         disabled={!enabled}
                     />
                     <NumberField
-                        label="JPEG quality"
-                        hint="1–100. Lower = smaller files"
+                        label={i18n.t('settings.activityRecorder.jpegQualityLabel')}
+                        hint={i18n.t('settings.activityRecorder.jpegQualityHint')}
                         value={cfg?.jpegQuality ?? 55}
                         onChange={n => updateActivity({ jpegQuality: n })}
                         min={30}
@@ -307,25 +310,25 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
             <Card className="p-4">
                 <h4 className="flex items-center gap-2 text-sm font-semibold">
                     <FileText size={16} strokeWidth={1.7} />
-                    OCR &amp; Input
+                    {i18n.t('settings.activityRecorder.ocrInputSection')}
                 </h4>
                 <div className="mt-3 flex items-center justify-between">
                     <div>
-                        <label className="text-sm">Run Vision OCR on each snapshot</label>
-                        <p className="text-xs text-muted-foreground">macOS only. Feeds the keyword + semantic search.</p>
+                        <label className="text-sm">{i18n.t('settings.activityRecorder.runOcrLabel')}</label>
+                        <p className="text-xs text-muted-foreground">{i18n.t('settings.activityRecorder.runOcrHint')}</p>
                     </div>
                     <Switch checked={cfg?.enableOcr ?? true} onCheckedChange={v => updateActivity({ enableOcr: v })} disabled={!enabled} />
                 </div>
                 <div className="mt-3 flex items-center justify-between">
                     <div>
-                        <label className="text-sm">Global keyboard &amp; mouse monitor</label>
-                        <p className="text-xs text-muted-foreground">Records click / keypress events. Requires Accessibility permission.</p>
+                        <label className="text-sm">{i18n.t('settings.activityRecorder.inputMonitorLabel')}</label>
+                        <p className="text-xs text-muted-foreground">{i18n.t('settings.activityRecorder.inputMonitorHint')}</p>
                     </div>
                     <Switch checked={cfg?.enableInputMonitor ?? true} onCheckedChange={v => updateActivity({ enableInputMonitor: v })} disabled={!enabled} />
                 </div>
                 <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div className="sm:col-span-2">
-                        <label className="text-xs font-medium text-muted-foreground">OCR languages (Vision codes, comma-separated)</label>
+                        <label className="text-xs font-medium text-muted-foreground">{i18n.t('settings.activityRecorder.ocrLanguagesLabel')}</label>
                         <Input
                             className="mt-1"
                             placeholder="en-US, zh-Hans, zh-Hant, ja"
@@ -342,8 +345,8 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                         />
                     </div>
                     <NumberField
-                        label="OCR every Nth snapshot"
-                        hint="1 = every snapshot, 5 = 1 in 5. Lower DB load for long sessions."
+                        label={i18n.t('settings.activityRecorder.ocrEveryNLabel')}
+                        hint={i18n.t('settings.activityRecorder.ocrEveryNHint')}
                         value={cfg?.ocrEveryN ?? 3}
                         onChange={n => updateActivity({ ocrEveryN: Math.max(1, Math.round(n)) })}
                         min={1}
@@ -358,9 +361,9 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
             <Card className="p-4">
                 <h4 className="flex items-center gap-2 text-sm font-semibold">
                     <ShieldAlert size={16} strokeWidth={1.7} />
-                    Sensitive apps (never captured)
+                    {i18n.t('settings.activityRecorder.sensitiveAppsSection')}
                 </h4>
-                <p className="mt-1 text-xs text-muted-foreground">One bundle ID per line. Captures are suppressed when any of these is frontmost.</p>
+                <p className="mt-1 text-xs text-muted-foreground">{i18n.t('settings.activityRecorder.sensitiveAppsHint')}</p>
                 <Textarea
                     className="mt-2 font-mono text-xs"
                     rows={4}
@@ -382,12 +385,12 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
             <Card className="p-4">
                 <h4 className="flex items-center gap-2 text-sm font-semibold">
                     <Database size={16} strokeWidth={1.7} />
-                    Storage quota
+                    {i18n.t('settings.activityRecorder.storageQuotaSection')}
                 </h4>
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <NumberField
-                        label="Max storage (MB)"
-                        hint="Rotator deletes oldest snapshots past this cap. 10240 = 10 GB."
+                        label={i18n.t('settings.activityRecorder.maxStorageLabel')}
+                        hint={i18n.t('settings.activityRecorder.maxStorageHint')}
                         value={Math.round((cfg?.maxStorageBytes ?? 10 * 1024 * 1024 * 1024) / (1024 * 1024))}
                         onChange={n => updateActivity({ maxStorageBytes: n * 1024 * 1024 })}
                         min={100}
@@ -396,13 +399,11 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                         disabled={!enabled}
                     />
                     <div>
-                        <label className="text-xs font-medium text-muted-foreground">Output directory</label>
+                        <label className="text-xs font-medium text-muted-foreground">{i18n.t('settings.activityRecorder.outputDirectory')}</label>
                         <Input className="mt-1 font-mono text-xs" value={cfg?.outputDir ?? status?.outputDir ?? ''} readOnly />
                     </div>
                 </div>
-                <p className="mt-2 text-[11px] text-muted-foreground/80">
-                    Aged snapshots are re-encoded as they move tiers (warm ≈1280×720 q40, cold ≈640×360 q30) so 10 GB holds weeks of history rather than days.
-                </p>
+                <p className="mt-2 text-[11px] text-muted-foreground/80">{i18n.t('settings.activityRecorder.tieringHint')}</p>
             </Card>
 
             {/* Recent sessions preview */}
@@ -411,7 +412,7 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                     <div className="flex items-center justify-between">
                         <h4 className="flex items-center gap-2 text-sm font-semibold">
                             <Clock size={16} strokeWidth={1.7} />
-                            Recent sessions
+                            {i18n.t('settings.activityRecorder.recentSessions')}
                         </h4>
                         <Button size="sm" variant="ghost" onClick={() => refreshSessions()}>
                             <RefreshCw size={14} />
@@ -421,10 +422,16 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                         {sessions.map(s => (
                             <div key={s.id} className="flex items-start justify-between gap-3 rounded-md border border-border/60 p-2 text-xs">
                                 <div className="flex-1 min-w-0">
-                                    <div className="font-medium truncate">{s.analysisTitle || s.appNames.join(', ') || 'Session'}</div>
+                                    <div className="font-medium truncate">
+                                        {s.analysisTitle || s.appNames.join(', ') || i18n.t('settings.activityRecorder.sessionFallback')}
+                                    </div>
                                     <div className="mt-0.5 text-muted-foreground truncate">
-                                        {formatRelative(s.startedAt)} · {s.durationMs ? formatDurationMin(s.durationMs) : 'active'} · {s.snapshotCount}{' '}
-                                        snapshots · {s.eventCount} events
+                                        {i18n.t('settings.activityRecorder.sessionMeta', {
+                                            when: formatRelative(s.startedAt),
+                                            duration: s.durationMs ? formatDurationMin(s.durationMs) : i18n.t('settings.activityRecorder.active'),
+                                            snapshots: s.snapshotCount,
+                                            events: s.eventCount,
+                                        })}
                                     </div>
                                     {s.analysisDescription && <div className="mt-0.5 text-muted-foreground/80 line-clamp-2">{s.analysisDescription}</div>}
                                 </div>
@@ -438,11 +445,9 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
             <Card className="p-4 border-destructive/30">
                 <h4 className="flex items-center gap-2 text-sm font-semibold text-destructive">
                     <Trash2 size={16} strokeWidth={1.7} />
-                    Danger zone
+                    {i18n.t('settings.activityRecorder.dangerZone')}
                 </h4>
-                <p className="mt-1 text-xs text-muted-foreground">
-                    Delete all recorded activity (sessions, screenshots on disk, OCR text, embeddings). Cannot be undone.
-                </p>
+                <p className="mt-1 text-xs text-muted-foreground">{i18n.t('settings.activityRecorder.dangerZoneHint')}</p>
                 <Button
                     size="sm"
                     variant="outline"
@@ -451,36 +456,31 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                     disabled={isClearing || !status || status.sessionCount === 0}
                 >
                     {isClearing ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                    <span className="ml-1">Clear all activity data</span>
+                    <span className="ml-1">{i18n.t('settings.activityRecorder.clearAllData')}</span>
                 </Button>
             </Card>
 
             <AlertDialog open={confirmClear} onOpenChange={setConfirmClear}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
-                        <AlertDialogTitle>Delete all activity data?</AlertDialogTitle>
+                        <AlertDialogTitle>{i18n.t('settings.activityRecorder.deleteAllTitle')}</AlertDialogTitle>
                         <AlertDialogDescription>
-                            This removes all {status?.sessionCount ?? 0} sessions along with their events, screenshots, OCR text, and embeddings. The recorder
-                            itself stays configured. This cannot be undone.
+                            {i18n.t('settings.activityRecorder.deleteAllDesc', { count: status?.sessionCount ?? 0 })}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogCancel>{i18n.t('common.cancel')}</AlertDialogCancel>
                         <AlertDialogAction
                             onClick={handleClearAll}
                             className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
                         >
-                            Delete everything
+                            {i18n.t('settings.activityRecorder.deleteEverything')}
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
 
-            {running && (
-                <p className="text-xs text-muted-foreground">
-                    Running · recorder updates most knobs live; session / idle timer changes take effect on the next session.
-                </p>
-            )}
+            {running && <p className="text-xs text-muted-foreground">{i18n.t('settings.activityRecorder.runningFooter')}</p>}
         </div>
     );
 }
@@ -551,7 +551,7 @@ function PermissionRow({ label, granted, detail, onOpen }: { label: string; gran
             {!granted && (
                 <Button size="sm" variant="ghost" onClick={onOpen}>
                     <ExternalLink size={13} />
-                    <span className="ml-1">Open System Settings</span>
+                    <span className="ml-1">{i18n.t('settings.activityRecorder.openSystemSettings')}</span>
                 </Button>
             )}
         </div>

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useDeferredValue, useRef, memo } from 'react';
+import i18n from '@/lib/i18n';
 import { toast } from 'sonner';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Card } from '@/components/ui/card';
@@ -89,8 +90,8 @@ const BaseURLVersionHint = memo(({ url }: { url: string }) => {
         <p className="text-xs text-amber-600 dark:text-amber-400 mt-1.5 flex items-center gap-1">
             <span className="shrink-0">💡</span>
             <span>
-                Some providers require a version path (e.g. <code className="px-1 rounded bg-muted font-mono text-[10px]">/v1</code>) at the end of the URL. If
-                requests fail, try appending one.
+                {i18n.t('settings.providersUi.versionHintBefore')} <code className="px-1 rounded bg-muted font-mono text-[10px]">/v1</code>
+                {i18n.t('settings.providersUi.versionHintAfter')}
             </span>
         </p>
     );
@@ -113,17 +114,18 @@ interface ACPAuthMethod {
     description: string;
 }
 
+// name/description hold i18n keys — resolve with i18n.t() at render time
 const ACP_AUTH_METHODS: Record<string, ACPAuthMethod[]> = {
     // Claude Code ACP handles auth externally via `claude /login` - no ACP authenticate method needed
     'claude-code-acp': [],
     gemini: [
-        { id: 'google-account', name: 'Google Account', description: 'Login with your Google account' },
-        { id: 'gemini-api-key', name: 'Gemini API Key', description: 'Requires GEMINI_API_KEY env var' },
+        { id: 'google-account', name: 'settings.providersUi.acpAuth.googleAccount', description: 'settings.providersUi.acpAuth.googleAccountDesc' },
+        { id: 'gemini-api-key', name: 'settings.providersUi.acpAuth.geminiApiKey', description: 'settings.providersUi.acpAuth.geminiApiKeyDesc' },
     ],
     'codex-acp': [
-        { id: 'chatgpt', name: 'ChatGPT Login', description: 'Use your ChatGPT login (requires paid subscription)' },
-        { id: 'codex-api-key', name: 'Codex API Key', description: 'Requires CODEX_API_KEY env var' },
-        { id: 'openai-api-key', name: 'OpenAI API Key', description: 'Requires OPENAI_API_KEY env var' },
+        { id: 'chatgpt', name: 'settings.providersUi.acpAuth.chatgptLogin', description: 'settings.providersUi.acpAuth.chatgptLoginDesc' },
+        { id: 'codex-api-key', name: 'settings.providersUi.acpAuth.codexApiKey', description: 'settings.providersUi.acpAuth.codexApiKeyDesc' },
+        { id: 'openai-api-key', name: 'settings.providersUi.acpAuth.openaiApiKey', description: 'settings.providersUi.acpAuth.openaiApiKeyDesc' },
     ],
 };
 
@@ -153,59 +155,59 @@ function getModelCapabilityBadges(capabilities: ModelCapabilities | undefined) {
     if (capabilities.vision) {
         badges.push({
             key: 'vision',
-            label: 'Vision',
+            label: i18n.t('settings.providersUi.capVision'),
             icon: <Eye className="h-3 w-3 opacity-70" />,
             color: badgeStyle,
-            tooltip: 'Supports image input',
+            tooltip: i18n.t('settings.providersUi.capVisionTooltip'),
         });
     }
 
     if (capabilities.imageOutput) {
         badges.push({
             key: 'image-gen',
-            label: 'Image',
+            label: i18n.t('settings.providersUi.capImage'),
             icon: <ImageIcon className="h-3 w-3 opacity-70" />,
             color: badgeStyle,
-            tooltip: 'Can generate images',
+            tooltip: i18n.t('settings.providersUi.capImageTooltip'),
         });
     }
 
     if (capabilities.functionCalling) {
         badges.push({
             key: 'tools',
-            label: 'Tools',
+            label: i18n.t('settings.providersUi.capTools'),
             icon: <Wrench className="h-3 w-3 opacity-70" />,
             color: badgeStyle,
-            tooltip: 'Supports function calling',
+            tooltip: i18n.t('settings.providersUi.capToolsTooltip'),
         });
     } else if (capabilities.functionCallingViaXml) {
         // Different icon for XML-based tool calling
         badges.push({
             key: 'tools-xml',
-            label: 'Tools',
+            label: i18n.t('settings.providersUi.capTools'),
             icon: <Code2 className="h-3 w-3 opacity-70" />,
             color: badgeStyle,
-            tooltip: 'Supports function calling via XML middleware',
+            tooltip: i18n.t('settings.providersUi.capToolsXmlTooltip'),
         });
     }
 
     if (capabilities.reasoning) {
         badges.push({
             key: 'reasoning',
-            label: 'Reasoning',
+            label: i18n.t('settings.providersUi.capReasoning'),
             icon: <Brain className="h-3 w-3 opacity-70" />,
             color: badgeStyle,
-            tooltip: 'Extended thinking/reasoning',
+            tooltip: i18n.t('settings.providersUi.capReasoningTooltip'),
         });
     }
 
     if (capabilities.embedding) {
         badges.push({
             key: 'embedding',
-            label: 'Embedding',
+            label: i18n.t('settings.providersUi.capEmbedding'),
             icon: <Database className="h-3 w-3 opacity-70" />,
             color: badgeStyle,
-            tooltip: 'Embedding model for vector generation',
+            tooltip: i18n.t('settings.providersUi.capEmbeddingTooltip'),
         });
     }
 
@@ -219,7 +221,7 @@ function getModelCapabilityBadges(capabilities: ModelCapabilities | undefined) {
             label: ctxLabel,
             icon: <MessageSquare className="h-3 w-3 opacity-70" />,
             color: badgeStyle,
-            tooltip: `${capabilities.contextWindow.toLocaleString()} token context window`,
+            tooltip: i18n.t('settings.providersUi.contextWindowTooltip', { tokens: capabilities.contextWindow.toLocaleString() }),
         });
     }
 
@@ -232,7 +234,7 @@ function formatQuotaTimeRemaining(dateStr: string): string {
     const now = new Date();
     const diffMs = targetDate.getTime() - now.getTime();
 
-    if (diffMs <= 0) return 'now';
+    if (diffMs <= 0) return i18n.t('settings.providersUi.quotaResetNow');
 
     const diffHrs = Math.floor(diffMs / (1000 * 60 * 60));
     const diffMins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
@@ -290,7 +292,7 @@ function getModelDisplayName(model: { id?: unknown; name?: unknown }): string {
     if (name && name !== id) {
         return name;
     }
-    return id || 'Unknown Model';
+    return id || i18n.t('settings.providersUi.unknownModel');
 }
 
 function summarizeQuotaByFamily(models: Array<{ name: string; percentage: number; resetTime: string }>): QuotaSummary[] {
@@ -331,7 +333,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'openai',
         name: 'OpenAI',
         type: 'openai' as const,
-        description: 'OpenAI models including GPT-5.2, o3, and GPT-4o',
+        descriptionKey: 'settings.providersUi.providerDescriptions.openai',
         baseURL: 'https://api.openai.com/v1',
         models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4-turbo', 'gpt-3.5-turbo'],
     },
@@ -339,7 +341,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'anthropic',
         name: 'Anthropic',
         type: 'anthropic' as const,
-        description: 'Claude models from Anthropic',
+        descriptionKey: 'settings.providersUi.providerDescriptions.anthropic',
         baseURL: '',
         models: ['claude-3-5-sonnet-20241022', 'claude-3-7-sonnet-20250219', 'claude-3-5-haiku-20241022', 'claude-3-7-sonnet-latest'],
     },
@@ -347,7 +349,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'gemini',
         name: 'Google Gemini',
         type: 'google' as const,
-        description: 'Google Gemini AI models',
+        descriptionKey: 'settings.providersUi.providerDescriptions.gemini',
         baseURL: '',
         models: ['gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-1.0-pro'],
     },
@@ -363,7 +365,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'deepseek',
         name: 'DeepSeek',
         type: 'deepseek' as const,
-        description: 'DeepSeek AI models with reasoning capabilities',
+        descriptionKey: 'settings.providersUi.providerDescriptions.deepseek',
         baseURL: 'https://api.deepseek.com',
         models: ['deepseek-chat', 'deepseek-reasoner'],
     },
@@ -371,7 +373,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'moonshot',
         name: 'Moonshot',
         type: 'moonshot' as const,
-        description: 'Moonshot AI (Kimi) models with long context support',
+        descriptionKey: 'settings.providersUi.providerDescriptions.moonshot',
         baseURL: 'https://api.moonshot.cn/v1',
         models: [],
     },
@@ -379,7 +381,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'zai-coding-plan',
         name: 'Z.AI Coding Plan',
         type: 'zai-coding-plan' as const,
-        description: 'Z.AI (Zhipu) GLM models subscription plan - powered by GLM-4.7',
+        descriptionKey: 'settings.providersUi.providerDescriptions.zaiCodingPlan',
         baseURL: 'https://api.z.ai/api/coding/paas/v4',
         models: ['glm-4.7', 'glm-4.6', 'glm-4.5'],
     },
@@ -387,7 +389,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'kimi-coding-plan',
         name: 'Kimi Coding Plan',
         type: 'kimi-coding-plan' as const,
-        description: 'Kimi For Coding - Anthropic-compatible API with K2 models',
+        descriptionKey: 'settings.providersUi.providerDescriptions.kimiCodingPlan',
         baseURL: 'https://api.kimi.com/coding/v1',
         models: ['kimi-for-coding'],
     },
@@ -395,7 +397,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'opencode-go',
         name: 'OpenCode Go',
         type: 'opencode-go' as const,
-        description: 'OpenCode Go subscription models with automatic OpenAI/Anthropic protocol routing',
+        descriptionKey: 'settings.providersUi.providerDescriptions.opencodeGo',
         baseURL: 'https://opencode.ai/zen/go/v1',
         models: [],
     },
@@ -403,7 +405,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'openrouter',
         name: 'OpenRouter',
         type: 'openrouter' as const,
-        description: 'Access hundreds of AI models through OpenRouter unified API',
+        descriptionKey: 'settings.providersUi.providerDescriptions.openrouter',
         baseURL: 'https://openrouter.ai/api/v1',
         models: ['openai/gpt-4o-mini', 'openai/gpt-4o', 'anthropic/claude-3.5-sonnet', 'google/gemini-pro-1.5', 'meta-llama/llama-3.2-90b-instruct'],
     },
@@ -411,7 +413,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'azure',
         name: 'Azure OpenAI',
         type: 'azure' as const,
-        description: 'Microsoft Azure OpenAI Service with enterprise features',
+        descriptionKey: 'settings.providersUi.providerDescriptions.azure',
         baseURL: '', // User needs to provide their Azure resource endpoint
         models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4', 'gpt-4-turbo', 'gpt-35-turbo', 'model-router'],
         requiresBaseURL: true, // Azure requires the resource endpoint URL
@@ -420,7 +422,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'copilot',
         name: 'GitHub Copilot',
         type: 'copilot' as const,
-        description: 'Access AI models through your GitHub Copilot subscription (requires OAuth)',
+        descriptionKey: 'settings.providersUi.providerDescriptions.copilot',
         baseURL: 'https://api.githubcopilot.com',
         models: ['gpt-4o-mini', 'gpt-4o', 'claude-3.5-sonnet', 'claude-sonnet-4', 'o1', 'o1-mini', 'o3-mini'],
         isOAuth: true, // Special flag to indicate OAuth-based authentication
@@ -429,7 +431,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'claude-subscription',
         name: 'Claude Subscription',
         type: 'claude-subscription' as const,
-        description: 'Access Claude models through your Anthropic Pro/Max subscription (requires OAuth)',
+        descriptionKey: 'settings.providersUi.providerDescriptions.claudeSubscription',
         baseURL: 'https://api.anthropic.com',
         models: ['claude-sonnet-4-20250514', 'claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022', 'claude-3-opus-20240229', 'claude-opus-4-20250514'],
         isOAuth: true, // Special flag to indicate OAuth-based authentication
@@ -439,7 +441,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'claude-code-acp',
         name: 'Claude Code (ACP)',
         type: 'acp' as const,
-        description: 'Claude Code agent via ACP protocol - spawns local Claude Code process',
+        descriptionKey: 'settings.providersUi.providerDescriptions.claudeCodeAcp',
         baseURL: '',
         acpCommand: 'claude-code-acp',
         acpArgs: [] as string[],
@@ -450,7 +452,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'gemini-acp',
         name: 'Gemini CLI (ACP)',
         type: 'acp' as const,
-        description: 'Gemini CLI agent via ACP protocol - spawns local Gemini process',
+        descriptionKey: 'settings.providersUi.providerDescriptions.geminiAcp',
         baseURL: '',
         acpCommand: 'gemini',
         acpArgs: ['--experimental-acp'] as string[],
@@ -461,7 +463,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'codex-acp',
         name: 'Codex CLI (ACP)',
         type: 'acp' as const,
-        description: 'OpenAI Codex CLI agent via ACP protocol - spawns local Codex process',
+        descriptionKey: 'settings.providersUi.providerDescriptions.codexAcp',
         baseURL: '',
         acpCommand: 'codex-acp',
         acpArgs: [] as string[],
@@ -480,7 +482,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'ollama',
         name: 'Ollama',
         type: 'ollama' as const,
-        description: 'Run open-source LLMs locally with Ollama',
+        descriptionKey: 'settings.providersUi.providerDescriptions.ollama',
         baseURL: 'http://localhost:11434/v1',
         models: [],
         noApiKey: true,
@@ -489,7 +491,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'cloudflare-ai-gateway',
         name: 'Cloudflare AI Gateway',
         type: 'cloudflare-ai-gateway' as const,
-        description: 'Proxy AI providers through Cloudflare AI Gateway for caching, rate limiting & analytics',
+        descriptionKey: 'settings.providersUi.providerDescriptions.cloudflareAiGateway',
         baseURL: '',
         models: [],
         requiresBaseURL: true,
@@ -581,7 +583,7 @@ const VirtualModelsList = memo(function VirtualModelsList({
                                         <span className="text-sm font-mono truncate">{getModelDisplayName(model)}</span>
                                         {isManual && (
                                             <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 shrink-0">
-                                                Manual
+                                                {i18n.t('settings.providersUi.manualBadge')}
                                             </Badge>
                                         )}
                                     </div>
@@ -627,7 +629,7 @@ const VirtualModelsList = memo(function VirtualModelsList({
                                                 </Button>
                                             </TooltipTrigger>
                                             <TooltipContent side="top">
-                                                <p>Provider Options</p>
+                                                <p>{i18n.t('settings.providersUi.providerOptionsTooltip')}</p>
                                             </TooltipContent>
                                         </Tooltip>
                                     )}
@@ -673,9 +675,9 @@ function ModelCombobox({ models, value, onChange, placeholder }: ModelComboboxPr
             </PopoverTrigger>
             <PopoverContent className="w-[300px] p-0" align="start">
                 <Command>
-                    <CommandInput placeholder="Search models..." />
+                    <CommandInput placeholder={i18n.t('settings.providersUi.searchModelsPlaceholder')} />
                     <CommandList key={models.length}>
-                        <CommandEmpty>No model found.</CommandEmpty>
+                        <CommandEmpty>{i18n.t('settings.providersUi.noModelFound')}</CommandEmpty>
                         <CommandGroup>
                             {models.map(model => (
                                 <CommandItem
@@ -1120,7 +1122,7 @@ export function NewProvidersSettings() {
                         ? {
                               ...p,
                               isLoadingModels: false,
-                              modelsError: error instanceof Error ? error.message : 'Failed to fetch models',
+                              modelsError: error instanceof Error ? error.message : i18n.t('settings.providersUi.fetchModelsFailed'),
                               modelsErrorDetails: errorWithDetails.details,
                           }
                         : p
@@ -1649,11 +1651,11 @@ export function NewProvidersSettings() {
             try {
                 parsedOptions = JSON.parse(trimmedJson);
                 if (typeof parsedOptions !== 'object' || Array.isArray(parsedOptions)) {
-                    setModelOptionsError('Provider options must be a JSON object');
+                    setModelOptionsError(i18n.t('settings.providersUi.providerOptionsMustBeObject'));
                     return;
                 }
             } catch (e) {
-                setModelOptionsError('Invalid JSON syntax');
+                setModelOptionsError(i18n.t('settings.providersUi.invalidJson'));
                 return;
             }
         }
@@ -1665,12 +1667,12 @@ export function NewProvidersSettings() {
             try {
                 const parsedHeaders = JSON.parse(trimmedHeaders);
                 if (typeof parsedHeaders !== 'object' || Array.isArray(parsedHeaders) || parsedHeaders === null) {
-                    setModelOptionsError('Custom headers must be a JSON object');
+                    setModelOptionsError(i18n.t('settings.providersUi.customHeadersMustBeObject'));
                     return;
                 }
                 headersStr = JSON.stringify(parsedHeaders);
             } catch {
-                setModelOptionsError('Invalid JSON syntax in custom headers');
+                setModelOptionsError(i18n.t('settings.providersUi.invalidJsonHeaders'));
                 return;
             }
         }
@@ -1682,12 +1684,12 @@ export function NewProvidersSettings() {
             try {
                 const parsedBody = JSON.parse(trimmedExtraBody);
                 if (typeof parsedBody !== 'object' || Array.isArray(parsedBody) || parsedBody === null) {
-                    setModelOptionsError('Extra body must be a JSON object');
+                    setModelOptionsError(i18n.t('settings.providersUi.extraBodyMustBeObject'));
                     return;
                 }
                 extraBodyStr = JSON.stringify(parsedBody);
             } catch {
-                setModelOptionsError('Invalid JSON syntax in extra body');
+                setModelOptionsError(i18n.t('settings.providersUi.invalidJsonExtraBody'));
                 return;
             }
         }
@@ -1759,7 +1761,7 @@ export function NewProvidersSettings() {
             setEditingModelOptions(null);
         } catch (error) {
             console.error('Failed to update model options:', error);
-            setModelOptionsError('Failed to save options');
+            setModelOptionsError(i18n.t('settings.providersUi.saveOptionsFailed'));
         }
     };
 
@@ -2037,7 +2039,7 @@ export function NewProvidersSettings() {
                 ...prev,
                 [providerId]: {
                     success: false,
-                    error: error instanceof Error ? error.message : 'Test failed',
+                    error: error instanceof Error ? error.message : i18n.t('settings.providersUi.testFailed'),
                     modelId,
                 },
             }));
@@ -2062,10 +2064,10 @@ export function NewProvidersSettings() {
                 <div className={cn('flex-shrink-0 flex gap-2', isIOS ? 'w-full' : 'ml-auto')}>
                     <Button variant="outline" className={isIOS ? 'flex-1' : ''} onClick={() => setShowCustomACPDialog(true)}>
                         <Terminal className="h-4 w-4 mr-1.5" />
-                        {isIOS ? 'Custom ACP' : 'Add Custom ACP Provider'}
+                        {isIOS ? i18n.t('settings.providersUi.customAcpShort') : i18n.t('settings.providersUi.addCustomAcpProvider')}
                     </Button>
                     <Button className={isIOS ? 'flex-1' : ''} onClick={() => setShowCustomDialog(true)}>
-                        {isIOS ? 'Custom' : 'Add Custom Provider'}
+                        {isIOS ? i18n.t('settings.providersUi.custom') : i18n.t('settings.providersUi.addCustomProvider')}
                     </Button>
                 </div>
             </div>
@@ -2111,7 +2113,7 @@ export function NewProvidersSettings() {
                                                 <span className="truncate">{item.label}</span>
                                                 {item.type === 'custom' && (
                                                     <Badge variant="secondary" className="ml-auto shrink-0 text-[10px] uppercase tracking-wide">
-                                                        Custom
+                                                        {i18n.t('settings.providersUi.custom')}
                                                     </Badge>
                                                 )}
                                                 {item.type === 'customACP' && (
@@ -2185,27 +2187,25 @@ export function NewProvidersSettings() {
                                                 <h3 className="flex items-center gap-2 text-lg font-medium">
                                                     {predefinedProvider.name}
                                                     <Badge variant={provider?.enabled ? 'default' : 'secondary'}>
-                                                        {provider?.enabled ? 'Active' : 'Inactive'}
+                                                        {provider?.enabled ? i18n.t('settings.providersUi.active') : i18n.t('settings.providersUi.inactive')}
                                                     </Badge>
                                                 </h3>
-                                                <p className="mt-1 text-sm text-gray-600">
-                                                    {'descriptionKey' in predefinedProvider
-                                                        ? t(predefinedProvider.descriptionKey)
-                                                        : predefinedProvider.description}
-                                                </p>
+                                                <p className="mt-1 text-sm text-gray-600">{t(predefinedProvider.descriptionKey)}</p>
                                                 {provider && testResult[provider.id] && (
                                                     <p
                                                         className={`mt-2 text-sm break-all ${testResult[provider.id]?.success ? 'text-emerald-600/70' : 'text-red-600'}`}
                                                     >
                                                         {testResult[provider.id]?.success
                                                             ? `${t('providers.connectionSuccess')}${testResult[provider.id]?.latencyMs ? ` (${testResult[provider.id]?.latencyMs}ms)` : ''}`
-                                                            : `${t('providers.connectionFailed')}: ${testResult[provider.id]?.error || 'Unknown error'}`}
+                                                            : `${t('providers.connectionFailed')}: ${testResult[provider.id]?.error || i18n.t('settings.providersUi.unknownError')}`}
                                                     </p>
                                                 )}
                                             </div>
                                             <div className="flex items-center gap-2 pt-1">
                                                 {!provider ? (
-                                                    <Button onClick={() => createPredefinedProvider(predefinedProvider)}>Enable Provider</Button>
+                                                    <Button onClick={() => createPredefinedProvider(predefinedProvider)}>
+                                                        {i18n.t('settings.providersUi.enableProvider')}
+                                                    </Button>
                                                 ) : (
                                                     <>
                                                         <TestConnectionButton
@@ -2288,22 +2288,24 @@ export function NewProvidersSettings() {
                                                         /* Ollama runs locally, no API key needed */
                                                         <div className="space-y-4">
                                                             <div>
-                                                                <label className="block text-sm font-medium mb-2">Base URL</label>
+                                                                <label className="block text-sm font-medium mb-2">
+                                                                    {i18n.t('settings.providersUi.baseUrl')}
+                                                                </label>
                                                                 <DebouncedInput
                                                                     value={provider.baseURL || ''}
                                                                     onChange={value => handleBaseURLChange(provider.id, value)}
                                                                     placeholder="http://localhost:11434/v1"
                                                                 />
                                                                 <p className="text-xs text-muted-foreground mt-1">
-                                                                    Leave empty to use the default Ollama endpoint (http://localhost:11434/v1)
+                                                                    {i18n.t('settings.providersUi.ollamaBaseUrlHint')}
                                                                 </p>
                                                             </div>
                                                             <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3 space-y-2">
-                                                                <p className="font-medium">Getting Started:</p>
-                                                                <p>Make sure Ollama is installed and running locally.</p>
+                                                                <p className="font-medium">{i18n.t('settings.providersUi.gettingStarted')}</p>
+                                                                <p>{i18n.t('settings.providersUi.ollamaEnsureRunning')}</p>
                                                                 <ul className="list-disc list-inside space-y-1 ml-1">
                                                                     <li>
-                                                                        <strong>Install:</strong>{' '}
+                                                                        <strong>{i18n.t('settings.providersUi.installLabel')}</strong>{' '}
                                                                         <a
                                                                             href="https://ollama.com/download"
                                                                             onClick={e => {
@@ -2316,11 +2318,12 @@ export function NewProvidersSettings() {
                                                                         </a>
                                                                     </li>
                                                                     <li>
-                                                                        <strong>Pull a model:</strong>{' '}
+                                                                        <strong>{i18n.t('settings.providersUi.pullModelLabel')}</strong>{' '}
                                                                         <code className="bg-muted px-1 rounded">ollama pull llama3.2</code>
                                                                     </li>
                                                                     <li>
-                                                                        <strong>Run:</strong> <code className="bg-muted px-1 rounded">ollama serve</code>
+                                                                        <strong>{i18n.t('settings.providersUi.runLabel')}</strong>{' '}
+                                                                        <code className="bg-muted px-1 rounded">ollama serve</code>
                                                                     </li>
                                                                 </ul>
                                                             </div>
@@ -2332,32 +2335,38 @@ export function NewProvidersSettings() {
                                                             <div>
                                                                 <label className="block text-sm font-medium mb-2">
                                                                     <Terminal className="h-4 w-4 inline mr-1.5" />
-                                                                    Command
+                                                                    {i18n.t('settings.providersUi.command')}
                                                                 </label>
                                                                 <DebouncedInput
                                                                     value={provider.acpCommand || ''}
                                                                     onChange={value => handleAcpCommandChange(provider.id, value)}
                                                                     placeholder={
                                                                         ('acpCommand' in predefinedProvider ? predefinedProvider.acpCommand : '') ||
-                                                                        'e.g., claude-code-acp, gemini, codex'
+                                                                        i18n.t('settings.providersUi.commandPlaceholder')
                                                                     }
                                                                 />
-                                                                <p className="text-xs text-muted-foreground mt-1.5">The CLI command to spawn the ACP agent</p>
+                                                                <p className="text-xs text-muted-foreground mt-1.5">
+                                                                    {i18n.t('settings.providersUi.cliCommandHint')}
+                                                                </p>
                                                             </div>
 
                                                             {/* ACP Arguments */}
                                                             <div>
-                                                                <label className="block text-sm font-medium mb-2">Arguments</label>
+                                                                <label className="block text-sm font-medium mb-2">
+                                                                    {i18n.t('settings.providersUi.argumentsLabel')}
+                                                                </label>
                                                                 <DebouncedInput
                                                                     value={(provider.acpArgs || []).join(' ')}
                                                                     onChange={value => handleAcpArgsChange(provider.id, value.split(' ').filter(Boolean))}
                                                                     placeholder={
                                                                         ('acpArgs' in predefinedProvider
                                                                             ? (predefinedProvider.acpArgs as string[]).join(' ')
-                                                                            : '') || 'e.g., --acp --experimental-acp'
+                                                                            : '') || i18n.t('settings.providersUi.argsPlaceholder')
                                                                     }
                                                                 />
-                                                                <p className="text-xs text-muted-foreground mt-1.5">Command line arguments (space-separated)</p>
+                                                                <p className="text-xs text-muted-foreground mt-1.5">
+                                                                    {i18n.t('settings.providersUi.argsHint')}
+                                                                </p>
                                                             </div>
 
                                                             {/* ACP Auth Method */}
@@ -2366,7 +2375,9 @@ export function NewProvidersSettings() {
                                                                 if (authMethods.length === 0) return null;
                                                                 return (
                                                                     <div>
-                                                                        <label className="block text-sm font-medium mb-2">Authentication Method</label>
+                                                                        <label className="block text-sm font-medium mb-2">
+                                                                            {i18n.t('settings.providersUi.authenticationMethod')}
+                                                                        </label>
                                                                         <Select
                                                                             value={provider.acpAuthMethodId || 'none'}
                                                                             onValueChange={value =>
@@ -2374,20 +2385,30 @@ export function NewProvidersSettings() {
                                                                             }
                                                                         >
                                                                             <SelectTrigger>
-                                                                                <SelectValue placeholder="Select authentication method" />
+                                                                                <SelectValue
+                                                                                    placeholder={i18n.t('settings.providersUi.selectAuthMethodPlaceholder')}
+                                                                                />
                                                                             </SelectTrigger>
                                                                             <SelectContent>
-                                                                                <SelectItem value="none">None (skip authentication)</SelectItem>
+                                                                                <SelectItem value="none">
+                                                                                    {i18n.t('settings.providersUi.noneSkipAuth')}
+                                                                                </SelectItem>
                                                                                 {authMethods.map(method => (
                                                                                     <SelectItem key={method.id} value={method.id}>
-                                                                                        {method.name}
+                                                                                        {i18n.t(method.name)}
                                                                                     </SelectItem>
                                                                                 ))}
                                                                             </SelectContent>
                                                                         </Select>
                                                                         <p className="text-xs text-muted-foreground mt-1.5">
-                                                                            {authMethods.find(m => m.id === provider.acpAuthMethodId)?.description ||
-                                                                                'Select an authentication method for this ACP agent'}
+                                                                            {(() => {
+                                                                                const desc = authMethods.find(
+                                                                                    m => m.id === provider.acpAuthMethodId
+                                                                                )?.description;
+                                                                                return desc
+                                                                                    ? i18n.t(desc)
+                                                                                    : i18n.t('settings.providersUi.selectAuthMethodHint');
+                                                                            })()}
                                                                         </p>
                                                                     </div>
                                                                 );
@@ -2396,7 +2417,9 @@ export function NewProvidersSettings() {
                                                             {/* API Provider for Claude Code ACP (Anthropic-compatible) */}
                                                             {provider.acpCommand === 'claude-code-acp' && (
                                                                 <div>
-                                                                    <label className="block text-sm font-medium mb-2">API Provider</label>
+                                                                    <label className="block text-sm font-medium mb-2">
+                                                                        {i18n.t('settings.providersUi.apiProvider')}
+                                                                    </label>
                                                                     <Select
                                                                         value={provider.acpApiProviderId || 'none'}
                                                                         onValueChange={value =>
@@ -2404,10 +2427,14 @@ export function NewProvidersSettings() {
                                                                         }
                                                                     >
                                                                         <SelectTrigger>
-                                                                            <SelectValue placeholder="Select API provider" />
+                                                                            <SelectValue
+                                                                                placeholder={i18n.t('settings.providersUi.selectApiProviderPlaceholder')}
+                                                                            />
                                                                         </SelectTrigger>
                                                                         <SelectContent>
-                                                                            <SelectItem value="none">None (use Anthropic directly via claude login)</SelectItem>
+                                                                            <SelectItem value="none">
+                                                                                {i18n.t('settings.providersUi.noneUseAnthropicDirectly')}
+                                                                            </SelectItem>
                                                                             {anthropicCompatibleProviders.map(p => (
                                                                                 <SelectItem key={p.id} value={p.id}>
                                                                                     {p.name} ({p.type})
@@ -2417,13 +2444,12 @@ export function NewProvidersSettings() {
                                                                     </Select>
                                                                     <p className="text-xs text-muted-foreground mt-1.5">
                                                                         {provider.acpApiProviderId
-                                                                            ? "Uses this provider's API key and base URL for Claude Code"
-                                                                            : 'Run `claude login` to authenticate with Anthropic directly'}
+                                                                            ? i18n.t('settings.providersUi.usesProviderKeyClaudeCode')
+                                                                            : i18n.t('settings.providersUi.runClaudeLoginHint')}
                                                                     </p>
                                                                     {anthropicCompatibleProviders.length === 0 && (
                                                                         <p className="text-xs text-amber-600 mt-1">
-                                                                            No compatible providers configured. Add any provider (Anthropic, OpenAI, DeepSeek,
-                                                                            OpenRouter, etc.) first.
+                                                                            {i18n.t('settings.providersUi.noCompatibleProvidersAnthropic')}
                                                                         </p>
                                                                     )}
                                                                 </div>
@@ -2440,14 +2466,16 @@ export function NewProvidersSettings() {
                                                                     if (!linkedProvider || linkedProvider.type === 'anthropic') return null;
                                                                     return (
                                                                         <div className="space-y-3 p-3 border rounded-md bg-muted/30">
-                                                                            <label className="block text-sm font-medium">Model Mapping</label>
+                                                                            <label className="block text-sm font-medium">
+                                                                                {i18n.t('settings.providersUi.modelMapping')}
+                                                                            </label>
                                                                             <p className="text-xs text-muted-foreground -mt-1">
-                                                                                Map Claude model tiers to {linkedProvider.name} models
+                                                                                {i18n.t('settings.providersUi.mapClaudeTiers', { name: linkedProvider.name })}
                                                                             </p>
                                                                             <div className="grid grid-cols-2 gap-3">
                                                                                 <div>
                                                                                     <label className="block text-xs text-muted-foreground mb-1">
-                                                                                        Default Model
+                                                                                        {i18n.t('settings.providersUi.defaultModelLabel')}
                                                                                     </label>
                                                                                     <ModelCombobox
                                                                                         models={linkedProvider.availableModels}
@@ -2455,12 +2483,12 @@ export function NewProvidersSettings() {
                                                                                         onChange={value =>
                                                                                             handleAcpModelMappingChange(provider.id, 'defaultModel', value)
                                                                                         }
-                                                                                        placeholder="Select default model"
+                                                                                        placeholder={i18n.t('settings.providersUi.selectDefaultModel')}
                                                                                     />
                                                                                 </div>
                                                                                 <div>
                                                                                     <label className="block text-xs text-muted-foreground mb-1">
-                                                                                        Opus Model
+                                                                                        {i18n.t('settings.providersUi.opusModel')}
                                                                                     </label>
                                                                                     <ModelCombobox
                                                                                         models={linkedProvider.availableModels}
@@ -2468,12 +2496,12 @@ export function NewProvidersSettings() {
                                                                                         onChange={value =>
                                                                                             handleAcpModelMappingChange(provider.id, 'opusModel', value)
                                                                                         }
-                                                                                        placeholder="Select opus model"
+                                                                                        placeholder={i18n.t('settings.providersUi.selectOpusModel')}
                                                                                     />
                                                                                 </div>
                                                                                 <div>
                                                                                     <label className="block text-xs text-muted-foreground mb-1">
-                                                                                        Sonnet Model
+                                                                                        {i18n.t('settings.providersUi.sonnetModel')}
                                                                                     </label>
                                                                                     <ModelCombobox
                                                                                         models={linkedProvider.availableModels}
@@ -2481,12 +2509,12 @@ export function NewProvidersSettings() {
                                                                                         onChange={value =>
                                                                                             handleAcpModelMappingChange(provider.id, 'sonnetModel', value)
                                                                                         }
-                                                                                        placeholder="Select sonnet model"
+                                                                                        placeholder={i18n.t('settings.providersUi.selectSonnetModel')}
                                                                                     />
                                                                                 </div>
                                                                                 <div>
                                                                                     <label className="block text-xs text-muted-foreground mb-1">
-                                                                                        Haiku Model
+                                                                                        {i18n.t('settings.providersUi.haikuModel')}
                                                                                     </label>
                                                                                     <ModelCombobox
                                                                                         models={linkedProvider.availableModels}
@@ -2494,12 +2522,12 @@ export function NewProvidersSettings() {
                                                                                         onChange={value =>
                                                                                             handleAcpModelMappingChange(provider.id, 'haikuModel', value)
                                                                                         }
-                                                                                        placeholder="Select haiku model"
+                                                                                        placeholder={i18n.t('settings.providersUi.selectHaikuModel')}
                                                                                     />
                                                                                 </div>
                                                                                 <div className="col-span-2">
                                                                                     <label className="block text-xs text-muted-foreground mb-1">
-                                                                                        Subagent Model
+                                                                                        {i18n.t('settings.providersUi.subagentModel')}
                                                                                     </label>
                                                                                     <ModelCombobox
                                                                                         models={linkedProvider.availableModels}
@@ -2507,7 +2535,7 @@ export function NewProvidersSettings() {
                                                                                         onChange={value =>
                                                                                             handleAcpModelMappingChange(provider.id, 'subagentModel', value)
                                                                                         }
-                                                                                        placeholder="Select subagent model"
+                                                                                        placeholder={i18n.t('settings.providersUi.selectSubagentModel')}
                                                                                     />
                                                                                 </div>
                                                                             </div>
@@ -2518,7 +2546,9 @@ export function NewProvidersSettings() {
                                                             {/* API Provider for Codex ACP (OpenAI-compatible) */}
                                                             {provider.acpCommand === 'codex-acp' && (
                                                                 <div>
-                                                                    <label className="block text-sm font-medium mb-2">API Provider</label>
+                                                                    <label className="block text-sm font-medium mb-2">
+                                                                        {i18n.t('settings.providersUi.apiProvider')}
+                                                                    </label>
                                                                     <Select
                                                                         value={provider.acpApiProviderId || 'none'}
                                                                         onValueChange={value =>
@@ -2526,10 +2556,14 @@ export function NewProvidersSettings() {
                                                                         }
                                                                     >
                                                                         <SelectTrigger>
-                                                                            <SelectValue placeholder="Select API provider" />
+                                                                            <SelectValue
+                                                                                placeholder={i18n.t('settings.providersUi.selectApiProviderPlaceholder')}
+                                                                            />
                                                                         </SelectTrigger>
                                                                         <SelectContent>
-                                                                            <SelectItem value="none">None (use built-in authentication)</SelectItem>
+                                                                            <SelectItem value="none">
+                                                                                {i18n.t('settings.providersUi.noneUseBuiltinAuth')}
+                                                                            </SelectItem>
                                                                             {openaiCompatibleProviders.map(p => (
                                                                                 <SelectItem key={p.id} value={p.id}>
                                                                                     {p.name} ({p.type})
@@ -2539,13 +2573,12 @@ export function NewProvidersSettings() {
                                                                     </Select>
                                                                     <p className="text-xs text-muted-foreground mt-1.5">
                                                                         {provider.acpApiProviderId
-                                                                            ? "Uses this provider's API key and base URL for Codex"
-                                                                            : 'Uses built-in Codex authentication method'}
+                                                                            ? i18n.t('settings.providersUi.usesProviderKeyCodex')
+                                                                            : i18n.t('settings.providersUi.usesBuiltinCodexAuth')}
                                                                     </p>
                                                                     {openaiCompatibleProviders.length === 0 && (
                                                                         <p className="text-xs text-amber-600 mt-1">
-                                                                            No compatible providers configured. Add an OpenAI, OpenRouter, or other
-                                                                            OpenAI-compatible provider first.
+                                                                            {i18n.t('settings.providersUi.noCompatibleProvidersOpenai')}
                                                                         </p>
                                                                     )}
                                                                 </div>
@@ -2554,7 +2587,9 @@ export function NewProvidersSettings() {
                                                             {/* MCP Servers Selection */}
                                                             {mcpServers.length > 0 && (
                                                                 <div>
-                                                                    <label className="block text-sm font-medium mb-2">MCP Servers</label>
+                                                                    <label className="block text-sm font-medium mb-2">
+                                                                        {i18n.t('settings.providersUi.mcpServers')}
+                                                                    </label>
                                                                     <div className="border rounded-md p-3 space-y-2 max-h-40 overflow-y-auto">
                                                                         {mcpServers.map(server => (
                                                                             <div key={server.id} className="flex items-center gap-2">
@@ -2577,24 +2612,24 @@ export function NewProvidersSettings() {
                                                                                 </label>
                                                                                 {!server.enabled && (
                                                                                     <Badge variant="secondary" className="text-xs">
-                                                                                        Disabled
+                                                                                        {i18n.t('settings.providersUi.disabledBadge')}
                                                                                     </Badge>
                                                                                 )}
                                                                             </div>
                                                                         ))}
                                                                     </div>
                                                                     <p className="text-xs text-muted-foreground mt-1.5">
-                                                                        Select MCP servers the ACP agent can access
+                                                                        {i18n.t('settings.providersUi.selectMcpServersHint')}
                                                                     </p>
                                                                 </div>
                                                             )}
 
                                                             <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3 space-y-2">
-                                                                <p className="font-medium">Installation:</p>
+                                                                <p className="font-medium">{i18n.t('settings.providersUi.installation')}</p>
                                                                 <p>
-                                                                    No setup needed — Alma auto-fetches the agent via{' '}
-                                                                    <code className="bg-muted px-1 rounded">npx</code> on first use. To skip that one-time
-                                                                    download, you can install the CLI globally:
+                                                                    {i18n.t('settings.providersUi.installNoSetupBefore')}{' '}
+                                                                    <code className="bg-muted px-1 rounded">npx</code>{' '}
+                                                                    {i18n.t('settings.providersUi.installNoSetupAfter')}
                                                                 </p>
                                                                 <ul className="list-disc list-inside space-y-1 ml-1">
                                                                     <li>
@@ -2614,13 +2649,13 @@ export function NewProvidersSettings() {
                                                         </div>
                                                     ) : (
                                                         <div>
-                                                            <label className="block text-sm font-medium mb-2">API Key</label>
+                                                            <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.apiKey')}</label>
                                                             <div className="flex items-center gap-2">
                                                                 <Input
                                                                     type={showApiKey[provider.id] ? 'text' : 'password'}
                                                                     value={provider.apiKey}
                                                                     onChange={e => handleApiKeyChange(provider.id, e.target.value)}
-                                                                    placeholder="Enter your API key"
+                                                                    placeholder={i18n.t('settings.providersUi.enterApiKeyPlaceholder')}
                                                                     className="flex-1"
                                                                 />
                                                                 <Button variant="outline" size="sm" onClick={() => toggleApiKeyVisibility(provider.id)}>
@@ -2630,7 +2665,7 @@ export function NewProvidersSettings() {
                                                             {PROVIDER_API_KEY_LINKS[predefinedProvider.id] && (
                                                                 <div className="text-xs text-muted-foreground mt-1.5">
                                                                     <p>
-                                                                        Get your API key from{' '}
+                                                                        {i18n.t('settings.providersUi.getApiKeyFrom')}{' '}
                                                                         <a
                                                                             href={PROVIDER_API_KEY_LINKS[predefinedProvider.id].url}
                                                                             onClick={e => {
@@ -2669,14 +2704,16 @@ export function NewProvidersSettings() {
 
                                                     {predefinedProvider.type === 'copilot' && (
                                                         <div>
-                                                            <label className="block text-sm font-medium mb-2">API Proxy Endpoint (Optional)</label>
+                                                            <label className="block text-sm font-medium mb-2">
+                                                                {i18n.t('settings.providersUi.apiProxyEndpoint')}
+                                                            </label>
                                                             <DebouncedInput
                                                                 value={provider.baseURL || ''}
                                                                 onChange={value => handleBaseURLChange(provider.id, value)}
                                                                 placeholder="https://api.githubcopilot.com"
                                                             />
                                                             <p className="text-xs text-muted-foreground mt-1">
-                                                                For inference requests only. Leave empty to use the default GitHub Copilot endpoint.
+                                                                {i18n.t('settings.providersUi.copilotProxyHint')}
                                                             </p>
                                                         </div>
                                                     )}
@@ -2685,7 +2722,9 @@ export function NewProvidersSettings() {
                                                         predefinedProvider.type === 'anthropic' ||
                                                         predefinedProvider.type === 'google') && (
                                                         <div>
-                                                            <label className="block text-sm font-medium mb-2">Base URL (Optional)</label>
+                                                            <label className="block text-sm font-medium mb-2">
+                                                                {i18n.t('settings.providersUi.baseUrlOptional')}
+                                                            </label>
                                                             <DebouncedInput
                                                                 value={provider.baseURL || ''}
                                                                 onChange={value => handleBaseURLChange(provider.id, value)}
@@ -2698,13 +2737,14 @@ export function NewProvidersSettings() {
                                                                 }
                                                             />
                                                             <p className="text-xs text-muted-foreground mt-1">
-                                                                Leave empty to use the default{' '}
-                                                                {predefinedProvider.type === 'openai'
-                                                                    ? 'OpenAI'
-                                                                    : predefinedProvider.type === 'anthropic'
-                                                                      ? 'Anthropic'
-                                                                      : 'Google Gemini'}{' '}
-                                                                API endpoint
+                                                                {i18n.t('settings.providersUi.defaultEndpointHint', {
+                                                                    name:
+                                                                        predefinedProvider.type === 'openai'
+                                                                            ? 'OpenAI'
+                                                                            : predefinedProvider.type === 'anthropic'
+                                                                              ? 'Anthropic'
+                                                                              : 'Google Gemini',
+                                                                })}
                                                             </p>
                                                         </div>
                                                     )}
@@ -2712,19 +2752,25 @@ export function NewProvidersSettings() {
                                                     {predefinedProvider.type === 'azure' && (
                                                         <>
                                                             <div>
-                                                                <label className="block text-sm font-medium mb-2">API Host</label>
+                                                                <label className="block text-sm font-medium mb-2">
+                                                                    {i18n.t('settings.providersUi.apiHost')}
+                                                                </label>
                                                                 <DebouncedInput
                                                                     value={provider.baseURL || ''}
                                                                     onChange={value => handleBaseURLChange(provider.id, value)}
                                                                     placeholder="https://your-resource-name.openai.azure.com"
                                                                 />
-                                                                <p className="text-xs text-muted-foreground mt-1">Your Azure OpenAI resource endpoint URL</p>
+                                                                <p className="text-xs text-muted-foreground mt-1">
+                                                                    {i18n.t('settings.providersUi.azureEndpointHint')}
+                                                                </p>
                                                             </div>
                                                             <div className="flex items-center justify-between py-2">
                                                                 <div>
-                                                                    <label className="block text-sm font-medium">Response API</label>
+                                                                    <label className="block text-sm font-medium">
+                                                                        {i18n.t('settings.providersUi.responseApi')}
+                                                                    </label>
                                                                     <p className="text-xs text-muted-foreground mt-0.5">
-                                                                        Use Azure OpenAI Responses API instead of Chat Completions API
+                                                                        {i18n.t('settings.providersUi.azureResponseApiHint')}
                                                                     </p>
                                                                 </div>
                                                                 <Switch
@@ -2734,14 +2780,16 @@ export function NewProvidersSettings() {
                                                             </div>
                                                             {!provider.isResponseAPI && (
                                                                 <div>
-                                                                    <label className="block text-sm font-medium mb-2">API Version</label>
+                                                                    <label className="block text-sm font-medium mb-2">
+                                                                        {i18n.t('settings.providersUi.apiVersion')}
+                                                                    </label>
                                                                     <DebouncedInput
                                                                         value={provider.apiVersion || ''}
                                                                         onChange={value => handleApiVersionChange(provider.id, value)}
                                                                         placeholder="2024-08-01-preview"
                                                                     />
                                                                     <p className="text-xs text-muted-foreground mt-1">
-                                                                        Leave empty to use default (2024-08-01-preview)
+                                                                        {i18n.t('settings.providersUi.azureApiVersionHint')}
                                                                     </p>
                                                                 </div>
                                                             )}
@@ -2784,42 +2832,42 @@ export function NewProvidersSettings() {
 
                                                     {predefinedProvider.type === 'zai-coding-plan' && (
                                                         <div>
-                                                            <label className="block text-sm font-medium mb-2">Base URL</label>
+                                                            <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.baseUrl')}</label>
                                                             <DebouncedInput
                                                                 value={provider.baseURL || ''}
                                                                 onChange={value => handleBaseURLChange(provider.id, value)}
                                                                 placeholder="https://api.z.ai/api/coding/paas/v4"
                                                             />
                                                             <p className="text-xs text-muted-foreground mt-1">
-                                                                Z.AI Coding Plan endpoint (default: https://api.z.ai/api/coding/paas/v4)
+                                                                {i18n.t('settings.providersUi.zaiEndpointHint')}
                                                             </p>
                                                         </div>
                                                     )}
 
                                                     {predefinedProvider.type === 'kimi-coding-plan' && (
                                                         <div>
-                                                            <label className="block text-sm font-medium mb-2">Base URL</label>
+                                                            <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.baseUrl')}</label>
                                                             <DebouncedInput
                                                                 value={provider.baseURL || ''}
                                                                 onChange={value => handleBaseURLChange(provider.id, value)}
                                                                 placeholder="https://api.kimi.com/coding/v1"
                                                             />
                                                             <p className="text-xs text-muted-foreground mt-1">
-                                                                Kimi Coding Plan endpoint (default: https://api.kimi.com/coding/v1)
+                                                                {i18n.t('settings.providersUi.kimiEndpointHint')}
                                                             </p>
                                                         </div>
                                                     )}
 
                                                     {predefinedProvider.type === 'opencode-go' && (
                                                         <div>
-                                                            <label className="block text-sm font-medium mb-2">Base URL</label>
+                                                            <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.baseUrl')}</label>
                                                             <DebouncedInput
                                                                 value={provider.baseURL || ''}
                                                                 onChange={value => handleBaseURLChange(provider.id, value)}
                                                                 placeholder="https://opencode.ai/zen/go/v1"
                                                             />
                                                             <p className="text-xs text-muted-foreground mt-1">
-                                                                OpenCode Go subscription endpoint; model protocols are selected automatically.
+                                                                {i18n.t('settings.providersUi.opencodeEndpointHint')}
                                                             </p>
                                                         </div>
                                                     )}
@@ -2827,7 +2875,9 @@ export function NewProvidersSettings() {
                                                     {predefinedProvider.type === 'cloudflare-ai-gateway' && (
                                                         <div className="space-y-3">
                                                             <div>
-                                                                <label className="block text-sm font-medium mb-2">Account ID</label>
+                                                                <label className="block text-sm font-medium mb-2">
+                                                                    {i18n.t('settings.providersUi.accountId')}
+                                                                </label>
                                                                 <DebouncedInput
                                                                     value={(() => {
                                                                         const match = (provider.baseURL || '').match(
@@ -2849,11 +2899,13 @@ export function NewProvidersSettings() {
                                                                     placeholder="your-account-id"
                                                                 />
                                                                 <p className="text-xs text-muted-foreground mt-1">
-                                                                    Find it in Cloudflare Dashboard → AI → AI Gateway
+                                                                    {i18n.t('settings.providersUi.findInDashboardHint')}
                                                                 </p>
                                                             </div>
                                                             <div>
-                                                                <label className="block text-sm font-medium mb-2">Gateway ID</label>
+                                                                <label className="block text-sm font-medium mb-2">
+                                                                    {i18n.t('settings.providersUi.gatewayId')}
+                                                                </label>
                                                                 <DebouncedInput
                                                                     value={(() => {
                                                                         const match = (provider.baseURL || '').match(
@@ -2876,15 +2928,16 @@ export function NewProvidersSettings() {
                                                                 />
                                                             </div>
                                                             <div>
-                                                                <label className="block text-sm font-medium mb-2">Gateway URL (auto-generated)</label>
+                                                                <label className="block text-sm font-medium mb-2">
+                                                                    {i18n.t('settings.providersUi.gatewayUrlAuto')}
+                                                                </label>
                                                                 <DebouncedInput
                                                                     value={provider.baseURL || ''}
                                                                     onChange={value => handleBaseURLChange(provider.id, value)}
                                                                     placeholder="https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}"
                                                                 />
                                                                 <p className="text-xs text-muted-foreground mt-1">
-                                                                    Auto-constructed from Account ID and Gateway ID above. The provider suffix (e.g. /openai) is
-                                                                    added automatically per model.
+                                                                    {i18n.t('settings.providersUi.gatewayUrlHint')}
                                                                 </p>
                                                             </div>
                                                         </div>
@@ -2894,7 +2947,9 @@ export function NewProvidersSettings() {
                                                         <div>
                                                             <div className="flex items-center justify-between mb-3">
                                                                 <label className="block text-sm font-medium">
-                                                                    {predefinedProvider.type === 'azure' ? 'Deployments' : 'Models'}
+                                                                    {predefinedProvider.type === 'azure'
+                                                                        ? i18n.t('settings.providersUi.deployments')
+                                                                        : i18n.t('settings.providersUi.models')}
                                                                 </label>
                                                                 {predefinedProvider.type !== 'azure' && (
                                                                     <Button
@@ -2908,7 +2963,7 @@ export function NewProvidersSettings() {
                                                                         ) : (
                                                                             <Download className="h-4 w-4" />
                                                                         )}
-                                                                        Fetch
+                                                                        {i18n.t('settings.providersUi.fetch')}
                                                                     </Button>
                                                                 )}
                                                             </div>
@@ -2920,8 +2975,8 @@ export function NewProvidersSettings() {
                                                                         <Input
                                                                             placeholder={
                                                                                 predefinedProvider.type === 'azure'
-                                                                                    ? 'Deployment name (e.g., gpt-4o)'
-                                                                                    : 'Model ID (e.g., opus, gpt-5-codex-low)'
+                                                                                    ? i18n.t('settings.providersUi.deploymentNamePlaceholder')
+                                                                                    : i18n.t('settings.providersUi.modelIdAcpPlaceholder')
                                                                             }
                                                                             value={manualModelInput[provider.id]?.id || ''}
                                                                             onChange={e =>
@@ -2938,7 +2993,7 @@ export function NewProvidersSettings() {
                                                                             className="flex-1"
                                                                         />
                                                                         <Input
-                                                                            placeholder="Display Name (optional)"
+                                                                            placeholder={i18n.t('settings.providersUi.displayNamePlaceholder')}
                                                                             value={manualModelInput[provider.id]?.name || ''}
                                                                             onChange={e =>
                                                                                 setManualModelInput(prev => ({
@@ -2959,13 +3014,13 @@ export function NewProvidersSettings() {
                                                                             disabled={!manualModelInput[provider.id]?.id?.trim()}
                                                                         >
                                                                             <Plus className="h-4 w-4" />
-                                                                            Add
+                                                                            {i18n.t('settings.providersUi.add')}
                                                                         </Button>
                                                                     </div>
                                                                     <p className="text-xs text-muted-foreground mt-1">
                                                                         {predefinedProvider.type === 'azure'
-                                                                            ? 'Add your Azure OpenAI deployment names'
-                                                                            : 'Manually add model IDs if auto-discovery fails'}
+                                                                            ? i18n.t('settings.providersUi.azureAddDeploymentsHint')
+                                                                            : i18n.t('settings.providersUi.manualAddHint')}
                                                                     </p>
                                                                 </div>
                                                             )}
@@ -2977,8 +3032,8 @@ export function NewProvidersSettings() {
                                                                         <Input
                                                                             placeholder={
                                                                                 predefinedProvider.type === 'azure'
-                                                                                    ? 'Search deployments...'
-                                                                                    : 'Search models...'
+                                                                                    ? i18n.t('settings.providersUi.searchDeploymentsPlaceholder')
+                                                                                    : i18n.t('settings.providersUi.searchModelsPlaceholder')
                                                                             }
                                                                             value={searchQuery}
                                                                             onChange={e => setSearchQuery(e.target.value)}
@@ -2991,13 +3046,15 @@ export function NewProvidersSettings() {
                                                             {provider.isLoadingModels && (
                                                                 <div className="flex items-center justify-center py-8">
                                                                     <RefreshCw className="h-6 w-6 animate-spin text-gray-400" />
-                                                                    <span className="ml-2 text-gray-600">Loading models...</span>
+                                                                    <span className="ml-2 text-gray-600">{i18n.t('settings.providersUi.loadingModels')}</span>
                                                                 </div>
                                                             )}
 
                                                             {provider.modelsError && (
                                                                 <div className="text-red-600 text-sm py-4">
-                                                                    <div>Error: {provider.modelsError}</div>
+                                                                    <div>
+                                                                        {i18n.t('settings.providersUi.errorLabel')} {provider.modelsError}
+                                                                    </div>
                                                                     {provider.modelsErrorDetails && (
                                                                         <div className="mt-1 text-xs text-red-500 whitespace-pre-wrap break-all">
                                                                             {provider.modelsErrorDetails}
@@ -3010,8 +3067,13 @@ export function NewProvidersSettings() {
                                                                 (provider.availableModels.length > 0 || provider.models.length > 0) && (
                                                                     <div className="space-y-2">
                                                                         <p className="text-xs text-muted-foreground">
-                                                                            Showing {filteredModels(provider.availableModels, provider.models).length}{' '}
-                                                                            {predefinedProvider.type === 'azure' ? 'deployments' : 'models'} (enabled first)
+                                                                            {predefinedProvider.type === 'azure'
+                                                                                ? i18n.t('settings.providersUi.showingDeploymentsEnabledFirst', {
+                                                                                      num: filteredModels(provider.availableModels, provider.models).length,
+                                                                                  })
+                                                                                : i18n.t('settings.providersUi.showingModelsEnabledFirst', {
+                                                                                      num: filteredModels(provider.availableModels, provider.models).length,
+                                                                                  })}
                                                                         </p>
                                                                         <TooltipProvider>
                                                                             <VirtualModelsList
@@ -3034,8 +3096,8 @@ export function NewProvidersSettings() {
                                                                 !provider.modelsError &&
                                                                 predefinedProvider.type !== 'azure' && (
                                                                     <div className="text-center py-8 text-muted-foreground">
-                                                                        <p>No models available</p>
-                                                                        <p className="text-xs mt-1">Please check your API key and try refreshing</p>
+                                                                        <p>{i18n.t('settings.providersUi.noModelsAvailable')}</p>
+                                                                        <p className="text-xs mt-1">{i18n.t('settings.providersUi.checkApiKeyHint')}</p>
                                                                     </div>
                                                                 )}
                                                         </div>
@@ -3065,10 +3127,10 @@ export function NewProvidersSettings() {
                                                 <h3 className="flex items-center gap-2 text-lg font-medium">
                                                     {provider.name}
                                                     <Badge variant="secondary" className="text-[10px] uppercase">
-                                                        Custom
+                                                        {i18n.t('settings.providersUi.custom')}
                                                     </Badge>
                                                     <Badge variant={provider.enabled ? 'default' : 'secondary'}>
-                                                        {provider.enabled ? 'Active' : 'Inactive'}
+                                                        {provider.enabled ? i18n.t('settings.providersUi.active') : i18n.t('settings.providersUi.inactive')}
                                                     </Badge>
                                                 </h3>
                                                 <p className="mt-1 text-sm text-gray-600 truncate" title={provider.baseURL || undefined}>
@@ -3080,7 +3142,7 @@ export function NewProvidersSettings() {
                                                     >
                                                         {testResult[provider.id]?.success
                                                             ? `${t('providers.connectionSuccess')}${testResult[provider.id]?.latencyMs ? ` (${testResult[provider.id]?.latencyMs}ms)` : ''}`
-                                                            : `${t('providers.connectionFailed')}: ${testResult[provider.id]?.error || 'Unknown error'}`}
+                                                            : `${t('providers.connectionFailed')}: ${testResult[provider.id]?.error || i18n.t('settings.providersUi.unknownError')}`}
                                                     </p>
                                                 )}
                                             </div>
@@ -3117,17 +3179,17 @@ export function NewProvidersSettings() {
                                                 />
 
                                                 <div>
-                                                    <label className="block text-sm font-medium mb-2">Provider Name</label>
+                                                    <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.providerName')}</label>
                                                     <DebouncedInput
                                                         value={provider.name}
                                                         onChange={value => handleProviderNameChange(provider.id, value)}
-                                                        placeholder="Provider name"
+                                                        placeholder={i18n.t('settings.providersUi.providerNamePlaceholder')}
                                                     />
                                                 </div>
 
                                                 {provider.type === 'custom' && (
                                                     <div>
-                                                        <label className="block text-sm font-medium mb-2">Icon</label>
+                                                        <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.icon')}</label>
                                                         <ProviderIconPicker
                                                             value={provider.icon}
                                                             onChange={iconId => handleProviderIconChange(provider.id, iconId)}
@@ -3136,7 +3198,7 @@ export function NewProvidersSettings() {
                                                 )}
 
                                                 <div>
-                                                    <label className="block text-sm font-medium mb-2">Base URL</label>
+                                                    <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.baseUrl')}</label>
                                                     <DebouncedInput
                                                         value={provider.baseURL || ''}
                                                         onChange={value => handleBaseURLChange(provider.id, value)}
@@ -3146,13 +3208,13 @@ export function NewProvidersSettings() {
                                                 </div>
 
                                                 <div>
-                                                    <label className="block text-sm font-medium mb-2">API Key</label>
+                                                    <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.apiKey')}</label>
                                                     <div className="flex items-center gap-2">
                                                         <Input
                                                             type={showApiKey[provider.id] ? 'text' : 'password'}
                                                             value={provider.apiKey}
                                                             onChange={e => handleApiKeyChange(provider.id, e.target.value)}
-                                                            placeholder="Enter your API key"
+                                                            placeholder={i18n.t('settings.providersUi.enterApiKeyPlaceholder')}
                                                             className="flex-1"
                                                         />
                                                         <Button variant="outline" size="sm" onClick={() => toggleApiKeyVisibility(provider.id)}>
@@ -3162,7 +3224,7 @@ export function NewProvidersSettings() {
                                                 </div>
 
                                                 <div>
-                                                    <label className="block text-sm font-medium mb-2">API Format</label>
+                                                    <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.apiFormat')}</label>
                                                     <Select
                                                         value={provider.apiFormat || (provider.isResponseAPI ? 'openai-responses' : 'openai-chat')}
                                                         onValueChange={value =>
@@ -3178,16 +3240,15 @@ export function NewProvidersSettings() {
                                                             <SelectItem value="anthropic">Anthropic Messages (/v1/messages)</SelectItem>
                                                         </SelectContent>
                                                     </Select>
-                                                    <p className="text-xs text-muted-foreground mt-1.5">Choose the API endpoint format your provider uses</p>
+                                                    <p className="text-xs text-muted-foreground mt-1.5">{i18n.t('settings.providersUi.apiFormatHint')}</p>
                                                 </div>
 
                                                 {(provider.apiFormat || (provider.isResponseAPI ? 'openai-responses' : 'openai-chat')) === 'openai-chat' && (
                                                     <div className="flex items-center justify-between">
                                                         <div>
-                                                            <p className="text-sm font-medium">Use max_completion_tokens</p>
+                                                            <p className="text-sm font-medium">{i18n.t('settings.providersUi.useMaxCompletionTokens')}</p>
                                                             <p className="text-xs text-muted-foreground">
-                                                                Enable for newer OpenAI models (o1, o3, etc.) that require max_completion_tokens instead of
-                                                                max_tokens
+                                                                {i18n.t('settings.providersUi.maxCompletionTokensHint')}
                                                             </p>
                                                         </div>
                                                         <Switch
@@ -3197,22 +3258,20 @@ export function NewProvidersSettings() {
                                                     </div>
                                                 )}
                                                 <div className="mt-4 mb-4">
-                                                    <label className="block text-sm font-medium mb-2">Custom Headers (JSON)</label>
+                                                    <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.customHeadersJson')}</label>
                                                     <Textarea
                                                         value={provider.customHeaders || ''}
                                                         onChange={e => handleCustomHeadersChange(provider.id, e.target.value)}
                                                         placeholder={'{\n  "User-Agent": "claude-code/0.1.0"\n}'}
                                                         className="font-mono text-xs min-h-[80px]"
                                                     />
-                                                    <p className="text-xs text-muted-foreground mt-1.5">
-                                                        Optional HTTP headers to send with each request (must be valid JSON format).
-                                                    </p>
+                                                    <p className="text-xs text-muted-foreground mt-1.5">{i18n.t('settings.providersUi.customHeadersHint')}</p>
                                                 </div>
 
                                                 {/* Always show Models section — some providers (e.g. Ollama, LM Studio) don't need an API key */}
                                                 <div>
                                                     <div className="flex items-center justify-between mb-3">
-                                                        <label className="block text-sm font-medium">Models</label>
+                                                        <label className="block text-sm font-medium">{i18n.t('settings.providersUi.models')}</label>
                                                         <Button
                                                             variant="outline"
                                                             size="sm"
@@ -3224,7 +3283,7 @@ export function NewProvidersSettings() {
                                                             ) : (
                                                                 <Download className="h-4 w-4" />
                                                             )}
-                                                            Fetch
+                                                            {i18n.t('settings.providersUi.fetch')}
                                                         </Button>
                                                     </div>
 
@@ -3232,7 +3291,7 @@ export function NewProvidersSettings() {
                                                     <div className="mb-3">
                                                         <div className="flex gap-2">
                                                             <Input
-                                                                placeholder="Model ID (e.g., gpt-4o)"
+                                                                placeholder={i18n.t('settings.providersUi.modelIdPlaceholder')}
                                                                 value={manualModelInput[provider.id]?.id || ''}
                                                                 onChange={e =>
                                                                     setManualModelInput(prev => ({
@@ -3248,7 +3307,7 @@ export function NewProvidersSettings() {
                                                                 className="flex-1"
                                                             />
                                                             <Input
-                                                                placeholder="Display Name (optional)"
+                                                                placeholder={i18n.t('settings.providersUi.displayNamePlaceholder')}
                                                                 value={manualModelInput[provider.id]?.name || ''}
                                                                 onChange={e =>
                                                                     setManualModelInput(prev => ({
@@ -3269,10 +3328,12 @@ export function NewProvidersSettings() {
                                                                 disabled={!manualModelInput[provider.id]?.id?.trim()}
                                                             >
                                                                 <Plus className="h-4 w-4" />
-                                                                Add
+                                                                {i18n.t('settings.providersUi.add')}
                                                             </Button>
                                                         </div>
-                                                        <p className="text-xs text-muted-foreground mt-1">Add models manually or use Fetch to load from API</p>
+                                                        <p className="text-xs text-muted-foreground mt-1">
+                                                            {i18n.t('settings.providersUi.addModelsManuallyHint')}
+                                                        </p>
                                                     </div>
 
                                                     {(provider.availableModels.length > 0 || provider.models.length > 0) && (
@@ -3280,7 +3341,7 @@ export function NewProvidersSettings() {
                                                             <div className="relative">
                                                                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
                                                                 <Input
-                                                                    placeholder="Search models..."
+                                                                    placeholder={i18n.t('settings.providersUi.searchModelsPlaceholder')}
                                                                     value={searchQuery}
                                                                     onChange={e => setSearchQuery(e.target.value)}
                                                                     className="pl-10"
@@ -3292,13 +3353,15 @@ export function NewProvidersSettings() {
                                                     {provider.isLoadingModels && (
                                                         <div className="flex items-center justify-center py-8">
                                                             <RefreshCw className="h-6 w-6 animate-spin text-gray-400" />
-                                                            <span className="ml-2 text-gray-600">Fetching models...</span>
+                                                            <span className="ml-2 text-gray-600">{i18n.t('settings.providersUi.fetchingModels')}</span>
                                                         </div>
                                                     )}
 
                                                     {provider.modelsError && (
                                                         <div className="text-red-600 text-sm py-4">
-                                                            <div>Error: {provider.modelsError}</div>
+                                                            <div>
+                                                                {i18n.t('settings.providersUi.errorLabel')} {provider.modelsError}
+                                                            </div>
                                                             {provider.modelsErrorDetails && (
                                                                 <div className="mt-1 text-xs text-red-500 whitespace-pre-wrap break-all">
                                                                     {provider.modelsErrorDetails}
@@ -3310,8 +3373,9 @@ export function NewProvidersSettings() {
                                                     {!provider.isLoadingModels && (provider.availableModels.length > 0 || provider.models.length > 0) && (
                                                         <div className="space-y-2">
                                                             <p className="text-xs text-muted-foreground">
-                                                                Showing {filteredModels(provider.availableModels, provider.models).length} models (enabled
-                                                                models shown first)
+                                                                {i18n.t('settings.providersUi.showingModelsEnabledShownFirst', {
+                                                                    num: filteredModels(provider.availableModels, provider.models).length,
+                                                                })}
                                                             </p>
                                                             <TooltipProvider>
                                                                 <VirtualModelsList
@@ -3353,7 +3417,7 @@ export function NewProvidersSettings() {
                                                         ACP
                                                     </Badge>
                                                     <Badge variant={provider.enabled ? 'default' : 'secondary'}>
-                                                        {provider.enabled ? 'Active' : 'Inactive'}
+                                                        {provider.enabled ? i18n.t('settings.providersUi.active') : i18n.t('settings.providersUi.inactive')}
                                                     </Badge>
                                                 </h3>
                                                 <p className="mt-1 text-sm text-gray-600">
@@ -3365,7 +3429,7 @@ export function NewProvidersSettings() {
                                                     >
                                                         {testResult[provider.id]?.success
                                                             ? `${t('providers.connectionSuccess')}${testResult[provider.id]?.latencyMs ? ` (${testResult[provider.id]?.latencyMs}ms)` : ''}`
-                                                            : `${t('providers.connectionFailed')}: ${testResult[provider.id]?.error || 'Unknown error'}`}
+                                                            : `${t('providers.connectionFailed')}: ${testResult[provider.id]?.error || i18n.t('settings.providersUi.unknownError')}`}
                                                     </p>
                                                 )}
                                             </div>
@@ -3394,35 +3458,35 @@ export function NewProvidersSettings() {
                                         <div className="flex-1 min-h-0 overflow-hidden mt-6">
                                             <div className="h-full space-y-4 overflow-y-auto p-1 pb-3 pr-3">
                                                 <div>
-                                                    <label className="block text-sm font-medium mb-2">Provider Name</label>
+                                                    <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.providerName')}</label>
                                                     <DebouncedInput
                                                         value={provider.name}
                                                         onChange={value => handleProviderNameChange(provider.id, value)}
-                                                        placeholder="Provider name"
+                                                        placeholder={i18n.t('settings.providersUi.providerNamePlaceholder')}
                                                     />
                                                 </div>
 
                                                 <div>
                                                     <label className="block text-sm font-medium mb-2">
                                                         <Terminal className="h-4 w-4 inline mr-1.5" />
-                                                        Command
+                                                        {i18n.t('settings.providersUi.command')}
                                                     </label>
                                                     <DebouncedInput
                                                         value={provider.acpCommand || ''}
                                                         onChange={value => handleAcpCommandChange(provider.id, value)}
-                                                        placeholder="e.g., claude-code-acp, gemini, codex"
+                                                        placeholder={i18n.t('settings.providersUi.commandPlaceholder')}
                                                     />
-                                                    <p className="text-xs text-muted-foreground mt-1.5">The CLI command to spawn the ACP agent</p>
+                                                    <p className="text-xs text-muted-foreground mt-1.5">{i18n.t('settings.providersUi.cliCommandHint')}</p>
                                                 </div>
 
                                                 <div>
-                                                    <label className="block text-sm font-medium mb-2">Arguments</label>
+                                                    <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.argumentsLabel')}</label>
                                                     <DebouncedInput
                                                         value={(provider.acpArgs || []).join(' ')}
                                                         onChange={value => handleAcpArgsChange(provider.id, value.split(' ').filter(Boolean))}
-                                                        placeholder="e.g., --acp --experimental-acp"
+                                                        placeholder={i18n.t('settings.providersUi.argsPlaceholder')}
                                                     />
-                                                    <p className="text-xs text-muted-foreground mt-1.5">Command line arguments (space-separated)</p>
+                                                    <p className="text-xs text-muted-foreground mt-1.5">{i18n.t('settings.providersUi.argsHint')}</p>
                                                 </div>
 
                                                 {/* ACP Auth Method - show options based on command */}
@@ -3438,7 +3502,9 @@ export function NewProvidersSettings() {
                                                     if (allMethods.length === 0) return null;
                                                     return (
                                                         <div>
-                                                            <label className="block text-sm font-medium mb-2">Authentication Method</label>
+                                                            <label className="block text-sm font-medium mb-2">
+                                                                {i18n.t('settings.providersUi.authenticationMethod')}
+                                                            </label>
                                                             <Select
                                                                 value={provider.acpAuthMethodId || 'none'}
                                                                 onValueChange={value =>
@@ -3446,20 +3512,22 @@ export function NewProvidersSettings() {
                                                                 }
                                                             >
                                                                 <SelectTrigger>
-                                                                    <SelectValue placeholder="Select authentication method" />
+                                                                    <SelectValue placeholder={i18n.t('settings.providersUi.selectAuthMethodPlaceholder')} />
                                                                 </SelectTrigger>
                                                                 <SelectContent>
-                                                                    <SelectItem value="none">None (skip authentication)</SelectItem>
+                                                                    <SelectItem value="none">{i18n.t('settings.providersUi.noneSkipAuth')}</SelectItem>
                                                                     {allMethods.map(method => (
                                                                         <SelectItem key={method.id} value={method.id}>
-                                                                            {method.name}
+                                                                            {i18n.t(method.name)}
                                                                         </SelectItem>
                                                                     ))}
                                                                 </SelectContent>
                                                             </Select>
                                                             <p className="text-xs text-muted-foreground mt-1.5">
-                                                                {allMethods.find(m => m.id === provider.acpAuthMethodId)?.description ||
-                                                                    'Select an authentication method for this ACP agent'}
+                                                                {(() => {
+                                                                    const desc = allMethods.find(m => m.id === provider.acpAuthMethodId)?.description;
+                                                                    return desc ? i18n.t(desc) : i18n.t('settings.providersUi.selectAuthMethodHint');
+                                                                })()}
                                                             </p>
                                                         </div>
                                                     );
@@ -3468,16 +3536,16 @@ export function NewProvidersSettings() {
                                                 {/* API Provider for Claude Code ACP (Anthropic-compatible) */}
                                                 {provider.acpCommand === 'claude-code-acp' && (
                                                     <div>
-                                                        <label className="block text-sm font-medium mb-2">API Provider</label>
+                                                        <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.apiProvider')}</label>
                                                         <Select
                                                             value={provider.acpApiProviderId || 'none'}
                                                             onValueChange={value => handleAcpApiProviderIdChange(provider.id, value === 'none' ? null : value)}
                                                         >
                                                             <SelectTrigger>
-                                                                <SelectValue placeholder="Select API provider" />
+                                                                <SelectValue placeholder={i18n.t('settings.providersUi.selectApiProviderPlaceholder')} />
                                                             </SelectTrigger>
                                                             <SelectContent>
-                                                                <SelectItem value="none">None (use Anthropic directly via claude login)</SelectItem>
+                                                                <SelectItem value="none">{i18n.t('settings.providersUi.noneUseAnthropicDirectly')}</SelectItem>
                                                                 {anthropicCompatibleProviders.map(p => (
                                                                     <SelectItem key={p.id} value={p.id}>
                                                                         {p.name} ({p.type})
@@ -3487,13 +3555,12 @@ export function NewProvidersSettings() {
                                                         </Select>
                                                         <p className="text-xs text-muted-foreground mt-1.5">
                                                             {provider.acpApiProviderId
-                                                                ? "Uses this provider's API key and base URL for Claude Code"
-                                                                : 'Run `claude login` to authenticate with Anthropic directly'}
+                                                                ? i18n.t('settings.providersUi.usesProviderKeyClaudeCode')
+                                                                : i18n.t('settings.providersUi.runClaudeLoginHint')}
                                                         </p>
                                                         {anthropicCompatibleProviders.length === 0 && (
                                                             <p className="text-xs text-amber-600 mt-1">
-                                                                No compatible providers configured. Add any provider (Anthropic, OpenAI, DeepSeek, OpenRouter,
-                                                                etc.) first.
+                                                                {i18n.t('settings.providersUi.noCompatibleProvidersAnthropic')}
                                                             </p>
                                                         )}
                                                     </div>
@@ -3508,54 +3575,66 @@ export function NewProvidersSettings() {
                                                         if (!linkedProvider || linkedProvider.type === 'anthropic') return null;
                                                         return (
                                                             <div className="space-y-3 p-3 border rounded-md bg-muted/30">
-                                                                <label className="block text-sm font-medium">Model Mapping</label>
+                                                                <label className="block text-sm font-medium">
+                                                                    {i18n.t('settings.providersUi.modelMapping')}
+                                                                </label>
                                                                 <p className="text-xs text-muted-foreground -mt-1">
-                                                                    Map Claude model tiers to {linkedProvider.name} models
+                                                                    {i18n.t('settings.providersUi.mapClaudeTiers', { name: linkedProvider.name })}
                                                                 </p>
                                                                 <div className="grid grid-cols-2 gap-3">
                                                                     <div>
-                                                                        <label className="block text-xs text-muted-foreground mb-1">Default Model</label>
+                                                                        <label className="block text-xs text-muted-foreground mb-1">
+                                                                            {i18n.t('settings.providersUi.defaultModelLabel')}
+                                                                        </label>
                                                                         <ModelCombobox
                                                                             models={linkedProvider.availableModels}
                                                                             value={provider.acpModelMapping?.defaultModel || ''}
                                                                             onChange={value => handleAcpModelMappingChange(provider.id, 'defaultModel', value)}
-                                                                            placeholder="Select default model"
+                                                                            placeholder={i18n.t('settings.providersUi.selectDefaultModel')}
                                                                         />
                                                                     </div>
                                                                     <div>
-                                                                        <label className="block text-xs text-muted-foreground mb-1">Opus Model</label>
+                                                                        <label className="block text-xs text-muted-foreground mb-1">
+                                                                            {i18n.t('settings.providersUi.opusModel')}
+                                                                        </label>
                                                                         <ModelCombobox
                                                                             models={linkedProvider.availableModels}
                                                                             value={provider.acpModelMapping?.opusModel || ''}
                                                                             onChange={value => handleAcpModelMappingChange(provider.id, 'opusModel', value)}
-                                                                            placeholder="Select opus model"
+                                                                            placeholder={i18n.t('settings.providersUi.selectOpusModel')}
                                                                         />
                                                                     </div>
                                                                     <div>
-                                                                        <label className="block text-xs text-muted-foreground mb-1">Sonnet Model</label>
+                                                                        <label className="block text-xs text-muted-foreground mb-1">
+                                                                            {i18n.t('settings.providersUi.sonnetModel')}
+                                                                        </label>
                                                                         <ModelCombobox
                                                                             models={linkedProvider.availableModels}
                                                                             value={provider.acpModelMapping?.sonnetModel || ''}
                                                                             onChange={value => handleAcpModelMappingChange(provider.id, 'sonnetModel', value)}
-                                                                            placeholder="Select sonnet model"
+                                                                            placeholder={i18n.t('settings.providersUi.selectSonnetModel')}
                                                                         />
                                                                     </div>
                                                                     <div>
-                                                                        <label className="block text-xs text-muted-foreground mb-1">Haiku Model</label>
+                                                                        <label className="block text-xs text-muted-foreground mb-1">
+                                                                            {i18n.t('settings.providersUi.haikuModel')}
+                                                                        </label>
                                                                         <ModelCombobox
                                                                             models={linkedProvider.availableModels}
                                                                             value={provider.acpModelMapping?.haikuModel || ''}
                                                                             onChange={value => handleAcpModelMappingChange(provider.id, 'haikuModel', value)}
-                                                                            placeholder="Select haiku model"
+                                                                            placeholder={i18n.t('settings.providersUi.selectHaikuModel')}
                                                                         />
                                                                     </div>
                                                                     <div className="col-span-2">
-                                                                        <label className="block text-xs text-muted-foreground mb-1">Subagent Model</label>
+                                                                        <label className="block text-xs text-muted-foreground mb-1">
+                                                                            {i18n.t('settings.providersUi.subagentModel')}
+                                                                        </label>
                                                                         <ModelCombobox
                                                                             models={linkedProvider.availableModels}
                                                                             value={provider.acpModelMapping?.subagentModel || ''}
                                                                             onChange={value => handleAcpModelMappingChange(provider.id, 'subagentModel', value)}
-                                                                            placeholder="Select subagent model"
+                                                                            placeholder={i18n.t('settings.providersUi.selectSubagentModel')}
                                                                         />
                                                                     </div>
                                                                 </div>
@@ -3566,16 +3645,16 @@ export function NewProvidersSettings() {
                                                 {/* API Provider for Codex ACP (OpenAI-compatible) */}
                                                 {provider.acpCommand === 'codex-acp' && (
                                                     <div>
-                                                        <label className="block text-sm font-medium mb-2">API Provider</label>
+                                                        <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.apiProvider')}</label>
                                                         <Select
                                                             value={provider.acpApiProviderId || 'none'}
                                                             onValueChange={value => handleAcpApiProviderIdChange(provider.id, value === 'none' ? null : value)}
                                                         >
                                                             <SelectTrigger>
-                                                                <SelectValue placeholder="Select API provider" />
+                                                                <SelectValue placeholder={i18n.t('settings.providersUi.selectApiProviderPlaceholder')} />
                                                             </SelectTrigger>
                                                             <SelectContent>
-                                                                <SelectItem value="none">None (use built-in authentication)</SelectItem>
+                                                                <SelectItem value="none">{i18n.t('settings.providersUi.noneUseBuiltinAuth')}</SelectItem>
                                                                 {openaiCompatibleProviders.map(p => (
                                                                     <SelectItem key={p.id} value={p.id}>
                                                                         {p.name} ({p.type})
@@ -3585,13 +3664,12 @@ export function NewProvidersSettings() {
                                                         </Select>
                                                         <p className="text-xs text-muted-foreground mt-1.5">
                                                             {provider.acpApiProviderId
-                                                                ? "Uses this provider's API key and base URL for Codex"
-                                                                : 'Uses built-in Codex authentication method'}
+                                                                ? i18n.t('settings.providersUi.usesProviderKeyCodex')
+                                                                : i18n.t('settings.providersUi.usesBuiltinCodexAuth')}
                                                         </p>
                                                         {openaiCompatibleProviders.length === 0 && (
                                                             <p className="text-xs text-amber-600 mt-1">
-                                                                No compatible providers configured. Add an OpenAI, OpenRouter, or other OpenAI-compatible
-                                                                provider first.
+                                                                {i18n.t('settings.providersUi.noCompatibleProvidersOpenai')}
                                                             </p>
                                                         )}
                                                     </div>
@@ -3599,7 +3677,7 @@ export function NewProvidersSettings() {
 
                                                 {mcpServers.length > 0 && (
                                                     <div>
-                                                        <label className="block text-sm font-medium mb-2">MCP Servers</label>
+                                                        <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.mcpServers')}</label>
                                                         <div className="border rounded-md p-3 space-y-2 max-h-40 overflow-y-auto">
                                                             {mcpServers.map(server => (
                                                                 <div key={server.id} className="flex items-center gap-2">
@@ -3622,20 +3700,22 @@ export function NewProvidersSettings() {
                                                                     </label>
                                                                     {!server.enabled && (
                                                                         <Badge variant="secondary" className="text-xs">
-                                                                            Disabled
+                                                                            {i18n.t('settings.providersUi.disabledBadge')}
                                                                         </Badge>
                                                                     )}
                                                                 </div>
                                                             ))}
                                                         </div>
-                                                        <p className="text-xs text-muted-foreground mt-1.5">Select MCP servers the ACP agent can access</p>
+                                                        <p className="text-xs text-muted-foreground mt-1.5">
+                                                            {i18n.t('settings.providersUi.selectMcpServersHint')}
+                                                        </p>
                                                     </div>
                                                 )}
 
                                                 {/* Models section for Custom ACP providers */}
                                                 <div>
                                                     <div className="flex items-center justify-between mb-2">
-                                                        <label className="block text-sm font-medium">Models</label>
+                                                        <label className="block text-sm font-medium">{i18n.t('settings.providersUi.models')}</label>
                                                         <Button
                                                             variant="outline"
                                                             size="sm"
@@ -3647,7 +3727,7 @@ export function NewProvidersSettings() {
                                                             ) : (
                                                                 <Download className="h-4 w-4" />
                                                             )}
-                                                            Fetch
+                                                            {i18n.t('settings.providersUi.fetch')}
                                                         </Button>
                                                     </div>
 
@@ -3655,7 +3735,7 @@ export function NewProvidersSettings() {
                                                     <div className="mb-3">
                                                         <div className="flex gap-2">
                                                             <Input
-                                                                placeholder="Model ID (e.g., opus, gpt-5-codex-low)"
+                                                                placeholder={i18n.t('settings.providersUi.modelIdAcpPlaceholder')}
                                                                 value={manualModelInput[provider.id]?.id || ''}
                                                                 onChange={e =>
                                                                     setManualModelInput(prev => ({
@@ -3671,7 +3751,7 @@ export function NewProvidersSettings() {
                                                                 className="flex-1"
                                                             />
                                                             <Input
-                                                                placeholder="Display Name (optional)"
+                                                                placeholder={i18n.t('settings.providersUi.displayNamePlaceholder')}
                                                                 value={manualModelInput[provider.id]?.name || ''}
                                                                 onChange={e =>
                                                                     setManualModelInput(prev => ({
@@ -3692,22 +3772,24 @@ export function NewProvidersSettings() {
                                                                 disabled={!manualModelInput[provider.id]?.id?.trim()}
                                                             >
                                                                 <Plus className="h-4 w-4" />
-                                                                Add
+                                                                {i18n.t('settings.providersUi.add')}
                                                             </Button>
                                                         </div>
-                                                        <p className="text-xs text-muted-foreground mt-1">Manually add model IDs if auto-discovery fails</p>
+                                                        <p className="text-xs text-muted-foreground mt-1">{i18n.t('settings.providersUi.manualAddHint')}</p>
                                                     </div>
 
                                                     {provider.isLoadingModels && (
                                                         <div className="flex items-center justify-center py-4">
                                                             <RefreshCw className="h-5 w-5 animate-spin text-gray-400" />
-                                                            <span className="ml-2 text-sm text-gray-600">Loading models...</span>
+                                                            <span className="ml-2 text-sm text-gray-600">{i18n.t('settings.providersUi.loadingModels')}</span>
                                                         </div>
                                                     )}
 
                                                     {provider.modelsError && (
                                                         <div className="text-red-600 text-sm py-2">
-                                                            <div>Error: {provider.modelsError}</div>
+                                                            <div>
+                                                                {i18n.t('settings.providersUi.errorLabel')} {provider.modelsError}
+                                                            </div>
                                                             {provider.modelsErrorDetails && (
                                                                 <div className="mt-1 text-xs text-red-500 whitespace-pre-wrap break-all">
                                                                     {provider.modelsErrorDetails}
@@ -3719,8 +3801,9 @@ export function NewProvidersSettings() {
                                                     {!provider.isLoadingModels && (provider.availableModels.length > 0 || provider.models.length > 0) && (
                                                         <div className="space-y-2">
                                                             <p className="text-xs text-muted-foreground">
-                                                                Showing {filteredModels(provider.availableModels, provider.models).length} models (enabled
-                                                                first)
+                                                                {i18n.t('settings.providersUi.showingModelsEnabledFirst', {
+                                                                    num: filteredModels(provider.availableModels, provider.models).length,
+                                                                })}
                                                             </p>
                                                             <TooltipProvider>
                                                                 <VirtualModelsList
@@ -3737,10 +3820,10 @@ export function NewProvidersSettings() {
                                                 </div>
 
                                                 <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3 space-y-2">
-                                                    <p className="font-medium">Installation:</p>
+                                                    <p className="font-medium">{i18n.t('settings.providersUi.installation')}</p>
                                                     <p>
-                                                        No setup needed — Alma auto-fetches the agent via <code className="bg-muted px-1 rounded">npx</code> on
-                                                        first use. To skip that one-time download, you can install the CLI globally:
+                                                        {i18n.t('settings.providersUi.installNoSetupBefore')} <code className="bg-muted px-1 rounded">npx</code>{' '}
+                                                        {i18n.t('settings.providersUi.installNoSetupAfter')}
                                                     </p>
                                                     <ul className="list-disc list-inside space-y-1 ml-1">
                                                         <li>
@@ -3781,10 +3864,12 @@ export function NewProvidersSettings() {
                                             <div className="flex items-center gap-2 min-w-0">
                                                 <h3 className="text-lg font-medium">{provider.name}</h3>
                                                 <Badge variant="secondary" className="text-[10px] uppercase">
-                                                    Plugin
+                                                    {i18n.t('settings.providersUi.pluginBadge')}
                                                 </Badge>
                                                 <Badge variant={provider.isAuthenticated ? 'default' : 'secondary'}>
-                                                    {provider.isAuthenticated ? 'Connected' : 'Not Connected'}
+                                                    {provider.isAuthenticated
+                                                        ? i18n.t('settings.providersUi.connected')
+                                                        : i18n.t('settings.providersUi.notConnected')}
                                                 </Badge>
                                             </div>
                                             <div className="flex items-center gap-2 flex-shrink-0">
@@ -3795,16 +3880,16 @@ export function NewProvidersSettings() {
                                                         onClick={async () => {
                                                             try {
                                                                 await apiClient.logoutPluginProvider(provider.id);
-                                                                toast.success('Logged out successfully');
+                                                                toast.success(i18n.t('settings.providersUi.loggedOutSuccess'));
                                                                 refreshProviders();
                                                             } catch (error) {
                                                                 console.error('Logout failed:', error);
-                                                                toast.error('Logout failed');
+                                                                toast.error(i18n.t('settings.providersUi.logoutFailed'));
                                                             }
                                                         }}
                                                     >
                                                         <LogOut className="h-4 w-4 mr-2" />
-                                                        Logout
+                                                        {i18n.t('settings.providersUi.logout')}
                                                     </Button>
                                                 ) : (
                                                     <Button
@@ -3816,14 +3901,14 @@ export function NewProvidersSettings() {
                                                             try {
                                                                 const result = await apiClient.authenticatePluginProvider(provider.id);
                                                                 if (result.success) {
-                                                                    toast.success('Authentication successful');
+                                                                    toast.success(i18n.t('settings.providersUi.authSuccess'));
                                                                     await refreshProviders();
                                                                 } else {
-                                                                    toast.error(result.error || 'Authentication failed');
+                                                                    toast.error(result.error || i18n.t('settings.providersUi.authFailed'));
                                                                 }
                                                             } catch (error) {
                                                                 console.error('Authentication failed:', error);
-                                                                toast.error('Authentication failed');
+                                                                toast.error(i18n.t('settings.providersUi.authFailed'));
                                                             } finally {
                                                                 setConnectingPluginProvider(null);
                                                             }
@@ -3832,12 +3917,12 @@ export function NewProvidersSettings() {
                                                         {connectingPluginProvider === provider.id ? (
                                                             <>
                                                                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                                                                Connecting...
+                                                                {i18n.t('settings.providersUi.connecting')}
                                                             </>
                                                         ) : (
                                                             <>
                                                                 <Zap className="h-4 w-4 mr-2" />
-                                                                Connect
+                                                                {i18n.t('settings.providersUi.connect')}
                                                             </>
                                                         )}
                                                     </Button>
@@ -3851,7 +3936,7 @@ export function NewProvidersSettings() {
 
                                             {/* Icon picker */}
                                             <div className="mt-4">
-                                                <label className="block text-sm font-medium mb-2">Icon</label>
+                                                <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.icon')}</label>
                                                 <ProviderIconPicker
                                                     value={provider.icon}
                                                     onChange={iconId => handleProviderIconChange(provider.id, iconId)}
@@ -3863,7 +3948,9 @@ export function NewProvidersSettings() {
                                             {provider.supportsMultiAccount && provider.isAuthenticated && (
                                                 <div className="mt-4 space-y-3">
                                                     <div className="flex items-center justify-between">
-                                                        <label className="text-sm font-medium">Connected Accounts ({provider.accounts?.length || 0})</label>
+                                                        <label className="text-sm font-medium">
+                                                            {i18n.t('settings.providersUi.connectedAccounts', { num: provider.accounts?.length || 0 })}
+                                                        </label>
                                                         <div className="flex items-center gap-2">
                                                             <Button
                                                                 variant="ghost"
@@ -3873,16 +3960,16 @@ export function NewProvidersSettings() {
                                                                     setRefreshingQuotasProvider(provider.id);
                                                                     try {
                                                                         await apiClient.refreshProviderQuotas(provider.id);
-                                                                        toast.success('Quotas refreshed');
+                                                                        toast.success(i18n.t('settings.providersUi.quotasRefreshed'));
                                                                         await refreshProviders();
                                                                     } catch (error) {
                                                                         console.error('Failed to refresh quotas:', error);
-                                                                        toast.error('Failed to refresh quotas');
+                                                                        toast.error(i18n.t('settings.providersUi.refreshQuotasFailed'));
                                                                     } finally {
                                                                         setRefreshingQuotasProvider(null);
                                                                     }
                                                                 }}
-                                                                title="Refresh quotas"
+                                                                title={i18n.t('settings.providersUi.refreshQuotasTitle')}
                                                             >
                                                                 <RefreshCw
                                                                     className={`h-4 w-4 ${refreshingQuotasProvider === provider.id ? 'animate-spin' : ''}`}
@@ -3897,14 +3984,14 @@ export function NewProvidersSettings() {
                                                                     try {
                                                                         const result = await apiClient.authenticatePluginProvider(provider.id);
                                                                         if (result.success) {
-                                                                            toast.success('Account added successfully');
+                                                                            toast.success(i18n.t('settings.providersUi.accountAdded'));
                                                                             await refreshProviders();
                                                                         } else {
-                                                                            toast.error(result.error || 'Failed to add account');
+                                                                            toast.error(result.error || i18n.t('settings.providersUi.addAccountFailed'));
                                                                         }
                                                                     } catch (error) {
                                                                         console.error('Failed to add account:', error);
-                                                                        toast.error('Failed to add account');
+                                                                        toast.error(i18n.t('settings.providersUi.addAccountFailed'));
                                                                     } finally {
                                                                         setConnectingPluginProvider(null);
                                                                     }
@@ -3913,12 +4000,12 @@ export function NewProvidersSettings() {
                                                                 {connectingPluginProvider === provider.id ? (
                                                                     <>
                                                                         <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-                                                                        Adding...
+                                                                        {i18n.t('settings.providersUi.adding')}
                                                                     </>
                                                                 ) : (
                                                                     <>
                                                                         <Plus className="h-4 w-4 mr-1" />
-                                                                        Add Account
+                                                                        {i18n.t('settings.providersUi.addAccount')}
                                                                     </>
                                                                 )}
                                                             </Button>
@@ -3956,7 +4043,9 @@ export function NewProvidersSettings() {
                                                                         </div>
                                                                         <div className="min-w-0 flex-1">
                                                                             <p className="text-sm font-medium">
-                                                                                {account.email || account.label || `Account ${account.id}`}
+                                                                                {account.email ||
+                                                                                    account.label ||
+                                                                                    i18n.t('settings.providersUi.accountFallback', { id: account.id })}
                                                                             </p>
                                                                             {/* Show quota information if available - summary by default, full list on hover */}
                                                                             {account.quota?.models &&
@@ -3992,7 +4081,9 @@ export function NewProvidersSettings() {
                                                                                             </HoverCardTrigger>
                                                                                             <HoverCardContent className="w-80" align="start">
                                                                                                 <div className="space-y-2">
-                                                                                                    <p className="text-sm font-medium">Quota Details</p>
+                                                                                                    <p className="text-sm font-medium">
+                                                                                                        {i18n.t('settings.providersUi.quotaDetails')}
+                                                                                                    </p>
                                                                                                     <div className="space-y-1">
                                                                                                         {account.quota.models.map(model => (
                                                                                                             <div
@@ -4036,12 +4127,14 @@ export function NewProvidersSettings() {
                                                                                 (!account.quota?.models || account.quota.models.length === 0) && (
                                                                                     <p className="text-xs text-amber-500 flex items-center gap-1">
                                                                                         <Clock className="h-3 w-3" />
-                                                                                        Rate limited
+                                                                                        {i18n.t('settings.providersUi.rateLimited')}
                                                                                         {account.rateLimitResetAt && (
                                                                                             <span>
-                                                                                                (resets in{' '}
-                                                                                                {Math.ceil((account.rateLimitResetAt - Date.now()) / 1000 / 60)}{' '}
-                                                                                                min)
+                                                                                                {i18n.t('settings.providersUi.rateLimitResets', {
+                                                                                                    minutes: Math.ceil(
+                                                                                                        (account.rateLimitResetAt - Date.now()) / 1000 / 60
+                                                                                                    ),
+                                                                                                })}
                                                                                             </span>
                                                                                         )}
                                                                                     </p>
@@ -4054,18 +4147,18 @@ export function NewProvidersSettings() {
                                                                         onClick={async () => {
                                                                             try {
                                                                                 await apiClient.removeProviderAccount(provider.id, account.id);
-                                                                                toast.success('Account removed');
+                                                                                toast.success(i18n.t('settings.providersUi.accountRemoved'));
                                                                                 refreshProviders();
                                                                             } catch (error) {
                                                                                 console.error('Failed to remove account:', error);
-                                                                                toast.error('Failed to remove account');
+                                                                                toast.error(i18n.t('settings.providersUi.removeAccountFailed'));
                                                                             }
                                                                         }}
                                                                         disabled={(provider.accounts?.length || 0) <= 1}
                                                                         title={
                                                                             (provider.accounts?.length || 0) <= 1
-                                                                                ? 'Cannot remove the only account. Use Logout to disconnect.'
-                                                                                : 'Remove account'
+                                                                                ? i18n.t('settings.providersUi.cannotRemoveOnlyAccount')
+                                                                                : i18n.t('settings.providersUi.removeAccount')
                                                                         }
                                                                     >
                                                                         <Trash2 className="h-4 w-4 text-muted-foreground" />
@@ -4094,11 +4187,12 @@ export function NewProvidersSettings() {
                                             <div className="mt-6">
                                                 <div className="flex items-center justify-between mb-2">
                                                     <label className="block text-sm font-medium">
-                                                        Available Models
+                                                        {i18n.t('settings.providersUi.availableModels')}
                                                         {provider.availableModels && provider.availableModels.length > 0 && (
                                                             <span className="text-xs text-muted-foreground font-normal ml-2">
-                                                                Showing {filteredModels(provider.availableModels, provider.models || []).length} models (enabled
-                                                                first)
+                                                                {i18n.t('settings.providersUi.showingModelsEnabledFirst', {
+                                                                    num: filteredModels(provider.availableModels, provider.models || []).length,
+                                                                })}
                                                             </span>
                                                         )}
                                                     </label>
@@ -4113,20 +4207,20 @@ export function NewProvidersSettings() {
                                                         ) : (
                                                             <Download className="h-4 w-4" />
                                                         )}
-                                                        Fetch
+                                                        {i18n.t('settings.providersUi.fetch')}
                                                     </Button>
                                                 </div>
 
                                                 {provider.isLoadingModels && (
                                                     <div className="flex items-center justify-center py-4">
                                                         <RefreshCw className="h-5 w-5 animate-spin text-gray-400" />
-                                                        <span className="ml-2 text-sm text-gray-600">Loading models...</span>
+                                                        <span className="ml-2 text-sm text-gray-600">{i18n.t('settings.providersUi.loadingModels')}</span>
                                                     </div>
                                                 )}
 
                                                 {provider.modelsError && (
                                                     <div className="text-red-600 text-sm py-2">
-                                                        Error: {provider.modelsError}
+                                                        {i18n.t('settings.providersUi.errorLabel')} {provider.modelsError}
                                                         {provider.modelsErrorDetails && (
                                                             <div className="mt-1 text-xs text-red-500 whitespace-pre-wrap break-all">
                                                                 {provider.modelsErrorDetails}
@@ -4140,7 +4234,7 @@ export function NewProvidersSettings() {
                                                         <div className="relative">
                                                             <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
                                                             <Input
-                                                                placeholder="Search models..."
+                                                                placeholder={i18n.t('settings.providersUi.searchModelsPlaceholder')}
                                                                 value={searchQuery}
                                                                 onChange={e => setSearchQuery(e.target.value)}
                                                                 className="pl-10"
@@ -4157,7 +4251,7 @@ export function NewProvidersSettings() {
                                                         onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
                                                     />
                                                 ) : !provider.isLoadingModels && !provider.modelsError ? (
-                                                    <p className="text-sm text-muted-foreground">No models available. Connect first to see available models.</p>
+                                                    <p className="text-sm text-muted-foreground">{i18n.t('settings.providersUi.noModelsConnectFirst')}</p>
                                                 ) : null}
                                             </div>
 
@@ -4165,10 +4259,10 @@ export function NewProvidersSettings() {
                                             {provider.pluginId && (
                                                 <div className="mt-4 text-xs text-muted-foreground bg-muted/50 rounded-md p-3">
                                                     <p>
-                                                        <strong>Plugin ID:</strong> {provider.pluginId}
+                                                        <strong>{i18n.t('settings.providersUi.pluginIdLabel')}</strong> {provider.pluginId}
                                                     </p>
                                                     <p>
-                                                        <strong>Auth Type:</strong> {provider.authType || 'N/A'}
+                                                        <strong>{i18n.t('settings.providersUi.authTypeLabel')}</strong> {provider.authType || 'N/A'}
                                                     </p>
                                                 </div>
                                             )}
@@ -4185,24 +4279,24 @@ export function NewProvidersSettings() {
             <Dialog open={showCustomDialog} onOpenChange={setShowCustomDialog}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>Add Custom Provider</DialogTitle>
+                        <DialogTitle>{i18n.t('settings.providersUi.addCustomProvider')}</DialogTitle>
                     </DialogHeader>
                     <div className="space-y-4 px-6 pb-6">
                         <div>
-                            <label className="block text-sm font-medium mb-2">Provider Name</label>
+                            <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.providerName')}</label>
                             <Input
                                 value={customProvider.name}
                                 onChange={e => setCustomProvider(prev => ({ ...prev, name: e.target.value }))}
-                                placeholder="My Custom Provider"
+                                placeholder={i18n.t('settings.providersUi.myCustomProviderPlaceholder')}
                             />
                         </div>
                         <div>
-                            <label className="block text-sm font-medium mb-2">Icon</label>
+                            <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.icon')}</label>
                             <ProviderIconPicker value={customProvider.icon} onChange={iconId => setCustomProvider(prev => ({ ...prev, icon: iconId }))} />
-                            <p className="text-xs text-muted-foreground mt-1.5">Pick a brand icon for this provider. Custom providers are marked with a *.</p>
+                            <p className="text-xs text-muted-foreground mt-1.5">{i18n.t('settings.providersUi.iconPickHint')}</p>
                         </div>
                         <div>
-                            <label className="block text-sm font-medium mb-2">Base URL</label>
+                            <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.baseUrl')}</label>
                             <Input
                                 value={customProvider.baseURL}
                                 onChange={e => setCustomProvider(prev => ({ ...prev, baseURL: e.target.value }))}
@@ -4212,7 +4306,7 @@ export function NewProvidersSettings() {
                         </div>
                         <div>
                             <label className="block text-sm font-medium mb-2">
-                                API Key
+                                {i18n.t('settings.providersUi.apiKey')}
                                 <span className="text-muted-foreground font-normal ml-1">({t('common.optional')})</span>
                             </label>
                             <Input
@@ -4223,7 +4317,7 @@ export function NewProvidersSettings() {
                             />
                         </div>
                         <div>
-                            <label className="block text-sm font-medium mb-2">API Format</label>
+                            <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.apiFormat')}</label>
                             <Select
                                 value={customProvider.apiFormat}
                                 onValueChange={value =>
@@ -4239,15 +4333,13 @@ export function NewProvidersSettings() {
                                     <SelectItem value="anthropic">Anthropic Messages (/v1/messages)</SelectItem>
                                 </SelectContent>
                             </Select>
-                            <p className="text-xs text-muted-foreground mt-1.5">Choose the API endpoint format your provider uses</p>
+                            <p className="text-xs text-muted-foreground mt-1.5">{i18n.t('settings.providersUi.apiFormatHint')}</p>
                         </div>
                         {customProvider.apiFormat === 'openai-chat' && (
                             <div className="flex items-center justify-between">
                                 <div>
-                                    <p className="text-sm font-medium">Use max_completion_tokens</p>
-                                    <p className="text-xs text-muted-foreground">
-                                        Enable for newer OpenAI models (o1, o3, etc.) that require max_completion_tokens instead of max_tokens
-                                    </p>
+                                    <p className="text-sm font-medium">{i18n.t('settings.providersUi.useMaxCompletionTokens')}</p>
+                                    <p className="text-xs text-muted-foreground">{i18n.t('settings.providersUi.maxCompletionTokensHint')}</p>
                                 </div>
                                 <Switch
                                     checked={customProvider.useMaxCompletionTokens}
@@ -4256,22 +4348,22 @@ export function NewProvidersSettings() {
                             </div>
                         )}
                         <div className="mt-4 mb-2">
-                            <label className="block text-sm font-medium mb-2">Custom Headers (JSON)</label>
+                            <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.customHeadersJson')}</label>
                             <Textarea
                                 value={customProvider.customHeaders || ''}
                                 onChange={e => setCustomProvider(prev => ({ ...prev, customHeaders: e.target.value }))}
                                 placeholder={'{\n  "User-Agent": "claude-code/0.1.0"\n}'}
                                 className="font-mono text-xs min-h-[80px]"
                             />
-                            <p className="text-xs text-muted-foreground mt-1.5">Optional HTTP headers to send with each request (must be valid JSON format).</p>
+                            <p className="text-xs text-muted-foreground mt-1.5">{i18n.t('settings.providersUi.customHeadersHint')}</p>
                         </div>
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setShowCustomDialog(false)}>
-                            Cancel
+                            {i18n.t('settings.providersUi.cancel')}
                         </Button>
                         <Button onClick={createCustomProvider} disabled={!customProvider.name.trim() || !customProvider.baseURL.trim()}>
-                            Add Provider
+                            {i18n.t('settings.providersUi.addProvider')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -4283,50 +4375,47 @@ export function NewProvidersSettings() {
                     <DialogHeader>
                         <DialogTitle>
                             <Terminal className="h-5 w-5 inline mr-2" />
-                            Add Custom ACP Provider
+                            {i18n.t('settings.providersUi.addCustomAcpProvider')}
                         </DialogTitle>
                     </DialogHeader>
                     <div className="space-y-4 px-6 pb-6">
                         <div>
-                            <label className="block text-sm font-medium mb-2">Provider Name</label>
+                            <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.providerName')}</label>
                             <Input
                                 value={customACPProvider.name}
                                 onChange={e => setCustomACPProvider(prev => ({ ...prev, name: e.target.value }))}
-                                placeholder="My Custom ACP Provider"
+                                placeholder={i18n.t('settings.providersUi.myCustomAcpProviderPlaceholder')}
                             />
                         </div>
                         <div>
-                            <label className="block text-sm font-medium mb-2">Command</label>
+                            <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.command')}</label>
                             <Input
                                 value={customACPProvider.acpCommand}
                                 onChange={e => setCustomACPProvider(prev => ({ ...prev, acpCommand: e.target.value }))}
-                                placeholder="e.g., claude-code-acp, gemini, codex"
+                                placeholder={i18n.t('settings.providersUi.commandPlaceholder')}
                             />
-                            <p className="text-xs text-muted-foreground mt-1.5">The CLI command to spawn the ACP agent</p>
+                            <p className="text-xs text-muted-foreground mt-1.5">{i18n.t('settings.providersUi.cliCommandHint')}</p>
                         </div>
                         <div>
-                            <label className="block text-sm font-medium mb-2">Arguments (optional)</label>
+                            <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.argumentsOptional')}</label>
                             <Input
                                 value={customACPProvider.acpArgs}
                                 onChange={e => setCustomACPProvider(prev => ({ ...prev, acpArgs: e.target.value }))}
-                                placeholder="e.g., --acp --experimental-acp"
+                                placeholder={i18n.t('settings.providersUi.argsPlaceholder')}
                             />
-                            <p className="text-xs text-muted-foreground mt-1.5">Command line arguments (space-separated)</p>
+                            <p className="text-xs text-muted-foreground mt-1.5">{i18n.t('settings.providersUi.argsHint')}</p>
                         </div>
                         <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3 space-y-1">
-                            <p className="font-medium">Note:</p>
-                            <p>
-                                ACP providers spawn local CLI processes. Make sure the command is installed and accessible in your PATH. You can configure MCP
-                                servers after creating the provider.
-                            </p>
+                            <p className="font-medium">{i18n.t('settings.providersUi.note')}</p>
+                            <p>{i18n.t('settings.providersUi.acpNote')}</p>
                         </div>
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setShowCustomACPDialog(false)}>
-                            Cancel
+                            {i18n.t('settings.providersUi.cancel')}
                         </Button>
                         <Button onClick={createCustomACPProvider} disabled={!customACPProvider.name.trim() || !customACPProvider.acpCommand.trim()}>
-                            Add Custom ACP Provider
+                            {i18n.t('settings.providersUi.addCustomAcpProvider')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -4338,12 +4427,12 @@ export function NewProvidersSettings() {
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
                             <Settings2 className="h-5 w-5" />
-                            Model Options
+                            {i18n.t('settings.providersUi.modelOptions')}
                         </DialogTitle>
                     </DialogHeader>
                     <div className="space-y-6 px-6 pb-6">
                         <p className="text-sm text-muted-foreground">
-                            Configure options for{' '}
+                            {i18n.t('settings.providersUi.configureOptionsFor')}{' '}
                             <code className="text-foreground bg-muted px-1 rounded">
                                 {editingModelOptions ? extractModelId(editingModelOptions.model.id) : ''}
                             </code>
@@ -4352,7 +4441,7 @@ export function NewProvidersSettings() {
                         {/* Model Capabilities Section */}
                         <div className="space-y-3">
                             <div className="flex items-center justify-between">
-                                <label className="text-sm font-medium">Model Capabilities</label>
+                                <label className="text-sm font-medium">{i18n.t('settings.providersUi.modelCapabilities')}</label>
                                 {/* Show reset button when any value differs from auto-detected */}
                                 {(editingCapabilities.vision !== autoDetectedCapabilities.vision ||
                                     editingCapabilities.imageOutput !== autoDetectedCapabilities.imageOutput ||
@@ -4368,18 +4457,18 @@ export function NewProvidersSettings() {
                                         onClick={() => setEditingCapabilities(autoDetectedCapabilities)}
                                     >
                                         <RotateCcw className="h-3 w-3 mr-1" />
-                                        Reset to Default
+                                        {i18n.t('settings.providersUi.resetToDefault')}
                                     </Button>
                                 )}
                             </div>
-                            <p className="text-xs text-muted-foreground">Override the auto-detected capabilities for this model</p>
+                            <p className="text-xs text-muted-foreground">{i18n.t('settings.providersUi.overrideCapabilitiesHint')}</p>
                             <div className="grid grid-cols-2 gap-3">
                                 <div className="flex items-center justify-between p-2 rounded-md bg-muted/50">
                                     <div className="flex items-center gap-2">
                                         <Eye className="h-3.5 w-3.5 text-muted-foreground" />
-                                        <span className="text-sm">Vision</span>
+                                        <span className="text-sm">{i18n.t('settings.providersUi.capVision')}</span>
                                         {editingCapabilities.vision === autoDetectedCapabilities.vision && autoDetectedCapabilities.vision && (
-                                            <span className="text-[10px] text-muted-foreground/60">(auto)</span>
+                                            <span className="text-[10px] text-muted-foreground/60">{i18n.t('settings.providersUi.autoSuffix')}</span>
                                         )}
                                     </div>
                                     <Switch
@@ -4390,9 +4479,9 @@ export function NewProvidersSettings() {
                                 <div className="flex items-center justify-between p-2 rounded-md bg-muted/50">
                                     <div className="flex items-center gap-2">
                                         <ImageIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                                        <span className="text-sm">Image Output</span>
+                                        <span className="text-sm">{i18n.t('settings.providersUi.imageOutput')}</span>
                                         {editingCapabilities.imageOutput === autoDetectedCapabilities.imageOutput && autoDetectedCapabilities.imageOutput && (
-                                            <span className="text-[10px] text-muted-foreground/60">(auto)</span>
+                                            <span className="text-[10px] text-muted-foreground/60">{i18n.t('settings.providersUi.autoSuffix')}</span>
                                         )}
                                     </div>
                                     <Switch
@@ -4403,9 +4492,11 @@ export function NewProvidersSettings() {
                                 <div className="flex items-center justify-between p-2 rounded-md bg-muted/50">
                                     <div className="flex items-center gap-2">
                                         <Wrench className="h-3.5 w-3.5 text-muted-foreground" />
-                                        <span className="text-sm">Tool Calling</span>
+                                        <span className="text-sm">{i18n.t('settings.providersUi.toolCalling')}</span>
                                         {editingCapabilities.functionCalling === autoDetectedCapabilities.functionCalling &&
-                                            autoDetectedCapabilities.functionCalling && <span className="text-[10px] text-muted-foreground/60">(auto)</span>}
+                                            autoDetectedCapabilities.functionCalling && (
+                                                <span className="text-[10px] text-muted-foreground/60">{i18n.t('settings.providersUi.autoSuffix')}</span>
+                                            )}
                                     </div>
                                     <Switch
                                         checked={editingCapabilities.functionCalling ?? false}
@@ -4415,9 +4506,9 @@ export function NewProvidersSettings() {
                                 <div className="flex items-center justify-between p-2 rounded-md bg-muted/50">
                                     <div className="flex items-center gap-2">
                                         <Brain className="h-3.5 w-3.5 text-muted-foreground" />
-                                        <span className="text-sm">Reasoning</span>
+                                        <span className="text-sm">{i18n.t('settings.providersUi.capReasoning')}</span>
                                         {editingCapabilities.reasoning === autoDetectedCapabilities.reasoning && autoDetectedCapabilities.reasoning && (
-                                            <span className="text-[10px] text-muted-foreground/60">(auto)</span>
+                                            <span className="text-[10px] text-muted-foreground/60">{i18n.t('settings.providersUi.autoSuffix')}</span>
                                         )}
                                     </div>
                                     <Switch
@@ -4428,9 +4519,9 @@ export function NewProvidersSettings() {
                                 <div className="flex items-center justify-between p-2 rounded-md bg-muted/50">
                                     <div className="flex items-center gap-2">
                                         <Database className="h-3.5 w-3.5 text-muted-foreground" />
-                                        <span className="text-sm">Embedding</span>
+                                        <span className="text-sm">{i18n.t('settings.providersUi.capEmbedding')}</span>
                                         {editingCapabilities.embedding === autoDetectedCapabilities.embedding && autoDetectedCapabilities.embedding && (
-                                            <span className="text-[10px] text-muted-foreground/60">(auto)</span>
+                                            <span className="text-[10px] text-muted-foreground/60">{i18n.t('settings.providersUi.autoSuffix')}</span>
                                         )}
                                     </div>
                                     <Switch
@@ -4441,12 +4532,14 @@ export function NewProvidersSettings() {
                             </div>
                             <div className="grid grid-cols-2 gap-3">
                                 <div className="space-y-1">
-                                    <label className="text-xs text-muted-foreground">Context Window</label>
+                                    <label className="text-xs text-muted-foreground">{i18n.t('settings.providersUi.contextWindow')}</label>
                                     <Input
                                         type="number"
                                         placeholder={
                                             autoDetectedCapabilities.contextWindow
-                                                ? `Auto: ${autoDetectedCapabilities.contextWindow.toLocaleString()}`
+                                                ? i18n.t('settings.providersUi.autoValue', {
+                                                      value: autoDetectedCapabilities.contextWindow.toLocaleString(),
+                                                  })
                                                 : 'e.g., 128000'
                                         }
                                         value={editingCapabilities.contextWindow || ''}
@@ -4460,12 +4553,14 @@ export function NewProvidersSettings() {
                                     />
                                 </div>
                                 <div className="space-y-1">
-                                    <label className="text-xs text-muted-foreground">Max Output Tokens</label>
+                                    <label className="text-xs text-muted-foreground">{i18n.t('settings.providersUi.maxOutputTokens')}</label>
                                     <Input
                                         type="number"
                                         placeholder={
                                             autoDetectedCapabilities.maxOutputTokens
-                                                ? `Auto: ${autoDetectedCapabilities.maxOutputTokens.toLocaleString()}`
+                                                ? i18n.t('settings.providersUi.autoValue', {
+                                                      value: autoDetectedCapabilities.maxOutputTokens.toLocaleString(),
+                                                  })
                                                 : 'e.g., 4096'
                                         }
                                         value={editingCapabilities.maxOutputTokens || ''}
@@ -4483,7 +4578,7 @@ export function NewProvidersSettings() {
 
                         {/* Provider Options JSON Section */}
                         <div className="space-y-2">
-                            <label className="text-sm font-medium">Provider Options (JSON)</label>
+                            <label className="text-sm font-medium">{i18n.t('settings.providersUi.providerOptionsJson')}</label>
                             <textarea
                                 className="w-full h-32 p-3 text-sm font-mono bg-muted border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-ring"
                                 value={modelOptionsJson}
@@ -4496,7 +4591,8 @@ export function NewProvidersSettings() {
                             />
                             {modelOptionsError && <p className="text-sm text-destructive">{modelOptionsError}</p>}
                             <p className="text-xs text-muted-foreground">
-                                Example: <code>{'{ "thinking": { "type": "disabled" } }'}</code> to disable reasoning for models like doubao-seed-1.8
+                                {i18n.t('settings.providersUi.exampleLabel')} <code>{'{ "thinking": { "type": "disabled" } }'}</code>{' '}
+                                {i18n.t('settings.providersUi.disableReasoningExampleHint')}
                             </p>
                         </div>
 
@@ -4505,7 +4601,7 @@ export function NewProvidersSettings() {
                         {providers.find(p => p.id === editingModelOptions?.providerId)?.type === 'custom' && (
                             <>
                                 <div className="space-y-2">
-                                    <label className="text-sm font-medium">Custom Headers (JSON)</label>
+                                    <label className="text-sm font-medium">{i18n.t('settings.providersUi.customHeadersJson')}</label>
                                     <textarea
                                         className="w-full h-24 p-3 text-sm font-mono bg-muted border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-ring"
                                         value={modelHeadersJson}
@@ -4516,13 +4612,11 @@ export function NewProvidersSettings() {
                                         placeholder='{\n  "X-Custom-Header": "value"\n}'
                                         spellCheck={false}
                                     />
-                                    <p className="text-xs text-muted-foreground">
-                                        Sent with requests for this model only — merged over the provider-level Custom Headers (same key wins here).
-                                    </p>
+                                    <p className="text-xs text-muted-foreground">{i18n.t('settings.providersUi.perModelHeadersHint')}</p>
                                 </div>
 
                                 <div className="space-y-2">
-                                    <label className="text-sm font-medium">Extra Body (JSON)</label>
+                                    <label className="text-sm font-medium">{i18n.t('settings.providersUi.extraBodyJson')}</label>
                                     <textarea
                                         className="w-full h-24 p-3 text-sm font-mono bg-muted border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-ring"
                                         value={modelExtraBodyJson}
@@ -4534,9 +4628,9 @@ export function NewProvidersSettings() {
                                         spellCheck={false}
                                     />
                                     <p className="text-xs text-muted-foreground">
-                                        Merged into every request body for this model. Example:{' '}
-                                        <code>{'{ "chat_template_kwargs": { "enable_thinking": false } }'}</code> or{' '}
-                                        <code>{'{ "reasoning_effort": "none" }'}</code> to turn off &lt;think&gt; output on reasoning models.
+                                        {i18n.t('settings.providersUi.extraBodyExampleBefore')}{' '}
+                                        <code>{'{ "chat_template_kwargs": { "enable_thinking": false } }'}</code> {i18n.t('settings.providersUi.or')}{' '}
+                                        <code>{'{ "reasoning_effort": "none" }'}</code> {i18n.t('settings.providersUi.extraBodyExampleAfter')}
                                     </p>
                                 </div>
                             </>
@@ -4544,9 +4638,9 @@ export function NewProvidersSettings() {
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setEditingModelOptions(null)}>
-                            Cancel
+                            {i18n.t('settings.providersUi.cancel')}
                         </Button>
-                        <Button onClick={handleSaveModelOptions}>Save</Button>
+                        <Button onClick={handleSaveModelOptions}>{i18n.t('settings.providersUi.save')}</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

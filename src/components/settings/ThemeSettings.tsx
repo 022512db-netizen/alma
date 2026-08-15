@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback } from 'react';
+import i18n from '@/lib/i18n';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -544,7 +545,7 @@ function CustomThemeCard({ theme, isSelected, onSelect, onEdit, onDelete }: Cust
             {/* Color preview */}
             <ThemePreviewCompact type={theme.type} base30={theme.base30} className="mb-2" />
             <div className="text-sm font-medium truncate">{theme.displayName}</div>
-            {theme.basedOn && <div className="text-xs text-muted-foreground truncate">Based on: {theme.basedOn}</div>}
+            {theme.basedOn && <div className="text-xs text-muted-foreground truncate">{i18n.t('settings.themeUi.basedOn', { name: theme.basedOn })}</div>}
 
             {/* Action buttons */}
             <div className="flex gap-1 mt-2">
@@ -604,7 +605,7 @@ function PluginThemeCard({ theme, isSelected, onSelect }: PluginThemeCardProps) 
             {/* Plugin badge */}
             <div className="absolute top-2 left-2 flex items-center gap-1 px-1.5 py-0.5 bg-muted/80 rounded text-[10px] text-muted-foreground">
                 <Plug className="w-2.5 h-2.5" />
-                <span>Plugin</span>
+                <span>{i18n.t('settings.themeUi.pluginBadge')}</span>
             </div>
 
             {/* Color preview swatches */}
@@ -616,7 +617,7 @@ function PluginThemeCard({ theme, isSelected, onSelect }: PluginThemeCardProps) 
 
             {/* Theme name */}
             <div className="text-sm font-medium truncate">{theme.displayName}</div>
-            {theme.author && <div className="text-xs text-muted-foreground truncate">by {theme.author}</div>}
+            {theme.author && <div className="text-xs text-muted-foreground truncate">{i18n.t('settings.themeUi.byAuthor', { author: theme.author })}</div>}
 
             {/* Selected indicator */}
             {isSelected && (

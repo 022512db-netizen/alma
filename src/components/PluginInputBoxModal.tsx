@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
+import i18n from '@/lib/i18n';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -78,7 +79,7 @@ export function PluginInputBoxModal() {
         <Dialog open={!!request} onOpenChange={open => !open && handleCancel()}>
             <DialogContent className="sm:max-w-md">
                 <DialogHeader>
-                    <DialogTitle>{request?.title || 'Input'}</DialogTitle>
+                    <DialogTitle>{request?.title || i18n.t('common.input')}</DialogTitle>
                     {request?.prompt && <DialogDescription>{request.prompt}</DialogDescription>}
                 </DialogHeader>
                 <div className="py-2">
@@ -95,9 +96,9 @@ export function PluginInputBoxModal() {
                 </div>
                 <DialogFooter className="flex-row justify-end gap-2 sm:gap-2">
                     <Button variant="ghost" onClick={handleCancel}>
-                        Cancel
+                        {i18n.t('common.cancel')}
                     </Button>
-                    <Button onClick={handleSubmit}>Submit</Button>
+                    <Button onClick={handleSubmit}>{i18n.t('common.submit')}</Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>
