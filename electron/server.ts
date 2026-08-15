@@ -2203,15 +2203,30 @@ export class APIServer {
     // Thread diff stats cache is now persisted in the database (via databaseService.getThreadDiffStatsCache/setThreadDiffStatsCache)
     // Background migration state
     private usageMigrationRunning = false;
+    // Holds the FULL (untruncated) in-flight message per streaming subagent.
+    // Entries are deleted on subagent_message_completed — but an aborted or
+    // crashed subagent never fires that event, so purgeSubagentAccumulators()
+    // must run when the parent thread's generation finalizes or these leak
+    // multi-MB messages for the lifetime of the process.
     private subagentAccumulators = new Map<
         string,
         {
+            threadId: string;
             message: { id: string; role: 'assistant'; parts: any[] };
             parentToolCallId: string;
             lastSeq: number;
             lastDbWriteMs: number;
         }
     >();
+
+    /** Drop leftover subagent accumulators for a thread whose generation ended. */
+    private purgeSubagentAccumulators(threadId: string): void {
+        for (const [key, acc] of this.subagentAccumulators) {
+            if (acc.threadId === threadId) {
+                this.subagentAccumulators.delete(key);
+            }
+        }
+    }
     private messageBridge: MessageBridge | null = null;
     private discordBridge: DiscordBridge | null = null;
     private feishuBridge: FeishuBridge | null = null;
@@ -12068,6 +12083,7 @@ export class APIServer {
             try {
                 const accKey = addedPayload.context.subagentMessageId;
                 this.subagentAccumulators.set(accKey, {
+                    threadId,
                     message: {
                         id: addedPayload.context.subagentMessageId,
                         role: 'assistant' as const,
@@ -12111,6 +12127,7 @@ export class APIServer {
 
             if (!acc) {
                 acc = {
+                    threadId,
                     message: {
                         id: deltaPayload.context.subagentMessageId,
                         role: 'assistant' as const,
@@ -20071,6 +20088,7 @@ Never:
                         }
                         // Clean up delta tracking (use uiMessageId for consistency)
                         streamingDeltaTracker.cleanup(uiMessageId);
+                        this.purgeSubagentAccumulators(threadId);
                         this.pendingMessagePartInjections.delete(messageStorageId);
                         this.inflightAssistantMessages.delete(threadId);
                         // Clean up is already done in stopGeneration(), just return
@@ -20630,6 +20648,10 @@ Never:
 
                     // Clean up delta tracking for this message (use uiMessageId for consistency)
                     streamingDeltaTracker.cleanup(uiMessageId);
+                    // Aborted/crashed subagents never fire subagent_message_completed —
+                    // without this purge their full in-flight messages stay in memory
+                    // for the lifetime of the process.
+                    this.purgeSubagentAccumulators(threadId);
                     this.pendingMessagePartInjections.delete(messageStorageId);
                     this.inflightAssistantMessages.delete(threadId);
 

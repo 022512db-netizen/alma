@@ -45,7 +45,7 @@ import {
 import { findSystemSettingsWindow } from './services/settingsWindowLocator';
 import { getFrontAppContext, traverseApp, warmProbeBinary, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
-import { initSentry, captureError } from './observability';
+import { initSentry, captureError, captureWarning } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
 import { databaseService } from './database-sqlite';
 import { initContextLimits } from './contextLimits';
@@ -125,6 +125,21 @@ function logStartup(msg: string) {
 // that read as "app froze, then died" (the Windows parallel-task reports).
 // Set ALMA_HEAP_DIAG=1 to re-arm full diagnostics in a packaged build.
 const heapDiagnostics = !app.isPackaged || process.env.ALMA_HEAP_DIAG === '1';
+// Packaged builds report which process crossed 1.5GB (once per process per
+// session) so memory complaints arrive with data attached, and keep a rotated
+// userData/memory.log users can send — stderr goes nowhere when packaged.
+const heapReporting = {
+    logToFile: app.isPackaged,
+    highMemoryThresholdBytes: 1.5 * 1024 * 1024 * 1024,
+    onHighMemory: (report: { processType: string; pid: number; bytes: number; snapshot: string }) => {
+        captureWarning(`high-memory: ${report.processType} at ${Math.round(report.bytes / 1024 / 1024)}MB`, {
+            processType: report.processType,
+            pid: report.pid,
+            bytes: report.bytes,
+            metrics: report.snapshot,
+        });
+    },
+};
 startHeapWatcher(
     heapDiagnostics
         ? {
@@ -132,8 +147,9 @@ startHeapWatcher(
               snapshotThresholdBytes: 500 * 1024 * 1024,
               maxSnapshots: 1,
               snapshotCooldownMs: 30 * 60 * 1000,
+              ...heapReporting,
           }
-        : { pollMs: 30_000, autoSnapshot: false }
+        : { pollMs: 30_000, autoSnapshot: false, ...heapReporting }
 );
 logStartup(`Heap watcher armed (diagnostics=${heapDiagnostics})`);
 

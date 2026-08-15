@@ -50,6 +50,18 @@ class DeltaAccumulatorClass {
         if (earlyDeltas) {
             this.earlyStreamingDeltas.delete(message.id);
         }
+
+        // Leak backstop: accumulators are normally removed by cleanupThread()
+        // on generation completion, but a missed completion event (WS drop at
+        // the wrong moment) strands one holding a full message forever. Far
+        // more than a handful of live streams is not a real workload — evict
+        // the oldest entries past the cap (Map preserves insertion order).
+        const MAX_ACCUMULATORS = 100;
+        for (const key of this.accumulators.keys()) {
+            if (this.accumulators.size <= MAX_ACCUMULATORS) break;
+            if (key === message.id) continue;
+            this.accumulators.delete(key);
+        }
     }
 
     /**

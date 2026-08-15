@@ -40,6 +40,21 @@ interface HeapWatcherOpts {
      * is an acceptable price for the diagnostic.
      */
     autoSnapshot?: boolean;
+    /**
+     * Also append every tick's lines to userData/memory.log (rotated at 5MB).
+     * In packaged builds stderr goes nowhere, so without this the per-process
+     * metrics are collected and immediately lost — user memory reports came
+     * back with zero data to correlate ("16GB Mac froze several times, 969").
+     */
+    logToFile?: boolean;
+    /**
+     * Called once per process (pid) per session when its memory crosses
+     * highMemoryThresholdBytes — wire this to Sentry so heavy sessions
+     * self-report which process is growing without user action.
+     */
+    onHighMemory?: (report: { processType: string; pid: number; bytes: number; snapshot: string }) => void;
+    /** Threshold for onHighMemory. Default 1.5GB. */
+    highMemoryThresholdBytes?: number;
 }
 
 let started = false;
@@ -61,6 +76,38 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
     let prevUsed = 0;
     let prevLogged = Date.now();
     let mainThresholdTriggered = false;
+
+    // File sink: same lines as stderr, but survivable in packaged builds.
+    const memLogPath = path.join(app.getPath('userData'), 'memory.log');
+    const MEM_LOG_MAX_BYTES = 5 * 1024 * 1024;
+    const writeLine = (line: string) => {
+        process.stderr.write(line);
+        if (!opts.logToFile) return;
+        try {
+            try {
+                if (fs.statSync(memLogPath).size > MEM_LOG_MAX_BYTES) {
+                    fs.renameSync(memLogPath, memLogPath + '.1'); // keep one previous generation
+                }
+            } catch {
+                /* no file yet */
+            }
+            fs.appendFileSync(memLogPath, `${new Date().toISOString()} ${line}`);
+        } catch {
+            /* never let logging break the watcher */
+        }
+    };
+
+    const highMemThreshold = opts.highMemoryThresholdBytes ?? 1.5 * 1024 * 1024 * 1024;
+    const highMemReportedPids = new Set<number>();
+    const maybeReportHighMemory = (processType: string, pid: number, bytes: number, snapshot: string) => {
+        if (!opts.onHighMemory || bytes <= highMemThreshold || highMemReportedPids.has(pid)) return;
+        highMemReportedPids.add(pid);
+        try {
+            opts.onHighMemory({ processType, pid, bytes, snapshot });
+        } catch {
+            /* reporting must never break the watcher */
+        }
+    };
 
     const snapDir = path.join(app.getPath('userData'), 'heap-snapshots');
     try {
@@ -87,11 +134,10 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
             const now = Date.now();
             const dt = now - prevLogged;
 
-            process.stderr.write(
+            const mainLine =
                 `[heap:main pid=${process.pid}] used=${fmt(used)} total=${fmt(total)} rss=${fmt(rss)} ext=${fmt(ext)} ab=${fmt(ab)} ` +
-                    `Δused=${grew >= 0 ? '+' : ''}${fmt(grew)} in ${dt}ms ` +
-                    `(limit=${fmt(stats.heap_size_limit)})\n`
-            );
+                `Δused=${grew >= 0 ? '+' : ''}${fmt(grew)} in ${dt}ms ` +
+                `(limit=${fmt(stats.heap_size_limit)})\n`;
 
             // Per-child-process metrics. Electron's app.getAppMetrics()
             // returns memory + cpu for every helper Electron spawned
@@ -99,11 +145,23 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
             // actually doing the growing — the previous version only
             // tracked main and missed the OOM entirely.
             const appMetrics = app.getAppMetrics();
+            const childLines: string[] = [];
             for (const proc of appMetrics) {
                 const ws = proc.memory.workingSetSize * 1024; // returns KB on macOS
                 const peak = proc.memory.peakWorkingSetSize * 1024;
                 if (proc.pid === process.pid) continue; // main covered above
-                process.stderr.write(`[heap:${proc.type} pid=${proc.pid}${proc.name ? ' name=' + proc.name : ''}] rss=${fmt(ws)} peak=${fmt(peak)}\n`);
+                childLines.push(`[heap:${proc.type} pid=${proc.pid}${proc.name ? ' name=' + proc.name : ''}] rss=${fmt(ws)} peak=${fmt(peak)}\n`);
+            }
+            writeLine(mainLine);
+            for (const line of childLines) writeLine(line);
+
+            // Self-reporting for heavy sessions: one event per process per
+            // session, carrying the full metrics snapshot for correlation.
+            const fullSnapshot = mainLine + childLines.join('');
+            maybeReportHighMemory('main', process.pid, rss, fullSnapshot);
+            for (const proc of appMetrics) {
+                if (proc.pid === process.pid) continue;
+                maybeReportHighMemory(proc.type, proc.pid, proc.memory.workingSetSize * 1024, fullSnapshot);
             }
 
             // Main-process snapshot when used > threshold.
