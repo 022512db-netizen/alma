@@ -9,13 +9,21 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { pluginHooks, triggerWithCancel, type ToolOnErrorOutput } from '../plugins/hooks';
 import { isToolPermissionDeniedError } from './toolErrors';
-import { cleanToolResult } from './toolResultCleaner';
+import { cleanToolResult, redactToolResult } from './toolResultCleaner';
 
 export interface ToolExecutionContext {
     threadId: string;
     messageId: string;
     sessionId?: string;
     source?: string;
+    /**
+     * Programmatic invocation (run_script sandbox / CLI /api/tools/invoke):
+     * deliver the FULL tool result — compaction exists to protect model
+     * context, but a script parsing JSON must never find an
+     * '[alma compacted N chars]' marker spliced into the payload. Secret
+     * redaction still applies (that is a security property, not a size one).
+     */
+    rawToolResults?: boolean;
 }
 
 // Use AsyncLocalStorage to maintain context across async operations
@@ -238,6 +246,11 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                     didExecuteOutput
                 );
 
+                // Programmatic callers get the un-compacted result (secrets still
+                // redacted) — their output stays in the sandbox, not model context.
+                if (capturedContext.rawToolResults) {
+                    return redactToolResult(didExecuteOutput.result ?? result);
+                }
                 // RTK-style post-processing: shrink tool output before it re-enters model context.
                 return cleanToolResult(toolName, didExecuteOutput.result ?? result, effectiveInput as Record<string, unknown> | undefined);
             } catch (error) {

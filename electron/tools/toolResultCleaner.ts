@@ -483,6 +483,18 @@ export function cleanToolResult(toolName: string, result: unknown, toolInput?: R
 }
 
 /**
+ * Redaction WITHOUT compaction, for programmatic callers (run_script sandbox,
+ * CLI /api/tools/invoke). Their results never enter model context, so the
+ * size-driven compaction that splices '[alma compacted N chars]' into strings
+ * must not run — it silently corrupts machine-read payloads (JSON, CSV, diffs)
+ * mid-string with success=true. Secrets are still scrubbed: a credential
+ * flowing into a sandbox script is as leaked as one flowing into the model.
+ */
+export function redactToolResult(result: unknown): unknown {
+    return redactInPlace(result);
+}
+
+/**
  * Last stop before a tool result becomes model context — and therefore
  * conversation history, database rows, and whatever the user pastes into a bug
  * report. Every return path of cleanToolResult goes through here, including the

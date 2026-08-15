@@ -9816,7 +9816,12 @@ export class APIServer {
             let result: unknown;
             try {
                 const runTool = () =>
-                    toolHooksContext.runWithContext({ threadId: ctx.threadId, messageId: ctx.messageId, source: ctx.source }, () =>
+                    // rawToolResults: this endpoint serves PROGRAMMATIC callers (the
+                    // run_script sandbox, CLI, skills) whose output stays out of model
+                    // context — the tool-hooks wrapper must hand back the full result
+                    // (secrets still redacted), never a '[alma compacted]' version
+                    // that corrupts JSON the caller's code needs to parse.
+                    toolHooksContext.runWithContext({ threadId: ctx.threadId, messageId: ctx.messageId, source: ctx.source, rawToolResults: true }, () =>
                         toolObj.execute(effectiveArgs, { toolCallId: innerCallId, abortSignal: innerAbort.signal })
                     );
                 result = invokeWorkspacePath ? await runWithWorkspaceAsync(invokeWorkspacePath, runTool) : await runTool();
