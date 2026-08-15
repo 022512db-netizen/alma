@@ -82,6 +82,46 @@ export interface HostExecResult {
 }
 
 /**
+ * Tear down the ControlMaster socket for a host so the next ssh performs a
+ * fresh handshake instead of re-attaching to a wedged master.
+ *
+ * This is the missing self-heal for the "tunnel is dead until the user kills
+ * ssh by hand and restarts Alma" failure: with ControlPersist the master (and
+ * its socket) outlives a half-open connection — laptop sleep, network switch,
+ * server reboot — and every later command (exec, daemon start, git, Bash)
+ * silently rides the corpse: hangs, then "Timed out starting the remote
+ * helper", with no way to recover from inside a session.
+ */
+export function resetControlMaster(hostId: string): Promise<void> {
+    if (process.platform === 'win32') return Promise.resolve(); // no ControlMaster on Windows OpenSSH
+    return new Promise(resolve => {
+        let host: RemoteHost;
+        try {
+            host = getRemoteHost(hostId);
+        } catch {
+            resolve();
+            return;
+        }
+        const args: string[] = ['-o', `ControlPath=${path.join(controlSocketDir(), '%C')}`, '-O', 'exit'];
+        if (host.port) args.push('-p', String(host.port));
+        const child = spawn('ssh', [...args, host.sshTarget], { stdio: 'ignore', windowsHide: true });
+        const timer = setTimeout(() => {
+            child.kill('SIGKILL');
+            resolve();
+        }, 5_000);
+        child.on('close', () => {
+            clearTimeout(timer);
+            console.log(`[Remote] Reset ControlMaster for host ${host.name}`);
+            resolve();
+        });
+        child.on('error', () => {
+            clearTimeout(timer);
+            resolve();
+        });
+    });
+}
+
+/**
  * Run a POSIX shell script on the host and wait for it. The script is wrapped
  * in `sh -c '...'` so the user's login shell (fish, csh, …) never parses it.
  */
@@ -100,6 +140,10 @@ export function execOnHost(hostId: string, script: string, opts?: { stdin?: Buff
             settled = true;
             child.kill('SIGKILL');
             markStatus(hostId, { state: 'error', error: `SSH command timed out after ${Math.round(timeoutMs / 1000)}s` });
+            // execOnHost runs only short transport-level scripts, so a timeout
+            // here is evidence of a wedged ControlMaster, not a slow command.
+            // Nuke the socket so the next attempt handshakes fresh.
+            void resetControlMaster(hostId);
             reject(new Error(`SSH command on ${host.name} timed out after ${Math.round(timeoutMs / 1000)}s`));
         }, timeoutMs);
 

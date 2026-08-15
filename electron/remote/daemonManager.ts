@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import readline from 'node:readline';
 import daemonSource from './alma-remote-daemon.mjs?raw';
-import { buildSshArgs, getRemoteHost, classifySshError, execOnHost, reportHostStatus } from './remoteHostService';
+import { buildSshArgs, getRemoteHost, classifySshError, execOnHost, reportHostStatus, resetControlMaster } from './remoteHostService';
 import { shq } from './sshConfig';
 
 /**
@@ -46,6 +46,15 @@ class RemoteDaemon {
         return new Promise<T>((resolve, reject) => {
             const timer = setTimeout(() => {
                 this.pending.delete(id);
+                // A timed-out call means the channel is gone (the daemon replies
+                // in milliseconds when alive). Kill the zombie child so the next
+                // call restarts the daemon, and reset the ControlMaster so that
+                // restart doesn't re-attach to the same dead master — without
+                // this, every retry rides the corpse and the session can never
+                // heal itself.
+                this.child?.kill('SIGKILL');
+                this.child = null;
+                void resetControlMaster(this.hostId);
                 reject(new Error(`Remote file operation timed out (${method}) — the SSH connection may have dropped.`));
             }, timeoutMs);
             this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
@@ -73,6 +82,23 @@ class RemoteDaemon {
     }
 
     private async start(): Promise<void> {
+        try {
+            await this.startOnce();
+        } catch (error) {
+            // A missing runtime is a host-configuration problem — retrying with a
+            // fresh connection cannot change it. Everything else (timeouts, drops,
+            // exec failures) is most often a wedged ControlMaster: reset it and
+            // give the whole sequence one fresh-handshake retry.
+            if (error instanceof Error && error.message.includes('no Node.js or Bun runtime')) throw error;
+            this.child?.kill('SIGKILL');
+            this.child = null;
+            await resetControlMaster(this.hostId);
+            console.log(`[Remote] Daemon start failed (${error instanceof Error ? error.message : error}) — retrying with a fresh SSH connection`);
+            await this.startOnce();
+        }
+    }
+
+    private async startOnce(): Promise<void> {
         await this.ensureUploaded();
         const host = getRemoteHost(this.hostId);
         const runScript = `RUNTIME=$(command -v node || command -v bun) || { echo __ALMA_NO_RUNTIME__ >&2; exit 95; }; exec "$RUNTIME" ${REMOTE_DAEMON_PATH} --stdio`;
@@ -91,6 +117,10 @@ class RemoteDaemon {
         rl.on('line', line => this.handleLine(line));
 
         child.on('close', () => {
+            // A superseded child (killed before a retry installed its
+            // replacement) must not touch shared state: the pending map and the
+            // child slot belong to the NEW connection by the time this fires.
+            if (this.child !== child) return;
             const reason = this.stderrTail.includes('__ALMA_NO_RUNTIME__')
                 ? `Remote host "${host.name}" has no Node.js or Bun runtime — file tools need one (Bash commands still work). Install node on the host to enable file editing.`
                 : `SSH connection to "${host.name}" dropped${this.stderrTail.trim() ? `: ${classifySshError(this.stderrTail.trim())}` : ''}`;
@@ -190,6 +220,9 @@ class RemoteDaemon {
     dispose(): void {
         this.child?.kill('SIGTERM');
         this.child = null;
+        // Disconnect in settings is the user's "unplug and replug" — make it
+        // actually drop the multiplexed connection, not just our daemon.
+        void resetControlMaster(this.hostId);
     }
 }
 

@@ -2,7 +2,53 @@ import { app, BrowserWindow } from 'electron';
 import * as v8 from 'node:v8';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as inspector from 'node:inspector';
 import { HeapSnapshotGuard, type HeapSnapshotTarget } from './heapSnapshotGuard';
+
+/**
+ * Low-overhead allocation sampling of the MAIN process via the in-process
+ * inspector. Unlike a heap snapshot this is not stop-the-world (PM-186's
+ * lesson), so it is safe to run in production exactly when we need it: while
+ * the heap is already ballooning. The result names the functions that are
+ * allocating — the missing link between "main grew +570MB in 30s" (which the
+ * high-memory report shows) and the actual leak site.
+ */
+async function captureAllocationProfile(durationMs: number): Promise<string> {
+    const session = new inspector.Session();
+    session.connect();
+    const post = <T = unknown>(method: string, params?: object) =>
+        new Promise<T>((resolve, reject) => session.post(method, params as never, (err, result) => (err ? reject(err) : resolve(result as T))));
+    try {
+        await post('HeapProfiler.enable');
+        await post('HeapProfiler.startSampling', { samplingInterval: 131072 });
+        await new Promise(r => setTimeout(r, durationMs));
+        interface SamplingNode {
+            callFrame: { functionName: string; url: string; lineNumber: number };
+            selfSize: number;
+            children: SamplingNode[];
+        }
+        const { profile } = await post<{ profile: { head: SamplingNode } }>('HeapProfiler.stopSampling');
+        const rows: { size: number; label: string }[] = [];
+        const frameLabel = (n: SamplingNode) =>
+            `${n.callFrame.functionName || '(anonymous)'} (${n.callFrame.url.split('/').pop() || n.callFrame.url}:${n.callFrame.lineNumber + 1})`;
+        const walk = (node: SamplingNode, stack: string[]) => {
+            const frame = frameLabel(node);
+            if (node.selfSize > 0) rows.push({ size: node.selfSize, label: [frame, ...stack.slice(0, 4)].join(' < ') });
+            for (const child of node.children) walk(child, [frame, ...stack]);
+        };
+        walk(profile.head, []);
+        rows.sort((a, b) => b.size - a.size);
+        const totalMb = rows.reduce((s, r) => s + r.size, 0) / 1024 / 1024;
+        const top = rows.slice(0, 20).map(r => `${(r.size / 1024 / 1024).toFixed(1)}MB ${r.label}`);
+        return `sampled ${totalMb.toFixed(0)}MB live allocations over ${durationMs / 1000}s\n${top.join('\n')}`;
+    } finally {
+        try {
+            session.disconnect();
+        } catch {
+            /* already gone */
+        }
+    }
+}
 
 /**
  * Diagnostic-only watcher for the main-process V8 heap. Reasons we want
@@ -55,6 +101,12 @@ interface HeapWatcherOpts {
     onHighMemory?: (report: { processType: string; pid: number; bytes: number; snapshot: string }) => void;
     /** Threshold for onHighMemory. Default 1.5GB. */
     highMemoryThresholdBytes?: number;
+    /**
+     * Fires once per session when the MAIN process crosses the high-memory
+     * threshold, carrying a 30s allocation-sampling profile (top allocating
+     * stacks). This is the report that names the leak.
+     */
+    onAllocProfile?: (report: { bytes: number; profile: string }) => void;
 }
 
 let started = false;
@@ -99,8 +151,18 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
 
     const highMemThreshold = opts.highMemoryThresholdBytes ?? 1.5 * 1024 * 1024 * 1024;
     const highMemReportedPids = new Set<number>();
+    let allocProfileStarted = false;
     const maybeReportHighMemory = (processType: string, pid: number, bytes: number, snapshot: string) => {
-        if (!opts.onHighMemory || bytes <= highMemThreshold || highMemReportedPids.has(pid)) return;
+        if (bytes <= highMemThreshold) return;
+        // Main crossing the threshold also triggers the one-shot allocation
+        // profile — the report that names WHICH code is allocating.
+        if (processType === 'main' && opts.onAllocProfile && !allocProfileStarted) {
+            allocProfileStarted = true;
+            captureAllocationProfile(30_000)
+                .then(profile => opts.onAllocProfile?.({ bytes, profile }))
+                .catch(err => process.stderr.write(`[heap] allocation profile failed: ${String(err)}\n`));
+        }
+        if (!opts.onHighMemory || highMemReportedPids.has(pid)) return;
         highMemReportedPids.add(pid);
         try {
             opts.onHighMemory({ processType, pid, bytes, snapshot });
