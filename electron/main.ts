@@ -140,9 +140,10 @@ const heapReporting = {
         });
     },
     // The report that names the leak: 30s of allocation sampling started the
-    // moment main crosses the threshold, top allocating stacks attached.
-    onAllocProfile: (report: { bytes: number; profile: string }) => {
-        captureWarning(`high-memory-alloc-profile: main at ${Math.round(report.bytes / 1024 / 1024)}MB`, {
+    // moment a process crosses the threshold, top allocating stacks attached.
+    onAllocProfile: (report: { processType: string; bytes: number; profile: string }) => {
+        captureWarning(`high-memory-alloc-profile: ${report.processType} at ${Math.round(report.bytes / 1024 / 1024)}MB`, {
+            processType: report.processType,
             bytes: report.bytes,
             profile: report.profile,
         });

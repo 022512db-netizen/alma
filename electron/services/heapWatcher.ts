@@ -13,6 +13,29 @@ import { HeapSnapshotGuard, type HeapSnapshotTarget } from './heapSnapshotGuard'
  * allocating — the missing link between "main grew +570MB in 30s" (which the
  * high-memory report shows) and the actual leak site.
  */
+interface SamplingNode {
+    callFrame: { functionName: string; url: string; lineNumber: number };
+    selfSize: number;
+    children: SamplingNode[];
+}
+
+/** Flatten a sampling-profile tree into "top allocating stacks" text. */
+function summarizeSamplingProfile(head: SamplingNode, durationMs: number): string {
+    const rows: { size: number; label: string }[] = [];
+    const frameLabel = (n: SamplingNode) =>
+        `${n.callFrame.functionName || '(anonymous)'} (${n.callFrame.url.split('/').pop() || n.callFrame.url}:${n.callFrame.lineNumber + 1})`;
+    const walk = (node: SamplingNode, stack: string[]) => {
+        const frame = frameLabel(node);
+        if (node.selfSize > 0) rows.push({ size: node.selfSize, label: [frame, ...stack.slice(0, 4)].join(' < ') });
+        for (const child of node.children) walk(child, [frame, ...stack]);
+    };
+    walk(head, []);
+    rows.sort((a, b) => b.size - a.size);
+    const totalMb = rows.reduce((s, r) => s + r.size, 0) / 1024 / 1024;
+    const top = rows.slice(0, 20).map(r => `${(r.size / 1024 / 1024).toFixed(1)}MB ${r.label}`);
+    return `sampled ${totalMb.toFixed(0)}MB live allocations over ${durationMs / 1000}s\n${top.join('\n')}`;
+}
+
 async function captureAllocationProfile(durationMs: number): Promise<string> {
     const session = new inspector.Session();
     session.connect();
@@ -22,28 +45,34 @@ async function captureAllocationProfile(durationMs: number): Promise<string> {
         await post('HeapProfiler.enable');
         await post('HeapProfiler.startSampling', { samplingInterval: 131072 });
         await new Promise(r => setTimeout(r, durationMs));
-        interface SamplingNode {
-            callFrame: { functionName: string; url: string; lineNumber: number };
-            selfSize: number;
-            children: SamplingNode[];
-        }
         const { profile } = await post<{ profile: { head: SamplingNode } }>('HeapProfiler.stopSampling');
-        const rows: { size: number; label: string }[] = [];
-        const frameLabel = (n: SamplingNode) =>
-            `${n.callFrame.functionName || '(anonymous)'} (${n.callFrame.url.split('/').pop() || n.callFrame.url}:${n.callFrame.lineNumber + 1})`;
-        const walk = (node: SamplingNode, stack: string[]) => {
-            const frame = frameLabel(node);
-            if (node.selfSize > 0) rows.push({ size: node.selfSize, label: [frame, ...stack.slice(0, 4)].join(' < ') });
-            for (const child of node.children) walk(child, [frame, ...stack]);
-        };
-        walk(profile.head, []);
-        rows.sort((a, b) => b.size - a.size);
-        const totalMb = rows.reduce((s, r) => s + r.size, 0) / 1024 / 1024;
-        const top = rows.slice(0, 20).map(r => `${(r.size / 1024 / 1024).toFixed(1)}MB ${r.label}`);
-        return `sampled ${totalMb.toFixed(0)}MB live allocations over ${durationMs / 1000}s\n${top.join('\n')}`;
+        return summarizeSamplingProfile(profile.head, durationMs);
     } finally {
         try {
             session.disconnect();
+        } catch {
+            /* already gone */
+        }
+    }
+}
+
+/**
+ * Same sampling for a RENDERER, driven from main over the webContents
+ * debugger (CDP). Attach fails if DevTools is already attached — fine in
+ * production, and we simply skip in that case.
+ */
+async function captureRendererAllocationProfile(wc: Electron.WebContents, durationMs: number): Promise<string> {
+    const dbg = wc.debugger;
+    dbg.attach('1.3');
+    try {
+        await dbg.sendCommand('HeapProfiler.enable');
+        await dbg.sendCommand('HeapProfiler.startSampling', { samplingInterval: 131072 });
+        await new Promise(r => setTimeout(r, durationMs));
+        const { profile } = (await dbg.sendCommand('HeapProfiler.stopSampling')) as { profile: { head: SamplingNode } };
+        return summarizeSamplingProfile(profile.head, durationMs);
+    } finally {
+        try {
+            dbg.detach();
         } catch {
             /* already gone */
         }
@@ -102,11 +131,11 @@ interface HeapWatcherOpts {
     /** Threshold for onHighMemory. Default 1.5GB. */
     highMemoryThresholdBytes?: number;
     /**
-     * Fires once per session when the MAIN process crosses the high-memory
-     * threshold, carrying a 30s allocation-sampling profile (top allocating
-     * stacks). This is the report that names the leak.
+     * Fires once per process kind (main / renderer) per session when it
+     * crosses the high-memory threshold, carrying a 30s allocation-sampling
+     * profile (top allocating stacks). This is the report that names the leak.
      */
-    onAllocProfile?: (report: { bytes: number; profile: string }) => void;
+    onAllocProfile?: (report: { processType: string; bytes: number; profile: string }) => void;
 }
 
 let started = false;
@@ -151,16 +180,26 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
 
     const highMemThreshold = opts.highMemoryThresholdBytes ?? 1.5 * 1024 * 1024 * 1024;
     const highMemReportedPids = new Set<number>();
-    let allocProfileStarted = false;
+    const allocProfiledTypes = new Set<string>();
     const maybeReportHighMemory = (processType: string, pid: number, bytes: number, snapshot: string) => {
         if (bytes <= highMemThreshold) return;
-        // Main crossing the threshold also triggers the one-shot allocation
-        // profile — the report that names WHICH code is allocating.
-        if (processType === 'main' && opts.onAllocProfile && !allocProfileStarted) {
-            allocProfileStarted = true;
-            captureAllocationProfile(30_000)
-                .then(profile => opts.onAllocProfile?.({ bytes, profile }))
-                .catch(err => process.stderr.write(`[heap] allocation profile failed: ${String(err)}\n`));
+        // Crossing the threshold also triggers the one-shot allocation profile
+        // — the report that names WHICH code is allocating. Once per process
+        // kind per session: main in-process, renderers over the CDP debugger.
+        if (opts.onAllocProfile && !allocProfiledTypes.has(processType)) {
+            let capture: Promise<string> | null = null;
+            if (processType === 'main') {
+                capture = captureAllocationProfile(30_000);
+            } else if (processType === 'Tab') {
+                const win = BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && w.webContents.getOSProcessId() === pid);
+                if (win) capture = captureRendererAllocationProfile(win.webContents, 30_000);
+            }
+            if (capture) {
+                allocProfiledTypes.add(processType);
+                capture
+                    .then(profile => opts.onAllocProfile?.({ processType, bytes, profile }))
+                    .catch(err => process.stderr.write(`[heap] allocation profile (${processType}) failed: ${String(err)}\n`));
+            }
         }
         if (!opts.onHighMemory || highMemReportedPids.has(pid)) return;
         highMemReportedPids.add(pid);
