@@ -5046,12 +5046,25 @@ app.on('render-process-gone', (_event, _webContents, details) => {
 });
 
 app.on('child-process-gone', (_event, details) => {
-    logProcessGone(
-        'child-process-gone',
-        `type=${details.type} name=${details.name ?? ''} reason=${details.reason} exitCode=${details.exitCode}`,
-        details.reason,
-        details.exitCode
-    );
+    // A non-network Utility process (Audio Service, Storage Service…) going
+    // away is a non-incident by this handler's own logic below — Chromium
+    // restarts it and the app continues. Reporting it to Sentry anyway made
+    // the Windows Audio Service's routine idle-kill (reason=killed exitCode=1,
+    // 12 events in 6h) an escalating "error" that buries real crashes. Keep
+    // those on the console only; everything else still reports.
+    const isNonNetworkUtility = details.type === 'Utility' && !/network/i.test(details.name ?? '');
+    if (isNonNetworkUtility) {
+        console.log(
+            `[CrashRecovery] child-process-gone: type=${details.type} name=${details.name ?? ''} reason=${details.reason} exitCode=${details.exitCode}`
+        );
+    } else {
+        logProcessGone(
+            'child-process-gone',
+            `type=${details.type} name=${details.name ?? ''} reason=${details.reason} exitCode=${details.exitCode}`,
+            details.reason,
+            details.exitCode
+        );
+    }
     if (!isIntentionalQuit && (details.reason === 'crashed' || details.reason === 'launch-failed' || details.reason === 'abnormal-exit')) {
         if (details.type === 'Utility') {
             // Utility is a FAMILY, not one process: Network Service, Audio
