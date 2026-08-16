@@ -26,6 +26,7 @@
 import { databaseService } from '../database-sqlite';
 import type { AgentOpTrace, AgentOpTraceStep, AgentOpTraceStatus, NewAgentOpTrace, TurnEndReasonSource } from '../database-schema';
 import { normalizeTraceProviderId, normalizeTurnEndReason } from './traceIdentity';
+import { formatCauseChain } from '../tools/taskManager';
 
 const SENTINEL_UNRECORDED = 'unrecorded';
 
@@ -231,9 +232,14 @@ class AgentTracingService {
         if (state) state.errored = true;
         try {
             const e: any = error;
+            // The cause chain is often the ONLY diagnostic content: undici
+            // reports every mid-body death as bare 'TypeError: terminated' and
+            // hides the real reason (body timeout / socket closed / abort
+            // reason) in `.cause`. Losing it here cost a field investigation.
+            const base = typeof e?.message === 'string' ? e.message : String(error);
             databaseService.updateAgentOpTrace(id, {
                 errorName: (e?.name as string) ?? 'Error',
-                errorMessage: typeof e?.message === 'string' ? e.message.slice(0, 2000) : String(error).slice(0, 2000),
+                errorMessage: `${base}${formatCauseChain(error)}`.slice(0, 2000),
             });
         } catch (err) {
             console.error('[Trace] recordError failed:', err);

@@ -32,6 +32,30 @@ export type TaskResult = {
     };
 };
 
+/**
+ * Render an error's `cause` chain (plus undici-style `code` fields) as a
+ * one-line suffix. Undici surfaces every mid-body death as the same opaque
+ * `TypeError: terminated` — the actual reason (UND_ERR_BODY_TIMEOUT, SocketError
+ * 'other side closed', an abort reason…) lives ONLY in the cause chain, and a
+ * 0.0.973 field report of a subagent batch dying with nothing but 'terminated'
+ * proved that dropping it makes the failure undiagnosable.
+ */
+export function formatCauseChain(error: unknown): string {
+    const parts: string[] = [];
+    let cur: unknown = error instanceof Error ? (error as Error & { cause?: unknown }).cause : undefined;
+    let depth = 0;
+    while (cur && depth < 4) {
+        const e = cur as { name?: string; code?: string; message?: string; cause?: unknown };
+        const name = typeof e.name === 'string' ? e.name : 'Error';
+        const code = typeof e.code === 'string' ? ` [${e.code}]` : '';
+        const msg = typeof e.message === 'string' ? e.message.slice(0, 200) : String(cur).slice(0, 200);
+        parts.push(`${name}${code}: ${msg}`);
+        cur = e.cause;
+        depth += 1;
+    }
+    return parts.length ? ` ← ${parts.join(' ← ')}` : '';
+}
+
 /** Trim a value to a loggable one-liner without dragging a whole payload along. */
 const briefValue = (v: unknown, max: number): string | undefined => {
     if (v === undefined || v === null) return undefined;
@@ -59,11 +83,12 @@ export function describeFailure(
     // to disclose. Passing it along as the message is how a failure becomes
     // undiagnosable, so say plainly that the detail was lost upstream.
     const masked = /^an error occurred\.?$/i.test(raw.trim());
+    const causeSuffix = formatCauseChain(cause);
     const message = isAbort
         ? 'Generation stopped'
         : masked
-          ? 'An error occurred (the provider stream reported no detail — see failure.lastToolCall and the task log)'
-          : raw || 'Unknown error occurred';
+          ? `An error occurred (the provider stream reported no detail — see failure.lastToolCall and the task log)${causeSuffix}`
+          : `${raw || 'Unknown error occurred'}${causeSuffix}`;
 
     return {
         message,

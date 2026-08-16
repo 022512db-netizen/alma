@@ -1963,10 +1963,19 @@ export async function executeAgent(
         const failure = described.failure;
         // The log file is the thing someone reaches for after the fact, so the
         // failure has to reach it too — not just the in-memory record.
+        // Deterministic abort attribution: whether the inbound signal had fired
+        // at catch time separates "someone cancelled this task" (parent abort,
+        // tool timeout) from "the transport died on its own" (undici
+        // 'terminated' with a network cause) — the two look identical in the
+        // bare error message.
+        const signalState = abortSignal
+            ? `aborted=${abortSignal.aborted}${abortSignal.aborted && abortSignal.reason ? ` reason=${String(abortSignal.reason).slice(0, 200)}` : ''}`
+            : 'none';
         appendTaskMessage(
             task.id,
             'system',
             `❌ ${failure.name}: ${errorMessage}` +
+                `\nabort signal: ${signalState}` +
                 (lastToolCall ? `\nlast tool call: #${toolCallCount} ${lastToolCall.name} (${lastToolCall.state}) ${lastToolCall.input ?? ''}` : '') +
                 (failure.stack ? `\n${failure.stack}` : '')
         );

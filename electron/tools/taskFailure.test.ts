@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { describeFailure } from './taskManager';
+import { describeFailure, formatCauseChain } from './taskManager';
 
 describe('describeFailure', () => {
     it('keeps the error name and stack, which the old record threw away', () => {
@@ -64,6 +64,28 @@ describe('describeFailure', () => {
 
         expect(isAbort).toBe(true);
         expect(message).toBe('Generation stopped');
+    });
+
+    it("surfaces undici's cause chain — 'terminated' alone is undiagnosable (0.0.973 field report)", () => {
+        const socketErr = Object.assign(new Error('other side closed'), { name: 'SocketError', code: 'UND_ERR_SOCKET' });
+        const terminated = new TypeError('terminated');
+        (terminated as Error & { cause?: unknown }).cause = socketErr;
+
+        const { message } = describeFailure(terminated);
+        expect(message).toContain('terminated');
+        expect(message).toContain('SocketError');
+        expect(message).toContain('UND_ERR_SOCKET');
+        expect(message).toContain('other side closed');
+    });
+
+    it('formatCauseChain walks nested causes and stops at depth', () => {
+        const level3 = Object.assign(new Error('root'), { code: 'E_ROOT' });
+        const level2 = Object.assign(new Error('mid'), { cause: level3 });
+        const level1 = Object.assign(new Error('top'), { cause: level2 });
+        const chain = formatCauseChain(level1);
+        expect(chain).toContain('mid');
+        expect(chain).toContain('[E_ROOT]: root');
+        expect(formatCauseChain(new Error('no cause'))).toBe('');
     });
 
     it('handles a non-Error being thrown without inventing a message', () => {
