@@ -1219,8 +1219,13 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             if (message.type === 'subagent_message_completed') {
                 const payload = message.data as SubagentStreamPayload;
 
-                // Always mark as completed in accumulator
-                subagentAccumulator.completeSubagent(payload.context);
+                // Always mark as completed in accumulator. Passing finalMessage
+                // (the storage-truncated version since 0.0.969) swaps out the
+                // fat live transcript: during a multi-hour sprint every finished
+                // subagent otherwise keeps its FULL streamed message in renderer
+                // memory until the whole turn ends — the retention the renderer
+                // allocation profile named (processThreadSyncRawMessage stacks).
+                subagentAccumulator.completeSubagent(payload.context, payload.finalMessage);
 
                 // Only update React state for current thread
                 if (payload.context.threadId !== threadId) return;

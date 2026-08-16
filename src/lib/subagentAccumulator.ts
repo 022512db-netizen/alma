@@ -119,11 +119,19 @@ class SubagentAccumulatorClass {
     }
 
     /**
-     * Mark subagent as completed
+     * Mark subagent as completed. When the completed event carries the final
+     * message (storage-truncated server-side), it REPLACES the accumulated
+     * live transcript: the fat streamed version has no reader anymore — the
+     * card renders the same content a reload would show — and dropping it here
+     * is what keeps a long multi-subagent turn from pinning every finished
+     * transcript in renderer memory until the turn ends.
      */
-    completeSubagent(context: SubagentStreamContext): void {
+    completeSubagent(context: SubagentStreamContext, finalMessage?: UIMessage): void {
         const acc = this.accumulators.get(context.taskId);
         if (acc) {
+            if (finalMessage && Array.isArray(finalMessage.parts) && finalMessage.parts.length > 0) {
+                acc.message = { ...finalMessage, id: acc.message.id };
+            }
             acc.isStreaming = false;
             this.notifyChange(context.taskId);
         }
