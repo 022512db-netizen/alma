@@ -131,11 +131,26 @@ interface HeapWatcherOpts {
     /** Threshold for onHighMemory. Default 1.5GB. */
     highMemoryThresholdBytes?: number;
     /**
-     * Fires once per process kind (main / renderer) per session when it
-     * crosses the high-memory threshold, carrying a 30s allocation-sampling
-     * profile (top allocating stacks). This is the report that names the leak.
+     * Allocation-sampling profiles (30s, top allocating stacks). First capture
+     * fires when a process crosses allocProfileFloorBytes (default 1GB) — well
+     * BELOW the high-memory report threshold, because a fast leak's biggest
+     * wave is often over before 1.5GB (a field case hit 1.8GB within 60s of
+     * launch and the profile only caught the tail). Re-arms every +500MB of
+     * further growth, max 3 captures per process kind per session.
      */
     onAllocProfile?: (report: { processType: string; bytes: number; profile: string }) => void;
+    /** First allocation-profile trigger. Default 1GB. */
+    allocProfileFloorBytes?: number;
+    /**
+     * MAIN-process emergency heap snapshot: when the V8 heap crosses this,
+     * write ONE .heapsnapshot to userData/heap-snapshots (local only, never
+     * uploaded) and report its path. Stop-the-world is acceptable here by
+     * construction — the process is minutes from a fatal OOM anyway, and the
+     * snapshot is the only artifact that names RETAINED objects rather than
+     * allocation sites. Unset = disabled (PM-186's default stays).
+     */
+    emergencySnapshotBytes?: number;
+    onEmergencySnapshot?: (report: { bytes: number; path: string }) => void;
 }
 
 let started = false;
@@ -180,27 +195,55 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
 
     const highMemThreshold = opts.highMemoryThresholdBytes ?? 1.5 * 1024 * 1024 * 1024;
     const highMemReportedPids = new Set<number>();
-    const allocProfiledTypes = new Set<string>();
-    const maybeReportHighMemory = (processType: string, pid: number, bytes: number, snapshot: string) => {
-        if (bytes <= highMemThreshold) return;
-        // Crossing the threshold also triggers the one-shot allocation profile
-        // — the report that names WHICH code is allocating. Once per process
-        // kind per session: main in-process, renderers over the CDP debugger.
-        if (opts.onAllocProfile && !allocProfiledTypes.has(processType)) {
-            let capture: Promise<string> | null = null;
-            if (processType === 'main') {
-                capture = captureAllocationProfile(30_000);
-            } else if (processType === 'Tab') {
-                const win = BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && w.webContents.getOSProcessId() === pid);
-                if (win) capture = captureRendererAllocationProfile(win.webContents, 30_000);
-            }
-            if (capture) {
-                allocProfiledTypes.add(processType);
-                capture
-                    .then(profile => opts.onAllocProfile?.({ processType, bytes, profile }))
-                    .catch(err => process.stderr.write(`[heap] allocation profile (${processType}) failed: ${String(err)}\n`));
-            }
+    const allocProfileFloor = opts.allocProfileFloorBytes ?? 1 * 1024 * 1024 * 1024;
+    const ALLOC_PROFILE_STEP = 500 * 1024 * 1024;
+    const ALLOC_PROFILE_MAX = 3;
+    const allocProfileState = new Map<string, { count: number; nextAt: number }>();
+    const maybeCaptureAllocProfile = (processType: string, pid: number, bytes: number) => {
+        if (!opts.onAllocProfile) return;
+        const st = allocProfileState.get(processType) ?? { count: 0, nextAt: allocProfileFloor };
+        if (bytes < st.nextAt || st.count >= ALLOC_PROFILE_MAX) return;
+        let capture: Promise<string> | null = null;
+        if (processType === 'main') {
+            capture = captureAllocationProfile(30_000);
+        } else if (processType === 'Tab') {
+            const win = BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && w.webContents.getOSProcessId() === pid);
+            if (win) capture = captureRendererAllocationProfile(win.webContents, 30_000);
         }
+        if (!capture) return;
+        st.count += 1;
+        st.nextAt = bytes + ALLOC_PROFILE_STEP;
+        allocProfileState.set(processType, st);
+        capture
+            .then(profile => opts.onAllocProfile?.({ processType, bytes, profile }))
+            .catch(err => process.stderr.write(`[heap] allocation profile (${processType}) failed: ${String(err)}\n`));
+    };
+
+    // Emergency retained-object evidence: one local heap snapshot when main is
+    // walking into the 4GB ceiling. Allocation profiles show WHO allocates;
+    // only a snapshot shows what is still HELD.
+    let emergencySnapshotDone = false;
+    const maybeEmergencySnapshot = (usedBytes: number) => {
+        if (!opts.emergencySnapshotBytes || emergencySnapshotDone || usedBytes < opts.emergencySnapshotBytes) return;
+        emergencySnapshotDone = true;
+        const fp = path.join(snapDir, `main-emergency-${new Date().toISOString().replace(/[:.]/g, '-')}-${fmt(usedBytes).replace(' ', '')}.heapsnapshot`);
+        writeLine(`[heap:main] !!! emergency heap snapshot at ${fmt(usedBytes)} -> ${fp}\n`);
+        try {
+            v8.writeHeapSnapshot(fp);
+            writeLine(`[heap:main] ✓ emergency snapshot written\n`);
+            try {
+                opts.onEmergencySnapshot?.({ bytes: usedBytes, path: fp });
+            } catch {
+                /* reporting must never break the watcher */
+            }
+        } catch (err) {
+            writeLine(`[heap:main] emergency snapshot failed: ${String(err)}\n`);
+        }
+    };
+
+    const maybeReportHighMemory = (processType: string, pid: number, bytes: number, snapshot: string) => {
+        maybeCaptureAllocProfile(processType, pid, bytes);
+        if (bytes <= highMemThreshold) return;
         if (!opts.onHighMemory || highMemReportedPids.has(pid)) return;
         highMemReportedPids.add(pid);
         try {
@@ -260,6 +303,7 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
             // session, carrying the full metrics snapshot for correlation.
             const fullSnapshot = mainLine + childLines.join('');
             maybeReportHighMemory('main', process.pid, rss, fullSnapshot);
+            maybeEmergencySnapshot(used);
             for (const proc of appMetrics) {
                 if (proc.pid === process.pid) continue;
                 maybeReportHighMemory(proc.type, proc.pid, proc.memory.workingSetSize * 1024, fullSnapshot);

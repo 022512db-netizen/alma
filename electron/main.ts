@@ -139,13 +139,23 @@ const heapReporting = {
             metrics: report.snapshot,
         });
     },
-    // The report that names the leak: 30s of allocation sampling started the
-    // moment a process crosses the threshold, top allocating stacks attached.
+    // The report that names the leak: 30s of allocation sampling, first at
+    // 1GB (before the wave crests), re-armed every +500MB, max 3 per process.
     onAllocProfile: (report: { processType: string; bytes: number; profile: string }) => {
         captureWarning(`high-memory-alloc-profile: ${report.processType} at ${Math.round(report.bytes / 1024 / 1024)}MB`, {
             processType: report.processType,
             bytes: report.bytes,
             profile: report.profile,
+        });
+    },
+    // Retained-object evidence for the endgame: one local heap snapshot when
+    // main's V8 heap crosses 2.8GB (it dies at 4GB). Never uploaded — the
+    // Sentry event just records that the file exists so we can ask for it.
+    emergencySnapshotBytes: 2.8 * 1024 * 1024 * 1024,
+    onEmergencySnapshot: (report: { bytes: number; path: string }) => {
+        captureWarning(`heap-snapshot-written: main at ${Math.round(report.bytes / 1024 / 1024)}MB`, {
+            bytes: report.bytes,
+            snapshotPath: report.path,
         });
     },
 };
