@@ -37,6 +37,13 @@ jobs:
         # Electron checkout).
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      - name: Apply dependency patches
+        # --ignore-scripts also skipped postinstall, which applies
+        # scripts/patch-ai-clone.mjs (the readUIMessageStream de-clone that
+        # production installs get). aiSdkDeClone.test.ts asserts the PATCHED
+        # behavior, so tests must run against the same runtime as the app.
+        run: node scripts/patch-ai-clone.mjs
+
       - name: Run unit tests
         run: pnpm exec vitest run
 
@@ -62,6 +69,9 @@ jobs:
 
       - name: Install dependencies (scripts skipped)
         run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Apply dependency patches
+        run: node scripts/patch-ai-clone.mjs
 
       - name: Fetch Electron binary
         # --ignore-scripts skipped electron's postinstall, which is what
