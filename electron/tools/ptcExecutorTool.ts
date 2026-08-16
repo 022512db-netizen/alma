@@ -42,6 +42,16 @@ const __ptcDirname = path.dirname(fileURLToPath(import.meta.url));
 // nothing to aggregate). The model should call these directly.
 const PTC_TOOL_DENYLIST = new Set(['run_script', 'ToolSearch', 'widgetReadme', 'widgetRenderer', 'pieChart', 'barChart', 'Task', 'AttemptCompletion']);
 
+/**
+ * Is this tool DELIBERATELY withheld from run_script? Only these tools should get
+ * the "call it directly" error — a tool that is merely absent from a session's
+ * snapshot (not selected this turn, or registered after the turn started) is a
+ * different situation and must not be reported with that message.
+ */
+export function isPtcDenylisted(name: string): boolean {
+    return PTC_TOOL_DENYLIST.has(name);
+}
+
 const runScriptInputSchema = z.object({
     description: z
         .string()

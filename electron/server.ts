@@ -80,7 +80,7 @@ import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginTo
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
 import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/toolCallRepair';
 import { ptcSessionManager } from './tools/ptcSession';
-import { createPtcExecutorTool } from './tools/ptcExecutorTool';
+import { createPtcExecutorTool, isPtcDenylisted } from './tools/ptcExecutorTool';
 import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/ptcResultShaping';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos } from './tools/todoState';
 import * as planWeave from './plan-weave';
@@ -9759,18 +9759,36 @@ export class APIServer {
                 }
             }
             if (!toolObj || typeof toolObj.execute !== 'function') {
-                // In session (sandbox) mode, a tool that exists globally but is not in
-                // the session set was deliberately withheld from run_script (e.g. Task).
-                // Tell the model to call it directly instead of failing cryptically.
+                // Session (sandbox) mode: the session's tool set is a SNAPSHOT of the
+                // tools selected when this turn's run_script started. A tool can be
+                // missing from it for two very different reasons:
+                //   1. Deliberately withheld from run_script (PTC_TOOL_DENYLIST, e.g.
+                //      Task) — tell the model to call it directly.
+                //   2. Merely absent from the snapshot: not selected this turn, or an
+                //      MCP/plugin tool registered AFTER the turn started. The snapshot
+                //      is not a security boundary (sandbox code can reach this endpoint
+                //      in ad-hoc mode anyway), so resolve against the live registry and
+                //      run it — otherwise "register a tool, then test it" flows fail
+                //      with a message that reads as if the registration were broken.
                 if (sessionId) {
-                    const allTools = this.resolveAllAvailableTools(ctx.threadId === 'cli' ? undefined : ctx.threadId);
-                    if (allTools[name] && typeof allTools[name].execute === 'function') {
+                    if (isPtcDenylisted(name)) {
                         return res.status(200).json({
                             error: `'${name}' cannot be called from run_script — call it directly as a normal tool so its output streams and stays observable in the UI.`,
                         });
                     }
+                    const allTools = this.resolveAllAvailableTools(ctx.threadId === 'cli' ? undefined : ctx.threadId);
+                    let liveTool = allTools[name];
+                    if ((!liveTool || typeof liveTool.execute !== 'function') && isPluginToolId(name)) {
+                        liveTool = allTools[pluginToolIdToApiName(name)];
+                    }
+                    if (liveTool && typeof liveTool.execute === 'function') {
+                        console.log(`[PTC] '${name}' not in this turn's session snapshot; falling back to the live tool registry`);
+                        toolObj = liveTool;
+                    }
                 }
-                return res.status(404).json({ error: `Tool not found or not invocable: ${name}` });
+                if (!toolObj || typeof toolObj.execute !== 'function') {
+                    return res.status(404).json({ error: `Tool not found or not invocable: ${name}` });
+                }
             }
 
             // Self-heal recoverable arg mistakes (stringified numbers, misnamed keys)
@@ -9859,7 +9877,21 @@ export class APIServer {
             if (sessionId || token) {
                 const sess = ptcSessionManager.verify(sessionId, token);
                 if (!sess) return res.status(401).json({ error: 'Invalid PTC session or token' });
-                tools = sess.tools as Record<string, any>;
+                // The session set is a snapshot from when this turn's run_script
+                // started; invoke falls back to the live registry for anything not
+                // deliberately denylisted. List the union so listTools() and
+                // almaTool() agree — tools registered mid-turn show up here too.
+                const merged: Record<string, any> = {};
+                try {
+                    const threadId = sess.context.threadId;
+                    const live = this.resolveAllAvailableTools(threadId === 'cli' || threadId === 'ptc' ? undefined : threadId);
+                    for (const [n, t] of Object.entries(live)) {
+                        if (!isPtcDenylisted(n)) merged[n] = t;
+                    }
+                } catch {
+                    // best effort — fall back to the session snapshot alone
+                }
+                tools = { ...merged, ...(sess.tools as Record<string, any>) };
             } else {
                 tools = this.resolveAllAvailableTools();
             }
