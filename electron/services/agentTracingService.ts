@@ -88,6 +88,31 @@ class AgentTracingService {
         const existing = this.ops.get(id);
         if (!existing) {
             this.finalized.delete(id);
+            // Re-attach: if this op already has a DB row with steps (a retry or
+            // continuation re-starting the SAME message id after finalize
+            // cleaned the in-memory state), seed the counters from the row.
+            // Starting from zero here CLOBBERED the summary — field report: 19
+            // step rows in the DB while the op row said step_count=2 with only
+            // the post-restart tokens, because the reset seq also collided the
+            // step ids of the first two new steps.
+            let seed: Partial<OpState> = {};
+            try {
+                const row = databaseService.getAgentOpTrace(id);
+                if (row) {
+                    seed = {
+                        seq: row.stepCount ?? 0,
+                        inputTokens: row.inputTokens ?? 0,
+                        outputTokens: row.outputTokens ?? 0,
+                        cachedInputTokens: row.cachedInputTokens ?? 0,
+                        cacheWriteInputTokens: row.cacheWriteInputTokens ?? 0,
+                        reasoningTokens: row.reasoningTokens ?? 0,
+                        totalTokens: row.totalTokens ?? 0,
+                        contextTokens: row.contextTokens ?? 0,
+                    };
+                }
+            } catch {
+                /* best effort — a fresh op simply starts at zero */
+            }
             this.ops.set(id, {
                 messageId,
                 threadId,
@@ -102,6 +127,7 @@ class AgentTracingService {
                 reasoningTokens: 0,
                 totalTokens: 0,
                 contextTokens: 0,
+                ...seed,
             });
         }
         const nowIso = new Date().toISOString();
@@ -236,13 +262,44 @@ class AgentTracingService {
             // reports every mid-body death as bare 'TypeError: terminated' and
             // hides the real reason (body timeout / socket closed / abort
             // reason) in `.cause`. Losing it here cost a field investigation.
-            const base = typeof e?.message === 'string' ? e.message : String(error);
+            // And a non-Error object must never collapse to '[object Object]'
+            // (field report: an op's only recorded error was that literal).
+            const base =
+                typeof e?.message === 'string' && e.message
+                    ? e.message
+                    : (() => {
+                          try {
+                              const s = JSON.stringify(error);
+                              return s && s !== '{}' ? s : String(error);
+                          } catch {
+                              return String(error);
+                          }
+                      })();
             databaseService.updateAgentOpTrace(id, {
-                errorName: (e?.name as string) ?? 'Error',
+                errorName: typeof e?.name === 'string' && e.name ? e.name : (e?.constructor?.name ?? 'Error'),
                 errorMessage: `${base}${formatCauseChain(error)}`.slice(0, 2000),
             });
         } catch (err) {
             console.error('[Trace] recordError failed:', err);
+        }
+    }
+
+    /**
+     * Finalize every op of a thread still open in memory. The retry loop's
+     * backstop: each failed attempt spins up a NEW op for its replacement, and
+     * without this the failed attempt's op sat 'running'/'unrecorded' forever
+     * (field report: two zero-step ops with AI_RetryError recorded but
+     * status=running ten minutes later). Idempotent per op via finalize().
+     */
+    finalizeOpenOpsForThread(
+        threadId: string,
+        params: { status: AgentOpTraceStatus; fallbackReason?: string; fallbackSource?: TurnEndReasonSource; errorName?: string; errorMessage?: string }
+    ): void {
+        // Subagent ops (sub_*) are excluded: a background subagent legitimately
+        // outlives a failed parent attempt and finalizes through its own hooks.
+        const open = [...this.ops.values()].filter(st => st.threadId === threadId && !st.messageId.startsWith('sub_'));
+        for (const st of open) {
+            this.finalize(st.messageId, params);
         }
     }
 

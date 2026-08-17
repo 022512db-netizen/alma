@@ -21105,6 +21105,19 @@ Never:
                         }
                         return;
                     }
+
+                    // Every attempt that threw must finalize ITS op before any
+                    // retry branch below spins up a replacement — otherwise the
+                    // failed attempt's trace sits 'running'/'unrecorded' forever
+                    // (finalize is idempotent, so branches that already stamped a
+                    // richer terminal state — aborted, terminal error — win).
+                    agentTracingService.finalizeOpenOpsForThread(threadId, {
+                        status: 'error',
+                        fallbackSource: 'error',
+                        errorName: error instanceof Error ? error.name : 'Error',
+                        errorMessage: this.formatGenerationError(error).slice(0, 2000),
+                    });
+
                     if (error instanceof Error && error.message === 'LLM_EMPTY_STREAM') {
                         emptyStreamRetryCount++;
                         console.log(`[RETRY] LLM returned empty stream, retry attempt ${emptyStreamRetryCount}/${MAX_EMPTY_STREAM_RETRIES}`);
