@@ -82,13 +82,34 @@ async function downloadFile(url: string, dest: string): Promise<void> {
                     });
                 })
                 .on('error', err => {
-                    fs.unlinkSync(dest);
+                    // The partial file may never have been created — a bare
+                    // unlinkSync here threw ENOENT and MASKED the real network
+                    // error (killed a release build on a transient TLS hiccup).
+                    try {
+                        fs.unlinkSync(dest);
+                    } catch {
+                        /* nothing to clean up */
+                    }
                     reject(err);
                 });
         };
 
         request(url);
     });
+}
+
+/** One transient CDN/TLS hiccup must not fail a whole platform's release build. */
+async function downloadFileWithRetry(url: string, dest: string, attempts = 3): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            await downloadFile(url, dest);
+            return;
+        } catch (err) {
+            if (attempt >= attempts) throw err;
+            console.warn(`Download failed (attempt ${attempt}/${attempts}): ${err instanceof Error ? err.message : err} — retrying...`);
+            await new Promise(resolve => setTimeout(resolve, attempt * 2000));
+        }
+    }
 }
 
 async function downloadUvBinary(binary: UvBinary): Promise<void> {
@@ -110,7 +131,7 @@ async function downloadUvBinary(binary: UvBinary): Promise<void> {
     const archivePath = path.join(platformDir, isZip ? 'uv.zip' : 'uv.tar.gz');
 
     // Download archive
-    await downloadFile(binary.url, archivePath);
+    await downloadFileWithRetry(binary.url, archivePath);
 
     // Extract
     console.log(`Extracting ${binary.platform}-${binary.arch}...`);

@@ -91,13 +91,32 @@ async function downloadFile(url: string, dest: string): Promise<void> {
                     });
                 })
                 .on('error', err => {
-                    fs.unlinkSync(dest);
+                    // Partial file may never exist — a bare unlink throws ENOENT and masks the real error.
+                    try {
+                        fs.unlinkSync(dest);
+                    } catch {
+                        /* nothing to clean up */
+                    }
                     reject(err);
                 });
         };
 
         request(url);
     });
+}
+
+/** One transient CDN/TLS hiccup must not fail a whole platform's release build. */
+async function downloadFileWithRetry(url: string, dest: string, attempts = 3): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            await downloadFile(url, dest);
+            return;
+        } catch (err) {
+            if (attempt >= attempts) throw err;
+            console.warn(`Download failed (attempt ${attempt}/${attempts}): ${err instanceof Error ? err.message : err} — retrying...`);
+            await new Promise(resolve => setTimeout(resolve, attempt * 2000));
+        }
+    }
 }
 
 async function downloadLarkCliBinary(binary: LarkCliBinary): Promise<void> {
@@ -116,7 +135,7 @@ async function downloadLarkCliBinary(binary: LarkCliBinary): Promise<void> {
     const archiveExt = binary.archiveType === 'zip' ? 'zip' : 'tar.gz';
     const archivePath = path.join(platformDir, `lark-cli.${archiveExt}`);
 
-    await downloadFile(binary.url, archivePath);
+    await downloadFileWithRetry(binary.url, archivePath);
 
     console.log(`Extracting ${binary.filename}...`);
 

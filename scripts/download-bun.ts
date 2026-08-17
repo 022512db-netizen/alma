@@ -74,7 +74,12 @@ async function downloadFile(url: string, dest: string): Promise<void> {
                     });
                 })
                 .on('error', err => {
-                    fs.unlinkSync(dest);
+                    // Partial file may never exist — a bare unlink throws ENOENT and masks the real error.
+                    try {
+                        fs.unlinkSync(dest);
+                    } catch {
+                        /* nothing to clean up */
+                    }
                     reject(err);
                 });
         };
