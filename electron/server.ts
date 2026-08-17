@@ -19706,13 +19706,23 @@ Never:
                     const isImageGenModel = modelId?.includes('nano-banana') || modelId?.includes('imagen');
                     const threadForTimeout = databaseService.getThreadById(threadId);
                     const isCronJob = threadForTimeout ? isCronThread(threadForTimeout) : false;
-                    // Cron jobs use tools heavily (web search, bash, etc.) — give 5 min timeout
-                    // Image gen models have large gaps between chunks — 3x timeout
+                    // Cron jobs use tools heavily (web search, bash, etc.) — give 5 min timeout.
+                    // Image gen models have large gaps between chunks — 3x timeout.
+                    // Reasoning models think in SILENCE: providers that don't stream
+                    // reasoning deltas (Grok 4.x via the OAuth plugin, some OpenAI-compat
+                    // gateways) send NOTHING on the wire for minutes — no chunks, and on
+                    // plugin transports not even keep-alive bytes for the SSE-activity
+                    // feed. The 60s watchdog read that as a dead stream and killed
+                    // legitimate turns ("inactivity_timeout, 0 steps/0 tokens at 60-150s",
+                    // or an abort mid-turn after dozens of tool calls when one step's
+                    // thinking ran long). 4x for them.
                     const streamTimeout = isCronJob
                         ? STREAM_INACTIVITY_TIMEOUT_MS * 5
                         : isImageGenModel
                           ? STREAM_INACTIVITY_TIMEOUT_MS * 3
-                          : STREAM_INACTIVITY_TIMEOUT_MS; // 300s cron, 180s image gen, 60s text
+                          : modelSupportsReasoning
+                            ? STREAM_INACTIVITY_TIMEOUT_MS * 4
+                            : STREAM_INACTIVITY_TIMEOUT_MS; // 300s cron, 180s image gen, 240s reasoning, 60s text
                     // Tool execution timeout: if a tool produces no output for this duration, abort.
                     // Cron jobs get a longer tool timeout since they may run heavy tasks.
                     const toolTimeout = isCronJob ? TOOL_EXECUTION_TIMEOUT_MS * 2 : TOOL_EXECUTION_TIMEOUT_MS;
