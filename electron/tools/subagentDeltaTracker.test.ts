@@ -37,6 +37,48 @@ describe('SubagentDeltaTracker', { timeout: 30_000 }, () => {
         expect(t.computeDeltas('th', 'm', [{ type: 'text', text: 'hello world' }])).toHaveLength(0);
     });
 
+    it('detects in-place mutation of the SAME live parts array (post de-clone regression)', async () => {
+        // Since the readUIMessageStream de-clone, every yield is the SAME array
+        // with the SAME part objects mutated in place. Holding references made
+        // every comparison prev===curr — zero deltas, blank subagent cards
+        // until completion (0.0.975 field report). Snapshots must catch it.
+        const { SubagentDeltaTracker } = await import('./agentExecutor');
+        const t = new SubagentDeltaTracker();
+
+        const textPart: Part = { type: 'text', text: 'hel', state: 'streaming' };
+        const live: Part[] = [textPart];
+        t.initializeWithParts(live);
+
+        // Mutate IN PLACE — same array, same object.
+        textPart.text = 'hello world';
+        const grown = t.computeDeltas('th', 'm', live);
+        expect(grown.some(d => d.type === 'text_append' && (d as { text?: string }).text === 'lo world')).toBe(true);
+
+        // In-place state flip must emit text_done.
+        textPart.state = 'done';
+        const done = t.computeDeltas('th', 'm', live);
+        expect(done.some(d => d.type === 'text_done')).toBe(true);
+
+        // Appending a new part to the SAME array must emit part_add...
+        const toolPart: Part = { type: 'tool-Bash', toolCallId: 'c1', state: 'input-streaming', input: { command: 'l' } };
+        live.push(toolPart);
+        const added = t.computeDeltas('th', 'm', live);
+        expect(added.some(d => d.type === 'part_add')).toBe(true);
+
+        // ...and in-place input growth + output arrival must both be seen.
+        toolPart.input.command = 'ls -la';
+        const inputGrew = t.computeDeltas('th', 'm', live);
+        expect(inputGrew.some(d => d.type === 'tool_input_append' && (d as { text?: string }).text === 's -la')).toBe(true);
+
+        toolPart.state = 'output-available';
+        toolPart.output = { stdout: 'file.txt' };
+        const outputSet = t.computeDeltas('th', 'm', live);
+        expect(outputSet.some(d => d.type === 'tool_output_set')).toBe(true);
+
+        // Once seen, silence.
+        expect(t.computeDeltas('th', 'm', live)).toHaveLength(0);
+    });
+
     it('tracks newly added parts exactly once', async () => {
         const { SubagentDeltaTracker } = await import('./agentExecutor');
         const t = new SubagentDeltaTracker();

@@ -625,39 +625,81 @@ function sameSmallOutput(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Has anything the stream cares about changed in this part?
+ * What the tracker remembers about a part between chunks.
  *
- * Deliberately never serialises the part: outputs carry base64 screenshots and
- * whole accessibility trees, and this runs per part per chunk. Text is compared
- * by length (it only ever grows during streaming), inputs by identity with a
- * small-value fallback, outputs the same way.
+ * NEVER the part object itself: since the readUIMessageStream de-clone
+ * (scripts/patch-ai-clone.mjs), every yield hands back the SAME live parts
+ * array mutated in place — holding references made every comparison
+ * prev===curr, so no delta ever fired and subagent cards streamed BLANK until
+ * completion (0.0.975 field report). Snapshots capture the cheap comparable
+ * facts (lengths, state, identity handles) without serialising outputs —
+ * preserving PM-188's no-deep-copy guarantee.
+ */
+interface SubagentPartSnapshot {
+    type?: string;
+    state?: string;
+    toolCallId?: string;
+    textLen: number;
+    inputLens: Record<string, number>;
+    /** Identity handles: a NEW object here means the field actually changed. */
+    inputRef: unknown;
+    outputRef: unknown;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function snapshotPart(p: any): SubagentPartSnapshot {
+    const inputLens: Record<string, number> = {};
+    if (p?.input && typeof p.input === 'object') {
+        for (const [k, v] of Object.entries(p.input as Record<string, unknown>)) {
+            if (typeof v === 'string') inputLens[k] = v.length;
+        }
+    }
+    return {
+        type: p?.type,
+        state: p?.state,
+        toolCallId: p?.toolCallId,
+        textLen: (p?.text ?? '').length,
+        inputLens,
+        inputRef: p?.input,
+        outputRef: p?.output,
+    };
+}
+
+/**
+ * Has anything the stream cares about changed in this part, judged against the
+ * previous SNAPSHOT? Deliberately never serialises the part: outputs carry
+ * base64 screenshots and whole accessibility trees, and this runs per part per
+ * chunk. Text is compared by length (it only ever grows during streaming),
+ * inputs/outputs by identity with a small-value fallback.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function partsUnchanged(prev: any, curr: any): boolean {
-    if (prev === curr) return true;
-    if (!prev || !curr) return false;
+function partUnchangedFromSnapshot(prev: SubagentPartSnapshot, curr: any): boolean {
+    if (!curr) return false;
     if (prev.type !== curr.type) return false;
     if (prev.state !== curr.state) return false;
     if (prev.toolCallId !== curr.toolCallId) return false;
-    if ((prev.text ?? '').length !== (curr.text ?? '').length) return false;
-    if (prev.input !== curr.input && !sameSmallOutput(prev.input, curr.input)) return false;
-    if (prev.output !== curr.output && !sameSmallOutput(prev.output, curr.output)) return false;
+    if (prev.textLen !== (curr.text ?? '').length) return false;
+    if (curr.input && typeof curr.input === 'object') {
+        for (const [k, v] of Object.entries(curr.input as Record<string, unknown>)) {
+            if (typeof v === 'string' && (prev.inputLens[k] ?? 0) !== v.length) return false;
+        }
+    } else if (prev.inputRef !== curr.input && !sameSmallOutput(prev.inputRef, curr.input)) {
+        return false;
+    }
+    if (prev.outputRef !== curr.output && !sameSmallOutput(prev.outputRef, curr.output)) return false;
     return true;
 }
 
 export class SubagentDeltaTracker {
     private lastSeq = 0;
-    private lastParts: UIPart[] = [];
+    private lastParts: SubagentPartSnapshot[] = [];
 
     /**
      * Initialize the tracker with existing parts (from the first message)
      * This prevents duplicate part_add deltas for parts already sent in message_added
      */
     initializeWithParts(parts: UIPart[]): void {
-        // Runs once per message, so a single stringify pass is fine — but there
-        // is still no reason to also deep-clone: nothing mutates these parts in
-        // place, and the JSON strings are what comparisons actually read.
-        this.lastParts = parts;
+        this.lastParts = parts.map(snapshotPart);
     }
 
     computeDeltas(threadId: string, messageId: string, currentParts: UIPart[]): MessageDelta[] {
@@ -673,29 +715,25 @@ export class SubagentDeltaTracker {
                 seq: this.lastSeq,
                 part: currentParts[i],
             });
+            this.lastParts.push(snapshotPart(currentParts[i]));
         }
 
         // Detect changes in existing parts
         const minLen = Math.min(this.lastParts.length, currentParts.length);
         for (let i = 0; i < minLen; i++) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const prev = this.lastParts[i] as any;
+            const prev = this.lastParts[i];
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const curr = currentParts[i] as any;
-            // Cheap equality gate. Stringifying the part here would serialise
-            // its output — the base64 screenshots and accessibility trees this
-            // whole class exists to stream — on every chunk. Compare the fields
-            // that can actually change instead, and treat large outputs by
-            // identity (see sameSmallOutput).
-            if (partsUnchanged(prev, curr)) continue;
+            // Cheap equality gate against the snapshot — see SubagentPartSnapshot
+            // for why comparing live part objects is impossible here.
+            if (partUnchangedFromSnapshot(prev, curr)) continue;
 
             // Text or reasoning content append
             if ((curr.type === 'text' || curr.type === 'reasoning') && prev.type === curr.type) {
-                const prevText = prev.text || '';
                 const currText = curr.text || '';
 
-                if (currText.length > prevText.length) {
-                    const appendedText = currText.slice(prevText.length);
+                if (currText.length > prev.textLen) {
+                    const appendedText = currText.slice(prev.textLen);
                     this.lastSeq++;
                     deltas.push({
                         type: 'text_append',
@@ -724,16 +762,15 @@ export class SubagentDeltaTracker {
 
             // Tool input streaming
             if (curr.type?.startsWith?.('tool-') && prev.type === curr.type) {
-                const prevInput = prev.input || {};
                 const currInput = curr.input || {};
 
                 // Check each input key for appends
                 for (const key of Object.keys(currInput)) {
-                    const prevVal = typeof prevInput[key] === 'string' ? prevInput[key] : '';
+                    const prevLen = prev.inputLens[key] ?? 0;
                     const currVal = typeof currInput[key] === 'string' ? currInput[key] : '';
 
-                    if (currVal.length > prevVal.length) {
-                        const appendedText = currVal.slice(prevVal.length);
+                    if (currVal.length > prevLen) {
+                        const appendedText = currVal.slice(prevLen);
                         this.lastSeq++;
                         deltas.push({
                             type: 'tool_input_append',
@@ -757,7 +794,7 @@ export class SubagentDeltaTracker {
                 // a new object when the output actually changes — and only fall
                 // back to comparing values for small outputs, where it is cheap
                 // and protects against in-place mutation.
-                const outputChanged = prev.output !== curr.output && !sameSmallOutput(prev.output, curr.output);
+                const outputChanged = prev.outputRef !== curr.output && !sameSmallOutput(prev.outputRef, curr.output);
                 if (prev.state !== curr.state || (outputChanged && curr.output !== undefined)) {
                     this.lastSeq++;
                     deltas.push({
@@ -772,26 +809,13 @@ export class SubagentDeltaTracker {
                     });
                 }
             }
-        }
 
-        // Update state.
-        //
-        // This runs on EVERY streaming chunk, so it must not be proportional to
-        // the whole message. It used to deep-clone every part
-        // (JSON.parse(JSON.stringify(p))) AND stringify every part again — two
-        // full copies of the entire conversation state per chunk. With tool
-        // results carrying base64 screenshots or large accessibility trees a
-        // single message is megabytes, and several tasks streaming at once
-        // turned that into sustained multi-hundred-MB/s garbage: V8 OOM, with
-        // the GC thrash beforehand showing up as the app going unresponsive
-        // (Sentry: partition_alloc::TerminateBecauseOutOfMemory via
-        // V8OOMErrorCallback, on Windows).
-        //
-        // The JSON we already computed per part IS the snapshot: comparisons
-        // only ever read `lastPartsJson`, and the structural reads below take
-        // the parsed form lazily. So keep the strings, and parse a part only
-        // when a delta actually needs its previous shape.
-        this.lastParts = currentParts;
+            // Refresh only the snapshots of parts that actually changed —
+            // per-chunk cost stays proportional to the CHANGES, never to the
+            // whole message (PM-188's guarantee; snapshots hold lengths and
+            // identity handles, no serialisation).
+            this.lastParts[i] = snapshotPart(curr);
+        }
 
         return deltas;
     }
