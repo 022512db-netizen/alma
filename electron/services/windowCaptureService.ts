@@ -1,16 +1,22 @@
 import { app, clipboard, dialog, ipcMain, nativeImage, screen } from 'electron';
 import { promises as fsp } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { getMainWindow } from '../main-window-ref';
+
+const execFileAsync = promisify(execFile);
 
 /**
  * Window Capture service — "screenshot Alma's own window, beautifully".
  *
  * Unlike Appshots (which grabs the *user's* frontmost window through the
- * Swift daemon and needs Screen Recording permission), this feature only
- * captures Alma's own BrowserWindow via `webContents.capturePage()`, which
- * requires no OS permission at all. The renderer owns the interesting parts:
+ * Swift daemon), this feature only captures Alma's own BrowserWindow. On
+ * macOS it prefers `screencapture -l` for the native WindowServer shadow and
+ * edge, falling back to `webContents.capturePage()` (which needs no OS
+ * permission at all) when that fails. The renderer owns the interesting parts:
  * it applies DOM-level privacy redaction (sidebar thread titles become
  * skeleton bars) before asking us for pixels, then composites the raw shot
  * onto a background (solid color / user wallpaper / transparent) with
@@ -141,6 +147,40 @@ export async function captureComposedViaRenderer(options: HeadlessCaptureOptions
     });
 }
 
+/**
+ * macOS: capture our own window via `/usr/sbin/screencapture -l <windowID>`.
+ * WindowServer composites the result — native shadow, native anti-aliased
+ * edge and corner radius — onto a transparent PNG, which is exactly the part
+ * a synthetic canvas shadow can never quite fake (this is also how the
+ * window looks in Raycast-style captures). DOM redaction still applies: the
+ * capture reads the window's painted contents.
+ *
+ * Throws on any failure; the caller falls back to `capturePage()`.
+ */
+async function captureNativeWindowPng(windowId: string): Promise<Buffer> {
+    const tmpFile = path.join(os.tmpdir(), `alma-window-capture-${randomUUID()}.png`);
+    try {
+        await execFileAsync('/usr/sbin/screencapture', ['-x', '-t', 'png', '-l', windowId, tmpFile], { timeout: 8_000 });
+        const buffer = await fsp.readFile(tmpFile);
+        if (buffer.length === 0) {
+            throw new Error('screencapture produced an empty file');
+        }
+        return buffer;
+    } finally {
+        await fsp.unlink(tmpFile).catch(() => {});
+    }
+}
+
+/** CGWindowID from Electron's media source id ("window:12345:0"). */
+function cgWindowIdFor(win: Electron.BrowserWindow): string | null {
+    try {
+        const parts = win.getMediaSourceId().split(':');
+        return parts.length >= 2 && /^\d+$/.test(parts[1]) ? parts[1] : null;
+    } catch {
+        return null;
+    }
+}
+
 let throttlingRestoreTimer: NodeJS.Timeout | null = null;
 
 /**
@@ -179,9 +219,12 @@ export function registerWindowCaptureIpc(): void {
         return { ok: true as const };
     });
 
-    // Raw pixels of Alma's own window. Zero OS permissions involved — this
-    // is our web contents, not the screen.
-    ipcMain.handle('window-capture:page', async () => {
+    // Raw pixels of Alma's own window. Prefers the native WindowServer
+    // capture on macOS (real shadow/edge baked into the alpha); falls back
+    // to webContents.capturePage() — which needs no OS permission at all —
+    // everywhere else or when screencapture fails (e.g. Screen Recording
+    // permission missing).
+    ipcMain.handle('window-capture:page', async (_event, opts?: { preferNative?: boolean }) => {
         try {
             const win = getMainWindow();
             if (!win || win.isDestroyed()) {
@@ -197,15 +240,35 @@ export function registerWindowCaptureIpc(): void {
             if (!win.isVisible()) {
                 return { ok: false as const, error: 'The Alma window is hidden — show it and try again' };
             }
+            const display = screen.getDisplayMatching(win.getBounds());
+            const scaleFactor = display.scaleFactor || 1;
+
+            if (process.platform === 'darwin' && opts?.preferNative !== false) {
+                const windowId = cgWindowIdFor(win);
+                if (windowId) {
+                    try {
+                        const buffer = await captureNativeWindowPng(windowId);
+                        return {
+                            ok: true as const,
+                            dataUrl: `data:image/png;base64,${buffer.toString('base64')}`,
+                            scaleFactor,
+                            native: true as const,
+                        };
+                    } catch (error) {
+                        console.warn('[WindowCapture] native capture failed, falling back to capturePage:', error);
+                    }
+                }
+            }
+
             const image = await win.webContents.capturePage();
             if (image.isEmpty()) {
                 return { ok: false as const, error: 'empty-capture' };
             }
-            const display = screen.getDisplayMatching(win.getBounds());
             return {
                 ok: true as const,
                 dataUrl: image.toDataURL(),
-                scaleFactor: display.scaleFactor || 1,
+                scaleFactor,
+                native: false as const,
             };
         } catch (error) {
             console.error('[WindowCapture] capturePage failed:', error);

@@ -6,6 +6,8 @@ import {
     captureCornerRadius,
     computeComposeLayout,
     computeCoverRect,
+    computeNativeComposeLayout,
+    findOpaqueBounds,
     normalizeCaptureOptions,
 } from './windowCapture';
 
@@ -119,6 +121,60 @@ describe('backgroundFromHeadlessString', () => {
         expect(backgroundFromHeadlessString(undefined)).toBeNull();
         expect(backgroundFromHeadlessString(42)).toBeNull();
         expect(backgroundFromHeadlessString('')).toBeNull();
+    });
+});
+
+describe('findOpaqueBounds', () => {
+    function rgba(width: number, height: number, fill: (x: number, y: number) => number): Uint8ClampedArray {
+        const data = new Uint8ClampedArray(width * height * 4);
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                data[(y * width + x) * 4 + 3] = fill(x, y);
+            }
+        }
+        return data;
+    }
+
+    it('finds the opaque window body inside a translucent shadow field', () => {
+        // 10x8 image; opaque box at x∈[2,7], y∈[1,5]; everything else at a
+        // shadow-like alpha of 60.
+        const data = rgba(10, 8, (x, y) => (x >= 2 && x <= 7 && y >= 1 && y <= 5 ? 255 : 60));
+        expect(findOpaqueBounds(data, 10, 8)).toEqual({ x: 2, y: 1, width: 6, height: 5 });
+    });
+
+    it('returns null when nothing is opaque (blank/denied capture)', () => {
+        const data = rgba(6, 6, () => 40);
+        expect(findOpaqueBounds(data, 6, 6)).toBeNull();
+    });
+
+    it('ignores anti-aliased edge pixels below the threshold', () => {
+        const data = rgba(5, 1, x => [120, 249, 255, 250, 200][x]);
+        expect(findOpaqueBounds(data, 5, 1)).toEqual({ x: 2, y: 0, width: 2, height: 1 });
+    });
+});
+
+describe('computeNativeComposeLayout', () => {
+    const windowRect = { x: 100, y: 60, width: 2000, height: 1200 };
+
+    it('measures padding from the window body and offsets the shadow image accordingly', () => {
+        const layout = computeNativeComposeLayout({ imageWidth: 2200, imageHeight: 1500, windowRect, scaleFactor: 2, padding: 64 });
+        expect(layout.canvasWidth).toBe(2000 + 2 * 128);
+        expect(layout.canvasHeight).toBe(1200 + 2 * 128);
+        expect(layout.windowX).toBe(128);
+        expect(layout.windowY).toBe(128);
+        // The full image is placed so its window body lands at (pad, pad).
+        expect(layout.imageX).toBe(128 - 100);
+        expect(layout.imageY).toBe(128 - 60);
+        expect(layout.imageWidth).toBe(2200);
+        expect(layout.imageHeight).toBe(1500);
+    });
+
+    it('scales every dimension by outputScale for previews', () => {
+        const full = computeNativeComposeLayout({ imageWidth: 2200, imageHeight: 1500, windowRect, scaleFactor: 2, padding: 64 });
+        const half = computeNativeComposeLayout({ imageWidth: 2200, imageHeight: 1500, windowRect, scaleFactor: 2, padding: 64, outputScale: 0.5 });
+        expect(half.canvasWidth).toBe(full.canvasWidth / 2);
+        expect(half.windowWidth).toBe(full.windowWidth / 2);
+        expect(half.imageWidth).toBe(full.imageWidth / 2);
     });
 });
 

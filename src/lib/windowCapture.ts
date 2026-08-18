@@ -1,17 +1,20 @@
 /**
  * Window Capture — renderer half of the "screenshot Alma beautifully" feature.
  *
- * The pipeline is entirely permission-free because we only ever capture our
- * own BrowserWindow:
+ * We only ever capture our own BrowserWindow:
  *
  *   1. redact  — toggle CSS classes on <html> so sidebar thread titles render
  *                as skeleton bars (DOM-level redaction: pixel-perfect, no OCR,
  *                nothing to leak) and capture-time UI (the capture dialog
  *                itself, toasts) hides for the frame.
- *   2. capture — main process runs webContents.capturePage() and hands back a
- *                PNG data URL at device pixels.
- *   3. compose — canvas: background (flat color / custom wallpaper /
- *                transparent) + padding + rounded corners + window shadow.
+ *   2. capture — macOS: `screencapture -l` of our own window, so the native
+ *                WindowServer shadow/edge is baked into the alpha; elsewhere
+ *                (or if that fails) webContents.capturePage(), which needs no
+ *                OS permission at all.
+ *   3. compose — canvas: background (photo / color field / solid / custom
+ *                wallpaper / transparent) + padding; native captures just get
+ *                placed, fallback captures get rounded corners + a synthetic
+ *                shadow.
  *
  * Kept UI-free so both the dialog and the headless (HTTP/CLI) bridge share
  * the exact same code path.
@@ -46,6 +49,14 @@ export interface RawCapture {
     image: HTMLImageElement;
     /** Display scale factor of the captured bitmap (device px per logical px). */
     scaleFactor: number;
+    /**
+     * true when the bitmap is a macOS WindowServer capture: the native window
+     * shadow, edge and corner radius are baked into the alpha, and
+     * `windowRect` locates the opaque window body inside the image.
+     */
+    native: boolean;
+    /** Device-px bounds of the opaque window inside `image` (native only). */
+    windowRect: { x: number; y: number; width: number; height: number } | null;
 }
 
 /** Starting color for the free-form solid picker. */
@@ -127,6 +138,22 @@ function decodeImage(dataUrl: string): Promise<HTMLImageElement> {
 
 let captureInFlight = false;
 
+/** Locate the opaque window body inside a decoded native capture. */
+function scanWindowRect(image: HTMLImageElement): { x: number; y: number; width: number; height: number } | null {
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(image, 0, 0);
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const rect = findOpaqueBounds(data, canvas.width, canvas.height);
+    // Sanity: the window must dominate the capture. A blank/denied capture
+    // (or one where alpha never saturates) fails this and we fall back.
+    if (!rect || rect.width < canvas.width * 0.3 || rect.height < canvas.height * 0.3) return null;
+    return rect;
+}
+
 /**
  * Take a raw capture of this window with redaction classes applied for the
  * duration of the shot. The classes are guaranteed to be removed afterwards,
@@ -154,17 +181,65 @@ export async function captureWindowRaw({ redact }: { redact: boolean }): Promise
         // the backing store.
         await nextFrame();
         await nextFrame();
-        const result = await withTimeout(window.windowCapture.capturePage(), RAW_CAPTURE_TIMEOUT_MS, 'Window capture timed out');
+        let result = await withTimeout(window.windowCapture.capturePage(), RAW_CAPTURE_TIMEOUT_MS, 'Window capture timed out');
         if (!result.ok || !result.dataUrl) {
             throw new Error(result.error || 'Window capture failed');
         }
-        const image = await decodeImage(result.dataUrl);
-        return { image, scaleFactor: result.scaleFactor && result.scaleFactor > 0 ? result.scaleFactor : 1 };
+        let image = await decodeImage(result.dataUrl);
+        let windowRect: RawCapture['windowRect'] = null;
+        let native = result.native === true;
+        if (native) {
+            windowRect = scanWindowRect(image);
+            if (!windowRect) {
+                // Native capture came back unusable (typically Screen
+                // Recording denied) — retake through capturePage.
+                native = false;
+                result = await withTimeout(window.windowCapture.capturePage({ preferNative: false }), RAW_CAPTURE_TIMEOUT_MS, 'Window capture timed out');
+                if (!result.ok || !result.dataUrl) {
+                    throw new Error(result.error || 'Window capture failed');
+                }
+                image = await decodeImage(result.dataUrl);
+            }
+        }
+        return { image, scaleFactor: result.scaleFactor && result.scaleFactor > 0 ? result.scaleFactor : 1, native, windowRect };
     } finally {
         root.classList.remove(CAPTURING_CLASS);
         root.classList.remove(REDACT_CLASS);
         captureInFlight = false;
     }
+}
+
+/**
+ * Bounding box of effectively-opaque pixels in RGBA data. A native window
+ * capture is a large translucent shadow field with the fully-opaque window
+ * body in the middle; this locates that body so padding can be measured from
+ * the window instead of the shadow's outer reaches. Returns null when
+ * nothing opaque is found (e.g. Screen Recording denied → blank capture),
+ * which callers treat as "native capture failed".
+ */
+export function findOpaqueBounds(
+    data: Uint8Array | Uint8ClampedArray,
+    width: number,
+    height: number,
+    alphaThreshold = 250
+): { x: number; y: number; width: number; height: number } | null {
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < height; y++) {
+        const rowStart = y * width * 4;
+        for (let x = 0; x < width; x++) {
+            if (data[rowStart + x * 4 + 3] >= alphaThreshold) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+        }
+    }
+    if (maxX < 0) return null;
+    return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
 }
 
 /**
@@ -235,6 +310,73 @@ export function computeComposeLayout(params: {
     };
 }
 
+export interface NativeComposeLayout {
+    canvasWidth: number;
+    canvasHeight: number;
+    /** Where the full (shadow-inclusive) image lands on the canvas. */
+    imageX: number;
+    imageY: number;
+    imageWidth: number;
+    imageHeight: number;
+    /** Where the opaque window body lands (== padding offset). */
+    windowX: number;
+    windowY: number;
+    windowWidth: number;
+    windowHeight: number;
+}
+
+/**
+ * Geometry for compositing a native (shadow-inclusive) capture: padding is
+ * measured from the opaque window body; the baked shadow spills into the
+ * padding and is clipped at the canvas edge, where its alpha is already
+ * near-zero. Pure — unit-tested.
+ */
+export function computeNativeComposeLayout(params: {
+    imageWidth: number;
+    imageHeight: number;
+    windowRect: { x: number; y: number; width: number; height: number };
+    scaleFactor: number;
+    padding: number;
+    outputScale?: number;
+}): NativeComposeLayout {
+    const outputScale = params.outputScale && params.outputScale > 0 ? params.outputScale : 1;
+    const pad = Math.round(Math.max(0, params.padding) * params.scaleFactor * outputScale);
+    const windowWidth = Math.round(params.windowRect.width * outputScale);
+    const windowHeight = Math.round(params.windowRect.height * outputScale);
+    return {
+        canvasWidth: windowWidth + pad * 2,
+        canvasHeight: windowHeight + pad * 2,
+        imageX: Math.round(pad - params.windowRect.x * outputScale),
+        imageY: Math.round(pad - params.windowRect.y * outputScale),
+        imageWidth: Math.round(params.imageWidth * outputScale),
+        imageHeight: Math.round(params.imageHeight * outputScale),
+        windowX: pad,
+        windowY: pad,
+        windowWidth,
+        windowHeight,
+    };
+}
+
+/**
+ * Paint the selected background onto a composition canvas. 'transparent'
+ * (or a missing wallpaper/preset image) leaves the field empty — the export
+ * is a PNG with real alpha.
+ */
+function drawCaptureBackground(
+    ctx: CanvasRenderingContext2D,
+    canvas: HTMLCanvasElement,
+    background: CaptureBackground,
+    backgroundImage: HTMLImageElement | null | undefined
+): void {
+    if (background.kind === 'solid') {
+        ctx.fillStyle = background.color;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    } else if ((background.kind === 'wallpaper' || background.kind === 'preset') && backgroundImage) {
+        const cover = computeCoverRect(backgroundImage.naturalWidth, backgroundImage.naturalHeight, canvas.width, canvas.height);
+        ctx.drawImage(backgroundImage, cover.x, cover.y, cover.width, cover.height);
+    }
+}
+
 function roundedRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number): void {
     const r = Math.max(0, Math.min(radius, width / 2, height / 2));
     ctx.beginPath();
@@ -270,6 +412,33 @@ export function composeCapture(
         clipCorners?: boolean;
     }
 ): HTMLCanvasElement {
+    // Native (macOS WindowServer) captures carry the real shadow and edge in
+    // their alpha — composition is just background + placement. The shadow
+    // toggle crops to the opaque window body instead of re-capturing.
+    if (raw.native && raw.windowRect) {
+        const layout = computeNativeComposeLayout({
+            imageWidth: raw.image.naturalWidth,
+            imageHeight: raw.image.naturalHeight,
+            windowRect: raw.windowRect,
+            scaleFactor: raw.scaleFactor,
+            padding: options.padding,
+            outputScale: context.outputScale,
+        });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, layout.canvasWidth);
+        canvas.height = Math.max(1, layout.canvasHeight);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas 2D context unavailable');
+        drawCaptureBackground(ctx, canvas, options.background, context.backgroundImage);
+        if (options.shadow) {
+            ctx.drawImage(raw.image, layout.imageX, layout.imageY, layout.imageWidth, layout.imageHeight);
+        } else {
+            const rect = raw.windowRect;
+            ctx.drawImage(raw.image, rect.x, rect.y, rect.width, rect.height, layout.windowX, layout.windowY, layout.windowWidth, layout.windowHeight);
+        }
+        return canvas;
+    }
+
     const layout = computeComposeLayout({
         imageWidth: raw.image.naturalWidth,
         imageHeight: raw.image.naturalHeight,
@@ -301,16 +470,7 @@ export function composeCapture(
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D context unavailable');
 
-    const bg = options.background;
-    if (bg.kind === 'solid') {
-        ctx.fillStyle = bg.color;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-    } else if ((bg.kind === 'wallpaper' || bg.kind === 'preset') && context.backgroundImage) {
-        const cover = computeCoverRect(context.backgroundImage.naturalWidth, context.backgroundImage.naturalHeight, canvas.width, canvas.height);
-        ctx.drawImage(context.backgroundImage, cover.x, cover.y, cover.width, cover.height);
-    }
-    // 'transparent' (or a missing wallpaper/preset image) leaves the field
-    // empty — the export is a PNG with real alpha.
+    drawCaptureBackground(ctx, canvas, options.background, context.backgroundImage);
 
     ctx.save();
     if (options.shadow) {

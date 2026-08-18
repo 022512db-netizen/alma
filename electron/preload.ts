@@ -265,7 +265,15 @@ contextBridge.exposeInMainWorld('appshots', {
 // custom-wallpaper file.
 contextBridge.exposeInMainWorld('windowCapture', {
     begin: () => ipcRenderer.invoke('window-capture:begin') as Promise<{ ok: boolean }>,
-    capturePage: () => ipcRenderer.invoke('window-capture:page') as Promise<{ ok: boolean; dataUrl?: string; scaleFactor?: number; error?: string }>,
+    capturePage: (opts?: { preferNative?: boolean }) =>
+        ipcRenderer.invoke('window-capture:page', opts) as Promise<{
+            ok: boolean;
+            dataUrl?: string;
+            scaleFactor?: number;
+            /** true when the bitmap came from macOS screencapture (native shadow baked in). */
+            native?: boolean;
+            error?: string;
+        }>,
     copyImage: (dataUrl: string) => ipcRenderer.invoke('window-capture:copy', dataUrl) as Promise<{ ok: boolean; error?: string }>,
     saveImage: (dataUrl: string, defaultFileName?: string) =>
         ipcRenderer.invoke('window-capture:save', { dataUrl, defaultFileName }) as Promise<{

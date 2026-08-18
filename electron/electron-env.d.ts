@@ -100,7 +100,9 @@ interface Window {
     };
     windowCapture: {
         begin?: () => Promise<{ ok: boolean }>;
-        capturePage: () => Promise<{ ok: boolean; dataUrl?: string; scaleFactor?: number; error?: string }>;
+        capturePage: (opts?: {
+            preferNative?: boolean;
+        }) => Promise<{ ok: boolean; dataUrl?: string; scaleFactor?: number; native?: boolean; error?: string }>;
         copyImage: (dataUrl: string) => Promise<{ ok: boolean; error?: string }>;
         saveImage: (dataUrl: string, defaultFileName?: string) => Promise<{ ok: boolean; canceled?: boolean; filePath?: string; error?: string }>;
         pickWallpaper: () => Promise<{ ok: boolean; canceled?: boolean; dataUrl?: string; error?: string }>;
