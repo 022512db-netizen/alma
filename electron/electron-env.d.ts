@@ -98,6 +98,17 @@ interface Window {
         onFailed: (callback: (payload: { requestId: string; reason: string; message?: string }) => void) => () => void;
         onContextUpdate: (callback: (payload: { imagePath: string; axText: string }) => void) => () => void;
     };
+    windowCapture: {
+        begin?: () => Promise<{ ok: boolean }>;
+        capturePage: () => Promise<{ ok: boolean; dataUrl?: string; scaleFactor?: number; error?: string }>;
+        copyImage: (dataUrl: string) => Promise<{ ok: boolean; error?: string }>;
+        saveImage: (dataUrl: string, defaultFileName?: string) => Promise<{ ok: boolean; canceled?: boolean; filePath?: string; error?: string }>;
+        pickWallpaper: () => Promise<{ ok: boolean; canceled?: boolean; dataUrl?: string; error?: string }>;
+        getWallpaper: () => Promise<{ ok: boolean; dataUrl?: string }>;
+        clearWallpaper: () => Promise<{ ok: boolean }>;
+        onCaptureRequest: (callback: (payload: { requestId: string; options: Record<string, unknown> }) => void) => () => void;
+        sendResult: (payload: { requestId: string; ok: boolean; dataUrl?: string; error?: string }) => Promise<void>;
+    };
     moreMenu: {
         open: (payload: { clientRect: { x: number; y: number; width: number; height: number }; showExternalThreads?: boolean }) => Promise<string>;
         close: () => Promise<void>;

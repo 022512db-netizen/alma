@@ -2640,6 +2640,25 @@
         "empty": "暂无图片",
         "openGallery": "打开图库"
     },
+    "capture": {
+        "title": "截取窗口",
+        "background": "背景",
+        "padding": "边距",
+        "shadow": "阴影",
+        "privacy": "隐私",
+        "privacyHint": "对侧边栏会话标题打码",
+        "transparent": "透明",
+        "customImage": "自定义图片",
+        "customColor": "自定义颜色",
+        "changeImage": "更换图片…",
+        "retake": "重拍",
+        "copy": "复制",
+        "save": "保存…",
+        "copied": "已复制到剪贴板",
+        "saved": "已保存",
+        "reveal": "在 Finder 中显示",
+        "failed": "截图失败"
+    },
     "liveCoding": {
         "title": "现场编程",
         "musicSnippet": "音乐片段",

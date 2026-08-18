@@ -783,7 +783,7 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                                                                 onClick={e => e.stopPropagation()}
                                                             />
                                                             <div className="flex-1 text-left min-w-0">
-                                                                <div className="truncate text-sm font-medium flex items-center gap-1.5">
+                                                                <div data-capture-redact="" className="truncate text-sm font-medium flex items-center gap-1.5">
                                                                     {thread.isFavorited && (
                                                                         <Star size={12} className="text-amber-500/50 fill-amber-500/50 flex-shrink-0" />
                                                                     )}
@@ -795,14 +795,20 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                                                                     </span>
                                                                 </div>
                                                                 {pendingApprovalCount > 0 && (
-                                                                    <div className="truncate text-[10px] mt-0.5 text-primary/70 dark:text-primary/75">
+                                                                    <div
+                                                                        data-capture-redact=""
+                                                                        className="truncate text-[10px] mt-0.5 text-primary/70 dark:text-primary/75"
+                                                                    >
                                                                         {pendingApprovalCount > 1
                                                                             ? `${pendingApprovalCount} permission requests pending`
                                                                             : 'Permission request pending'}
                                                                     </div>
                                                                 )}
                                                                 {pendingQuestionCount > 0 && (
-                                                                    <div className="truncate text-[10px] mt-0.5 text-primary/70 dark:text-primary/75">
+                                                                    <div
+                                                                        data-capture-redact=""
+                                                                        className="truncate text-[10px] mt-0.5 text-primary/70 dark:text-primary/75"
+                                                                    >
                                                                         {t('askUserQuestion.sidebarWaiting')}
                                                                     </div>
                                                                 )}
@@ -832,6 +838,7 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                                                                 {!collapsed && (
                                                                     <div className="flex-1 text-left min-w-0 pr-4">
                                                                         <div
+                                                                            data-capture-redact=""
                                                                             className={cn(
                                                                                 'truncate text-sm font-medium transition-all duration-200 flex items-center gap-1.5'
                                                                             )}
@@ -892,14 +899,20 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                                                                             )}
                                                                         </div>
                                                                         {pendingApprovalCount > 0 && (
-                                                                            <div className="truncate text-[10px] mt-0.5 text-primary/70 dark:text-primary/75">
+                                                                            <div
+                                                                                data-capture-redact=""
+                                                                                className="truncate text-[10px] mt-0.5 text-primary/70 dark:text-primary/75"
+                                                                            >
                                                                                 {pendingApprovalCount > 1
                                                                                     ? `${pendingApprovalCount} permission requests pending`
                                                                                     : 'Permission request pending'}
                                                                             </div>
                                                                         )}
                                                                         {pendingQuestionCount > 0 && (
-                                                                            <div className="truncate text-[10px] mt-0.5 text-primary/70 dark:text-primary/75">
+                                                                            <div
+                                                                                data-capture-redact=""
+                                                                                className="truncate text-[10px] mt-0.5 text-primary/70 dark:text-primary/75"
+                                                                            >
                                                                                 {t('askUserQuestion.sidebarWaiting')}
                                                                             </div>
                                                                         )}

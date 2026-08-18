@@ -2536,6 +2536,25 @@
         "empty": "画像がありません",
         "openGallery": "ギャラリーを開く"
     },
+    "capture": {
+        "title": "ウィンドウをキャプチャ",
+        "background": "背景",
+        "padding": "余白",
+        "shadow": "シャドウ",
+        "privacy": "プライバシー",
+        "privacyHint": "サイドバーのスレッドタイトルを隠す",
+        "transparent": "透明",
+        "customImage": "カスタム画像",
+        "customColor": "カスタムカラー",
+        "changeImage": "画像を変更…",
+        "retake": "再撮影",
+        "copy": "コピー",
+        "save": "保存…",
+        "copied": "クリップボードにコピーしました",
+        "saved": "保存しました",
+        "reveal": "Finder に表示",
+        "failed": "キャプチャに失敗しました"
+    },
     "liveCoding": {
         "title": "ライブコーディング",
         "musicSnippet": "音楽スニペット",

@@ -43,6 +43,7 @@ import { PermissionsScreen } from '@/components/permissions/PermissionsScreen';
 import { settingsApiService } from '@/services/settingsApiService';
 import { ConditionalPostHogProvider } from '@/components/ConditionalPostHogProvider';
 import { TtsDownloadNotifications } from '@/components/tts/TtsDownloadNotifications';
+import { WindowCaptureHost } from '@/components/WindowCaptureDialog';
 
 // Component that conditionally renders the persistent sidebar based on route
 function MainLayoutWithSidebar() {
@@ -365,6 +366,10 @@ function AppContent() {
             )}
 
             {!isSubWindow && <TtsDownloadNotifications />}
+
+            {/* Window Capture: main window only — the more-menu action and the
+                headless HTTP/CLI bridge both target this window's pixels. */}
+            {!isSubWindow && <WindowCaptureHost />}
         </div>
     );
 }

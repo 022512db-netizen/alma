@@ -60,6 +60,7 @@ import { getSnapshotService, type SnapshotMeta, type Snapshot, type SnapshotDiff
 import { initNotificationsManager } from './notifications-manager';
 import { setMainWindow } from './main-window-ref';
 import { appshotService, registerAppshotIpc, type AppshotState } from './services/appshotService';
+import { registerWindowCaptureIpc } from './services/windowCaptureService';
 import { prewarmShutterSound } from './services/appshotSound';
 import { startHeapWatcher } from './services/heapWatcher';
 import type { AppshotHotkey } from './tools/computerUseManager';
@@ -4930,6 +4931,7 @@ app.whenReady().then(async () => {
     //       finished spawning yet, `call()` polls every 100ms and the
     //       arm command lands on the first available tick.
     registerAppshotIpc();
+    registerWindowCaptureIpc();
     prewarmShutterSound();
     void appshotService.prewarm().then(r => {
         if (!r.ok) console.warn('[Appshots] prewarm failed:', r.error);

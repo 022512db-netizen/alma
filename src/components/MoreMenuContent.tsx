@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { Bomb, Cog, ImageIcon, MessageSquare, Music } from 'lucide-react';
+import { Bomb, Camera, Cog, ImageIcon, MessageSquare, Music } from 'lucide-react';
 import { useI18n } from '@/hooks';
 import { SidebarModeSwitcher } from '@/components/SidebarModeSwitcher';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
@@ -71,6 +71,20 @@ export function MoreMenuContent({
             >
                 <Music size={14} />
                 <span className="text-sm">{t('liveCoding.title')}</span>
+            </Button>
+            <Button
+                variant="ghost"
+                size="sm"
+                className="justify-start gap-2 px-2"
+                onClick={() => {
+                    // Close first: on macOS/Windows this menu is its own window,
+                    // and the capture host lives in the main window.
+                    onClose();
+                    window.moreMenu.emit('open-window-capture');
+                }}
+            >
+                <Camera size={14} />
+                <span className="text-sm">{t('capture.title')}</span>
             </Button>
             <Button
                 variant="ghost"

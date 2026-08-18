@@ -502,6 +502,14 @@ Usage:
   alma browser click <tabId> <selector> Click element by CSS selector
   alma browser type <tabId> <sel> <text> [--enter]  Type into input field
   alma browser screenshot [tabId]       Take screenshot (prints file path)
+
+  alma capture [options]                Screenshot the Alma window itself (prints file path)
+    --no-redact                         Keep sidebar thread titles readable (default: redacted)
+    --bg <preset|color|transparent|wallpaper>  Background: bundled photo (sea/canyon/mist/highland/ocean),
+                                        CSS color, transparent, or the saved custom wallpaper
+    --padding <px>                      Padding around the window (0-160)
+    --no-shadow                         Skip the window drop shadow
+    -o, --output <path>                 Write PNG to this path (default: temp file)
   alma browser read <tabId>             Read page content as markdown
   alma browser read-dom <tabId>         List interactive DOM elements (JSON)
   alma browser eval <tabId> <code>      Execute JavaScript in page
@@ -5401,6 +5409,51 @@ Examples:
             fetch(`${baseUrl}${apiPath}/${fileName}?key=${apiKey}`, { method: 'DELETE' }).catch(() => {});
         } catch (err) {
             console.error('Video analysis failed:', err instanceof Error ? err.message : err);
+            process.exit(1);
+        }
+        return;
+    }
+
+    // ── Window Capture (screenshot Alma's own window) ───────
+    if (cmd === 'capture') {
+        if (args[1] === 'help') {
+            console.log(`alma capture — screenshot the Alma window with privacy redaction + a composed background
+
+  alma capture [options]                Prints the PNG file path
+
+Options:
+  --no-redact                           Keep sidebar thread titles readable (default: redacted)
+  --bg <preset|color|transparent|wallpaper>
+                                        Background: a bundled photo (sea, canyon, mist,
+                                        highland, ocean), any CSS color ("#1D1F24"),
+                                        "transparent", or "wallpaper" (the saved custom image)
+  --padding <px>                        Padding around the window, 0-160 logical px
+  --no-shadow                           Skip the window drop shadow
+  -o, --output <path>                   Write the PNG here (default: temp file)`);
+            return;
+        }
+        const body = {};
+        for (let i = 1; i < args.length; i++) {
+            const arg = args[i];
+            if (arg === '--no-redact') body.redact = false;
+            else if (arg === '--no-shadow') body.shadow = false;
+            else if (arg === '--bg') body.background = args[++i];
+            else if (arg === '--padding') body.padding = parseInt(args[++i], 10);
+            else if (arg === '-o' || arg === '--output') body.output = _path.resolve(process.cwd(), args[++i]);
+            else {
+                console.error(`Unknown option: ${arg} (see: alma capture help)`);
+                process.exit(1);
+            }
+        }
+        if (body.padding !== undefined && !Number.isFinite(body.padding)) {
+            console.error('Usage: alma capture --padding <px>');
+            process.exit(1);
+        }
+        const data = await api('POST', '/api/window-capture', body);
+        if (data.path) {
+            console.log(data.path);
+        } else {
+            console.error('Capture failed:', data.error || 'unknown error');
             process.exit(1);
         }
         return;

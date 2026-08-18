@@ -1846,3 +1846,79 @@
     background: #000080 !important;
     color: #ffffff !important;
 }
+
+/* ── Window Capture (privacy screenshot) ───────────────────────────────
+   Active only for the 1-2 frames around webContents.capturePage().
+   `alma-capturing` hides capture-time UI (the capture dialog itself and
+   any toasts) so they never appear in the shot; `alma-capture-redact`
+   turns every [data-capture-redact] element (sidebar thread titles,
+   workspace names, pending-request sublines) into a flat skeleton bar.
+   Redaction is DOM-level: visibility hides the real text/icons while the
+   ::after bar stays visible (pseudo-elements may override inherited
+   visibility), so no pixel of a title ever reaches the bitmap. Bar widths
+   cycle by row so the redacted list reads organically without leaking
+   real title lengths. */
+html.alma-capturing [data-capture-hide],
+html.alma-capturing [data-capture-hide] *,
+html.alma-capturing [data-sonner-toaster],
+html.alma-capturing [data-sonner-toaster] * {
+    /* Applied to every descendant (not just the root) and with transitions
+       disabled: `transition-all` elements (e.g. shadcn buttons) otherwise
+       keep their old computed visibility for the transition duration, which
+       is longer than the two frames the capture waits — the buttons of the
+       capture dialog itself would leak into the shot. !important also
+       out-cascades any keyframe animation that declares visibility. */
+    visibility: hidden !important;
+    transition: none !important;
+}
+
+html.alma-capture-redact [data-capture-redact] {
+    /* !important + transition:none — several title elements carry
+       `transition-all`, and visibility is a transitionable property: with a
+       200ms transition the element would still be visible when capturePage
+       reads the frame two RAFs later. */
+    visibility: hidden !important;
+    transition: none !important;
+    position: relative;
+}
+
+html.alma-capture-redact [data-capture-redact] * {
+    visibility: inherit !important;
+    transition: none !important;
+}
+
+html.alma-capture-redact [data-capture-redact]::after {
+    content: '';
+    visibility: visible;
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    height: 0.55em;
+    width: 62%;
+    border-radius: 999px;
+    background: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+/* No bar — the element (e.g. a workspace-initial badge) just goes blank. */
+html.alma-capture-redact [data-capture-redact='blank']::after {
+    display: none;
+}
+
+/* Centered variant for the title-bar thread title. */
+html.alma-capture-redact [data-capture-redact='center']::after {
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 40%;
+}
+
+/* Organic width variety, cycling by sidebar row position. */
+html.alma-capture-redact [data-index]:nth-child(4n + 1) [data-capture-redact]::after {
+    width: 46%;
+}
+html.alma-capture-redact [data-index]:nth-child(4n + 2) [data-capture-redact]::after {
+    width: 74%;
+}
+html.alma-capture-redact [data-index]:nth-child(4n + 3) [data-capture-redact]::after {
+    width: 55%;
+}

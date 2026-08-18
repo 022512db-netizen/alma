@@ -1371,10 +1371,12 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                     : 'bg-primary/8 border-primary/15 text-primary/70'
                             )}
                         >
-                            <span>{workspaceLetter}</span>
+                            <span data-capture-redact="blank">{workspaceLetter}</span>
                         </div>
                     )}
-                    <span className="text-[12.5px] font-medium truncate text-left flex-1 text-foreground/85 tracking-[0.01em]">{workspaceName}</span>
+                    <span data-capture-redact="" className="text-[12.5px] font-medium truncate text-left flex-1 text-foreground/85 tracking-[0.01em]">
+                        {workspaceName}
+                    </span>
                     {workspace?.remoteHostId && <Server size={10} className="flex-shrink-0 text-muted-foreground/60" />}
                     {showGroupUnreadDot && <span className="w-1.5 h-1.5 rounded-full bg-sky-400/70 flex-shrink-0" title={t('sidebar.unreadCompletion')} />}
                     <span className="inline-flex items-center rounded-[4px] bg-foreground/[0.045] px-1.5 py-0 text-[10px] font-medium text-muted-foreground/70 tabular-nums">
@@ -1714,7 +1716,10 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                             onClick={e => e.stopPropagation()}
                                                                         />
                                                                         <div className="flex-1 text-left min-w-0">
-                                                                            <div className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-snug tracking-[0.005em]">
+                                                                            <div
+                                                                                data-capture-redact=""
+                                                                                className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-snug tracking-[0.005em]"
+                                                                            >
                                                                                 {thread.isFavorited && (
                                                                                     <Star
                                                                                         size={11}
@@ -1727,14 +1732,20 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                 {isBranchMerged && <MergedThreadBadge title={mergedBadgeLabel} />}
                                                                             </div>
                                                                             {pendingApprovalCount > 0 && (
-                                                                                <div className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75">
+                                                                                <div
+                                                                                    data-capture-redact=""
+                                                                                    className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75"
+                                                                                >
                                                                                     {pendingApprovalCount > 1
                                                                                         ? `${pendingApprovalCount} permission requests pending`
                                                                                         : 'Permission request pending'}
                                                                                 </div>
                                                                             )}
                                                                             {pendingQuestionCount > 0 && (
-                                                                                <div className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75">
+                                                                                <div
+                                                                                    data-capture-redact=""
+                                                                                    className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75"
+                                                                                >
                                                                                     {t('askUserQuestion.sidebarWaiting')}
                                                                                 </div>
                                                                             )}
@@ -1767,7 +1778,10 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                         >
                                                                             {!collapsed && (
                                                                                 <div className="flex-1 text-left min-w-0 pr-3">
-                                                                                    <div className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-snug tracking-[0.005em]">
+                                                                                    <div
+                                                                                        data-capture-redact=""
+                                                                                        className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-snug tracking-[0.005em]"
+                                                                                    >
                                                                                         {thread.isFavorited && (
                                                                                             <Star
                                                                                                 size={11}
@@ -1829,14 +1843,20 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                         <DiffStatsBadge threadId={thread.id} />
                                                                                     </div>
                                                                                     {pendingApprovalCount > 0 && (
-                                                                                        <div className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75 tracking-[0.01em]">
+                                                                                        <div
+                                                                                            data-capture-redact=""
+                                                                                            className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75 tracking-[0.01em]"
+                                                                                        >
                                                                                             {pendingApprovalCount > 1
                                                                                                 ? `${pendingApprovalCount} permission requests pending`
                                                                                                 : 'Permission request pending'}
                                                                                         </div>
                                                                                     )}
                                                                                     {pendingQuestionCount > 0 && (
-                                                                                        <div className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75 tracking-[0.01em]">
+                                                                                        <div
+                                                                                            data-capture-redact=""
+                                                                                            className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75 tracking-[0.01em]"
+                                                                                        >
                                                                                             {t('askUserQuestion.sidebarWaiting')}
                                                                                         </div>
                                                                                     )}

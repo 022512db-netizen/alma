@@ -258,6 +258,36 @@ contextBridge.exposeInMainWorld('appshots', {
     },
 });
 
+// Window Capture — screenshot Alma's own window (no OS permission needed),
+// with DOM-level privacy redaction and canvas compositing done in the
+// renderer. The main process (electron/services/windowCaptureService.ts)
+// supplies raw pixels, clipboard/save-dialog access, and the managed
+// custom-wallpaper file.
+contextBridge.exposeInMainWorld('windowCapture', {
+    begin: () => ipcRenderer.invoke('window-capture:begin') as Promise<{ ok: boolean }>,
+    capturePage: () => ipcRenderer.invoke('window-capture:page') as Promise<{ ok: boolean; dataUrl?: string; scaleFactor?: number; error?: string }>,
+    copyImage: (dataUrl: string) => ipcRenderer.invoke('window-capture:copy', dataUrl) as Promise<{ ok: boolean; error?: string }>,
+    saveImage: (dataUrl: string, defaultFileName?: string) =>
+        ipcRenderer.invoke('window-capture:save', { dataUrl, defaultFileName }) as Promise<{
+            ok: boolean;
+            canceled?: boolean;
+            filePath?: string;
+            error?: string;
+        }>,
+    pickWallpaper: () => ipcRenderer.invoke('window-capture:pick-wallpaper') as Promise<{ ok: boolean; canceled?: boolean; dataUrl?: string; error?: string }>,
+    getWallpaper: () => ipcRenderer.invoke('window-capture:get-wallpaper') as Promise<{ ok: boolean; dataUrl?: string }>,
+    clearWallpaper: () => ipcRenderer.invoke('window-capture:clear-wallpaper') as Promise<{ ok: boolean }>,
+    // Headless bridge: HTTP API / `alma capture` asks the renderer to run the
+    // full pipeline; the renderer answers through sendResult.
+    onCaptureRequest: (callback: (payload: { requestId: string; options: Record<string, unknown> }) => void) => {
+        const handler = (_event: unknown, payload: Parameters<typeof callback>[0]) => callback(payload);
+        ipcRenderer.on('window-capture:request', handler);
+        return () => ipcRenderer.removeListener('window-capture:request', handler);
+    },
+    sendResult: (payload: { requestId: string; ok: boolean; dataUrl?: string; error?: string }) =>
+        ipcRenderer.invoke('window-capture:result', payload) as Promise<void>,
+});
+
 contextBridge.exposeInMainWorld('moreMenu', {
     open: (payload: { clientRect: { x: number; y: number; width: number; height: number }; showExternalThreads?: boolean }) =>
         ipcRenderer.invoke('more-menu:open', payload),

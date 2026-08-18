@@ -2641,6 +2641,25 @@
         "empty": "No images yet",
         "openGallery": "Open Gallery"
     },
+    "capture": {
+        "title": "Capture Window",
+        "background": "Background",
+        "padding": "Padding",
+        "shadow": "Shadow",
+        "privacy": "Privacy",
+        "privacyHint": "Redact thread titles in the sidebar",
+        "transparent": "Transparent",
+        "customImage": "Custom image",
+        "customColor": "Custom color",
+        "changeImage": "Change image…",
+        "retake": "Retake",
+        "copy": "Copy",
+        "save": "Save…",
+        "copied": "Copied to clipboard",
+        "saved": "Saved",
+        "reveal": "Show in Finder",
+        "failed": "Capture failed"
+    },
     "liveCoding": {
         "title": "Live Coding",
         "musicSnippet": "Music Snippet",

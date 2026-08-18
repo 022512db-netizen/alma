@@ -11,6 +11,7 @@ import JSZip from 'jszip';
 import { app, BrowserWindow } from 'electron';
 import { getNotificationsManager } from './notifications-manager';
 import { focusMainWindowAndNavigateToThread } from './main-window-ref';
+import { captureComposedViaRenderer, defaultCaptureFileName, type HeadlessCaptureOptions } from './services/windowCaptureService';
 import { getAppInfo, checkForUpdatesManually, downloadUpdate, quitAndInstall } from './auto-updater';
 import { resolveUvPath, resolvePythonPath, hasSystemPython, ensurePython, ensureVenv, hasVenvDeps } from './tts-python';
 import cors from 'cors';
@@ -3216,6 +3217,33 @@ export class APIServer {
         });
         this.app.get('/api/chrome-relay/extension-path', (_req, res) => {
             res.json({ path: chromeRelayManager.getExtensionPath() });
+        });
+
+        // Window Capture — screenshot Alma's own window with privacy
+        // redaction + background compositing. The renderer runs the actual
+        // pipeline (see src/lib/windowCapture.ts); this endpoint powers
+        // `alma capture` and any skill that wants a shareable app shot.
+        this.app.post('/api/window-capture', async (req, res) => {
+            try {
+                const body = (req.body || {}) as HeadlessCaptureOptions & { output?: string };
+                const options: HeadlessCaptureOptions = {
+                    redact: typeof body.redact === 'boolean' ? body.redact : undefined,
+                    background: typeof body.background === 'string' ? body.background : undefined,
+                    padding: typeof body.padding === 'number' ? body.padding : undefined,
+                    shadow: typeof body.shadow === 'boolean' ? body.shadow : undefined,
+                };
+                const dataUrl = await captureComposedViaRenderer(options);
+                const base64 = dataUrl.replace(/^data:image\/png;base64,/, '');
+                const buffer = Buffer.from(base64, 'base64');
+                const filePath =
+                    typeof body.output === 'string' && body.output.length > 0 && path.isAbsolute(body.output)
+                        ? body.output
+                        : path.join(os.tmpdir(), defaultCaptureFileName());
+                fs.writeFileSync(filePath, buffer);
+                res.json({ path: filePath, bytes: buffer.length });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Window capture failed' });
+            }
         });
 
         // Mobile Relay routes — phone remote-controls this desktop through a

@@ -159,7 +159,7 @@ export function TitleBar({
                 )}
             >
                 {displayThreadInfo ? (
-                    <div className="text-sm font-medium truncate max-w-[70vw] px-3">
+                    <div data-capture-redact="center" className="text-sm font-medium truncate max-w-[70vw] px-3">
                         {displayThreadInfo.title === 'New Chat' ? t('chat.newChat') : displayThreadInfo.title}
                     </div>
                 ) : null}
@@ -206,7 +206,7 @@ export function TitleBar({
             {isMac && (
                 <div className="flex-1 flex items-center justify-center gap-4">
                     {displayThreadInfo ? (
-                        <div className="text-center">
+                        <div data-capture-redact="center" className="text-center">
                             <div
                                 className={cn(
                                     'max-w-[200px] transition-all duration-500 ease-out',
@@ -241,7 +241,7 @@ export function TitleBar({
                 <>
                     <div className="flex items-center justify-center gap-4 flex-1 min-w-0">
                         {displayThreadInfo ? (
-                            <div className="min-w-0">
+                            <div data-capture-redact="center" className="min-w-0">
                                 <div
                                     className={cn(
                                         'min-w-0 transition-all duration-500 ease-out',

@@ -232,7 +232,7 @@ const ThreadItem = React.memo(function ThreadItem({
                         ) : (
                             thread.isFavorited && <Star size={12} className="text-amber-500/50 fill-amber-500/50 shrink-0" />
                         )}
-                        <div className="flex-1 min-w-0 text-left">
+                        <div data-capture-redact="" className="flex-1 min-w-0 text-left">
                             {isEditing ? (
                                 <input
                                     ref={renameInputRef}
@@ -1222,6 +1222,9 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
 
                 case 'collapsible-header': {
                     const Icon = item.icon;
+                    // User-created label names are private; the fixed GTD
+                    // status sections (Inbox, Next, …) are not.
+                    const isLabelHeader = item.sectionKey.startsWith('label-');
                     const headerButton = (
                         <button
                             className="flex items-center gap-2 w-full px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
@@ -1233,7 +1236,9 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
                             ) : (
                                 <Icon size={14} className={item.iconColor} />
                             )}
-                            <span className="flex-1 text-left">{item.title}</span>
+                            <span data-capture-redact={isLabelHeader ? '' : undefined} className="flex-1 text-left">
+                                {item.title}
+                            </span>
                             <span className="text-[10px] tabular-nums">{item.count}</span>
                         </button>
                     );
