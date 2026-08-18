@@ -11,3 +11,7 @@ attribution required — credited here anyway).
 | mist.jpg     | Forrest Cavale        | https://unsplash.com/photos/qfmd9bu7IgA      |
 | ocean.jpg    | NASA                  | https://unsplash.com/photos/6-jTZysYY_U      |
 | highland.jpg | Andrew Ridley         | https://unsplash.com/photos/Kt5hRENuotI      |
+
+The `field-*.jpg` files (silver, azure, indigo, ember, graphite) are soft
+color fields generated in-house for Alma (numpy + Pillow: coarse noise-blended
+palettes, heavy gaussian blur, fine grain) — no external source.

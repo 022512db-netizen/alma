@@ -20,12 +20,13 @@
 export type CaptureBackground = { kind: 'solid'; color: string } | { kind: 'preset'; id: string } | { kind: 'wallpaper' } | { kind: 'transparent' };
 
 /**
- * Bundled background photos (public/capture-backgrounds/<id>.jpg) — real
- * photographs from the Unsplash dataset (see SOURCES.md next to the assets).
- * The id list lives here (pure, testable); the asset URLs live in
+ * Bundled backgrounds (public/capture-backgrounds/) — five real photographs
+ * from the Unsplash dataset plus five generated soft color fields (the
+ * Raycast-style blurred abstracts; see SOURCES.md next to the assets). The
+ * id list lives here (pure, testable); the asset URLs live in
  * captureBackgrounds.ts, which the UI imports.
  */
-export const CAPTURE_PRESET_IDS = ['sea', 'canyon', 'mist', 'highland', 'ocean'] as const;
+export const CAPTURE_PRESET_IDS = ['sea', 'canyon', 'mist', 'highland', 'ocean', 'silver', 'azure', 'indigo', 'ember', 'graphite'] as const;
 
 export function isCapturePresetId(id: unknown): id is (typeof CAPTURE_PRESET_IDS)[number] {
     return typeof id === 'string' && (CAPTURE_PRESET_IDS as readonly string[]).includes(id);
@@ -214,7 +215,8 @@ export function computeComposeLayout(params: {
     const scale = params.scaleFactor * outputScale;
     const windowWidth = Math.round(params.imageWidth * outputScale);
     const windowHeight = Math.round(params.imageHeight * outputScale);
-    const pad = Math.round(Math.max(0, params.padding) * scale);
+    const padding = Math.max(0, params.padding);
+    const pad = Math.round(padding * scale);
     return {
         canvasWidth: windowWidth + pad * 2,
         canvasHeight: windowHeight + pad * 2,
@@ -223,8 +225,13 @@ export function computeComposeLayout(params: {
         windowWidth,
         windowHeight,
         cornerRadius: Math.round(params.cornerRadius * scale),
-        shadowBlur: Math.round(56 * scale),
-        shadowOffsetY: Math.round(20 * scale),
+        // The shadow must fade out INSIDE the padding: a fixed-size shadow
+        // gets hard-clipped at the canvas edge whenever the padding is
+        // smaller than the blur radius, which reads as a glitch. Scaling
+        // both blur and offset with the padding keeps the falloff natural at
+        // every slider position (and padding 0 naturally means no shadow).
+        shadowBlur: Math.round(Math.min(56, padding * 0.7) * scale),
+        shadowOffsetY: Math.round(Math.min(20, padding * 0.25) * scale),
     };
 }
 
@@ -250,7 +257,18 @@ function roundedRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, wi
 export function composeCapture(
     raw: RawCapture,
     options: CaptureOptions,
-    context: { cornerRadius: number; backgroundImage?: HTMLImageElement | null; outputScale?: number }
+    context: {
+        cornerRadius: number;
+        backgroundImage?: HTMLImageElement | null;
+        outputScale?: number;
+        /**
+         * Clip the window bitmap to a rounded rect. Needed on platforms whose
+         * capture is square (Windows/Linux). On macOS the bitmap already has
+         * a rounded alpha edge — re-clipping there multiplies two anti-alias
+         * ramps and darkens the rim, so pass false.
+         */
+        clipCorners?: boolean;
+    }
 ): HTMLCanvasElement {
     const layout = computeComposeLayout({
         imageWidth: raw.image.naturalWidth,
@@ -270,8 +288,10 @@ export function composeCapture(
     windowCanvas.height = Math.max(1, layout.windowHeight);
     const windowCtx = windowCanvas.getContext('2d');
     if (!windowCtx) throw new Error('Canvas 2D context unavailable');
-    roundedRectPath(windowCtx, 0, 0, layout.windowWidth, layout.windowHeight, layout.cornerRadius);
-    windowCtx.clip();
+    if (context.clipCorners !== false) {
+        roundedRectPath(windowCtx, 0, 0, layout.windowWidth, layout.windowHeight, layout.cornerRadius);
+        windowCtx.clip();
+    }
     windowCtx.drawImage(raw.image, 0, 0, layout.windowWidth, layout.windowHeight);
 
     // Pass 2 — background + shadowed window.

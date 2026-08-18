@@ -28,7 +28,7 @@ import {
     type CaptureOptions,
     type RawCapture,
 } from '@/lib/windowCapture';
-import { CAPTURE_PRESET_BACKGROUNDS, loadPresetBackgroundImage } from '@/lib/captureBackgrounds';
+import { CAPTURE_COLOR_BACKGROUNDS, CAPTURE_PHOTO_BACKGROUNDS, loadPresetBackgroundImage } from '@/lib/captureBackgrounds';
 
 /**
  * Window Capture host — mounted once in the main window (App.tsx). Owns:
@@ -165,7 +165,7 @@ export function WindowCaptureHost() {
                 if (requestedBackground) merged.background = requestedBackground;
                 const prefs = normalizeCaptureOptions(merged);
                 const [shot, backgroundImage] = await Promise.all([captureWindowRaw({ redact: prefs.redact }), resolveBackgroundImage(prefs.background, null)]);
-                const canvas = composeCapture(shot, prefs, { cornerRadius, backgroundImage });
+                const canvas = composeCapture(shot, prefs, { cornerRadius, backgroundImage, clipCorners: !isMac });
                 await window.windowCapture.sendResult({ requestId, ok: true, dataUrl: canvasToPngDataUrl(canvas) });
             } catch (error) {
                 await window.windowCapture
@@ -173,7 +173,7 @@ export function WindowCaptureHost() {
                     .catch(() => {});
             }
         });
-    }, [cornerRadius]);
+    }, [cornerRadius, isMac]);
 
     // Resolve the background image whenever the selection changes so the
     // preview effect below can stay synchronous.
@@ -197,7 +197,7 @@ export function WindowCaptureHost() {
         const frame = requestAnimationFrame(() => {
             const longEdge = Math.max(raw.image.naturalWidth, raw.image.naturalHeight);
             const outputScale = Math.min(1, PREVIEW_MAX_EDGE / Math.max(1, longEdge));
-            const composed = composeCapture(raw, options, { cornerRadius, backgroundImage: bgImage, outputScale });
+            const composed = composeCapture(raw, options, { cornerRadius, backgroundImage: bgImage, outputScale, clipCorners: !isMac });
             canvas.width = composed.width;
             canvas.height = composed.height;
             const ctx = canvas.getContext('2d');
@@ -207,16 +207,16 @@ export function WindowCaptureHost() {
             }
         });
         return () => cancelAnimationFrame(frame);
-    }, [open, raw, options, bgImage, cornerRadius]);
+    }, [open, raw, options, bgImage, cornerRadius, isMac]);
 
     // Async so the export never races the bgImage effect — it resolves the
     // background itself.
     const composeFullResolution = useCallback(async (): Promise<string | null> => {
         if (!raw) return null;
         const backgroundImage = await resolveBackgroundImage(options.background, wallpaper);
-        const canvas = composeCapture(raw, options, { cornerRadius, backgroundImage });
+        const canvas = composeCapture(raw, options, { cornerRadius, backgroundImage, clipCorners: !isMac });
         return canvasToPngDataUrl(canvas);
-    }, [raw, options, wallpaper, cornerRadius]);
+    }, [raw, options, wallpaper, cornerRadius, isMac]);
 
     const handleCopy = useCallback(async () => {
         setIsExporting(true);
@@ -341,8 +341,9 @@ export function WindowCaptureHost() {
                         <div>
                             <div className="text-xs font-medium text-muted-foreground mb-2">{t('capture.background')}</div>
                             <div className="grid grid-cols-5 gap-2">
-                                {/* Bundled textures first — the flat-grain "wallpapers". */}
-                                {CAPTURE_PRESET_BACKGROUNDS.map(preset => {
+                                {/* Row 1: real photographs. Row 2: soft color
+                                    fields — the "preset colors". */}
+                                {[...CAPTURE_PHOTO_BACKGROUNDS, ...CAPTURE_COLOR_BACKGROUNDS].map(preset => {
                                     const value: CaptureBackground = { kind: 'preset', id: preset.id };
                                     return (
                                         <button

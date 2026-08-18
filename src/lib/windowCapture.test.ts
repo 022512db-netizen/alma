@@ -58,6 +58,18 @@ describe('computeComposeLayout', () => {
         expect(layout.canvasWidth).toBe(100);
         expect(layout.windowX).toBe(0);
     });
+
+    it('keeps the shadow inside the padding so it never hard-clips at the canvas edge', () => {
+        const tight = computeComposeLayout({ imageWidth: 1000, imageHeight: 600, scaleFactor: 2, padding: 40, cornerRadius: 26 });
+        expect(tight.shadowBlur).toBe(40 * 0.7 * 2);
+        expect(tight.shadowOffsetY).toBe(40 * 0.25 * 2);
+        const roomy = computeComposeLayout({ imageWidth: 1000, imageHeight: 600, scaleFactor: 2, padding: 160, cornerRadius: 26 });
+        expect(roomy.shadowBlur).toBe(56 * 2);
+        expect(roomy.shadowOffsetY).toBe(20 * 2);
+        const none = computeComposeLayout({ imageWidth: 1000, imageHeight: 600, scaleFactor: 2, padding: 0, cornerRadius: 26 });
+        expect(none.shadowBlur).toBe(0);
+        expect(none.shadowOffsetY).toBe(0);
+    });
 });
 
 describe('normalizeCaptureOptions', () => {

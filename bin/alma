@@ -505,7 +505,7 @@ Usage:
 
   alma capture [options]                Screenshot the Alma window itself (prints file path)
     --no-redact                         Keep sidebar thread titles readable (default: redacted)
-    --bg <preset|color|transparent|wallpaper>  Background: bundled photo (sea/canyon/mist/highland/ocean),
+    --bg <preset|color|transparent|wallpaper>  Background: bundled photo (sea/canyon/mist/highland/ocean) or color field (silver/azure/indigo/ember/graphite),
                                         CSS color, transparent, or the saved custom wallpaper
     --padding <px>                      Padding around the window (0-160)
     --no-shadow                         Skip the window drop shadow
@@ -5425,7 +5425,8 @@ Options:
   --no-redact                           Keep sidebar thread titles readable (default: redacted)
   --bg <preset|color|transparent|wallpaper>
                                         Background: a bundled photo (sea, canyon, mist,
-                                        highland, ocean), any CSS color ("#1D1F24"),
+                                        highland, ocean), a color field (silver, azure,
+                                        indigo, ember, graphite), any CSS color ("#1D1F24"),
                                         "transparent", or "wallpaper" (the saved custom image)
   --padding <px>                        Padding around the window, 0-160 logical px
   --no-shadow                           Skip the window drop shadow
