@@ -3,7 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Command, CommandInput, CommandList, CommandGroup, CommandItem, CommandEmpty, CommandSeparator } from '@/components/ui/command';
 import { cn } from '@/lib/utils';
-import { useCommandPaletteItems, type ResolvedSettingsToggle, type ResolvedSettingsDeep, type ResolvedSettingsNav } from '@/hooks/useCommandPaletteItems';
+import {
+    useCommandPaletteItems,
+    type ResolvedAction,
+    type ResolvedSettingsToggle,
+    type ResolvedSettingsDeep,
+    type ResolvedSettingsNav,
+} from '@/hooks/useCommandPaletteItems';
 import { Loader2, MessageSquare, ToggleLeft, ToggleRight, ChevronRight, Settings } from 'lucide-react';
 
 interface CommandPaletteProps {
@@ -18,7 +24,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     const [visible, setVisible] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
 
-    const { settingsNavItems, toggleItems, deepSettingsItems, threadResults, isSearchingThreads, handleToggle } = useCommandPaletteItems(query, open);
+    const { actionItems, settingsNavItems, toggleItems, deepSettingsItems, threadResults, isSearchingThreads, handleToggle } = useCommandPaletteItems(
+        query,
+        open
+    );
 
     // Mount/unmount animation + auto-focus input
     useEffect(() => {
@@ -102,6 +111,14 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         [handleToggle]
     );
 
+    const handleActionSelect = useCallback(
+        (item: ResolvedAction) => {
+            onOpenChange(false);
+            void Promise.resolve(item.run({ navigate })).catch(console.error);
+        },
+        [onOpenChange, navigate]
+    );
+
     if (!open) return null;
 
     const hasQuery = query.trim().length > 0;
@@ -162,6 +179,20 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                                 t('commandPalette.noResults', 'No results found.')
                             )}
                         </CommandEmpty>
+
+                        {/* Actions — every directly-invocable feature. Always
+                            listed; cmdk's filter narrows them while typing. */}
+                        {actionItems.length > 0 && (
+                            <CommandGroup heading={t('commandPalette.group.actions', 'Actions')}>
+                                {actionItems.map(item => (
+                                    <CommandItem key={item.id} value={item.id} keywords={item.keywords} onSelect={() => handleActionSelect(item)}>
+                                        <item.icon className="size-4 text-muted-foreground" />
+                                        <span className="flex-1 text-left truncate">{item.label}</span>
+                                        <ChevronRight className="size-3.5 text-muted-foreground/50" />
+                                    </CommandItem>
+                                ))}
+                            </CommandGroup>
+                        )}
 
                         {/* Quick Actions — only when no query */}
                         {!hasQuery && toggleItems.length > 0 && (

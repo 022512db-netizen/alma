@@ -36,10 +36,17 @@ import {
     FileCode,
     Image,
     Music,
+    Bomb,
+    Camera,
+    Download,
+    LayoutGrid,
+    MessageSquarePlus,
 } from 'lucide-react';
-import type { SettingsNavItem, SettingsToggleItem, SettingsDeepItem } from '@/lib/commandPaletteRegistry';
+import type { LucideIcon } from 'lucide-react';
+import type { SettingsNavItem, SettingsToggleItem, SettingsDeepItem, PaletteActionItem, ActionRunContext } from '@/lib/commandPaletteRegistry';
 import { getNestedValue, buildNestedUpdate } from '@/lib/commandPaletteRegistry';
 import { useSettings } from '@/hooks/useSettings';
+import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { chatApiClient, ThreadSearchResult } from '@/services';
 
 // ---------------------------------------------------------------------------
@@ -96,6 +103,91 @@ const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
     { type: 'settings-nav', id: 'data', labelKey: 'settings.data.title', keywords: ['data', 'backup', 'sync', 'storage'], icon: HardDrive },
     { type: 'settings-nav', id: 'usage', labelKey: 'settings.usage.title', keywords: ['usage', 'analytics', 'statistics'], icon: BarChart3 },
     { type: 'settings-nav', id: 'about', labelKey: 'settings.about.title', keywords: ['about', 'version', 'update'], icon: Info },
+];
+
+// ---------------------------------------------------------------------------
+// Static registry: Actions — every directly-invocable feature, Raycast-style.
+// All of them reuse existing entry points (window.* bridges / the moreMenu
+// action IPC that the sidebars and WindowCaptureHost already listen to), so
+// the palette is a second door, never a second implementation.
+// ---------------------------------------------------------------------------
+
+const PALETTE_ACTIONS: PaletteActionItem[] = [
+    {
+        type: 'action',
+        id: 'action:capture-window',
+        labelKey: 'capture.title',
+        fallbackLabel: 'Capture Window',
+        keywords: ['capture', 'screenshot', 'window', 'redact', 'privacy', 'share'],
+        icon: Camera,
+        // Same IPC round-trip the more-menu uses; WindowCaptureHost listens.
+        run: () => window.moreMenu?.emit('open-window-capture'),
+    },
+    {
+        type: 'action',
+        id: 'action:new-chat',
+        labelKey: 'chat.newChat',
+        fallbackLabel: 'New Chat',
+        keywords: ['new', 'chat', 'thread', 'conversation', 'create'],
+        icon: MessageSquarePlus,
+        run: ({ navigate }) => navigate('/'),
+    },
+    {
+        type: 'action',
+        id: 'action:quick-chat',
+        labelKey: 'settings.quickChat.title',
+        fallbackLabel: 'Quick Chat',
+        keywords: ['quick', 'chat', 'popup', 'floating'],
+        icon: Zap,
+        run: () => window.quickChatWindow?.toggle().catch(console.error),
+    },
+    {
+        type: 'action',
+        id: 'action:gallery',
+        labelKey: 'gallery.title',
+        fallbackLabel: 'Gallery',
+        keywords: ['gallery', 'images', 'pictures', 'media'],
+        icon: Image,
+        run: () => window.galleryWindow?.open().catch(console.error),
+    },
+    {
+        type: 'action',
+        id: 'action:live-coding',
+        labelKey: 'liveCoding.title',
+        fallbackLabel: 'Live Coding',
+        keywords: ['live', 'coding', 'music', 'strudel'],
+        icon: Music,
+        run: () => window.liveCodingWindow?.open().catch(console.error),
+    },
+    {
+        type: 'action',
+        id: 'action:prompt-apps',
+        labelKey: 'promptApps.manage',
+        fallbackLabel: 'Manage Prompt Apps',
+        keywords: ['prompt', 'apps', 'manage', 'library'],
+        icon: LayoutGrid,
+        // The sidebars listen for this and open the manager.
+        run: () => window.moreMenu?.emit('open-prompt-apps-manager'),
+    },
+    {
+        type: 'action',
+        id: 'action:check-updates',
+        labelKey: 'commandPalette.action.checkUpdates',
+        fallbackLabel: 'Check for Updates',
+        keywords: ['update', 'upgrade', 'version', 'release', 'check'],
+        icon: Download,
+        run: () => window.settingsWindow?.open('about').catch(console.error),
+    },
+    {
+        type: 'action',
+        id: 'action:minesweeper',
+        labelKey: 'minesweeper.title',
+        fallbackLabel: 'Minesweeper',
+        keywords: ['minesweeper', 'game', 'win98'],
+        icon: Bomb,
+        when: ({ isWin98 }) => isWin98,
+        run: () => window.minesweeperWindow?.open().catch(console.error),
+    },
 ];
 
 // ---------------------------------------------------------------------------
@@ -625,7 +717,16 @@ export interface ResolvedThreadResult {
     updatedAt: string;
 }
 
-export type ResolvedCommandItem = ResolvedSettingsNav | ResolvedSettingsToggle | ResolvedSettingsDeep | ResolvedThreadResult;
+export interface ResolvedAction {
+    type: 'action';
+    id: string;
+    label: string;
+    keywords: string[];
+    icon: LucideIcon;
+    run: (ctx: ActionRunContext) => void | Promise<unknown>;
+}
+
+export type ResolvedCommandItem = ResolvedSettingsNav | ResolvedSettingsToggle | ResolvedSettingsDeep | ResolvedThreadResult | ResolvedAction;
 
 // ---------------------------------------------------------------------------
 // Hook
@@ -634,6 +735,21 @@ export type ResolvedCommandItem = ResolvedSettingsNav | ResolvedSettingsToggle |
 export function useCommandPaletteItems(query: string, open: boolean) {
     const { t } = useTranslation();
     const { settings, updateSettings } = useSettings();
+    const isWin98 = useIsWin98Theme();
+
+    // --- Resolved action items ---
+    const actionItems = useMemo<ResolvedAction[]>(
+        () =>
+            PALETTE_ACTIONS.filter(item => !item.when || item.when({ isWin98 })).map(item => ({
+                type: 'action' as const,
+                id: item.id,
+                label: t(item.labelKey, item.fallbackLabel),
+                keywords: [...item.keywords, t(item.labelKey, item.fallbackLabel)],
+                icon: item.icon,
+                run: item.run,
+            })),
+        [t, isWin98]
+    );
 
     // --- Resolved settings nav items ---
     const settingsNavItems = useMemo<ResolvedSettingsNav[]>(
@@ -790,6 +906,7 @@ export function useCommandPaletteItems(query: string, open: boolean) {
     }, [open, debouncedQuery]);
 
     return {
+        actionItems,
         settingsNavItems,
         toggleItems,
         deepSettingsItems,

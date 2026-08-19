@@ -3088,7 +3088,8 @@
             "quickActions": "快捷操作",
             "settings": "设置页面",
             "allSettings": "所有设置",
-            "threads": "对话"
+            "threads": "对话",
+            "actions": "操作"
         },
         "hint": {
             "navigate": "导航",
@@ -3165,6 +3166,9 @@
             "cloudSync": "云端同步",
             "darkTheme": "深色模式主题",
             "lightTheme": "浅色模式主题"
+        },
+        "action": {
+            "checkUpdates": "检查更新"
         }
     },
     "toolGroupSummary": {

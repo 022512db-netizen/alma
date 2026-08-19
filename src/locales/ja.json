@@ -2939,7 +2939,8 @@
             "quickActions": "クイックアクション",
             "settings": "設定ページ",
             "allSettings": "すべての設定",
-            "threads": "スレッド"
+            "threads": "スレッド",
+            "actions": "アクション"
         },
         "hint": {
             "navigate": "移動",
@@ -3016,6 +3017,9 @@
             "cloudSync": "クラウド同期",
             "darkTheme": "ダークモードテーマ",
             "lightTheme": "ライトモードテーマ"
+        },
+        "action": {
+            "checkUpdates": "アップデートを確認"
         }
     },
     "toolGroupSummary": {

@@ -3089,7 +3089,8 @@
             "quickActions": "Quick Actions",
             "settings": "Settings Pages",
             "allSettings": "All Settings",
-            "threads": "Threads"
+            "threads": "Threads",
+            "actions": "Actions"
         },
         "hint": {
             "navigate": "navigate",
@@ -3166,6 +3167,9 @@
             "cloudSync": "Cloud Sync",
             "darkTheme": "Dark Mode Theme",
             "lightTheme": "Light Mode Theme"
+        },
+        "action": {
+            "checkUpdates": "Check for Updates"
         }
     },
     "toolGroupSummary": {

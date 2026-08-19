@@ -44,7 +44,37 @@ export interface SettingsDeepItem {
     anchor: string;
 }
 
-export type CommandPaletteItem = SettingsNavItem | SettingsToggleItem | SettingsDeepItem;
+/** Everything an action's `run` may need from the host component. */
+export interface ActionRunContext {
+    navigate: (path: string) => void;
+}
+
+/** Environment facts used to gate action visibility. */
+export interface ActionVisibilityContext {
+    isWin98: boolean;
+}
+
+/**
+ * A directly-invocable feature — the Raycast-style "everything reachable
+ * from one input" entries (open the capture dialog, gallery, quick chat, …).
+ * Unlike settings items these run an arbitrary effect and close the palette.
+ */
+export interface PaletteActionItem {
+    type: 'action';
+    /** Unique id, e.g. "action:capture-window" */
+    id: string;
+    labelKey: string;
+    /** Fallback English label when the i18n key is missing */
+    fallbackLabel: string;
+    /** Extra search terms (always English so both EN and localized queries match) */
+    keywords: string[];
+    icon: LucideIcon;
+    /** Gate visibility (e.g. theme-specific easter eggs). Defaults to visible. */
+    when?: (ctx: ActionVisibilityContext) => boolean;
+    run: (ctx: ActionRunContext) => void | Promise<unknown>;
+}
+
+export type CommandPaletteItem = SettingsNavItem | SettingsToggleItem | SettingsDeepItem | PaletteActionItem;
 
 // ---------------------------------------------------------------------------
 // Helpers
