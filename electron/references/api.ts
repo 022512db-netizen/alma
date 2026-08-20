@@ -6,7 +6,17 @@
 import type { Express, Request, Response } from 'express';
 import { REFERENCE_KINDS, parseReferenceUri, type ReferenceKind } from '../../src/lib/references/core';
 import { databaseService } from '../database-sqlite';
-import { backfillReferenceLinks, getBacklinks, getOutlinks, getReferenceGraph, reindexThreadReferences } from './links';
+import {
+    backfillReferenceLinks,
+    createManualLink,
+    getBacklinks,
+    getOutlinks,
+    getReferenceGraph,
+    getRelated,
+    reindexObjectBodies,
+    reindexThreadReferences,
+    removeManualLink,
+} from './links';
 import { createSnippetReference, invalidateFileTreeCache, registerBuiltinReferenceProviders } from './providers';
 import { invalidateResolveCache, listReferenceKinds, resolveReference, resolveReferences, searchReferences } from './registry';
 import { buildReferencedObjectsContext } from './context';
@@ -175,6 +185,43 @@ export function registerReferenceRoutes(app: Express, deps: ReferenceApiDeps): v
         return res.json({ ok: true });
     });
 
+    // Related objects (manual + body-authored edges, both directions) — the
+    // object↔object side of 双链, independent of any message.
+    app.get('/api/refs/related', async (req: Request, res: Response) => {
+        const uri = str(req.query.uri);
+        if (!uri) return res.status(400).json({ error: 'uri is required' });
+        try {
+            return res.json({ uri, related: await getRelated(uri, { threadId: str(req.query.threadId) ?? null }) });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    app.post('/api/refs/link', async (req: Request, res: Response) => {
+        const body = (req.body ?? {}) as { fromUri?: string; toUri?: string; label?: string | null };
+        if (!body.fromUri || !body.toUri) return res.status(400).json({ error: 'fromUri and toUri are required' });
+        try {
+            await createManualLink(body.fromUri, body.toUri, body.label ?? null);
+            invalidateResolveCache();
+            deps.broadcast('reference_link_changed', { fromUri: body.fromUri, toUri: body.toUri, op: 'link' });
+            return res.json({ ok: true });
+        } catch (err) {
+            return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    app.post('/api/refs/unlink', (req: Request, res: Response) => {
+        const body = (req.body ?? {}) as { fromUri?: string; toUri?: string };
+        if (!body.fromUri || !body.toUri) return res.status(400).json({ error: 'fromUri and toUri are required' });
+        try {
+            const ok = removeManualLink(body.fromUri, body.toUri);
+            deps.broadcast('reference_link_changed', { fromUri: body.fromUri, toUri: body.toUri, op: 'unlink' });
+            return res.json({ ok });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
     // The exact <referenced_objects> block the next generation in this thread
     // would receive — for `alma ref context` and for debugging prompt injection.
     app.get('/api/refs/context', async (req: Request, res: Response) => {
@@ -194,13 +241,15 @@ export function registerReferenceRoutes(app: Express, deps: ReferenceApiDeps): v
     });
 
     // Maintenance
-    app.post('/api/refs/reindex', (req: Request, res: Response) => {
+    app.post('/api/refs/reindex', async (req: Request, res: Response) => {
         try {
             const threadId = str(req.body?.threadId);
             if (threadId) return res.json({ threadId, links: reindexThreadReferences(threadId) });
             invalidateResolveCache();
             invalidateFileTreeCache();
-            return res.json(backfillReferenceLinks() ?? { skipped: true });
+            const messages = backfillReferenceLinks();
+            const bodies = await reindexObjectBodies();
+            return res.json({ messages: messages ?? { skipped: true }, bodies });
         } catch (err) {
             return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
         }

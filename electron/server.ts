@@ -87,7 +87,7 @@ import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, 
 import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
 import { buildReferencedObjectsContext } from './references/context';
-import { backfillReferenceLinks } from './references/links';
+import { backfillReferenceLinks, reindexObjectBodies } from './references/links';
 import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState';
 import { setCreateThreadBroadcastCallback } from './tools/createThread';
 import { setDeleteThreadBroadcastCallback } from './tools/deleteThread';
@@ -22961,6 +22961,12 @@ Never:
                     } catch (error) {
                         console.error('[References] Backfill failed:', error);
                     }
+                    // References: scan object bodies (prompt/memory/snippet/skill) for outgoing links
+                    reindexObjectBodies()
+                        .then(r => {
+                            if (r.prompts + r.memories + r.snippets + r.skills > 0) console.log(`[References] Indexed body links: ${JSON.stringify(r)}`);
+                        })
+                        .catch(error => console.error('[References] Object body reindex failed:', error));
 
                     // Cleanup stale tool states from previous crashes/restarts
                     this.cleanupStaleToolStates();

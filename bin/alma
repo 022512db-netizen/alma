@@ -427,6 +427,9 @@ Usage:
   alma ref resolve <uri> [--full]      Describe an object (card JSON; --full adds body/transcript/file text)
   alma ref backlinks <uri>             Messages that mention an object (双链 反向链接)
   alma ref outlinks <uri>              What a message mentions
+  alma ref related <uri>               Objects manually/body-linked to this one (双链 sibling edges)
+  alma ref link <fromUri> <toUri> [label]   Create an object↔object relation (e.g. skill→prompt)
+  alma ref unlink <fromUri> <toUri>    Remove a manual relation
   alma ref graph <uri> [--depth n]     Neighbourhood graph (nodes + edges)
   alma ref snippet <text|-> [--title]  Capture text as a snippet object in this thread → URI
   alma ref open <uri>                  Navigate the app to an object
@@ -1307,13 +1310,13 @@ Environment:
                 console.error('[Selfie] NSFW detected → routing to local API');
                 // Build English prompt for local model
                 const nsfwPromptMap = {
-                    '全裸': 'fully nude woman',
-                    '裸体': 'nude woman',
-                    '内衣': 'woman in lingerie',
-                    '性感': 'sexy woman in revealing outfit',
-                    '比基尼': 'woman in bikini',
-                    '情趣': 'woman in erotic lingerie',
-                    '诱惑': 'seductive woman',
+                    全裸: 'fully nude woman',
+                    裸体: 'nude woman',
+                    内衣: 'woman in lingerie',
+                    性感: 'sexy woman in revealing outfit',
+                    比基尼: 'woman in bikini',
+                    情趣: 'woman in erotic lingerie',
+                    诱惑: 'seductive woman',
                 };
                 // Use prompt as-is if English, otherwise construct a sensible default
                 let localPrompt = prompt;
@@ -1415,7 +1418,7 @@ Environment:
                 .readdirSync(selfieDir)
                 .filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
                 .sort();
-            
+
             let refArg = '';
             if (selfieFiles.length > 0) {
                 const shuffled = [...selfieFiles].sort(() => Math.random() - 0.5);
@@ -1540,24 +1543,34 @@ Environment:
             try {
                 const healthCheck = execSync(`curl -s --max-time 5 ${ACESTEP_URL}/health`, { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] });
                 if (healthCheck.includes('"status"')) apiReady = true;
-            } catch { /* not running */ }
+            } catch {
+                /* not running */
+            }
 
             if (!apiReady) {
                 console.error('[Sing] ACE-Step API not running, starting on 3090...');
                 try {
                     // Kill ComfyUI to free VRAM, then start ACE-Step
-                    execSync(`ssh -p 22 ${ACESTEP_SSH} 'pkill -f "python main.py.*8188" || true; sleep 2; export PATH="$HOME/.local/bin:$PATH"; export HF_ENDPOINT=https://hf-mirror.com; export ACESTEP_LM_BACKEND=pt; export ACESTEP_LM_MODEL_PATH=acestep-5Hz-lm-0.6B; cd ~/ACE-Step-1.5 && nohup uv run acestep-api --host 0.0.0.0 --port 8001 > /tmp/acestep.log 2>&1 < /dev/null &'`, {
-                        timeout: 30_000,
-                        stdio: ['pipe', 'pipe', 'pipe'],
-                    });
+                    execSync(
+                        `ssh -p 22 ${ACESTEP_SSH} 'pkill -f "python main.py.*8188" || true; sleep 2; export PATH="$HOME/.local/bin:$PATH"; export HF_ENDPOINT=https://hf-mirror.com; export ACESTEP_LM_BACKEND=pt; export ACESTEP_LM_MODEL_PATH=acestep-5Hz-lm-0.6B; cd ~/ACE-Step-1.5 && nohup uv run acestep-api --host 0.0.0.0 --port 8001 > /tmp/acestep.log 2>&1 < /dev/null &'`,
+                        {
+                            timeout: 30_000,
+                            stdio: ['pipe', 'pipe', 'pipe'],
+                        }
+                    );
                     // Wait for startup (LM loading takes ~100s)
                     console.error('[Sing] Waiting for ACE-Step to load models (~90s)...');
                     for (let i = 0; i < 24; i++) {
                         execSync('sleep 5', { stdio: 'pipe' });
                         try {
                             const h = execSync(`curl -s --max-time 3 ${ACESTEP_URL}/health`, { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] });
-                            if (h.includes('"status"')) { apiReady = true; break; }
-                        } catch { /* still loading */ }
+                            if (h.includes('"status"')) {
+                                apiReady = true;
+                                break;
+                            }
+                        } catch {
+                            /* still loading */
+                        }
                     }
                     if (!apiReady) {
                         console.error('❌ ACE-Step failed to start within 120s. Check /tmp/acestep.log on 3090.');
@@ -1582,11 +1595,14 @@ Environment:
 
             let taskId;
             try {
-                const resp = execSync(`curl -s -X POST ${ACESTEP_URL}/release_task -H "Content-Type: application/json" -d '${JSON.stringify(taskPayload).replace(/'/g, "'\\''")}'`, {
-                    encoding: 'utf-8',
-                    timeout: 30_000,
-                    stdio: ['pipe', 'pipe', 'pipe'],
-                });
+                const resp = execSync(
+                    `curl -s -X POST ${ACESTEP_URL}/release_task -H "Content-Type: application/json" -d '${JSON.stringify(taskPayload).replace(/'/g, "'\\''")}'`,
+                    {
+                        encoding: 'utf-8',
+                        timeout: 30_000,
+                        stdio: ['pipe', 'pipe', 'pipe'],
+                    }
+                );
                 const parsed = JSON.parse(resp);
                 taskId = parsed?.data?.task_id;
                 if (!taskId) throw new Error('No task_id in response: ' + resp);
@@ -1603,11 +1619,14 @@ Environment:
             for (let i = 0; i < maxPolls; i++) {
                 execSync('sleep 5', { stdio: 'pipe' });
                 try {
-                    const resp = execSync(`curl -s -X POST ${ACESTEP_URL}/query_result -H "Content-Type: application/json" -d '{"task_id_list": ["${taskId}"]}'`, {
-                        encoding: 'utf-8',
-                        timeout: 10_000,
-                        stdio: ['pipe', 'pipe', 'pipe'],
-                    });
+                    const resp = execSync(
+                        `curl -s -X POST ${ACESTEP_URL}/query_result -H "Content-Type: application/json" -d '{"task_id_list": ["${taskId}"]}'`,
+                        {
+                            encoding: 'utf-8',
+                            timeout: 10_000,
+                            stdio: ['pipe', 'pipe', 'pipe'],
+                        }
+                    );
                     const parsed = JSON.parse(resp);
                     if (parsed?.data?.length > 0) {
                         const item = parsed.data[0];
@@ -1626,7 +1645,9 @@ Environment:
                         }
                         // status 0 = still running
                     }
-                } catch { /* retry */ }
+                } catch {
+                    /* retry */
+                }
             }
 
             if (!audioPath) {
@@ -2341,7 +2362,11 @@ Environment:
                 process.exit(1);
             }
             if (!projectPath) {
-                const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'project';
+                const slug =
+                    name
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]+/g, '-')
+                        .replace(/^-+|-+$/g, '') || 'project';
                 projectPath = _path.join(_os.homedir(), 'AlmaProjects', slug);
             }
             try {
@@ -2602,7 +2627,8 @@ Environment:
             }
             console.log('');
             if (snapshot.current) console.log(`Current: ${snapshot.current.kind} ${snapshot.current.id} (claimed ${formatDate(snapshot.current.claimedAt)})`);
-            if (snapshot.openFeedback) console.log(`Open feedback: ${snapshot.openFeedback.id} from ${snapshot.openFeedback.sourceRef} — resolve with: alma plan claim`);
+            if (snapshot.openFeedback)
+                console.log(`Open feedback: ${snapshot.openFeedback.id} from ${snapshot.openFeedback.sourceRef} — resolve with: alma plan claim`);
             if (!snapshot.current && !snapshot.openFeedback) {
                 const allDone = snapshot.progress.total > 0 && snapshot.progress.done === snapshot.progress.total;
                 console.log(allDone ? '🎉 Plan complete.' : 'Next: alma plan claim');
@@ -2610,30 +2636,46 @@ Environment:
         };
 
         if (subcmd === 'template') {
-            console.log(JSON.stringify({
-                title: 'Short plan name',
-                goal: 'What "done" means for the whole plan',
-                tasks: [
+            console.log(
+                JSON.stringify(
                     {
-                        id: 'T1',
-                        title: 'First task',
-                        description: 'Optional context for every block in this task',
-                        acceptance: ['Concrete, verifiable criterion', 'Another criterion'],
-                        blocks: [
-                            { id: 'B1', type: 'implementation', title: 'Do the work', instructions: 'Exactly what to build/change, scoped and verifiable.' },
-                            { id: 'R1', type: 'review', title: 'Review the work', instructions: 'Judge against the acceptance criteria. Do not fix anything yourself.', deps: ['B1'], maxReviewCycles: 3 },
+                        title: 'Short plan name',
+                        goal: 'What "done" means for the whole plan',
+                        tasks: [
+                            {
+                                id: 'T1',
+                                title: 'First task',
+                                description: 'Optional context for every block in this task',
+                                acceptance: ['Concrete, verifiable criterion', 'Another criterion'],
+                                blocks: [
+                                    {
+                                        id: 'B1',
+                                        type: 'implementation',
+                                        title: 'Do the work',
+                                        instructions: 'Exactly what to build/change, scoped and verifiable.',
+                                    },
+                                    {
+                                        id: 'R1',
+                                        type: 'review',
+                                        title: 'Review the work',
+                                        instructions: 'Judge against the acceptance criteria. Do not fix anything yourself.',
+                                        deps: ['B1'],
+                                        maxReviewCycles: 3,
+                                    },
+                                ],
+                            },
+                            {
+                                id: 'T2',
+                                title: 'Second task (runs after T1)',
+                                deps: ['T1'],
+                                blocks: [{ id: 'B1', type: 'implementation', title: 'Follow-up work', instructions: 'What to do once T1 is fully done.' }],
+                            },
                         ],
                     },
-                    {
-                        id: 'T2',
-                        title: 'Second task (runs after T1)',
-                        deps: ['T1'],
-                        blocks: [
-                            { id: 'B1', type: 'implementation', title: 'Follow-up work', instructions: 'What to do once T1 is fully done.' },
-                        ],
-                    },
-                ],
-            }, null, 2));
+                    null,
+                    2
+                )
+            );
             return;
         }
 
@@ -2781,7 +2823,13 @@ Environment:
         };
         const threadId = process.env.ALMA_THREAD_ID;
         const ctxQuery = () => (threadId ? `&threadId=${encodeURIComponent(threadId)}` : '');
-        const positional = args.slice(2).filter((a, i, arr) => !a.startsWith('--') && !(i > 0 && arr[i - 1].startsWith('--') && ['--kind', '--limit', '--title', '--depth', '--thread'].includes(arr[i - 1])));
+        const positional = args
+            .slice(2)
+            .filter(
+                (a, i, arr) =>
+                    !a.startsWith('--') &&
+                    !(i > 0 && arr[i - 1].startsWith('--') && ['--kind', '--limit', '--title', '--depth', '--thread'].includes(arr[i - 1]))
+            );
         const printCard = r => {
             const flag = r.exists ? '' : '  (MISSING)';
             console.log(`${r.uri}${flag}`);
@@ -2795,7 +2843,12 @@ Environment:
             }
             if (r.body) {
                 console.log('  body:');
-                console.log(r.body.split('\n').map(l => `    ${l}`).join('\n'));
+                console.log(
+                    r.body
+                        .split('\n')
+                        .map(l => `    ${l}`)
+                        .join('\n')
+                );
             }
         };
 
@@ -2888,6 +2941,50 @@ Environment:
             return;
         }
 
+        if (subcmd === 'related') {
+            const uri = positional[0];
+            if (!uri) {
+                console.error('Usage: alma ref related <alma://kind/id>');
+                process.exit(1);
+            }
+            const { related } = await api('GET', `/api/refs/related?uri=${encodeURIComponent(uri)}${ctxQuery()}`);
+            if (wantsJson) return prettyPrint(related);
+            if (!related.length) {
+                console.log('No manual/body relations yet. Create one with: alma ref link <from> <to>');
+                return;
+            }
+            for (const r of related) {
+                const arrow = r.direction === 'out' ? '→' : '←';
+                console.log(`${arrow} ${r.uri}  [${r.kind}] ${r.title}${r.exists ? '' : ' (missing)'}  (${r.source})`);
+            }
+            return;
+        }
+
+        if (subcmd === 'link') {
+            const fromUri = positional[0];
+            const toUri = positional[1];
+            if (!fromUri || !toUri) {
+                console.error('Usage: alma ref link <fromUri> <toUri> [label]');
+                process.exit(1);
+            }
+            const label = positional.slice(2).join(' ') || undefined;
+            await api('POST', '/api/refs/link', { fromUri, toUri, label });
+            console.log(`Linked ${fromUri} → ${toUri}`);
+            return;
+        }
+
+        if (subcmd === 'unlink') {
+            const fromUri = positional[0];
+            const toUri = positional[1];
+            if (!fromUri || !toUri) {
+                console.error('Usage: alma ref unlink <fromUri> <toUri>');
+                process.exit(1);
+            }
+            const { ok } = await api('POST', '/api/refs/unlink', { fromUri, toUri });
+            console.log(ok ? `Unlinked ${fromUri} → ${toUri}` : 'No such manual link.');
+            return;
+        }
+
         if (subcmd === 'graph') {
             const uri = positional[0];
             if (!uri) {
@@ -2919,7 +3016,12 @@ Environment:
                     process.stdin.on('end', () => resolve(buf));
                 });
             }
-            const created = await api('POST', '/api/refs/snippets', { threadId: targetThread, messageId: process.env.ALMA_MESSAGE_ID || null, text, title: flagValue('--title') || null });
+            const created = await api('POST', '/api/refs/snippets', {
+                threadId: targetThread,
+                messageId: process.env.ALMA_MESSAGE_ID || null,
+                text,
+                title: flagValue('--title') || null,
+            });
             if (wantsJson) return prettyPrint(created);
             console.log(created.uri);
             return;
@@ -2959,7 +3061,10 @@ Environment:
                 const r = await api('GET', `/api/refs/resolve?uri=${encodeURIComponent(uri)}${ctxQuery()}`);
                 label = r.title || uri;
             }
-            const safe = label.replace(/[\[\]()]/g, ' ').replace(/\s+/g, ' ').trim();
+            const safe = label
+                .replace(/[\[\]()]/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
             console.log(`@[${safe}](${uri})`);
             return;
         }
@@ -3064,7 +3169,9 @@ Environment:
         if (subcmd === 'update' || subcmd === 'edit') {
             const id = args[2];
             if (!id) {
-                console.error('Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--mode main|isolated] [--timezone IANA_TZ]');
+                console.error(
+                    'Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--mode main|isolated] [--timezone IANA_TZ]'
+                );
                 process.exit(1);
             }
             const jobs = await api('GET', '/api/cron/jobs');
@@ -3183,7 +3290,10 @@ Environment:
             if (act === 'set') {
                 const p = args[3];
                 const v = args[4];
-                if (!p) { console.error('Usage: alma activity config set <key> <value>'); process.exit(1); }
+                if (!p) {
+                    console.error('Usage: alma activity config set <key> <value>');
+                    process.exit(1);
+                }
                 const payload = {};
                 payload[p] = parseValue(v);
                 const cfg = await api('PUT', '/api/activity-recorder/config', payload);
@@ -3198,7 +3308,10 @@ Environment:
             const limit = args[2] ? parseInt(args[2], 10) : 20;
             const out = await api('GET', `/api/activity-recorder/sessions?limit=${limit}`);
             const sessions = (out && out.sessions) || [];
-            if (sessions.length === 0) { console.log('No sessions recorded yet.'); return; }
+            if (sessions.length === 0) {
+                console.log('No sessions recorded yet.');
+                return;
+            }
             for (const s of sessions) {
                 const mins = s.durationMs ? Math.round(s.durationMs / 60000) : '?';
                 const title = s.analysisTitle || s.appNames?.join(', ') || 'Session';
@@ -3210,7 +3323,10 @@ Environment:
 
         if (subcmd === 'show') {
             const id = args[2];
-            if (!id) { console.error('Usage: alma activity show <sessionId>'); process.exit(1); }
+            if (!id) {
+                console.error('Usage: alma activity show <sessionId>');
+                process.exit(1);
+            }
             const detail = await api('GET', `/api/activity-recorder/sessions/${id}`);
             prettyPrint(detail);
             return;
@@ -3219,10 +3335,16 @@ Environment:
         if (subcmd === 'search') {
             const mode = args[2] === 'semantic' ? 'semantic' : 'keyword';
             const q = args[2] === 'semantic' ? args.slice(3).join(' ') : args.slice(2).join(' ');
-            if (!q) { console.error('Usage: alma activity search [semantic] <query>'); process.exit(1); }
+            if (!q) {
+                console.error('Usage: alma activity search [semantic] <query>');
+                process.exit(1);
+            }
             const out = await api('GET', `/api/activity-recorder/search/${mode}?q=${encodeURIComponent(q)}&limit=20`);
             const results = (out && out.results) || [];
-            if (results.length === 0) { console.log('No matches.'); return; }
+            if (results.length === 0) {
+                console.log('No matches.');
+                return;
+            }
             for (const r of results) {
                 const scoreTxt = r.score != null ? `[${r.score.toFixed(3)}] ` : '';
                 console.log(`${scoreTxt}${formatDate(r.createdAt)}  ${r.sessionId.slice(0, 12)}  ${truncate(r.text.replace(/\s+/g, ' '), 100)}`);
@@ -3238,9 +3360,7 @@ Environment:
                 console.error('Usage: alma activity summary <daily|weekly> [YYYY-MM-DD] [--narrative]');
                 process.exit(1);
             }
-            const path = narrative
-                ? `/api/activity-recorder/summary/${kind}/${dateKey}?narrative=true`
-                : `/api/activity-recorder/summary/${kind}/${dateKey}`;
+            const path = narrative ? `/api/activity-recorder/summary/${kind}/${dateKey}?narrative=true` : `/api/activity-recorder/summary/${kind}/${dateKey}`;
             const s = await api('POST', path);
             prettyPrint(s);
             return;
@@ -3249,7 +3369,10 @@ Environment:
         if (subcmd === 'analyze' || subcmd === 'crystallize') {
             // 'crystallize' kept as an alias for anyone who scripted against the old name.
             const id = args[2];
-            if (!id) { console.error('Usage: alma activity analyze <sessionId>'); process.exit(1); }
+            if (!id) {
+                console.error('Usage: alma activity analyze <sessionId>');
+                process.exit(1);
+            }
             const s = await api('POST', `/api/activity-recorder/sessions/${id}/analyze`);
             prettyPrint(s);
             return;
@@ -3295,8 +3418,12 @@ Environment:
             const resp = await apiRaw('GET', `/api/activity-recorder/report/${encodeURIComponent(dateKey)}${q}`);
             const text = await resp.text();
             if (asJson) {
-                try { prettyPrint(JSON.parse(text)); }
-                catch { process.stdout.write(text); if (!text.endsWith('\n')) process.stdout.write('\n'); }
+                try {
+                    prettyPrint(JSON.parse(text));
+                } catch {
+                    process.stdout.write(text);
+                    if (!text.endsWith('\n')) process.stdout.write('\n');
+                }
             } else {
                 process.stdout.write(text);
                 if (!text.endsWith('\n')) process.stdout.write('\n');
@@ -4500,14 +4627,15 @@ Environment:
             process.exit(1);
         }
         if (targetMode === 'thread' && endpoint !== 'send-photo') {
-            console.error(`❌ \`${subcmd}\` is not supported for GUI thread delivery yet. Use \`alma send photo\` or target an external chat with --chat <chatId>.`);
+            console.error(
+                `❌ \`${subcmd}\` is not supported for GUI thread delivery yet. Use \`alma send photo\` or target an external chat with --chat <chatId>.`
+            );
             process.exit(1);
         }
 
         try {
             const targetId = targetMode === 'chat' ? chatId : threadId;
-            const targetEndpoint =
-                targetMode === 'chat' ? `/api/chat/${chatId}/${endpoint}` : `/api/threads/${threadId}/${endpoint}`;
+            const targetEndpoint = targetMode === 'chat' ? `/api/chat/${chatId}/${endpoint}` : `/api/threads/${threadId}/${endpoint}`;
             const body = { filePath: actualFilePath, caption: actualCaption };
             // For GUI threads: if this command runs inside a live assistant turn,
             // hand the server the in-flight message + tool call so the photo is
@@ -4846,7 +4974,10 @@ Examples:
         ];
         let calToolPath = null;
         for (const p of calToolCandidates) {
-            if (_fs.existsSync(p)) { calToolPath = p; break; }
+            if (_fs.existsSync(p)) {
+                calToolPath = p;
+                break;
+            }
         }
         if (!calToolPath) {
             console.error('CalTool.app not found. Run "pnpm build:caltool" to build it.');
@@ -4892,8 +5023,12 @@ Examples:
             process.exit(1);
         } finally {
             // Clean up temp files
-            try { _fs.unlinkSync(tmpOut); } catch {}
-            try { _fs.unlinkSync(tmpErr); } catch {}
+            try {
+                _fs.unlinkSync(tmpOut);
+            } catch {}
+            try {
+                _fs.unlinkSync(tmpErr);
+            } catch {}
         }
         process.exit(0);
     }
@@ -5426,9 +5561,7 @@ Examples:
             }
             const now = new Date().toISOString().slice(0, 10);
             // Calculate actual days from dates (more reliable than manual advance counter)
-            const actualDays = s.departedAt
-                ? Math.max(1, Math.ceil((new Date(now).getTime() - new Date(s.departedAt).getTime()) / 86400000))
-                : s.day;
+            const actualDays = s.departedAt ? Math.max(1, Math.ceil((new Date(now).getTime() - new Date(s.departedAt).getTime()) / 86400000)) : s.day;
             // Save trip to history
             const h = loadHistory();
             h.trips.push({
@@ -5515,7 +5648,15 @@ Examples:
 
         // Determine MIME type
         const ext = _path.extname(videoPath).toLowerCase();
-        const mimeMap = { '.mp4': 'video/mp4', '.avi': 'video/avi', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.m4v': 'video/mp4', '.3gp': 'video/3gpp' };
+        const mimeMap = {
+            '.mp4': 'video/mp4',
+            '.avi': 'video/avi',
+            '.mov': 'video/quicktime',
+            '.webm': 'video/webm',
+            '.mkv': 'video/x-matroska',
+            '.m4v': 'video/mp4',
+            '.3gp': 'video/3gpp',
+        };
         const mimeType = mimeMap[ext] || 'video/mp4';
 
         // Check file size (Gemini limit: 2GB for File API)
@@ -5526,20 +5667,17 @@ Examples:
         // Step 1: Upload to Gemini Files API (resumable upload)
         try {
             // Initiate resumable upload
-            const initResp = await fetch(
-                `${baseUrl}/upload${apiPath}/files?key=${apiKey}`,
-                {
-                    method: 'POST',
-                    headers: {
-                        'X-Goog-Upload-Protocol': 'resumable',
-                        'X-Goog-Upload-Command': 'start',
-                        'X-Goog-Upload-Header-Content-Length': String(stat.size),
-                        'X-Goog-Upload-Header-Content-Type': mimeType,
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({ file: { display_name: _path.basename(videoPath) } }),
-                }
-            );
+            const initResp = await fetch(`${baseUrl}/upload${apiPath}/files?key=${apiKey}`, {
+                method: 'POST',
+                headers: {
+                    'X-Goog-Upload-Protocol': 'resumable',
+                    'X-Goog-Upload-Command': 'start',
+                    'X-Goog-Upload-Header-Content-Length': String(stat.size),
+                    'X-Goog-Upload-Header-Content-Type': mimeType,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ file: { display_name: _path.basename(videoPath) } }),
+            });
             const uploadUrl = initResp.headers.get('x-goog-upload-url');
             if (!uploadUrl) {
                 const errText = await initResp.text();
@@ -5588,21 +5726,17 @@ Examples:
             // Step 3: Generate content with video
             console.error('Analyzing video with Gemini...');
             const model = 'gemini-2.5-flash';
-            const genResp = await fetch(
-                `${baseUrl}${apiPath}/models/${model}:generateContent?key=${apiKey}`,
-                {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        contents: [{
-                            parts: [
-                                { file_data: { mime_type: mimeType, file_uri: fileUri } },
-                                { text: prompt },
-                            ],
-                        }],
-                    }),
-                }
-            );
+            const genResp = await fetch(`${baseUrl}${apiPath}/models/${model}:generateContent?key=${apiKey}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    contents: [
+                        {
+                            parts: [{ file_data: { mime_type: mimeType, file_uri: fileUri } }, { text: prompt }],
+                        },
+                    ],
+                }),
+            });
             const genData = await genResp.json();
             const text = genData.candidates?.[0]?.content?.parts?.[0]?.text;
             if (text) {
@@ -5870,10 +6004,16 @@ Options:
         // positional args for the extension subcommands below.
         const IAB_VALUE_FLAGS = ['--workspace', '--out', '--limit', '--query', '--source', '--profile', '--auto', '--button', '--wait', '--timeout'];
         const IAB_BOOL_FLAGS = ['--full', '--enter', '--mobile', '--html'];
-        const flagVal = name => { const i = args.indexOf(name); return i !== -1 ? args[i + 1] : undefined; };
+        const flagVal = name => {
+            const i = args.indexOf(name);
+            return i !== -1 ? args[i + 1] : undefined;
+        };
         const posClean = [];
         for (let i = 2; i < args.length; i++) {
-            if (IAB_VALUE_FLAGS.includes(args[i])) { i++; continue; }
+            if (IAB_VALUE_FLAGS.includes(args[i])) {
+                i++;
+                continue;
+            }
             if (IAB_BOOL_FLAGS.includes(args[i])) continue;
             posClean.push(args[i]);
         }
@@ -5941,7 +6081,10 @@ Options:
         }
         if (subcmd === 'goto') {
             const url = pos[0];
-            if (!url) { console.error('Usage: alma iab goto <url>'); process.exit(1); }
+            if (!url) {
+                console.error('Usage: alma iab goto <url>');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/navigate', withWs({ url }));
             console.log(`Navigated: ${data.title || ''}`);
             if (data.url) console.log(`  ${data.url}`);
@@ -5961,12 +6104,18 @@ Options:
             const fullPage = args.includes('--full');
             const data = await api('POST', '/api/iab/screenshot', withWs({ fullPage }));
             if (data.image_base64) console.log(data.image_base64);
-            else { console.error('Screenshot failed:', data.error || 'unknown'); process.exit(1); }
+            else {
+                console.error('Screenshot failed:', data.error || 'unknown');
+                process.exit(1);
+            }
             return;
         }
         if (subcmd === 'click') {
             const selector = pos[0];
-            if (!selector) { console.error('Usage: alma iab click <selector>'); process.exit(1); }
+            if (!selector) {
+                console.error('Usage: alma iab click <selector>');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/click', withWs({ selector }));
             console.log(data.success ? 'Clicked.' : `Click failed: ${data.error || 'unknown'}`);
             if (!data.success) process.exit(1);
@@ -5976,7 +6125,10 @@ Options:
             const selector = pos[0];
             const text = pos[1];
             const pressEnter = args.includes('--enter');
-            if (!selector || text === undefined) { console.error('Usage: alma iab type <selector> <text> [--enter]'); process.exit(1); }
+            if (!selector || text === undefined) {
+                console.error('Usage: alma iab type <selector> <text> [--enter]');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/type', withWs({ selector, text, pressEnter }));
             console.log(data.success ? 'Typed.' : `Type failed: ${data.error || 'unknown'}`);
             if (!data.success) process.exit(1);
@@ -5999,16 +6151,25 @@ Options:
         }
         if (subcmd === 'eval') {
             const code = pos.join(' ');
-            if (!code) { console.error('Usage: alma iab eval <code>'); process.exit(1); }
+            if (!code) {
+                console.error('Usage: alma iab eval <code>');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/eval', withWs({ code }));
             if (data.success) prettyPrint(data.value);
-            else { console.error('Error:', data.error); process.exit(1); }
+            else {
+                console.error('Error:', data.error);
+                process.exit(1);
+            }
             return;
         }
         if (subcmd === 'scroll') {
             const direction = pos[0];
             const amount = pos[1] ? parseInt(pos[1], 10) : undefined;
-            if (!['up', 'down'].includes(direction)) { console.error('Usage: alma iab scroll <up|down> [amount]'); process.exit(1); }
+            if (!['up', 'down'].includes(direction)) {
+                console.error('Usage: alma iab scroll <up|down> [amount]');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/scroll', withWs({ direction, amount }));
             if (data.success) console.log(`Scrolled ${direction}.`);
             return;
@@ -6022,24 +6183,47 @@ Options:
             const width = parseInt(pos[0], 10);
             const height = parseInt(pos[1], 10);
             const mobile = args.includes('--mobile');
-            if (!width || !height) { console.error('Usage: alma iab viewport <w> <h> [--mobile] | reset'); process.exit(1); }
+            if (!width || !height) {
+                console.error('Usage: alma iab viewport <w> <h> [--mobile] | reset');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/viewport', withWs({ width, height, mobile }));
             console.log(data.success ? `Viewport set to ${width}x${height}${mobile ? ' (mobile)' : ''}.` : `Failed: ${data.error}`);
             return;
         }
         if (subcmd === 'locator') {
             let payload;
-            try { payload = JSON.parse(pos[0] || '{}'); } catch { console.error("Usage: alma iab locator '<json: {steps,action}>'"); process.exit(1); }
+            try {
+                payload = JSON.parse(pos[0] || '{}');
+            } catch {
+                console.error("Usage: alma iab locator '<json: {steps,action}>'");
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/locator', withWs(payload));
-            if (data.success) { if (data.value !== undefined) prettyPrint(data.value); else console.log('OK.'); }
-            else { console.error('Error:', data.error); process.exit(1); }
+            if (data.success) {
+                if (data.value !== undefined) prettyPrint(data.value);
+                else console.log('OK.');
+            } else {
+                console.error('Error:', data.error);
+                process.exit(1);
+            }
             return;
         }
         if (subcmd === 'cdp') {
             const method = pos[0];
             let params = {};
-            if (pos[1]) { try { params = JSON.parse(pos[1]); } catch { console.error('cdp params must be JSON'); process.exit(1); } }
-            if (!method) { console.error("Usage: alma iab cdp <method> '<jsonParams>'"); process.exit(1); }
+            if (pos[1]) {
+                try {
+                    params = JSON.parse(pos[1]);
+                } catch {
+                    console.error('cdp params must be JSON');
+                    process.exit(1);
+                }
+            }
+            if (!method) {
+                console.error("Usage: alma iab cdp <method> '<jsonParams>'");
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/cdp', withWs({ method, params }));
             prettyPrint(data.result);
             return;
@@ -6048,7 +6232,10 @@ Options:
         if (subcmd === 'upload') {
             const selector = posClean[0];
             const files = posClean.slice(1);
-            if (!selector || files.length === 0) { console.error('Usage: alma iab upload <selector> <file> [<file2>...]'); process.exit(1); }
+            if (!selector || files.length === 0) {
+                console.error('Usage: alma iab upload <selector> <file> [<file2>...]');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/upload', withWs({ selector, files }));
             console.log(data.success ? `Uploaded ${files.length} file(s).` : `Upload failed: ${data.error || 'unknown'}`);
             if (!data.success) process.exit(1);
@@ -6056,47 +6243,84 @@ Options:
         }
         if (subcmd === 'download') {
             const url = posClean[0];
-            if (!url) { console.error('Usage: alma iab download <url> [--out <path>]'); process.exit(1); }
+            if (!url) {
+                console.error('Usage: alma iab download <url> [--out <path>]');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/download', withWs({ url, out: flagVal('--out') }));
             if (data.success) console.log(`Downloaded -> ${data.value?.path} (${data.value?.bytes ?? '?'} bytes)`);
-            else { console.error(`Download failed: ${data.error || 'unknown'}`); process.exit(1); }
+            else {
+                console.error(`Download failed: ${data.error || 'unknown'}`);
+                process.exit(1);
+            }
             return;
         }
         if (subcmd === 'download-media') {
             const selector = posClean[0];
-            if (!selector) { console.error('Usage: alma iab download-media <selector> [--out <path>]'); process.exit(1); }
+            if (!selector) {
+                console.error('Usage: alma iab download-media <selector> [--out <path>]');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/download-media', withWs({ selector, out: flagVal('--out') }));
             if (data.success) console.log(`Downloaded -> ${data.value?.path} (${data.value?.bytes ?? '?'} bytes)`);
-            else { console.error(`Download failed: ${data.error || 'unknown'}`); process.exit(1); }
+            else {
+                console.error(`Download failed: ${data.error || 'unknown'}`);
+                process.exit(1);
+            }
             return;
         }
         if (subcmd === 'export') {
             const format = posClean[0] || 'pdf';
-            if (!['pdf', 'html', 'mhtml', 'md'].includes(format)) { console.error('Usage: alma iab export <pdf|html|mhtml|md> [--out <path>]'); process.exit(1); }
+            if (!['pdf', 'html', 'mhtml', 'md'].includes(format)) {
+                console.error('Usage: alma iab export <pdf|html|mhtml|md> [--out <path>]');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/export', withWs({ format, out: flagVal('--out') }));
             if (data.success) console.log(`Exported -> ${data.value?.path}`);
-            else { console.error(`Export failed: ${data.error || 'unknown'}`); process.exit(1); }
+            else {
+                console.error(`Export failed: ${data.error || 'unknown'}`);
+                process.exit(1);
+            }
             return;
         }
         if (subcmd === 'export-gsuite') {
             const type = posClean[0];
-            if (!type) { console.error('Usage: alma iab export-gsuite <pdf|docx|xlsx|csv|pptx|...> [--out <path>]'); process.exit(1); }
+            if (!type) {
+                console.error('Usage: alma iab export-gsuite <pdf|docx|xlsx|csv|pptx|...> [--out <path>]');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/export-gsuite', withWs({ type, out: flagVal('--out') }));
             if (data.success) console.log(`Exported -> ${data.value?.path}`);
-            else { console.error(`Export failed: ${data.error || 'unknown'}`); process.exit(1); }
+            else {
+                console.error(`Export failed: ${data.error || 'unknown'}`);
+                process.exit(1);
+            }
             return;
         }
         if (subcmd === 'fetch') {
             const urls = posClean;
-            if (urls.length === 0) { console.error('Usage: alma iab fetch <url> [<url2>...] [--html]'); process.exit(1); }
-            const data = await api('POST', '/api/iab/fetch', { urls, html: args.includes('--html'), timeoutMs: flagVal('--timeout') ? parseInt(flagVal('--timeout'), 10) : undefined });
+            if (urls.length === 0) {
+                console.error('Usage: alma iab fetch <url> [<url2>...] [--html]');
+                process.exit(1);
+            }
+            const data = await api('POST', '/api/iab/fetch', {
+                urls,
+                html: args.includes('--html'),
+                timeoutMs: flagVal('--timeout') ? parseInt(flagVal('--timeout'), 10) : undefined,
+            });
             if (data.success) prettyPrint(data.value);
-            else { console.error(`Fetch failed: ${data.error || 'unknown'}`); process.exit(1); }
+            else {
+                console.error(`Fetch failed: ${data.error || 'unknown'}`);
+                process.exit(1);
+            }
             return;
         }
         if (subcmd === 'dialog') {
             const action = posClean[0];
-            if (!['watch', 'get', 'accept', 'dismiss', 'stop'].includes(action)) { console.error('Usage: alma iab dialog <watch|get|accept [text]|dismiss|stop> [--auto accept|dismiss]'); process.exit(1); }
+            if (!['watch', 'get', 'accept', 'dismiss', 'stop'].includes(action)) {
+                console.error('Usage: alma iab dialog <watch|get|accept [text]|dismiss|stop> [--auto accept|dismiss]');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/dialog', withWs({ action, auto: flagVal('--auto'), text: posClean[1] }));
             if (action === 'get') prettyPrint(data.value ?? null);
             else console.log(data.success ? `Dialog ${action} ok.` : `Dialog ${action} failed: ${data.error || 'unknown'}`);
@@ -6113,7 +6337,10 @@ Options:
             } else {
                 const data = await api('POST', '/api/iab/clipboard', { action: 'read' });
                 if (data.success) prettyPrint(data.value);
-                else { console.error(data.error || 'clipboard read failed'); process.exit(1); }
+                else {
+                    console.error(data.error || 'clipboard read failed');
+                    process.exit(1);
+                }
             }
             return;
         }
@@ -6121,11 +6348,16 @@ Options:
             const action = (posClean[0] || '').replace('-', '_'); // double-click -> double_click
             const num = v => (v === undefined ? undefined : Number(v));
             let body;
-            if (action === 'click' || action === 'double_click' || action === 'move') body = { action, x: num(posClean[1]), y: num(posClean[2]), button: flagVal('--button') };
-            else if (action === 'scroll') body = { action, x: num(posClean[1]), y: num(posClean[2]), deltaX: num(posClean[3]) || 0, deltaY: num(posClean[4]) || 0 };
+            if (action === 'click' || action === 'double_click' || action === 'move')
+                body = { action, x: num(posClean[1]), y: num(posClean[2]), button: flagVal('--button') };
+            else if (action === 'scroll')
+                body = { action, x: num(posClean[1]), y: num(posClean[2]), deltaX: num(posClean[3]) || 0, deltaY: num(posClean[4]) || 0 };
             else if (action === 'type') body = { action, text: posClean.slice(1).join(' ') };
             else if (action === 'keypress') body = { action, keys: (posClean[1] || '').split('+') };
-            else { console.error('Usage: alma iab cua <click|double-click|move <x> <y> | scroll <x> <y> <dx> <dy> | type <text> | keypress <key[+key]>>'); process.exit(1); }
+            else {
+                console.error('Usage: alma iab cua <click|double-click|move <x> <y> | scroll <x> <y> <dx> <dy> | type <text> | keypress <key[+key]>>');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/cua', withWs(body));
             console.log(data.success ? `cua ${action} ok.` : `cua ${action} failed: ${data.error || 'unknown'}`);
             if (!data.success) process.exit(1);
@@ -6134,12 +6366,18 @@ Options:
         if (subcmd === 'get-visible-dom') {
             const data = await api('POST', '/api/iab/get-visible-dom', withWs());
             if (data.success) prettyPrint(data.value);
-            else { console.error(data.error || 'get-visible-dom failed'); process.exit(1); }
+            else {
+                console.error(data.error || 'get-visible-dom failed');
+                process.exit(1);
+            }
             return;
         }
         if (subcmd === 'dom-click') {
             const ref = posClean[0];
-            if (!ref) { console.error('Usage: alma iab dom-click <ref>  (get refs from get-visible-dom)'); process.exit(1); }
+            if (!ref) {
+                console.error('Usage: alma iab dom-click <ref>  (get refs from get-visible-dom)');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/dom-click', withWs({ ref }));
             console.log(data.success ? 'Clicked.' : `Click failed: ${data.error || 'unknown'}`);
             if (!data.success) process.exit(1);
@@ -6148,7 +6386,10 @@ Options:
         if (subcmd === 'dom-type') {
             const ref = posClean[0];
             const text = posClean.slice(1).join(' ');
-            if (!ref || text === '') { console.error('Usage: alma iab dom-type <ref> <text>'); process.exit(1); }
+            if (!ref || text === '') {
+                console.error('Usage: alma iab dom-type <ref> <text>');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/iab/dom-type', withWs({ ref, text }));
             console.log(data.success ? 'Typed.' : `Type failed: ${data.error || 'unknown'}`);
             if (!data.success) process.exit(1);
@@ -6158,7 +6399,11 @@ Options:
             const data = await api('GET', '/api/iab/profiles');
             const profiles = data.profiles || [];
             if (profiles.length === 0) console.log('No Chromium-based browser profiles found.');
-            else for (const p of profiles) console.log(`  ${p.source}\t${p.appName}${p.profileName ? ' · ' + p.profileName : ''}${p.userName ? ' (' + p.userName + ')' : ''}\n    ${p.profilePath}`);
+            else
+                for (const p of profiles)
+                    console.log(
+                        `  ${p.source}\t${p.appName}${p.profileName ? ' · ' + p.profileName : ''}${p.userName ? ' (' + p.userName + ')' : ''}\n    ${p.profilePath}`
+                    );
             return;
         }
         if (subcmd === 'history') {
@@ -6169,20 +6414,30 @@ Options:
                 const pd = await api('GET', '/api/iab/profiles');
                 const profiles = pd.profiles || [];
                 const pick = source ? profiles.find(p => p.source === source) : profiles[0];
-                if (!pick) { console.error('No browser profile found; pass --source and --profile.'); process.exit(1); }
-                source = pick.source; profilePath = pick.profilePath;
+                if (!pick) {
+                    console.error('No browser profile found; pass --source and --profile.');
+                    process.exit(1);
+                }
+                source = pick.source;
+                profilePath = pick.profilePath;
             }
             const limit = flagVal('--limit') ? parseInt(flagVal('--limit'), 10) : undefined;
             const query = flagVal('--query');
             const data = await api('POST', '/api/iab/history', { source, profilePath, limit, query });
             if (data.success) prettyPrint(data.entries);
-            else { console.error(data.error || 'history failed'); process.exit(1); }
+            else {
+                console.error(data.error || 'history failed');
+                process.exit(1);
+            }
             return;
         }
 
         if (subcmd === 'pip') {
             const action = posClean[0] || 'toggle';
-            if (!['show', 'hide', 'toggle', 'status'].includes(action)) { console.error('Usage: alma iab pip <show|hide|toggle|status>'); process.exit(1); }
+            if (!['show', 'hide', 'toggle', 'status'].includes(action)) {
+                console.error('Usage: alma iab pip <show|hide|toggle|status>');
+                process.exit(1);
+            }
             if (action === 'status') {
                 const data = await api('POST', '/api/iab/pip/status', withWs());
                 console.log(data.open ? `PIP open${data.workspace ? ' (workspace ' + data.workspace + ')' : ''}.` : 'PIP closed.');
@@ -6202,7 +6457,10 @@ Options:
     // thread's workspace via $ALMA_THREAD_ID unless --session/--workspace/--thread given.
     if (cmd === 'terminal' || cmd === 'term') {
         const subcmd = args[1];
-        const flag = name => { const i = args.indexOf(name); return i !== -1 && args[i + 1] !== undefined ? args[i + 1] : undefined; };
+        const flag = name => {
+            const i = args.indexOf(name);
+            return i !== -1 && args[i + 1] !== undefined ? args[i + 1] : undefined;
+        };
         const sessionFlag = flag('--session');
         const workspaceFlag = flag('--workspace');
         const threadFlag = flag('--thread') || process.env.ALMA_THREAD_ID;
@@ -6210,7 +6468,10 @@ Options:
         const FLAG_NAMES = ['--session', '--workspace', '--thread', '--name', '--timeout'];
         const pos = [];
         for (let i = 2; i < args.length; i++) {
-            if (FLAG_NAMES.includes(args[i])) { i++; continue; }
+            if (FLAG_NAMES.includes(args[i])) {
+                i++;
+                continue;
+            }
             if (args[i] === '--raw') continue;
             pos.push(args[i]);
         }
@@ -6238,13 +6499,20 @@ Options:
         }
         if (subcmd === 'exec') {
             const command = pos.join(' ');
-            if (!command) { console.error('Usage: alma terminal exec "<command>"'); process.exit(1); }
+            if (!command) {
+                console.error('Usage: alma terminal exec "<command>"');
+                process.exit(1);
+            }
             const body = { command };
             if (sessionFlag) body.sessionId = sessionFlag;
             else if (workspaceFlag) body.workspaceId = workspaceFlag;
             else if (threadFlag) body.threadId = threadFlag;
-            else { console.error('No target: set $ALMA_THREAD_ID or pass --workspace/--session.'); process.exit(1); }
-            const t = flag('--timeout'); if (t) body.timeout = parseInt(t, 10);
+            else {
+                console.error('No target: set $ALMA_THREAD_ID or pass --workspace/--session.');
+                process.exit(1);
+            }
+            const t = flag('--timeout');
+            if (t) body.timeout = parseInt(t, 10);
             const data = await api('POST', '/api/terminal/exec', body);
             if (data.output) process.stdout.write(data.output.endsWith('\n') ? data.output : data.output + '\n');
             if (data.timedOut) console.error('(command timed out)');
@@ -6252,7 +6520,10 @@ Options:
         }
         if (subcmd === 'read') {
             const sid = await resolveSession();
-            if (!sid) { console.error('No terminal session. Run `alma terminal create` or open the Terminal tab.'); process.exit(1); }
+            if (!sid) {
+                console.error('No terminal session. Run `alma terminal create` or open the Terminal tab.');
+                process.exit(1);
+            }
             const data = await api('GET', `/api/terminal/${sid}/output${raw ? '?raw=1' : ''}`);
             process.stdout.write((data.output || '') + '\n');
             return;
@@ -6260,7 +6531,10 @@ Options:
         if (subcmd === 'write') {
             const text = pos.join(' ');
             const sid = await resolveSession();
-            if (!sid) { console.error('No terminal session.'); process.exit(1); }
+            if (!sid) {
+                console.error('No terminal session.');
+                process.exit(1);
+            }
             await api('POST', `/api/terminal/${sid}/input`, { data: text });
             console.log('sent.');
             return;
@@ -6274,14 +6548,20 @@ Options:
         }
         if (subcmd === 'create') {
             const workspaceId = workspaceFlag || (threadFlag ? (await api('GET', `/api/threads/${threadFlag}`)).workspaceId : undefined);
-            if (!workspaceId) { console.error('Cannot resolve a workspace. Pass --workspace <id> or set $ALMA_THREAD_ID.'); process.exit(1); }
+            if (!workspaceId) {
+                console.error('Cannot resolve a workspace. Pass --workspace <id> or set $ALMA_THREAD_ID.');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/terminal/create', { workspaceId, threadId: threadFlag, name: flag('--name') });
             console.log(data.sessionId);
             return;
         }
         if (subcmd === 'kill') {
             const sid = pos[0] || sessionFlag;
-            if (!sid) { console.error('Usage: alma terminal kill <sessionId>'); process.exit(1); }
+            if (!sid) {
+                console.error('Usage: alma terminal kill <sessionId>');
+                process.exit(1);
+            }
             await api('DELETE', `/api/terminal/${sid}`);
             console.log('killed.');
             return;
@@ -6294,7 +6574,10 @@ Options:
     // Bring the sidebar Preview up/down; drive the browser itself with `alma iab`.
     if (cmd === 'preview') {
         const subcmd = args[1];
-        const flag = name => { const i = args.indexOf(name); return i !== -1 && args[i + 1] !== undefined ? args[i + 1] : undefined; };
+        const flag = name => {
+            const i = args.indexOf(name);
+            return i !== -1 && args[i + 1] !== undefined ? args[i + 1] : undefined;
+        };
         const threadFlag = flag('--thread') || process.env.ALMA_THREAD_ID;
         const resolveWorkspace = async () => {
             const wf = flag('--workspace');
@@ -6316,7 +6599,10 @@ Options:
             return;
         }
         const wsId = await resolveWorkspace();
-        if (!wsId) { console.error('Cannot resolve a workspace. Pass --workspace <id> or set $ALMA_THREAD_ID.'); process.exit(1); }
+        if (!wsId) {
+            console.error('Cannot resolve a workspace. Pass --workspace <id> or set $ALMA_THREAD_ID.');
+            process.exit(1);
+        }
         if (subcmd === 'start') {
             const data = await api('POST', `/api/workspaces/${wsId}/preview/start`, { entryFile: flag('--entry') });
             console.log(`Preview ${data.status || ''}${data.url ? ': ' + data.url : ''}`);
@@ -6344,14 +6630,14 @@ Options:
         const subcmd = args[1];
 
         // Parse "<bundle-or-pid>" — a bundle id if it looks like one, else a PID.
-        const parseTarget = (raw) => {
+        const parseTarget = raw => {
             if (!raw) return {};
             if (/^\d+$/.test(raw)) return { pid: parseInt(raw, 10) };
             return { bundle: raw };
         };
 
         // Flag lookup: `--foo=bar` or `--foo bar`. Returns undefined if absent.
-        const flag = (name) => {
+        const flag = name => {
             for (let i = 0; i < args.length; i++) {
                 const a = args[i];
                 if (a === `--${name}`) return args[i + 1];
@@ -6359,7 +6645,7 @@ Options:
             }
             return undefined;
         };
-        const hasFlag = (name) => args.includes(`--${name}`);
+        const hasFlag = name => args.includes(`--${name}`);
         const asJson = hasFlag('json');
 
         if (!subcmd || subcmd === 'help') {
@@ -6443,7 +6729,10 @@ stale across turns, so the screenshot is your visual anchor.
 
         if (subcmd === 'apps') {
             const data = await api('GET', '/api/computer-use/apps');
-            if (asJson) { console.log(JSON.stringify(data, null, 2)); return; }
+            if (asJson) {
+                console.log(JSON.stringify(data, null, 2));
+                return;
+            }
             for (const a of data.apps) {
                 const mark = a.active ? '*' : ' ';
                 console.log(`${mark} [${String(a.pid).padStart(6)}] ${a.bundle || '?'.padEnd(30)}  ${a.name}`);
@@ -6453,7 +6742,10 @@ stale across turns, so the screenshot is your visual anchor.
 
         if (subcmd === 'launch_app' || subcmd === 'launch') {
             const bundle = args[2];
-            if (!bundle) { console.error('Usage: alma cu launch_app <bundle> [--activates]'); process.exit(1); }
+            if (!bundle) {
+                console.error('Usage: alma cu launch_app <bundle> [--activates]');
+                process.exit(1);
+            }
             const body = { bundle, activates: hasFlag('activates') };
             const data = await api('POST', '/api/computer-use/launch_app', body);
             console.log(`${data.app.name || bundle} pid=${data.app.pid}${data.activates ? ' (foreground)' : ' (background)'}`);
@@ -6462,11 +6754,15 @@ stale across turns, so the screenshot is your visual anchor.
 
         if (subcmd === 'list_apps') {
             const body = {};
-            const d = flag('days'); if (d) body.days = parseInt(d, 10);
+            const d = flag('days');
+            if (d) body.days = parseInt(d, 10);
             const data = await api('POST', '/api/computer-use/list_apps', body);
-            if (asJson) { console.log(JSON.stringify(data, null, 2)); return; }
+            if (asJson) {
+                console.log(JSON.stringify(data, null, 2));
+                return;
+            }
             for (const a of data.apps) {
-                const mark = a.active ? '*' : (a.running ? 'R' : ' ');
+                const mark = a.active ? '*' : a.running ? 'R' : ' ';
                 const pid = a.pid != null ? String(a.pid).padStart(6) : '     -';
                 const freq = a.use_count != null ? `(${a.use_count}×)` : '';
                 console.log(`${mark} [${pid}] ${(a.bundle || '?').padEnd(32)}  ${a.name}  ${freq}`);
@@ -6476,9 +6772,15 @@ stale across turns, so the screenshot is your visual anchor.
 
         if (subcmd === 'windows') {
             const target = parseTarget(args[2]);
-            if (!target.bundle && !target.pid) { console.error('Usage: alma cu windows <bundle|pid>'); process.exit(1); }
+            if (!target.bundle && !target.pid) {
+                console.error('Usage: alma cu windows <bundle|pid>');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/computer-use/windows', target);
-            if (asJson) { console.log(JSON.stringify(data, null, 2)); return; }
+            if (asJson) {
+                console.log(JSON.stringify(data, null, 2));
+                return;
+            }
             for (const w of data.windows) {
                 const f = w.focused ? '*' : ' ';
                 const m = w.minimized ? ' (minimized)' : '';
@@ -6494,14 +6796,21 @@ stale across turns, so the screenshot is your visual anchor.
                 process.exit(1);
             }
             const body = { ...target };
-            const w = flag('window'); if (w) body.window_id = parseInt(w, 10);
-            const d = flag('depth'); if (d) body.depth = parseInt(d, 10);
+            const w = flag('window');
+            if (w) body.window_id = parseInt(w, 10);
+            const d = flag('depth');
+            if (d) body.depth = parseInt(d, 10);
             if (hasFlag('all')) body.interactive_only = false;
             if (hasFlag('no-shot')) body.include_screenshot = false;
-            const sp = flag('shot-out'); if (sp) body.screenshot_path = sp;
-            const smw = flag('shot-max-width'); if (smw) body.screenshot_max_width = parseInt(smw, 10);
+            const sp = flag('shot-out');
+            if (sp) body.screenshot_path = sp;
+            const smw = flag('shot-max-width');
+            if (smw) body.screenshot_max_width = parseInt(smw, 10);
             const data = await api('POST', '/api/computer-use/get_app_state', body);
-            if (asJson) { console.log(JSON.stringify(data, null, 2)); return; }
+            if (asJson) {
+                console.log(JSON.stringify(data, null, 2));
+                return;
+            }
             console.log(`${data.app.name} (${data.app.bundle || 'pid=' + data.app.pid})`);
             console.log(`window: ${data.window.title || ''} [${data.window.id ?? '?'}]`);
             if (data.screenshot) {
@@ -6526,13 +6835,21 @@ stale across turns, so the screenshot is your visual anchor.
 
         if (subcmd === 'snap') {
             const target = parseTarget(args[2]);
-            if (!target.bundle && !target.pid) { console.error('Usage: alma cu snap <bundle|pid> [--window=ID] [--depth=N] [--all]'); process.exit(1); }
+            if (!target.bundle && !target.pid) {
+                console.error('Usage: alma cu snap <bundle|pid> [--window=ID] [--depth=N] [--all]');
+                process.exit(1);
+            }
             const body = { ...target };
-            const w = flag('window'); if (w) body.window_id = parseInt(w, 10);
-            const d = flag('depth'); if (d) body.depth = parseInt(d, 10);
+            const w = flag('window');
+            if (w) body.window_id = parseInt(w, 10);
+            const d = flag('depth');
+            if (d) body.depth = parseInt(d, 10);
             if (hasFlag('all')) body.interactive_only = false;
             const data = await api('POST', '/api/computer-use/snap', body);
-            if (asJson) { console.log(JSON.stringify(data, null, 2)); return; }
+            if (asJson) {
+                console.log(JSON.stringify(data, null, 2));
+                return;
+            }
             console.log(`${data.app.name} (${data.app.bundle || 'pid=' + data.app.pid})`);
             console.log(`window: ${data.window.title || ''} [${data.window.id}]`);
             console.log(`snapshot: ${data.snapshot_id}  elements: ${data.elements.length}`);
@@ -6554,7 +6871,10 @@ stale across turns, so the screenshot is your visual anchor.
         const buttonArg = (() => {
             const b = flag('button');
             if (!b) return 'left';
-            if (!['left', 'right', 'middle'].includes(b)) { console.error(`--button must be left|right|middle`); process.exit(1); }
+            if (!['left', 'right', 'middle'].includes(b)) {
+                console.error(`--button must be left|right|middle`);
+                process.exit(1);
+            }
             return b;
         })();
         const clickCountArg = parseInt(flag('clicks') || '1', 10);
@@ -6572,13 +6892,17 @@ stale across turns, so the screenshot is your visual anchor.
                     process.exit(1);
                 }
                 const body = { x, y, button: buttonArg, click_count: clickCountArg, show_cursor: showCursor };
-                const p = flag('pid'); if (p) body.pid = parseInt(p, 10);
+                const p = flag('pid');
+                if (p) body.pid = parseInt(p, 10);
                 const data = await api('POST', '/api/computer-use/click', body);
                 console.log(`clicked @${x},${y} (${data.button}×${data.clicks})`);
                 return;
             }
             const ref = args[2];
-            if (!ref) { console.error('Usage: alma cu click <ref> | --pixel <x> <y>'); process.exit(1); }
+            if (!ref) {
+                console.error('Usage: alma cu click <ref> | --pixel <x> <y>');
+                process.exit(1);
+            }
             const strategy = flag('strategy') || 'auto';
             const body = { ref, strategy, button: buttonArg, click_count: clickCountArg, show_cursor: showCursor };
             const data = await api('POST', '/api/computer-use/click', body);
@@ -6596,13 +6920,17 @@ stale across turns, so the screenshot is your visual anchor.
                     process.exit(1);
                 }
                 const body = { x, y, show_cursor: showCursor };
-                const p = flag('pid'); if (p) body.pid = parseInt(p, 10);
+                const p = flag('pid');
+                if (p) body.pid = parseInt(p, 10);
                 await api('POST', '/api/computer-use/perform_secondary_action', body);
                 console.log(`secondary click @${x},${y}`);
                 return;
             }
             const ref = args[2];
-            if (!ref) { console.error('Usage: alma cu perform_secondary_action <ref> | --pixel <x> <y>'); process.exit(1); }
+            if (!ref) {
+                console.error('Usage: alma cu perform_secondary_action <ref> | --pixel <x> <y>');
+                process.exit(1);
+            }
             await api('POST', '/api/computer-use/perform_secondary_action', { ref, show_cursor: showCursor });
             console.log(`secondary click on ${ref}`);
             return;
@@ -6618,7 +6946,8 @@ stale across turns, so the screenshot is your visual anchor.
                 process.exit(1);
             }
             const body = { start_x: x1, start_y: y1, end_x: x2, end_y: y2, button: buttonArg, show_cursor: showCursor };
-            const p = flag('pid'); if (p) body.pid = parseInt(p, 10);
+            const p = flag('pid');
+            if (p) body.pid = parseInt(p, 10);
             await api('POST', '/api/computer-use/drag', body);
             console.log(`dragged ${x1},${y1} → ${x2},${y2}`);
             return;
@@ -6626,12 +6955,19 @@ stale across turns, so the screenshot is your visual anchor.
 
         if (subcmd === 'type_text') {
             const text = args[2];
-            if (text === undefined) { console.error('Usage: alma cu type_text <text> [--pid=N] [--bundle=ID] [--ref=eN] [--input-method=auto|physical|unicode|ax]'); process.exit(1); }
+            if (text === undefined) {
+                console.error('Usage: alma cu type_text <text> [--pid=N] [--bundle=ID] [--ref=eN] [--input-method=auto|physical|unicode|ax]');
+                process.exit(1);
+            }
             const body = { text };
-            const p = flag('pid'); if (p) body.pid = parseInt(p, 10);
-            const b = flag('bundle'); if (b) body.bundle = b;
-            const r = flag('ref'); if (r) body.ref = r;
-            const m = flag('input-method') || flag('input_method'); if (m) body.input_method = m;
+            const p = flag('pid');
+            if (p) body.pid = parseInt(p, 10);
+            const b = flag('bundle');
+            if (b) body.bundle = b;
+            const r = flag('ref');
+            if (r) body.ref = r;
+            const m = flag('input-method') || flag('input_method');
+            if (m) body.input_method = m;
             await api('POST', '/api/computer-use/type_text', body);
             console.log(`typed ${text.length} chars`);
             return;
@@ -6639,9 +6975,13 @@ stale across turns, so the screenshot is your visual anchor.
 
         if (subcmd === 'press_key') {
             const combo = args[2];
-            if (!combo) { console.error('Usage: alma cu press_key <combo> [--pid=N]  e.g. cmd+s, ctrl+shift+t, Return'); process.exit(1); }
+            if (!combo) {
+                console.error('Usage: alma cu press_key <combo> [--pid=N]  e.g. cmd+s, ctrl+shift+t, Return');
+                process.exit(1);
+            }
             const body = { key: combo };
-            const p = flag('pid'); if (p) body.pid = parseInt(p, 10);
+            const p = flag('pid');
+            if (p) body.pid = parseInt(p, 10);
             await api('POST', '/api/computer-use/press_key', body);
             console.log(`pressed ${combo}`);
             return;
@@ -6650,7 +6990,10 @@ stale across turns, so the screenshot is your visual anchor.
         if (subcmd === 'set_value') {
             const ref = args[2];
             const raw = args[3];
-            if (!ref || raw === undefined) { console.error('Usage: alma cu set_value <ref> <value>'); process.exit(1); }
+            if (!ref || raw === undefined) {
+                console.error('Usage: alma cu set_value <ref> <value>');
+                process.exit(1);
+            }
             // Coerce number / bool / fallback to string.
             let value;
             if (raw === 'true') value = true;
@@ -6665,7 +7008,10 @@ stale across turns, so the screenshot is your visual anchor.
         if (subcmd === 'type') {
             const ref = args[2];
             const text = args[3];
-            if (!ref || text === undefined) { console.error('Usage: alma cu type <ref> <text> [--append] [--no-cursor]'); process.exit(1); }
+            if (!ref || text === undefined) {
+                console.error('Usage: alma cu type <ref> <text> [--append] [--no-cursor]');
+                process.exit(1);
+            }
             const replace = !hasFlag('append');
             const data = await api('POST', '/api/computer-use/type', { ref, text, replace, show_cursor: showCursor });
             console.log(`typed ${data.length} chars into ${data.typed}`);
@@ -6675,7 +7021,10 @@ stale across turns, so the screenshot is your visual anchor.
         if (subcmd === 'press') {
             const ref = args[2];
             const key = args[3];
-            if (!ref || !key) { console.error('Usage: alma cu press <ref> <key> [--no-cursor]'); process.exit(1); }
+            if (!ref || !key) {
+                console.error('Usage: alma cu press <ref> <key> [--no-cursor]');
+                process.exit(1);
+            }
             const data = await api('POST', '/api/computer-use/press', { ref, key, show_cursor: showCursor });
             console.log(`pressed ${data.pressed}`);
             return;
@@ -6684,7 +7033,10 @@ stale across turns, so the screenshot is your visual anchor.
         if (subcmd === 'scroll') {
             const ref = args[2];
             const direction = args[3];
-            if (!ref || !direction) { console.error('Usage: alma cu scroll <ref> <up|down|left|right> [--pages=N] [--no-cursor]'); process.exit(1); }
+            if (!ref || !direction) {
+                console.error('Usage: alma cu scroll <ref> <up|down|left|right> [--pages=N] [--no-cursor]');
+                process.exit(1);
+            }
             const pages = parseInt(flag('pages') || '1', 10);
             const data = await api('POST', '/api/computer-use/scroll', { ref, direction, pages, show_cursor: showCursor });
             console.log(`scrolled ${data.scrolled} x${data.pages}`);
@@ -6697,7 +7049,10 @@ stale across turns, so the screenshot is your visual anchor.
             if (mode === 'on' || mode === 'true' || mode === '1') enabled = true;
             else if (mode === 'off' || mode === 'false' || mode === '0') enabled = false;
             else if (mode === 'toggle' || mode === undefined) enabled = undefined;
-            else { console.error('Usage: alma cu lens <on|off|toggle>'); process.exit(1); }
+            else {
+                console.error('Usage: alma cu lens <on|off|toggle>');
+                process.exit(1);
+            }
             // Toggle: read current state, flip.
             if (enabled === undefined) {
                 const cur = await api('POST', '/api/computer-use/lens', {});
@@ -6710,9 +7065,13 @@ stale across turns, so the screenshot is your visual anchor.
 
         if (subcmd === 'raise') {
             const target = parseTarget(args[2]);
-            if (!target.bundle && !target.pid) { console.error('Usage: alma cu raise <bundle|pid> [--window=ID]'); process.exit(1); }
+            if (!target.bundle && !target.pid) {
+                console.error('Usage: alma cu raise <bundle|pid> [--window=ID]');
+                process.exit(1);
+            }
             const body = { ...target };
-            const w = flag('window'); if (w) body.window_id = parseInt(w, 10);
+            const w = flag('window');
+            if (w) body.window_id = parseInt(w, 10);
             await api('POST', '/api/computer-use/raise', body);
             console.log('raised');
             return;
@@ -6722,8 +7081,10 @@ stale across turns, so the screenshot is your visual anchor.
             const target = parseTarget(args[2]);
             const out = flag('out') || `/tmp/alma-cu-${Date.now()}.jpg`;
             const body = { ...target, out };
-            const w = flag('window'); if (w) body.window_id = parseInt(w, 10);
-            const mw = flag('max-width'); if (mw) body.max_width = parseInt(mw, 10);
+            const w = flag('window');
+            if (w) body.window_id = parseInt(w, 10);
+            const mw = flag('max-width');
+            if (mw) body.max_width = parseInt(mw, 10);
             const data = await api('POST', '/api/computer-use/shot', body);
             console.log(`${data.path}  ${data.width}×${data.height}`);
             return;
@@ -6746,9 +7107,13 @@ stale across turns, so the screenshot is your visual anchor.
         if (!_fs.existsSync(missionsDir)) _fs.mkdirSync(missionsDir, { recursive: true });
 
         const loadMissions = () => {
-            try { return JSON.parse(_fs.readFileSync(missionsFile, 'utf-8')); } catch { return []; }
+            try {
+                return JSON.parse(_fs.readFileSync(missionsFile, 'utf-8'));
+            } catch {
+                return [];
+            }
         };
-        const saveMissions = (missions) => {
+        const saveMissions = missions => {
             _fs.writeFileSync(missionsFile, JSON.stringify(missions, null, 2) + '\n');
         };
 
@@ -6756,14 +7121,24 @@ stale across turns, so the screenshot is your visual anchor.
 
         if (subcmd === 'create') {
             const desc = args[2];
-            if (!desc) { console.error('Usage: alma mission create "description" [--goals "g1" "g2" ...]'); process.exit(1); }
+            if (!desc) {
+                console.error('Usage: alma mission create "description" [--goals "g1" "g2" ...]');
+                process.exit(1);
+            }
             const goalsIdx = args.indexOf('--goals');
             const goals = goalsIdx >= 0 ? args.slice(goalsIdx + 1).map((g, i) => ({ id: i + 1, text: g, status: 'pending' })) : [];
             const id = 'm-' + Date.now().toString(36);
             const mission = {
-                id, description: desc, status: 'pending', goals, agents: [], logs: [],
-                createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
-                completedAt: null, summary: null,
+                id,
+                description: desc,
+                status: 'pending',
+                goals,
+                agents: [],
+                logs: [],
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+                completedAt: null,
+                summary: null,
             };
             const missions = loadMissions();
             missions.push(mission);
@@ -6787,9 +7162,15 @@ stale across turns, so the screenshot is your visual anchor.
 
         if (subcmd === 'status') {
             const mid = args[2];
-            if (!mid) { console.error('Usage: alma mission status <missionId>'); process.exit(1); }
+            if (!mid) {
+                console.error('Usage: alma mission status <missionId>');
+                process.exit(1);
+            }
             const mission = loadMissions().find(m => m.id === mid);
-            if (!mission) { console.error(`Mission ${mid} not found`); process.exit(1); }
+            if (!mission) {
+                console.error(`Mission ${mid} not found`);
+                process.exit(1);
+            }
             console.log(JSON.stringify(mission, null, 2));
             return;
         }
@@ -6805,10 +7186,16 @@ stale across turns, so the screenshot is your visual anchor.
             }
             const missions = loadMissions();
             const mission = missions.find(m => m.id === mid);
-            if (!mission) { console.error(`Mission ${mid} not found`); process.exit(1); }
+            if (!mission) {
+                console.error(`Mission ${mid} not found`);
+                process.exit(1);
+            }
             const goalNum = parseInt(args[goalIdx + 1]);
             const goal = mission.goals.find(g => g.id === goalNum);
-            if (!goal) { console.error(`Goal ${goalNum} not found`); process.exit(1); }
+            if (!goal) {
+                console.error(`Goal ${goalNum} not found`);
+                process.exit(1);
+            }
             goal.status = args[statusIdx + 1];
             if (noteIdx >= 0) goal.note = args[noteIdx + 1];
             mission.updatedAt = new Date().toISOString();
@@ -6827,7 +7214,10 @@ stale across turns, so the screenshot is your visual anchor.
             }
             const missions = loadMissions();
             const mission = missions.find(m => m.id === mid);
-            if (!mission) { console.error(`Mission ${mid} not found`); process.exit(1); }
+            if (!mission) {
+                console.error(`Mission ${mid} not found`);
+                process.exit(1);
+            }
             mission.agents.push({
                 taskId: args[agentIdx + 1],
                 role: roleIdx >= 0 ? args[roleIdx + 1] : 'general',
@@ -6841,10 +7231,16 @@ stale across turns, so the screenshot is your visual anchor.
 
         if (subcmd === 'activate' || subcmd === 'start') {
             const mid = args[2];
-            if (!mid) { console.error(`Usage: alma mission activate <missionId>`); process.exit(1); }
+            if (!mid) {
+                console.error(`Usage: alma mission activate <missionId>`);
+                process.exit(1);
+            }
             const missions = loadMissions();
             const mission = missions.find(m => m.id === mid);
-            if (!mission) { console.error(`Mission ${mid} not found`); process.exit(1); }
+            if (!mission) {
+                console.error(`Mission ${mid} not found`);
+                process.exit(1);
+            }
             mission.status = 'active';
             mission.updatedAt = new Date().toISOString();
             saveMissions(missions);
@@ -6854,10 +7250,16 @@ stale across turns, so the screenshot is your visual anchor.
 
         if (subcmd === 'complete' || subcmd === 'cancel') {
             const mid = args[2];
-            if (!mid) { console.error(`Usage: alma mission ${subcmd} <missionId> [--summary/--reason "..."]`); process.exit(1); }
+            if (!mid) {
+                console.error(`Usage: alma mission ${subcmd} <missionId> [--summary/--reason "..."]`);
+                process.exit(1);
+            }
             const missions = loadMissions();
             const mission = missions.find(m => m.id === mid);
-            if (!mission) { console.error(`Mission ${mid} not found`); process.exit(1); }
+            if (!mission) {
+                console.error(`Mission ${mid} not found`);
+                process.exit(1);
+            }
             mission.status = subcmd === 'complete' ? 'completed' : 'cancelled';
             mission.completedAt = new Date().toISOString();
             mission.updatedAt = new Date().toISOString();
@@ -6873,10 +7275,16 @@ stale across turns, so the screenshot is your visual anchor.
         if (subcmd === 'log') {
             const mid = args[2];
             const msg = args[3];
-            if (!mid || !msg) { console.error('Usage: alma mission log <missionId> "message"'); process.exit(1); }
+            if (!mid || !msg) {
+                console.error('Usage: alma mission log <missionId> "message"');
+                process.exit(1);
+            }
             const missions = loadMissions();
             const mission = missions.find(m => m.id === mid);
-            if (!mission) { console.error(`Mission ${mid} not found`); process.exit(1); }
+            if (!mission) {
+                console.error(`Mission ${mid} not found`);
+                process.exit(1);
+            }
             mission.logs.push({ text: msg, at: new Date().toISOString() });
             mission.updatedAt = new Date().toISOString();
             saveMissions(missions);
@@ -6900,7 +7308,10 @@ stale across turns, so the screenshot is your visual anchor.
         if (subcmd === 'send') {
             const target = args[2]; // missionId
             const msg = args[3];
-            if (!target || !msg) { console.error('Usage: alma comms send <missionId> "message"'); process.exit(1); }
+            if (!target || !msg) {
+                console.error('Usage: alma comms send <missionId> "message"');
+                process.exit(1);
+            }
             const channelFile = _path.join(commsDir, `${target}.jsonl`);
             const entry = JSON.stringify({ from: process.env.ALMA_AGENT_ID || 'alma', text: msg, at: new Date().toISOString() });
             _fs.appendFileSync(channelFile, entry + '\n');
@@ -6911,7 +7322,10 @@ stale across turns, so the screenshot is your visual anchor.
         if (subcmd === 'dm') {
             const targetAgent = args[2];
             const msg = args[3];
-            if (!targetAgent || !msg) { console.error('Usage: alma comms dm <agentTaskId> "message"'); process.exit(1); }
+            if (!targetAgent || !msg) {
+                console.error('Usage: alma comms dm <agentTaskId> "message"');
+                process.exit(1);
+            }
             const dmFile = _path.join(dmDir, `${targetAgent}.jsonl`);
             const entry = JSON.stringify({ from: process.env.ALMA_AGENT_ID || 'alma', text: msg, at: new Date().toISOString() });
             _fs.appendFileSync(dmFile, entry + '\n');
@@ -6921,9 +7335,15 @@ stale across turns, so the screenshot is your visual anchor.
 
         if (subcmd === 'read') {
             const target = args[2];
-            if (!target) { console.error('Usage: alma comms read <missionId> [--limit N]'); process.exit(1); }
+            if (!target) {
+                console.error('Usage: alma comms read <missionId> [--limit N]');
+                process.exit(1);
+            }
             const channelFile = _path.join(commsDir, `${target}.jsonl`);
-            if (!_fs.existsSync(channelFile)) { console.log('No messages.'); return; }
+            if (!_fs.existsSync(channelFile)) {
+                console.log('No messages.');
+                return;
+            }
             const limitIdx = args.indexOf('--limit');
             const limit = limitIdx >= 0 ? parseInt(args[limitIdx + 1]) : 20;
             const lines = _fs.readFileSync(channelFile, 'utf-8').trim().split('\n').filter(Boolean);
@@ -6932,7 +7352,9 @@ stale across turns, so the screenshot is your visual anchor.
                 try {
                     const m = JSON.parse(line);
                     console.log(`[${m.at}] ${m.from}: ${m.text}`);
-                } catch { console.log(line); }
+                } catch {
+                    console.log(line);
+                }
             }
             return;
         }
@@ -6940,23 +7362,33 @@ stale across turns, so the screenshot is your visual anchor.
         if (subcmd === 'inbox') {
             const agentId = args[2] || process.env.ALMA_AGENT_ID || 'alma';
             const dmFile = _path.join(dmDir, `${agentId}.jsonl`);
-            if (!_fs.existsSync(dmFile)) { console.log('No DMs.'); return; }
+            if (!_fs.existsSync(dmFile)) {
+                console.log('No DMs.');
+                return;
+            }
             const lines = _fs.readFileSync(dmFile, 'utf-8').trim().split('\n').filter(Boolean);
             for (const line of lines.slice(-20)) {
                 try {
                     const m = JSON.parse(line);
                     console.log(`[${m.at}] ${m.from}: ${m.text}`);
-                } catch { console.log(line); }
+                } catch {
+                    console.log(line);
+                }
             }
             return;
         }
 
         if (subcmd === 'broadcast') {
             const msg = args[2];
-            if (!msg) { console.error('Usage: alma comms broadcast "message"'); process.exit(1); }
+            if (!msg) {
+                console.error('Usage: alma comms broadcast "message"');
+                process.exit(1);
+            }
             const missionsFile = _path.join(_os.homedir(), '.config', 'alma', 'missions', 'missions.json');
             let missions = [];
-            try { missions = JSON.parse(_fs.readFileSync(missionsFile, 'utf-8')); } catch {}
+            try {
+                missions = JSON.parse(_fs.readFileSync(missionsFile, 'utf-8'));
+            } catch {}
             const active = missions.filter(m => m.status === 'active');
             for (const m of active) {
                 const channelFile = _path.join(commsDir, `${m.id}.jsonl`);
@@ -7004,11 +7436,11 @@ stale across turns, so the screenshot is your visual anchor.
         process.exit(0);
     }
 
-        // ── Run (pipe-friendly AI completion via full chat pipeline) ────
+    // ── Run (pipe-friendly AI completion via full chat pipeline) ────
     if (cmd === 'run') {
         // Handle SIGPIPE gracefully (downstream pipe closed early, e.g. `alma run '...' | head -5`)
         process.on('SIGPIPE', () => process.exit(0));
-        process.stdout.on('error', (err) => {
+        process.stdout.on('error', err => {
             if (err.code === 'EPIPE') process.exit(0);
             throw err;
         });
@@ -7099,9 +7531,15 @@ stale across turns, so the screenshot is your visual anchor.
                     resolve(chunks.join(''));
                 }, 10000); // 10s timeout
                 process.stdin.setEncoding('utf-8');
-                process.stdin.on('data', (chunk) => chunks.push(chunk));
-                process.stdin.on('end', () => { clearTimeout(timer); resolve(chunks.join('')); });
-                process.stdin.on('error', (err) => { clearTimeout(timer); reject(err); });
+                process.stdin.on('data', chunk => chunks.push(chunk));
+                process.stdin.on('end', () => {
+                    clearTimeout(timer);
+                    resolve(chunks.join(''));
+                });
+                process.stdin.on('error', err => {
+                    clearTimeout(timer);
+                    reject(err);
+                });
             });
         }
 
@@ -7171,7 +7609,7 @@ Options:
 
                 try {
                     const providers = await api('GET', '/api/providers');
-                    const providerList = Array.isArray(providers) ? providers : (providers?.data || []);
+                    const providerList = Array.isArray(providers) ? providers : providers?.data || [];
 
                     // Check if providerPart already matches a provider ID directly
                     const directMatch = providerList.find(p => p.id === providerPart);
@@ -7179,13 +7617,13 @@ Options:
                     if (!directMatch) {
                         // Try to resolve by name or type (case-insensitive)
                         const lowerPart = providerPart.toLowerCase();
-                        const candidates = providerList.filter(p =>
-                            p.enabled !== false && (
-                                p.type?.toLowerCase() === lowerPart ||
-                                p.id?.toLowerCase() === lowerPart ||
-                                p.name?.toLowerCase() === lowerPart ||
-                                p.name?.toLowerCase().includes(lowerPart)
-                            )
+                        const candidates = providerList.filter(
+                            p =>
+                                p.enabled !== false &&
+                                (p.type?.toLowerCase() === lowerPart ||
+                                    p.id?.toLowerCase() === lowerPart ||
+                                    p.name?.toLowerCase() === lowerPart ||
+                                    p.name?.toLowerCase().includes(lowerPart))
                         );
 
                         if (candidates.length === 1) {
@@ -7209,16 +7647,16 @@ Options:
         // Strip basic markdown formatting from text
         function stripMarkdown(text) {
             return text
-                .replace(/^#{1,6}\s+/gm, '')       // headings
-                .replace(/\*\*(.+?)\*\*/g, '$1')    // bold
-                .replace(/\*(.+?)\*/g, '$1')        // italic
-                .replace(/__(.+?)__/g, '$1')         // bold alt
-                .replace(/_(.+?)_/g, '$1')           // italic alt
-                .replace(/~~(.+?)~~/g, '$1')         // strikethrough
-                .replace(/`{3}[\s\S]*?`{3}/g, (m) => m.replace(/^```\w*\n?/, '').replace(/\n?```$/, ''))  // code blocks
-                .replace(/`(.+?)`/g, '$1')           // inline code
-                .replace(/^\s*[-*+]\s+/gm, '  - ')   // list items (normalize)
-                .replace(/^\s*>\s+/gm, '');           // blockquotes
+                .replace(/^#{1,6}\s+/gm, '') // headings
+                .replace(/\*\*(.+?)\*\*/g, '$1') // bold
+                .replace(/\*(.+?)\*/g, '$1') // italic
+                .replace(/__(.+?)__/g, '$1') // bold alt
+                .replace(/_(.+?)_/g, '$1') // italic alt
+                .replace(/~~(.+?)~~/g, '$1') // strikethrough
+                .replace(/`{3}[\s\S]*?`{3}/g, m => m.replace(/^```\w*\n?/, '').replace(/\n?```$/, '')) // code blocks
+                .replace(/`(.+?)`/g, '$1') // inline code
+                .replace(/^\s*[-*+]\s+/gm, '  - ') // list items (normalize)
+                .replace(/^\s*>\s+/gm, ''); // blockquotes
         }
 
         // Step 1: Create a temporary thread for the pipeline
@@ -7254,7 +7692,9 @@ Options:
             console.error(`Error: Cannot connect to Alma WebSocket at ${wsUrl}`);
             console.error('Is Alma running? Start it with: npm run dev (in the alma directory)');
             // Clean up thread
-            try { await api('DELETE', `/api/threads/${threadId}`); } catch { }
+            try {
+                await api('DELETE', `/api/threads/${threadId}`);
+            } catch {}
             process.exit(1);
         }
 
@@ -7263,7 +7703,7 @@ Options:
         let hadError = false;
         let timedOut = false;
         const timeoutMs = timeoutSeconds * 1000;
-        let inThinking = false;        // tracks if we're inside a <think> block
+        let inThinking = false; // tracks if we're inside a <think> block
         let inNativeReasoning = false; // tracks if we're in a reasoning part
         const showVerbose = verbose || process.stderr.isTTY;
         const useColor = process.stderr.isTTY;
@@ -7273,10 +7713,10 @@ Options:
         const green = useColor ? '\x1b[32m' : '';
         const yellow = useColor ? '\x1b[33m' : '';
         const reset = useColor ? '\x1b[0m' : '';
-        const seenProgress = new Set();  // deduplicate analysis progress events
-        let lastOutputWasText = false;   // track if we need newline before tool indicator
-        const toolNames = {};   // partIndex → tool name
-        const toolInputs = {};  // partIndex → accumulated input
+        const seenProgress = new Set(); // deduplicate analysis progress events
+        let lastOutputWasText = false; // track if we need newline before tool indicator
+        const toolNames = {}; // partIndex → tool name
+        const toolInputs = {}; // partIndex → accumulated input
 
         const done = new Promise((resolve, reject) => {
             // INACTIVITY timeout, not wall-clock: long agentic runs (tool loops, sprint
@@ -7289,8 +7729,10 @@ Options:
                 if (timeoutMs <= 0) return;
                 if (timeout) clearTimeout(timeout);
                 timeout = setTimeout(() => {
-                    console.error(`Error: No generation activity for ${Math.round(timeoutMs / 60000)} min — giving up. ` +
-                        `The server may still finish this run; thread ${threadId} is kept for inspection.`);
+                    console.error(
+                        `Error: No generation activity for ${Math.round(timeoutMs / 60000)} min — giving up. ` +
+                            `The server may still finish this run; thread ${threadId} is kept for inspection.`
+                    );
                     hadError = true;
                     timedOut = true;
                     ws.close();
@@ -7298,7 +7740,7 @@ Options:
             };
             armTimeout();
 
-            ws.on('error', (err) => {
+            ws.on('error', err => {
                 console.error(`Error: WebSocket connection failed: ${err.message}`);
                 if (timeout) clearTimeout(timeout);
                 reject(err);
@@ -7311,20 +7753,22 @@ Options:
 
             ws.on('open', () => {
                 // Send generate_response — this triggers the same pipeline as the GUI
-                ws.send(JSON.stringify({
-                    type: 'generate_response',
-                    data: {
-                        threadId,
-                        model,
-                        userMessage: {
-                            role: 'user',
-                            parts: [{ type: 'text', text: userText }],
+                ws.send(
+                    JSON.stringify({
+                        type: 'generate_response',
+                        data: {
+                            threadId,
+                            model,
+                            userMessage: {
+                                role: 'user',
+                                parts: [{ type: 'text', text: userText }],
+                            },
                         },
-                    },
-                }));
+                    })
+                );
             });
 
-            ws.on('message', (data) => {
+            ws.on('message', data => {
                 try {
                     const msg = JSON.parse(data.toString());
                     const { type, data: payload } = msg;
@@ -7373,12 +7817,17 @@ Options:
                                                 const normalPart = text.slice(0, startIdx);
                                                 if (normalPart) {
                                                     if (noStream) {
-                                                        fullText += normalPart; lastOutputWasText = true;
+                                                        fullText += normalPart;
+                                                        lastOutputWasText = true;
                                                     } else {
                                                         try {
-                                                            process.stdout.write(raw ? stripMarkdown(normalPart) : normalPart); lastOutputWasText = true;
+                                                            process.stdout.write(raw ? stripMarkdown(normalPart) : normalPart);
+                                                            lastOutputWasText = true;
                                                         } catch (e) {
-                                                            if (e.code === 'EPIPE') { ws.close(); return; }
+                                                            if (e.code === 'EPIPE') {
+                                                                ws.close();
+                                                                return;
+                                                            }
                                                             throw e;
                                                         }
                                                     }
@@ -7394,12 +7843,17 @@ Options:
                                             } else {
                                                 // No <think> tag, output as normal text
                                                 if (noStream) {
-                                                    fullText += text; lastOutputWasText = true;
+                                                    fullText += text;
+                                                    lastOutputWasText = true;
                                                 } else {
                                                     try {
-                                                        process.stdout.write(raw ? stripMarkdown(text) : text); lastOutputWasText = true;
+                                                        process.stdout.write(raw ? stripMarkdown(text) : text);
+                                                        lastOutputWasText = true;
                                                     } catch (e) {
-                                                        if (e.code === 'EPIPE') { ws.close(); return; }
+                                                        if (e.code === 'EPIPE') {
+                                                            ws.close();
+                                                            return;
+                                                        }
                                                         throw e;
                                                     }
                                                 }
@@ -7430,13 +7884,21 @@ Options:
                                         if (typeof delta.partIndex !== 'undefined') {
                                             toolNames[delta.partIndex] = toolName;
                                         }
-                                        if (lastOutputWasText) { process.stderr.write(`\n`); lastOutputWasText = false; } process.stderr.write(`${cyan}▸ ${toolName}${reset}\n`);
+                                        if (lastOutputWasText) {
+                                            process.stderr.write(`\n`);
+                                            lastOutputWasText = false;
+                                        }
+                                        process.stderr.write(`${cyan}▸ ${toolName}${reset}\n`);
                                     } else if (part?.type === 'tool-invocation') {
                                         const toolName = part.toolName || 'unknown';
                                         if (typeof delta.partIndex !== 'undefined') {
                                             toolNames[delta.partIndex] = toolName;
                                         }
-                                        if (lastOutputWasText) { process.stderr.write(`\n`); lastOutputWasText = false; } process.stderr.write(`${cyan}▸ ${toolName}${reset}\n`);
+                                        if (lastOutputWasText) {
+                                            process.stderr.write(`\n`);
+                                            lastOutputWasText = false;
+                                        }
+                                        process.stderr.write(`${cyan}▸ ${toolName}${reset}\n`);
                                     }
                                 }
 
@@ -7460,7 +7922,10 @@ Options:
                                                 try {
                                                     process.stdout.write('\n' + output.result + '\n');
                                                 } catch (e) {
-                                                    if (e.code === 'EPIPE') { ws.close(); return; }
+                                                    if (e.code === 'EPIPE') {
+                                                        ws.close();
+                                                        return;
+                                                    }
                                                 }
                                             }
                                         } else {
@@ -7490,13 +7955,22 @@ Options:
                     // Show analysis progress
                     if (showVerbose) {
                         if (type === 'tool_analysis_progress' && payload?.threadId === threadId) {
-                            if (!seenProgress.has("tools")) { seenProgress.add("tools"); process.stderr.write(`${dim}• Analyzing tools...${reset}\n`); }
+                            if (!seenProgress.has('tools')) {
+                                seenProgress.add('tools');
+                                process.stderr.write(`${dim}• Analyzing tools...${reset}\n`);
+                            }
                         }
                         if (type === 'memory_retrieval_progress' && payload?.threadId === threadId) {
-                            if (!seenProgress.has("memory")) { seenProgress.add("memory"); process.stderr.write(`${dim}• Retrieving memories...${reset}\n`); }
+                            if (!seenProgress.has('memory')) {
+                                seenProgress.add('memory');
+                                process.stderr.write(`${dim}• Retrieving memories...${reset}\n`);
+                            }
                         }
                         if (type === 'skill_analysis_progress' && payload?.threadId === threadId) {
-                            if (!seenProgress.has("skills")) { seenProgress.add("skills"); process.stderr.write(`${dim}• Analyzing skills...${reset}\n`); }
+                            if (!seenProgress.has('skills')) {
+                                seenProgress.add('skills');
+                                process.stderr.write(`${dim}• Analyzing skills...${reset}\n`);
+                            }
                         }
                     }
 
@@ -7511,7 +7985,7 @@ Options:
                         if (timeout) clearTimeout(timeout);
                         ws.close();
                     }
-                } catch { }
+                } catch {}
             });
         });
 
@@ -7536,7 +8010,9 @@ Options:
         // generation may still be running — deleting the thread could kill it mid-flight,
         // so keep it (the id was printed in the timeout message).
         if (!timedOut) {
-            try { await api('DELETE', `/api/threads/${threadId}`); } catch { }
+            try {
+                await api('DELETE', `/api/threads/${threadId}`);
+            } catch {}
         }
 
         process.exit(hadError ? 1 : 0);

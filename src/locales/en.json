@@ -3618,13 +3618,21 @@
             "open": "Open",
             "insert": "Mention",
             "copy": "Copy reference",
-            "thisThread": "this thread"
+            "thisThread": "this thread",
+            "related": "Related"
         },
         "actions": {
             "referenceMessage": "Mention this message",
             "referenceSelection": "Mention selection",
             "referenceFile": "Mention in chat",
             "snippetCaptured": "Selection saved as a snippet reference"
+        },
+        "link": {
+            "action": "Link",
+            "title": "Link from “{{title}}” to…",
+            "searchPlaceholder": "Search objects to link…",
+            "linked": "Linked to {{title}}",
+            "remove": "Remove link"
         }
     }
 }

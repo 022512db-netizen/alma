@@ -1,7 +1,7 @@
 import { memo, useCallback, useState, type MouseEvent } from 'react';
 import useSWR from 'swr';
 import { useSetAtom } from 'jotai';
-import { ArrowUpRight, AtSign, Copy, Link2 } from 'lucide-react';
+import { ArrowUpRight, AtSign, Copy, Link2, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { Button } from '@/components/ui/button';
@@ -9,7 +9,9 @@ import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { referencesApiClient } from '@/services';
 import { makeReferenceInsert, pendingReferenceInsertAtom } from '@/atoms/references';
+import { type ReferenceRelated } from '@/services';
 import { REFERENCE_KIND_META, parseReferenceUri, type ReferenceBacklink, type ResolvedReference } from '@/lib/references/core';
+import { ReferenceLinkDialog } from './ReferenceLinkDialog';
 import { ReferenceKindIcon } from './referenceKindIcon';
 import { useOpenReference } from './useOpenReference';
 
@@ -39,6 +41,13 @@ function useBacklinks(uri: string, enabled: boolean) {
     });
 }
 
+function useRelated(uri: string, enabled: boolean) {
+    return useSWR<ReferenceRelated[]>(enabled ? ['reference-related', uri] : null, () => referencesApiClient.related(uri), {
+        revalidateOnFocus: false,
+        dedupingInterval: 5000,
+    });
+}
+
 /**
  * An inline mention of an Alma object. Renders as a compact badge; hovering
  * opens a card with the resolved summary, who else mentions it (backlinks),
@@ -58,8 +67,10 @@ export const ReferenceChip = memo(function ReferenceChip({
     const openReference = useOpenReference();
     const setPendingInsert = useSetAtom(pendingReferenceInsertAtom);
     // Resolve eagerly when there is no label to show (assistant links often carry just the URI).
+    const [linkDialogOpen, setLinkDialogOpen] = useState(false);
     const { data: resolved, isLoading } = useResolved(uri, interactive && (hoverOpen || !label));
     const { data: backlinks } = useBacklinks(uri, interactive && hoverOpen);
+    const { data: related, mutate: mutateRelated } = useRelated(uri, interactive && hoverOpen);
 
     const displayLabel = label || resolved?.title || parsed?.id || uri;
     const kind = parsed?.kind ?? 'file';
@@ -177,10 +188,67 @@ export const ReferenceChip = memo(function ReferenceChip({
                         )}
                     </div>
                 )}
+                {related && related.length > 0 && (
+                    <div className="border-t px-3 py-2">
+                        <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                            <Link2 size={11} />
+                            <span>{t('references.chip.related')}</span>
+                        </div>
+                        <ul className="mt-1 space-y-0.5">
+                            {related.slice(0, 6).map(r => (
+                                <li key={`${r.uri}-${r.source}`} className="group/related flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setHoverOpen(false);
+                                            void openReference(r.uri);
+                                        }}
+                                        className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1 py-0.5 text-left text-xs hover:bg-muted"
+                                    >
+                                        <span className="text-muted-foreground">{r.direction === 'out' ? '→' : '←'}</span>
+                                        <ReferenceKindIcon kind={r.kind} size={11} className="shrink-0 text-muted-foreground" />
+                                        <span className={cn('truncate', !r.exists && 'line-through opacity-60')}>{r.title}</span>
+                                    </button>
+                                    {r.source === 'manual' && (
+                                        <button
+                                            type="button"
+                                            aria-label={t('references.link.remove')}
+                                            className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/related:opacity-100"
+                                            onClick={async () => {
+                                                try {
+                                                    // outgoing manual edge is from this uri; incoming is from the other side.
+                                                    if (r.direction === 'out') await referencesApiClient.unlink(uri, r.uri);
+                                                    else await referencesApiClient.unlink(r.uri, uri);
+                                                    void mutateRelated();
+                                                } catch (err) {
+                                                    toast.error(err instanceof Error ? err.message : String(err));
+                                                }
+                                            }}
+                                        >
+                                            <X size={12} />
+                                        </button>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
                 <div className="flex items-center gap-1 border-t px-2 py-1.5">
                     <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" onClick={handleClick}>
                         <ArrowUpRight size={13} />
                         {t('references.chip.open')}
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1 px-2 text-xs"
+                        onClick={() => {
+                            setHoverOpen(false);
+                            setLinkDialogOpen(true);
+                        }}
+                    >
+                        <Plus size={13} />
+                        {t('references.link.action')}
                     </Button>
                     <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" onClick={handleInsert}>
                         <AtSign size={13} />
@@ -191,6 +259,14 @@ export const ReferenceChip = memo(function ReferenceChip({
                     </Button>
                 </div>
             </HoverCardContent>
+            <ReferenceLinkDialog
+                open={linkDialogOpen}
+                onOpenChange={setLinkDialogOpen}
+                fromUri={parsed.uri}
+                fromTitle={resolved?.title ?? displayLabel}
+                threadId={currentThreadId}
+                onLinked={() => void mutateRelated()}
+            />
         </HoverCard>
     );
 });

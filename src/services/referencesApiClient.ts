@@ -14,6 +14,16 @@ export interface ReferenceSnippetCreated {
     id: string;
 }
 
+export interface ReferenceRelated {
+    uri: string;
+    kind: ReferenceKind;
+    title: string;
+    exists: boolean;
+    source: 'manual' | 'body';
+    direction: 'out' | 'in';
+    label: string | null;
+}
+
 /**
  * API client for References (双链). Mirrors /api/refs/*; the model side uses
  * the same routes through `alma ref` (skill-first), the UI uses this client.
@@ -98,6 +108,19 @@ class ReferencesAPIClient {
             `/api/refs/outlinks?uri=${encodeURIComponent(uri)}`
         );
         return r.outlinks;
+    }
+
+    async related(uri: string): Promise<ReferenceRelated[]> {
+        const r = await this.request<{ related: ReferenceRelated[] }>(`/api/refs/related?uri=${encodeURIComponent(uri)}`);
+        return r.related;
+    }
+
+    async link(fromUri: string, toUri: string, label?: string | null): Promise<void> {
+        await this.request('/api/refs/link', { method: 'POST', body: JSON.stringify({ fromUri, toUri, label: label ?? null }) });
+    }
+
+    async unlink(fromUri: string, toUri: string): Promise<void> {
+        await this.request('/api/refs/unlink', { method: 'POST', body: JSON.stringify({ fromUri, toUri }) });
     }
 
     async graph(uri: string, depth = 1, threadId?: string | null): Promise<{ nodes: ReferenceGraphNode[]; edges: ReferenceGraphEdge[] }> {

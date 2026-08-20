@@ -140,7 +140,8 @@ export interface BroadcastMessage {
         | 'remote_host_status'
         | 'tool_group_summary'
         | 'reference_open'
-        | 'reference_snippet_created';
+        | 'reference_snippet_created'
+        | 'reference_link_changed';
 
     data:
         | ChatThread

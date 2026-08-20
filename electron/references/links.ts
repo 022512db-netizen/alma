@@ -12,13 +12,16 @@ import type { ChatMessage } from '../database-schema';
 import {
     extractInlineReferences,
     formatMessageUri,
+    formatReferenceUri,
     parseReferenceUri,
     stripInlineReferences,
     type ReferenceBacklink,
     type ReferenceGraphEdge,
     type ReferenceGraphNode,
+    type ReferenceKind,
 } from '../../src/lib/references/core';
 import { uiMessageText } from './providers';
+import { skillsManager } from '../skills/skillsManager';
 import { resolveReferences } from './registry';
 import { clip } from './registry';
 
@@ -168,6 +171,116 @@ export function reindexThreadReferences(threadId: string): number {
         count += uris.length;
     }
     return count;
+}
+
+/**
+ * Related objects around a uri: the manual (user-asserted) and body-authored
+ * edges in either direction, resolved to cards. This is the "sibling" side of
+ * 双链 — object↔object relationships that don't run through a message.
+ */
+export async function getRelated(
+    uri: string,
+    ctx?: { threadId?: string | null }
+): Promise<
+    Array<{ uri: string; kind: ReferenceKind; title: string; exists: boolean; source: 'manual' | 'body'; direction: 'out' | 'in'; label: string | null }>
+> {
+    const ref = parseReferenceUri(uri);
+    const canonical = ref?.uri ?? uri;
+    const rows = databaseService.getRelatedReferenceLinks(canonical);
+    if (rows.length === 0) return [];
+    const otherUris = Array.from(new Set(rows.map(r => (r.from_uri === canonical ? r.to_uri : r.from_uri))));
+    const resolved = await resolveReferences(otherUris, {}, { threadId: ctx?.threadId ?? null });
+    const byUri = new Map(resolved.map(r => [r.uri, r]));
+    const seen = new Set<string>();
+    const out: Array<{
+        uri: string;
+        kind: ReferenceKind;
+        title: string;
+        exists: boolean;
+        source: 'manual' | 'body';
+        direction: 'out' | 'in';
+        label: string | null;
+    }> = [];
+    for (const r of rows) {
+        const other = r.from_uri === canonical ? r.to_uri : r.from_uri;
+        const key = `${other}|${r.source}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const card = byUri.get(other);
+        out.push({
+            uri: other,
+            kind: card?.kind ?? (r.from_uri === canonical ? (r.to_kind as ReferenceKind) : 'file'),
+            title: card?.title ?? other,
+            exists: card?.exists ?? false,
+            source: r.source === 'manual' ? 'manual' : 'body',
+            direction: r.from_uri === canonical ? 'out' : 'in',
+            label: r.label,
+        });
+    }
+    return out;
+}
+
+/** Create a manual object↔object edge. Resolves the target's kind if not given. */
+export async function createManualLink(fromUri: string, toUri: string, label?: string | null): Promise<void> {
+    const from = parseReferenceUri(fromUri);
+    const to = parseReferenceUri(toUri);
+    if (!from || !to) throw new Error('Both endpoints must be reference URIs');
+    databaseService.addManualReferenceLink({ fromUri: from.uri, toUri: to.uri, toKind: to.kind, label: label ?? null });
+}
+
+export function removeManualLink(fromUri: string, toUri: string): boolean {
+    const from = parseReferenceUri(fromUri);
+    const to = parseReferenceUri(toUri);
+    if (!from || !to) return false;
+    return databaseService.deleteManualReferenceLink(from.uri, to.uri);
+}
+
+/**
+ * Scan the bodies of text-bearing objects (prompt/memory/snippet/skill) for
+ * outgoing reference tokens and (re)index them as source='body' edges. Cheap:
+ * DB rows are SQL-prefiltered to those containing `](alma://`; skills are
+ * filtered in JS. Runs at startup and on demand.
+ */
+export async function reindexObjectBodies(): Promise<{ prompts: number; memories: number; snippets: number; skills: number }> {
+    let prompts = 0,
+        memories = 0,
+        snippets = 0,
+        skills = 0;
+    try {
+        for (const row of databaseService.getPromptsWithReferenceTokens()) {
+            databaseService.indexBodyReferences(formatReferenceUri('prompt', row.id), row.content);
+            prompts++;
+        }
+    } catch (err) {
+        console.warn('[References] prompt body reindex failed:', err instanceof Error ? err.message : err);
+    }
+    try {
+        for (const row of databaseService.getMemoriesWithReferenceTokens()) {
+            databaseService.indexBodyReferences(formatReferenceUri('memory', row.id), row.content);
+            memories++;
+        }
+    } catch (err) {
+        console.warn('[References] memory body reindex failed:', err instanceof Error ? err.message : err);
+    }
+    try {
+        for (const row of databaseService.getSnippetsWithReferenceTokens()) {
+            databaseService.indexBodyReferences(formatReferenceUri('snippet', row.id), row.text, { threadId: row.thread_id });
+            snippets++;
+        }
+    } catch (err) {
+        console.warn('[References] snippet body reindex failed:', err instanceof Error ? err.message : err);
+    }
+    try {
+        for (const skill of skillsManager.getAllSkills()) {
+            const body = skill.content || '';
+            if (!body.includes('](alma://')) continue;
+            databaseService.indexBodyReferences(formatReferenceUri('skill', skill.name), body);
+            skills++;
+        }
+    } catch (err) {
+        console.warn('[References] skill body reindex failed:', err instanceof Error ? err.message : err);
+    }
+    return { prompts, memories, snippets, skills };
 }
 
 /**

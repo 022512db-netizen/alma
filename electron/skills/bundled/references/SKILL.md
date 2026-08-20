@@ -49,12 +49,24 @@ alma ref search "michels" --kind project --json  # → URIs
 alma ref search "核查"                           # all kinds
 alma ref backlinks alma://host/h_7c             # every message that mentions the VPS (反向链接)
 alma ref outlinks alma://thread/<tid>/message/<slot>  # what a message mentions
+alma ref related alma://skill/browser           # objects manually/body-linked to this one
+alma ref link alma://skill/browser alma://prompt/p_9f1   # assert skill→prompt relation
+alma ref unlink alma://skill/browser alma://prompt/p_9f1
 alma ref graph alma://project/ws_3a --depth 2    # neighbourhood
 alma ref snippet "exact quote to keep" --title "key claim"   # capture text as a snippet object → URI
 alma ref open alma://thread/<id>                 # navigate the app there for the user
 ```
 
 To point the user at an object in your reply, write a normal markdown link with the URI — `[Michels project](alma://project/ws_3a)` — it renders as a clickable card. Only emit URIs you obtained from a card, `alma ref search`, or `alma ref resolve`; never invent ids. A card marked `(MISSING)` means the object was deleted or moved — say so instead of guessing.
+
+## Object↔object relations (not through a message)
+
+Two objects can be linked directly, without a message in between:
+
+- **Body tokens.** A prompt, snippet, memory or skill's own text may contain `@[label](alma://…)` tokens; they are indexed as outgoing links from that object. So a rule can point at another rule, a memory at a project, a skill at a prompt — just write the token in its body. `alma ref backlinks`/`related` then surface the relation.
+- **Manual links.** `alma ref link <from> <to>` asserts a relation the text doesn't state (e.g. this project runs on that host). `alma ref related <uri>` lists them (both directions), `alma ref unlink` removes them.
+
+Prefer body tokens when the relationship is part of the object's content; use manual links for standalone associations.
 
 ## Rules
 

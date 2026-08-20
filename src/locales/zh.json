@@ -3610,13 +3610,21 @@
             "open": "打开",
             "insert": "引用",
             "copy": "复制引用",
-            "thisThread": "当前会话"
+            "thisThread": "当前会话",
+            "related": "关联"
         },
         "actions": {
             "referenceMessage": "引用这条消息",
             "referenceSelection": "引用选中内容",
             "referenceFile": "在对话中引用",
             "snippetCaptured": "已保存为片段引用"
+        },
+        "link": {
+            "action": "关联",
+            "title": "从「{{title}}」关联到…",
+            "searchPlaceholder": "搜索要关联的对象…",
+            "linked": "已关联到 {{title}}",
+            "remove": "移除关联"
         }
     }
 }

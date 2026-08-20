@@ -110,3 +110,56 @@ describe('snippets', () => {
         expect(db.getReferenceSnippet('snip-1')).toBeUndefined();
     });
 });
+
+describe('object body edges (prompt/snippet author outgoing links)', () => {
+    it('indexes a prompt body that references another object', () => {
+        const p = db.createPrompt({ name: 'rule', content: `always run on @[VPS](${HOST})` });
+        const promptUri = formatReferenceUri('prompt', p.id);
+        // The prompt itself is the "from" of a body edge → the host.
+        expect(db.getReferenceOutlinks(promptUri).map(o => o.to_uri)).toContain(HOST);
+        // And the host sees the prompt as a backlink.
+        expect(db.getReferenceBacklinks(HOST).some(b => b.from_uri === promptUri && b.source === 'body')).toBe(true);
+    });
+
+    it('re-indexes a prompt body on edit and reaps on delete', () => {
+        const p = db.createPrompt({ name: 'rule', content: `on @[VPS](${HOST})` });
+        const promptUri = formatReferenceUri('prompt', p.id);
+        expect(db.getReferenceOutlinks(promptUri)).toHaveLength(1);
+        db.updatePrompt(p.id, { content: `use @[browser](${SKILL})` });
+        expect(db.getReferenceOutlinks(promptUri).map(o => o.to_uri)).toEqual([SKILL]);
+        db.deletePrompt(p.id);
+        expect(db.getReferenceOutlinks(promptUri)).toHaveLength(0);
+    });
+
+    it('snippet body edges are indexed at creation', () => {
+        db.createReferenceSnippet({ id: 'snip-b', threadId, text: `see @[browser](${SKILL})`, textHash: 'h' });
+        const snipUri = formatReferenceUri('snippet', 'snip-b');
+        expect(db.getReferenceOutlinks(snipUri).map(o => o.to_uri)).toContain(SKILL);
+    });
+});
+
+describe('manual object↔object links (DB layer)', () => {
+    it('creates, lists (both directions) and removes a manual link', () => {
+        db.addManualReferenceLink({ fromUri: SKILL, toUri: HOST, toKind: 'host', label: 'runs on' });
+        // outgoing from skill
+        expect(db.getReferenceOutlinks(SKILL).some(o => o.to_uri === HOST && o.source === 'manual')).toBe(true);
+        // incoming to host — visible via related (both directions)
+        const relatedToHost = db.getRelatedReferenceLinks(HOST);
+        expect(relatedToHost.some(r => r.from_uri === SKILL && r.source === 'manual')).toBe(true);
+        expect(db.deleteManualReferenceLink(SKILL, HOST)).toBe(true);
+        expect(db.getReferenceOutlinks(SKILL)).toHaveLength(0);
+    });
+
+    it('manual and body edges coexist on the same from_uri', () => {
+        const p = db.createPrompt({ name: 'rule', content: `on @[VPS](${HOST})` });
+        const promptUri = formatReferenceUri('prompt', p.id);
+        db.addManualReferenceLink({ fromUri: promptUri, toUri: SKILL, toKind: 'skill' });
+        const outs = db.getReferenceOutlinks(promptUri);
+        expect(outs.map(o => o.to_uri).sort()).toEqual([HOST, SKILL].sort());
+        expect(outs.find(o => o.to_uri === HOST)!.source).toBe('body');
+        expect(outs.find(o => o.to_uri === SKILL)!.source).toBe('manual');
+        // Re-indexing the body must not drop the manual edge.
+        db.updatePrompt(p.id, { content: 'no refs now' });
+        expect(db.getReferenceOutlinks(promptUri).map(o => o.to_uri)).toEqual([SKILL]);
+    });
+});

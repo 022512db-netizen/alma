@@ -9,7 +9,7 @@ import { createRequire } from 'module';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { eq, desc, asc, isNull, isNotNull, inArray, and, or, sql } from 'drizzle-orm';
 import imageSize from 'image-size';
-import { extractInlineReferences, formatMessageUri } from '../src/lib/references/core';
+import { extractInlineReferences, formatMessageUri, formatReferenceUri } from '../src/lib/references/core';
 
 /** Raw row shapes for the reference tables (managed with prepared statements, not Drizzle). */
 export interface ReferenceLinkRow {
@@ -22,6 +22,7 @@ export interface ReferenceLinkRow {
     message_id: string | null;
     slot_id: string | null;
     role: string | null;
+    source: string;
     created_at: string;
 }
 
@@ -1033,6 +1034,7 @@ export class DatabaseService {
                 message_id TEXT,
                 slot_id TEXT,
                 role TEXT,
+                source TEXT NOT NULL DEFAULT 'message',
                 created_at TEXT NOT NULL
             )
         `);
@@ -1048,8 +1050,17 @@ export class DatabaseService {
         try {
             this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_reference_links_thread ON reference_links (thread_id)');
         } catch {}
+        // Migration: earlier builds had UNIQUE(from_uri, to_uri). Manual/body edges
+        // can now share a from_uri with different sources, so the uniqueness key
+        // grows a source column. Drop the old index first (no-op on fresh DBs).
         try {
-            this.sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_reference_links_unique ON reference_links (from_uri, to_uri)');
+            this.sqlite.exec("ALTER TABLE reference_links ADD COLUMN source TEXT NOT NULL DEFAULT 'message'");
+        } catch {}
+        try {
+            this.sqlite.exec('DROP INDEX IF EXISTS idx_reference_links_unique');
+        } catch {}
+        try {
+            this.sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_reference_links_unique ON reference_links (from_uri, to_uri, source)');
         } catch {}
 
         // A snippet is a user-captured text selection from a message. It is a
@@ -2360,7 +2371,8 @@ export class DatabaseService {
             }
             this.replaceReferenceLinks(
                 { fromUri, threadId, messageId, slotId, role },
-                Array.from(byUri.entries()).map(([toUri, v]) => ({ toUri, toKind: v.kind, label: v.label }))
+                Array.from(byUri.entries()).map(([toUri, v]) => ({ toUri, toKind: v.kind, label: v.label })),
+                'message'
             );
         } catch (err) {
             console.error('Error indexing reference links for message:', err);
@@ -4385,24 +4397,118 @@ export class DatabaseService {
 
     /** Replace the outgoing links of one message with a fresh set (idempotent re-index). */
     replaceReferenceLinks(
-        from: { fromUri: string; threadId: string; messageId: string; slotId: string; role: string },
-        links: Array<{ toUri: string; toKind: string; label?: string | null }>
+        from: { fromUri: string; threadId: string | null; messageId: string | null; slotId: string | null; role: string },
+        links: Array<{ toUri: string; toKind: string; label?: string | null }>,
+        source: 'message' | 'body' = 'message'
     ): void {
         if (!this.sqlite) {
             throw new Error('Database not initialized');
         }
         const now = new Date().toISOString();
-        const del = this.sqlite.prepare('DELETE FROM reference_links WHERE from_uri = ?');
+        // Replace only same-source edges: re-indexing a prompt body must not
+        // touch a user's manual links, and vice versa.
+        const del = this.sqlite.prepare('DELETE FROM reference_links WHERE from_uri = ? AND source = ?');
         const ins = this.sqlite.prepare(
-            'INSERT OR IGNORE INTO reference_links (from_uri, to_uri, to_kind, label, thread_id, message_id, slot_id, role, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT OR IGNORE INTO reference_links (from_uri, to_uri, to_kind, label, thread_id, message_id, slot_id, role, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         const tx = this.sqlite.transaction(() => {
-            del.run(from.fromUri);
+            del.run(from.fromUri, source);
             for (const l of links) {
-                ins.run(from.fromUri, l.toUri, l.toKind, l.label ?? null, from.threadId, from.messageId, from.slotId, from.role, now);
+                ins.run(from.fromUri, l.toUri, l.toKind, l.label ?? null, from.threadId, from.messageId, from.slotId, from.role, source, now);
             }
         });
         tx();
+    }
+
+    /**
+     * Index the outgoing references authored INSIDE an object's own body
+     * (a prompt/snippet/memory/skill whose text contains @[..](alma://..)).
+     * The object itself is the `from`. source='body' so it coexists with
+     * manual edges. Called from the object's write path.
+     */
+    indexBodyReferences(fromUri: string, text: string | null | undefined, opts?: { threadId?: string | null }): void {
+        if (!this.sqlite) return;
+        try {
+            if (!text || !text.includes('](alma://')) {
+                this.sqlite.prepare("DELETE FROM reference_links WHERE from_uri = ? AND source = 'body'").run(fromUri);
+                return;
+            }
+            const byUri = new Map<string, { kind: string; label: string }>();
+            for (const t of extractInlineReferences(text)) {
+                if (t.ref.uri === fromUri) continue;
+                if (!byUri.has(t.ref.uri)) byUri.set(t.ref.uri, { kind: t.ref.kind, label: t.label });
+            }
+            this.replaceReferenceLinks(
+                { fromUri, threadId: opts?.threadId ?? null, messageId: null, slotId: null, role: 'body' },
+                Array.from(byUri.entries()).map(([toUri, v]) => ({ toUri, toKind: v.kind, label: v.label })),
+                'body'
+            );
+        } catch (err) {
+            console.error('Error indexing body references:', err);
+        }
+    }
+
+    /** Create/replace a user-asserted object↔object edge (source='manual'). */
+    addManualReferenceLink(input: { fromUri: string; toUri: string; toKind: string; label?: string | null }): void {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        if (input.fromUri === input.toUri) return;
+        const now = new Date().toISOString();
+        this.sqlite
+            .prepare(
+                "INSERT OR REPLACE INTO reference_links (from_uri, to_uri, to_kind, label, thread_id, message_id, slot_id, role, source, created_at) VALUES (?, ?, ?, ?, NULL, NULL, NULL, 'manual', 'manual', ?)"
+            )
+            .run(input.fromUri, input.toUri, input.toKind, input.label ?? null, now);
+    }
+
+    deleteManualReferenceLink(fromUri: string, toUri: string): boolean {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return this.sqlite.prepare("DELETE FROM reference_links WHERE from_uri = ? AND to_uri = ? AND source = 'manual'").run(fromUri, toUri).changes > 0;
+    }
+
+    /** All manual/body edges touching a uri, either direction. */
+    getRelatedReferenceLinks(uri: string): ReferenceLinkRow[] {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return this.sqlite
+            .prepare("SELECT * FROM reference_links WHERE (from_uri = ? OR to_uri = ?) AND source IN ('manual', 'body') ORDER BY created_at DESC")
+            .all(uri, uri) as ReferenceLinkRow[];
+    }
+
+    /** Remove every edge touching a uri (used when the underlying object is deleted). */
+    deleteReferenceLinksForUri(uri: string): void {
+        if (!this.sqlite) return;
+        try {
+            this.sqlite.prepare('DELETE FROM reference_links WHERE from_uri = ? OR to_uri = ?').run(uri, uri);
+        } catch {}
+    }
+
+    /** Objects whose own text carries reference tokens (SQL prefilter, cheap). */
+    getPromptsWithReferenceTokens(): Array<{ id: string; content: string }> {
+        if (!this.sqlite) return [];
+        return this.sqlite.prepare("SELECT id, content FROM prompts WHERE content LIKE '%](alma://%'").all() as Array<{ id: string; content: string }>;
+    }
+
+    getMemoriesWithReferenceTokens(): Array<{ id: string; content: string }> {
+        if (!this.sqlite) return [];
+        try {
+            return this.sqlite.prepare("SELECT id, content FROM memories WHERE content LIKE '%](alma://%'").all() as Array<{ id: string; content: string }>;
+        } catch {
+            return [];
+        }
+    }
+
+    getSnippetsWithReferenceTokens(): Array<{ id: string; text: string; thread_id: string }> {
+        if (!this.sqlite) return [];
+        return this.sqlite.prepare("SELECT id, text, thread_id FROM reference_snippets WHERE text LIKE '%](alma://%'").all() as Array<{
+            id: string;
+            text: string;
+            thread_id: string;
+        }>;
     }
 
     deleteReferenceLinksForMessage(messageId: string): void {
@@ -4485,6 +4591,7 @@ export class DatabaseService {
         this.sqlite
             .prepare('INSERT INTO reference_snippets (id, thread_id, message_id, slot_id, text, text_hash, title, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
             .run(input.id, input.threadId, input.messageId ?? null, input.slotId ?? null, input.text, input.textHash, input.title ?? null, createdAt);
+        this.indexBodyReferences(formatReferenceUri('snippet', input.id), input.text, { threadId: input.threadId });
         return this.getReferenceSnippet(input.id)!;
     }
 
@@ -4519,7 +4626,9 @@ export class DatabaseService {
         if (!this.sqlite) {
             throw new Error('Database not initialized');
         }
-        return this.sqlite.prepare('DELETE FROM reference_snippets WHERE id = ?').run(id).changes > 0;
+        const changed = this.sqlite.prepare('DELETE FROM reference_snippets WHERE id = ?').run(id).changes > 0;
+        if (changed) this.deleteReferenceLinksForUri(formatReferenceUri('snippet', id));
+        return changed;
     }
 
     // --- Conversation branching helpers ---
@@ -6329,7 +6438,9 @@ export class DatabaseService {
             updatedAt: now,
         };
 
-        return this.db.insert(prompts).values(newPrompt).returning().get();
+        const created = this.db.insert(prompts).values(newPrompt).returning().get();
+        this.indexBodyReferences(formatReferenceUri('prompt', created.id), created.content);
+        return created;
     }
 
     updatePrompt(id: string, updates: Partial<Omit<Prompt, 'id' | 'createdAt'>>): Prompt | undefined {
@@ -6343,7 +6454,9 @@ export class DatabaseService {
             updatedAt: now,
         };
 
-        return this.db.update(prompts).set(updateData).where(eq(prompts.id, id)).returning().get();
+        const updated = this.db.update(prompts).set(updateData).where(eq(prompts.id, id)).returning().get();
+        if (updated) this.indexBodyReferences(formatReferenceUri('prompt', id), updated.content);
+        return updated;
     }
 
     deletePrompt(id: string): boolean {
@@ -6352,6 +6465,7 @@ export class DatabaseService {
         }
 
         const result = this.db.delete(prompts).where(eq(prompts.id, id)).run();
+        if (result.changes > 0) this.deleteReferenceLinksForUri(formatReferenceUri('prompt', id));
         return result.changes > 0;
     }
 
@@ -6897,7 +7011,9 @@ export class DatabaseService {
             updatedAt: data.updatedAt || now,
         };
 
-        return this.db.insert(prompts).values(newPrompt).returning().get();
+        const created = this.db.insert(prompts).values(newPrompt).returning().get();
+        this.indexBodyReferences(formatReferenceUri('prompt', created.id), created.content);
+        return created;
     }
 
     importWorkspace(data: { id: string; name: string; path: string; isHiddenTemporary?: boolean; createdAt?: string; updatedAt?: string }): Workspace {

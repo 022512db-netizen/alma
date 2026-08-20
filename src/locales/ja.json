@@ -3475,13 +3475,21 @@
             "open": "開く",
             "insert": "メンション",
             "copy": "参照をコピー",
-            "thisThread": "このスレッド"
+            "thisThread": "このスレッド",
+            "related": "関連"
         },
         "actions": {
             "referenceMessage": "このメッセージを参照",
             "referenceSelection": "選択範囲を参照",
             "referenceFile": "チャットで参照",
             "snippetCaptured": "スニペット参照として保存しました"
+        },
+        "link": {
+            "action": "リンク",
+            "title": "「{{title}}」からリンク…",
+            "searchPlaceholder": "リンクする対象を検索…",
+            "linked": "{{title}} にリンクしました",
+            "remove": "リンクを解除"
         }
     }
 }
