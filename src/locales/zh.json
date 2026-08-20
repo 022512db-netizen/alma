@@ -3603,7 +3603,10 @@
             "title": "引用任意对象",
             "searching": "搜索中…",
             "empty": "没有匹配项 — 换个词，或用 kind: 前缀限定类型",
-            "filterHint": "筛选："
+            "filterHint": "筛选：",
+            "types": "类型",
+            "unknownType": "没有「{{name}}」这个引用类型 — 从下面选一个",
+            "pickType": "选择一个类型"
         },
         "chip": {
             "copied": "引用已复制",
@@ -3630,6 +3633,17 @@
             "searchPlaceholder": "搜索要关联的对象…",
             "linked": "已关联到 {{title}}",
             "remove": "移除关联"
+        },
+        "scope": {
+            "thread": "当前会话",
+            "project": "当前项目",
+            "global": "全局"
+        },
+        "messageRefs": {
+            "menuItem": "引用关系",
+            "title": "引用这条消息的关系",
+            "empty": "还没有任何引用关系",
+            "mentionedBy": "被以下消息提及"
         }
     }
 }

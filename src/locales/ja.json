@@ -3468,7 +3468,10 @@
             "title": "何でも参照",
             "searching": "検索中…",
             "empty": "一致なし — 別の語か kind: プレフィックスを試してください",
-            "filterHint": "絞り込み："
+            "filterHint": "絞り込み：",
+            "types": "タイプ",
+            "unknownType": "「{{name}}」という参照タイプはありません — 下から選択",
+            "pickType": "タイプを選択"
         },
         "chip": {
             "copied": "参照をコピーしました",
@@ -3495,6 +3498,17 @@
             "searchPlaceholder": "リンクする対象を検索…",
             "linked": "{{title}} にリンクしました",
             "remove": "リンクを解除"
+        },
+        "scope": {
+            "thread": "このスレッド",
+            "project": "このプロジェクト",
+            "global": "全体"
+        },
+        "messageRefs": {
+            "menuItem": "参照関係",
+            "title": "このメッセージへの参照",
+            "empty": "まだ参照はありません",
+            "mentionedBy": "言及元"
         }
     }
 }

@@ -50,6 +50,7 @@ import {
     DownloadIcon,
     GitBranch,
     AtSign,
+    Link2,
     Trash2,
     ExternalLink,
     Save,
@@ -101,6 +102,8 @@ import { segmentUserText } from '@/lib/references/userText';
 import { ReferenceChip } from '@/components/references/ReferenceChip';
 import { useSetAtom } from 'jotai';
 import { makeReferenceInsert, pendingReferenceInsertAtom } from '@/atoms/references';
+import { MessageReferencesDialog } from '@/components/references/MessageReferencesDialog';
+import { referencesApiClient } from '@/services';
 import { formatMessageUri, sanitizeReferenceLabel, stripInlineReferences } from '@/lib/references/core';
 import { stripElementPickBlocks, PICKED_ELEMENTS_MARKER, previewHighlightAtom, type PickedElementCardItem } from '@/atoms/elementPick';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
@@ -2907,6 +2910,26 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         setPendingReferenceInsert(makeReferenceInsert({ label, uri: formatMessageUri(message.threadId, message.slotId || message.id), kind: 'message' }));
         setMenuOpen(false);
     }, [message, setPendingReferenceInsert]);
+
+    // "引用关系": who references THIS message (target-end discovery). The count
+    // is fetched only while the three-dot menu is open, so it costs nothing per
+    // render / per message in the list.
+    const messageSlotUri = formatMessageUri(message.threadId, message.slotId || message.id);
+    const [msgRefsDialogOpen, setMsgRefsDialogOpen] = useState(false);
+    const [msgRefsCount, setMsgRefsCount] = useState<number | null>(null);
+    useEffect(() => {
+        if (!menuOpen) return;
+        let cancelled = false;
+        referencesApiClient
+            .backlinkCounts([messageSlotUri])
+            .then(counts => {
+                if (!cancelled) setMsgRefsCount(counts[messageSlotUri] ?? 0);
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, [menuOpen, messageSlotUri]);
     const [branchSuccess, setBranchSuccess] = useState(false);
     // Rollback states
     const [rollbackDialogOpen, setRollbackDialogOpen] = useState(false);
@@ -3913,6 +3936,20 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                         <AtSign className="w-3.5 h-3.5 flex-shrink-0" />
                                         {t('references.actions.referenceMessage')}
                                     </button>
+                                    <button
+                                        role="menuitem"
+                                        className="w-full text-left px-3 h-8 leading-8 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2"
+                                        onClick={() => {
+                                            setMsgRefsDialogOpen(true);
+                                            setMenuOpen(false);
+                                        }}
+                                    >
+                                        <Link2 className="w-3.5 h-3.5 flex-shrink-0" />
+                                        <span className="flex-1">{t('references.messageRefs.menuItem')}</span>
+                                        {msgRefsCount != null && msgRefsCount > 0 && (
+                                            <span className="rounded bg-muted px-1 text-[10px] text-muted-foreground">{msgRefsCount}</span>
+                                        )}
+                                    </button>
                                     {onBranchRequest && (
                                         <button
                                             role="menuitem"
@@ -4007,6 +4044,12 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             </div>
             {showHoverToolbar && usageDetailPortal}
             {showHoverToolbar && memoryDetailPortal}
+            <MessageReferencesDialog
+                open={msgRefsDialogOpen}
+                onOpenChange={setMsgRefsDialogOpen}
+                messageUri={messageSlotUri}
+                currentThreadId={message.threadId}
+            />
             {/* Rollback Dialog */}
             <AlertDialog open={rollbackDialogOpen} onOpenChange={setRollbackDialogOpen}>
                 <AlertDialogContent>

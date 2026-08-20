@@ -3611,7 +3611,10 @@
             "title": "Reference anything",
             "searching": "Searching…",
             "empty": "No matches — try another word or a kind: prefix",
-            "filterHint": "Filter:"
+            "filterHint": "Filter:",
+            "types": "Types",
+            "unknownType": "No reference type “{{name}}” — pick a type below",
+            "pickType": "Pick a type"
         },
         "chip": {
             "copied": "Reference copied",
@@ -3638,6 +3641,17 @@
             "searchPlaceholder": "Search objects to link…",
             "linked": "Linked to {{title}}",
             "remove": "Remove link"
+        },
+        "scope": {
+            "thread": "this thread",
+            "project": "this project",
+            "global": "global"
+        },
+        "messageRefs": {
+            "menuItem": "References",
+            "title": "References to this message",
+            "empty": "Nothing references this message yet",
+            "mentionedBy": "Mentioned by"
         }
     }
 }

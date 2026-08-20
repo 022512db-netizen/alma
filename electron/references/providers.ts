@@ -880,10 +880,46 @@ const promptProvider: ReferenceProvider = {
 // mcp
 // ---------------------------------------------------------------------------
 
+interface McpServerLike {
+    id: string;
+    name: string;
+    status: string;
+    enabled: boolean;
+    description?: string | null;
+}
+
+/**
+ * Unified MCP server list: DB-configured servers PLUS any server actually
+ * connected through mcpClientManager (config-file, plugin or subscription
+ * bridge servers that never got a mcp_servers row). Keyed by name so a
+ * connected server that also has a DB row keeps its DB id.
+ */
+function listMcpServers(): McpServerLike[] {
+    const byName = new Map<string, McpServerLike>();
+    for (const s of databaseService.getAllMCPServers()) {
+        byName.set(s.name, { id: s.id, name: s.name, status: s.status, enabled: s.enabled, description: s.description });
+    }
+    for (const st of mcpClientManager.getStatus()) {
+        if (byName.has(st.name)) continue;
+        byName.set(st.name, {
+            id: st.name,
+            name: st.name,
+            status: st.initialized ? 'connected' : st.lastError ? 'error' : 'disconnected',
+            enabled: true,
+            description: null,
+        });
+    }
+    return Array.from(byName.values());
+}
+
+function findMcpServer(seg: string): McpServerLike | undefined {
+    return listMcpServers().find(s => s.id === seg || s.name === seg);
+}
+
 const mcpProvider: ReferenceProvider = {
     kind: 'mcp',
     async search({ query, limit = 8 }) {
-        const servers = databaseService.getAllMCPServers();
+        const servers = listMcpServers();
         const cand: ReferenceCandidate[] = servers.map(s => ({
             uri: formatReferenceUri('mcp', s.id),
             kind: 'mcp' as const,
@@ -893,7 +929,7 @@ const mcpProvider: ReferenceProvider = {
             score: (query ? fuzzyScore(query, s.name, s.description) : 1) * (s.enabled ? 1 : 0.5),
             meta: { status: s.status, enabled: s.enabled },
         }));
-        // When searching, also surface individual tools (e.g. "@mcp:create").
+        // When searching, also surface individual tools (e.g. "@mcp:search").
         if (query) {
             for (const s of servers) {
                 for (const tool of mcpClientManager.getServerTools(s.name)) {
@@ -914,7 +950,7 @@ const mcpProvider: ReferenceProvider = {
     async resolve(ref) {
         // alma://mcp/<serverId>/<toolName> resolves the specific tool.
         const [serverSeg, toolSeg] = ref.segments;
-        const s = databaseService.getMCPServerById(serverSeg) ?? databaseService.getAllMCPServers().find(x => x.name === serverSeg);
+        const s = findMcpServer(serverSeg);
         if (!s) return null;
         const tools = mcpClientManager.getServerTools(s.name);
         if (toolSeg) {
@@ -973,7 +1009,6 @@ const mcpProvider: ReferenceProvider = {
                   ]
                 : ['Enable/reconnect the server in settings → MCP.'],
             nav: { settingsSection: 'mcp', settingsAnchor: s.id },
-            updatedAt: Date.parse(s.updatedAt) || undefined,
         };
     },
 };

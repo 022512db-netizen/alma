@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
+import { AlertCircle } from 'lucide-react';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
-import { referencesApiClient } from '@/services';
-import { REFERENCE_KIND_META, REFERENCE_KINDS, parsePickerQuery, type ReferenceCandidate, type ReferenceKind } from '@/lib/references/core';
+import { referencesApiClient, type ReferenceKindInfo } from '@/services';
+import { REFERENCE_KIND_META, type ReferenceCandidate, type ReferenceKind } from '@/lib/references/core';
 import { ReferenceKindIcon } from './referenceKindIcon';
 
 export interface ReferencePickerProps {
@@ -13,11 +14,11 @@ export interface ReferencePickerProps {
     /** Raw text after the `@` trigger, e.g. `skill:brow`. */
     searchValue: string;
     onSelect: (candidate: ReferenceCandidate) => void;
+    /** Autocomplete a kind filter: rewrites the composer's `@…` run to `@<prefix>:`. */
+    onKindPick: (prefix: string) => void;
     threadId?: string | null;
     workspaceId?: string | null;
 }
-
-const KIND_HINTS: ReferenceKind[] = ['file', 'project', 'host', 'agent', 'skill', 'prompt', 'thread', 'message', 'snippet'];
 
 function useDebounced<T>(value: T, ms: number): T {
     const [v, setV] = useState(value);
@@ -28,20 +29,68 @@ function useDebounced<T>(value: T, ms: number): T {
     return v;
 }
 
+interface Analysis {
+    kindFilter: ReferenceKind | null;
+    query: string;
+    /** Kinds whose name/prefix matches what the user is typing (before a colon). */
+    typeMatches: ReferenceKindInfo[];
+    /** A `<prefix>:` the user typed that is not a valid kind. */
+    invalidPrefix: string | null;
+}
+
+function analyze(raw: string, kinds: ReferenceKindInfo[]): Analysis {
+    const available = kinds.filter(k => k.available);
+    const byPrefix = new Map<string, ReferenceKindInfo>();
+    for (const k of available) {
+        byPrefix.set(k.kind, k);
+        for (const p of k.prefixes) byPrefix.set(p, k);
+    }
+    const colon = /^([a-zA-Z_-]+):(.*)$/.exec(raw);
+    if (colon) {
+        const prefix = colon[1].toLowerCase();
+        const hit = byPrefix.get(prefix);
+        if (hit) return { kindFilter: hit.kind, query: colon[2], typeMatches: [], invalidPrefix: null };
+        // Unknown type before the colon → suggest close matches, don't silently
+        // fall back to a generic search (which reads as "I'm in that type").
+        // Bidirectional: "mcp_tool" should recover "mcp" (prefix.startsWith(kindPrefix)),
+        // and "mc" should still suggest "mcp" (kindPrefix.startsWith(prefix)).
+        const cands = (k: ReferenceKindInfo) => [k.kind, k.label.toLowerCase(), ...k.prefixes];
+        const matches = available.filter(k => cands(k).some(x => x.startsWith(prefix) || prefix.startsWith(x)));
+        return { kindFilter: null, query: '', typeMatches: matches, invalidPrefix: colon[1] };
+    }
+    const typed = raw.trim().toLowerCase();
+    const typeMatches = typed
+        ? available.filter(k => k.kind.startsWith(typed) || k.label.toLowerCase().startsWith(typed) || k.prefixes.some(p => p.startsWith(typed)))
+        : [];
+    return { kindFilter: null, query: raw, typeMatches, invalidPrefix: null };
+}
+
+type Row = { type: 'kind'; info: ReferenceKindInfo } | { type: 'obj'; cand: ReferenceCandidate };
+
 /**
- * The `@` picker: one list over every referenceable kind, grouped by kind,
- * searched server-side (`/api/refs/search`). `@kind:query` narrows to a kind.
+ * The `@` picker: one list over every referenceable kind, searched server-side
+ * (`/api/refs/search`). Typing a kind name first surfaces the matching TYPES
+ * (selecting one autocompletes `@kind:` and narrows the scope); `@kind:query`
+ * filters to that kind. Each kind shows its search scope (this thread / project
+ * / global).
  */
-export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, threadId, workspaceId }: ReferencePickerProps) {
+export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onKindPick, threadId, workspaceId }: ReferencePickerProps) {
     const { t } = useI18n();
     const [selectedIndex, setSelectedIndex] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
 
-    const { kind: kindFilter, query } = useMemo(() => parsePickerQuery(searchValue), [searchValue]);
+    const { data: kinds } = useSWR<ReferenceKindInfo[]>('reference-kinds', () => referencesApiClient.getKinds(), {
+        revalidateOnFocus: false,
+        dedupingInterval: 60000,
+    });
+    const kindList = useMemo(() => kinds ?? [], [kinds]);
+    const { kindFilter, query, typeMatches, invalidPrefix } = useMemo(() => analyze(searchValue, kindList), [searchValue, kindList]);
     const debouncedQuery = useDebounced(query, 120);
 
+    // Don't run an object search while showing a "no such type" state.
+    const runObjectSearch = open && invalidPrefix === null;
     const { data, isLoading } = useSWR<ReferenceCandidate[]>(
-        open ? ['reference-picker', debouncedQuery, kindFilter, threadId ?? '', workspaceId ?? ''] : null,
+        runObjectSearch ? ['reference-picker', debouncedQuery, kindFilter, threadId ?? '', workspaceId ?? ''] : null,
         () =>
             referencesApiClient.search({
                 query: debouncedQuery,
@@ -54,7 +103,6 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, thr
     );
     const items = useMemo(() => data ?? [], [data]);
 
-    // Rows = kind headers + items, flattened for keyboard navigation over items only.
     const grouped = useMemo(() => {
         const groups = new Map<ReferenceKind, ReferenceCandidate[]>();
         for (const c of items) {
@@ -62,9 +110,20 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, thr
             list.push(c);
             groups.set(c.kind, list);
         }
+        // When searching cross-kind, results are already relevance-sorted; keep
+        // that order (highest score first) instead of re-grouping by kind, so
+        // the exact match sits at the top. Only group in browse / kind-filter.
         return Array.from(groups.entries()).sort((a, b) => REFERENCE_KIND_META[a[0]].order - REFERENCE_KIND_META[b[0]].order);
     }, [items]);
-    const flat = useMemo(() => grouped.flatMap(([, list]) => list), [grouped]);
+    const showGrouped = !debouncedQuery || Boolean(kindFilter);
+
+    // Flat navigable rows: kind suggestions first, then object results.
+    const flat: Row[] = useMemo(() => {
+        const rows: Row[] = typeMatches.map(info => ({ type: 'kind', info }));
+        if (showGrouped) rows.push(...grouped.flatMap(([, list]) => list.map(cand => ({ type: 'obj', cand }) as Row)));
+        else rows.push(...items.map(cand => ({ type: 'obj', cand }) as Row));
+        return rows;
+    }, [typeMatches, showGrouped, grouped, items]);
 
     useEffect(() => {
         if (open) setSelectedIndex(0);
@@ -75,22 +134,25 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, thr
         listRef.current.querySelector(`[data-index="${selectedIndex}"]`)?.scrollIntoView({ block: 'nearest' });
     }, [open, selectedIndex]);
 
-    const handleSelect = useCallback(
-        (c: ReferenceCandidate) => {
-            onSelect(c);
-            onOpenChange(false);
+    const scopeLabel = useCallback((s: 'thread' | 'project' | 'global') => t(`references.scope.${s}`), [t]);
+    const kindLabel = useCallback((k: ReferenceKind) => t(`references.kinds.${k}`, { defaultValue: REFERENCE_KIND_META[k].label }), [t]);
+
+    const activate = useCallback(
+        (row: Row) => {
+            if (row.type === 'kind') {
+                onKindPick(row.info.prefixes[0]);
+            } else {
+                onSelect(row.cand);
+                onOpenChange(false);
+            }
         },
-        [onSelect, onOpenChange]
+        [onKindPick, onSelect, onOpenChange]
     );
 
     useEffect(() => {
         if (!open) return;
         const handleKeyDown = (e: KeyboardEvent) => {
-            // IME-safe: while a composition is in progress (typing pinyin →
-            // Chinese), let Enter/arrows go to the input method. Otherwise the
-            // capture-phase listener would steal the Enter that confirms the
-            // candidate. Once composition ends, Enter selects the highlighted
-            // reference (first option by default).
+            // IME-safe: don't hijack the Enter/arrows that drive a composition.
             if (e.isComposing || e.keyCode === 229) return;
             const n = flat.length;
             if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n') || (e.key === 'Tab' && !e.shiftKey)) {
@@ -109,8 +171,8 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, thr
                 if (!n) return;
                 e.preventDefault();
                 e.stopPropagation();
-                const c = flat[selectedIndex];
-                if (c) handleSelect(c);
+                const row = flat[selectedIndex];
+                if (row) activate(row);
                 return;
             }
             if (e.key === 'Escape') {
@@ -121,11 +183,10 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, thr
         };
         document.addEventListener('keydown', handleKeyDown, true);
         return () => document.removeEventListener('keydown', handleKeyDown, true);
-    }, [open, flat, selectedIndex, handleSelect, onOpenChange]);
+    }, [open, flat, selectedIndex, activate, onOpenChange]);
 
-    const kindLabel = (k: ReferenceKind) => t(`references.kinds.${k}`, { defaultValue: REFERENCE_KIND_META[k].label });
-
-    let runningIndex = -1;
+    let idx = -1;
+    const activeKind = kindFilter ? kindList.find(k => k.kind === kindFilter) : null;
 
     return (
         <Popover open={open} onOpenChange={onOpenChange}>
@@ -133,7 +194,7 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, thr
                 <span className="absolute bottom-full left-0" />
             </PopoverAnchor>
             <PopoverContent
-                className="w-[380px] p-0"
+                className="w-[400px] p-0"
                 side="top"
                 align="start"
                 sideOffset={8}
@@ -142,61 +203,152 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, thr
             >
                 <div className="overflow-hidden rounded-md border bg-popover text-popover-foreground">
                     <div className="flex items-center justify-between px-2 py-1.5 text-xs font-medium text-muted-foreground">
-                        <span>{kindFilter ? kindLabel(kindFilter) : t('references.picker.title')}</span>
-                        {isLoading && <span className="text-[10px] opacity-60">{t('references.picker.searching')}</span>}
+                        <span className="flex items-center gap-1.5">
+                            {activeKind ? (
+                                <>
+                                    <ReferenceKindIcon kind={activeKind.kind} size={12} />
+                                    {kindLabel(activeKind.kind)}
+                                </>
+                            ) : (
+                                t('references.picker.title')
+                            )}
+                        </span>
+                        {activeKind ? (
+                            <span className="rounded bg-muted px-1 text-[10px] font-normal normal-case">{scopeLabel(activeKind.scope)}</span>
+                        ) : isLoading ? (
+                            <span className="text-[10px] opacity-60">{t('references.picker.searching')}</span>
+                        ) : null}
                     </div>
-                    <div ref={listRef} className="max-h-[300px] overflow-y-auto p-1">
-                        {flat.length === 0 ? (
-                            <div className="py-4 text-center text-sm text-muted-foreground">
-                                {isLoading ? t('references.picker.searching') : t('references.picker.empty')}
-                            </div>
-                        ) : (
-                            grouped.map(([kind, list]) => (
-                                <div key={kind} className="mb-1 last:mb-0">
-                                    {!kindFilter && (
-                                        <div className="flex items-center gap-1.5 px-2 pb-0.5 pt-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground/70">
-                                            <ReferenceKindIcon kind={kind} size={11} />
-                                            {kindLabel(kind)}
-                                        </div>
-                                    )}
-                                    {list.map(c => {
-                                        runningIndex += 1;
-                                        const index = runningIndex;
-                                        return (
-                                            <div
-                                                key={c.uri}
-                                                data-index={index}
-                                                onClick={() => handleSelect(c)}
-                                                onMouseEnter={() => setSelectedIndex(index)}
-                                                className={cn(
-                                                    'flex cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors',
-                                                    index === selectedIndex ? 'bg-foreground/10 text-foreground' : 'hover:bg-foreground/5 hover:text-foreground'
-                                                )}
-                                            >
-                                                <ReferenceKindIcon kind={c.kind} className="shrink-0 text-muted-foreground" />
-                                                <div className="min-w-0 flex-1 text-left">
-                                                    <div className="truncate font-medium">{c.title}</div>
-                                                    {c.subtitle && <p className="mt-0.5 truncate text-xs text-muted-foreground">{c.subtitle}</p>}
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
+
+                    {invalidPrefix && (
+                        <div className="mx-1 mb-1 flex items-center gap-1.5 rounded-sm bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
+                            <AlertCircle size={12} className="shrink-0" />
+                            <span>{t('references.picker.unknownType', { name: invalidPrefix })}</span>
+                        </div>
+                    )}
+
+                    <div ref={listRef} className="max-h-[320px] overflow-y-auto p-1">
+                        {typeMatches.length > 0 && (
+                            <div className="mb-1">
+                                <div className="px-2 pb-0.5 pt-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground/70">
+                                    {t('references.picker.types')}
                                 </div>
-                            ))
+                                {typeMatches.map(info => {
+                                    idx += 1;
+                                    const i = idx;
+                                    return (
+                                        <div
+                                            key={`kind-${info.kind}`}
+                                            data-index={i}
+                                            onClick={() => onKindPick(info.prefixes[0])}
+                                            onMouseEnter={() => setSelectedIndex(i)}
+                                            className={cn(
+                                                'flex cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors',
+                                                i === selectedIndex ? 'bg-foreground/10 text-foreground' : 'hover:bg-foreground/5 hover:text-foreground'
+                                            )}
+                                        >
+                                            <ReferenceKindIcon kind={info.kind} className="shrink-0 text-muted-foreground" />
+                                            <span className="flex-1 text-left font-medium">{kindLabel(info.kind)}</span>
+                                            <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{info.prefixes[0]}:</span>
+                                            <span className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground">{scopeLabel(info.scope)}</span>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {!invalidPrefix && showGrouped
+                            ? grouped.map(([kind, list]) => (
+                                  <div key={kind} className="mb-1 last:mb-0">
+                                      {!kindFilter && (
+                                          <div className="flex items-center gap-1.5 px-2 pb-0.5 pt-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground/70">
+                                              <ReferenceKindIcon kind={kind} size={11} />
+                                              {kindLabel(kind)}
+                                              <span className="ml-auto rounded bg-muted px-1 font-normal normal-case tracking-normal">
+                                                  {scopeLabel(REFERENCE_KIND_META[kind].scope)}
+                                              </span>
+                                          </div>
+                                      )}
+                                      {list.map(c => {
+                                          idx += 1;
+                                          const i = idx;
+                                          return (
+                                              <ObjectRow
+                                                  key={c.uri}
+                                                  c={c}
+                                                  index={i}
+                                                  selected={i === selectedIndex}
+                                                  onHover={() => setSelectedIndex(i)}
+                                                  onClick={() => activate({ type: 'obj', cand: c })}
+                                              />
+                                          );
+                                      })}
+                                  </div>
+                              ))
+                            : !invalidPrefix &&
+                              items.map(c => {
+                                  idx += 1;
+                                  const i = idx;
+                                  return (
+                                      <ObjectRow
+                                          key={c.uri}
+                                          c={c}
+                                          index={i}
+                                          selected={i === selectedIndex}
+                                          onHover={() => setSelectedIndex(i)}
+                                          onClick={() => activate({ type: 'obj', cand: c })}
+                                          showKind
+                                      />
+                                  );
+                              })}
+
+                        {flat.length === 0 && (
+                            <div className="py-4 text-center text-sm text-muted-foreground">
+                                {isLoading ? t('references.picker.searching') : invalidPrefix ? t('references.picker.pickType') : t('references.picker.empty')}
+                            </div>
                         )}
                     </div>
-                    {!kindFilter && (
-                        <div className="flex flex-wrap items-center gap-1 border-t px-2 py-1.5 text-[10px] text-muted-foreground/70">
-                            <span className="mr-1">{t('references.picker.filterHint')}</span>
-                            {KIND_HINTS.filter(k => REFERENCE_KINDS.includes(k)).map(k => (
-                                <span key={k} className="rounded bg-muted px-1 font-mono">
-                                    {REFERENCE_KIND_META[k].prefixes[0]}:
-                                </span>
-                            ))}
-                        </div>
+
+                    {!kindFilter && !invalidPrefix && (
+                        <div className="border-t px-2 py-1.5 text-[10px] text-muted-foreground/70">{t('references.picker.filterHint')}</div>
                     )}
                 </div>
             </PopoverContent>
         </Popover>
+    );
+}
+
+function ObjectRow({
+    c,
+    index,
+    selected,
+    onHover,
+    onClick,
+    showKind,
+}: {
+    c: ReferenceCandidate;
+    index: number;
+    selected: boolean;
+    onHover: () => void;
+    onClick: () => void;
+    showKind?: boolean;
+}) {
+    return (
+        <div
+            data-index={index}
+            onClick={onClick}
+            onMouseEnter={onHover}
+            className={cn(
+                'flex cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors',
+                selected ? 'bg-foreground/10 text-foreground' : 'hover:bg-foreground/5 hover:text-foreground'
+            )}
+        >
+            <ReferenceKindIcon kind={c.kind} className="shrink-0 text-muted-foreground" />
+            <div className="min-w-0 flex-1 text-left">
+                <div className="truncate font-medium">{c.title}</div>
+                {c.subtitle && <p className="mt-0.5 truncate text-xs text-muted-foreground">{c.subtitle}</p>}
+            </div>
+            {showKind && <span className="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground/60">{REFERENCE_KIND_META[c.kind].label}</span>}
+        </div>
     );
 }

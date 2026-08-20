@@ -50,12 +50,20 @@ export function getReferenceProvider(kind: ReferenceKind): ReferenceProvider | u
     return providers.get(kind);
 }
 
-export function listReferenceKinds(): Array<{ kind: ReferenceKind; label: string; prefixes: string[]; order: number; available: boolean }> {
+export function listReferenceKinds(): Array<{
+    kind: ReferenceKind;
+    label: string;
+    prefixes: string[];
+    order: number;
+    scope: 'thread' | 'project' | 'global';
+    available: boolean;
+}> {
     return REFERENCE_KINDS.map(kind => ({
         kind,
         label: REFERENCE_KIND_META[kind].label,
         prefixes: REFERENCE_KIND_META[kind].prefixes,
         order: REFERENCE_KIND_META[kind].order,
+        scope: REFERENCE_KIND_META[kind].scope,
         available: providers.has(kind),
     })).sort((a, b) => a.order - b.order);
 }
@@ -104,7 +112,15 @@ export async function searchReferences(
             return hits.slice(0, perKind).map(h => ({ ...h, kind }));
         })
     );
-    const flat = results.flat().sort((a, b) => REFERENCE_KIND_META[a.kind].order - REFERENCE_KIND_META[b.kind].order || (b.score ?? 0) - (a.score ?? 0));
+    // Relevance-first when searching: an exact/substring hit in ANY kind must
+    // outrank a weak (subsequence) hit in a lower-ordered kind — otherwise a
+    // stray task always sits above the message that literally contains the
+    // query. Kind order is only the primary key in browse mode (empty query),
+    // where every candidate scores the same and grouping is what matters.
+    const kindOrder = (k: ReferenceKind) => REFERENCE_KIND_META[k].order;
+    const flat = query
+        ? results.flat().sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || kindOrder(a.kind) - kindOrder(b.kind))
+        : results.flat().sort((a, b) => kindOrder(a.kind) - kindOrder(b.kind) || (b.score ?? 0) - (a.score ?? 0));
     return typeof options.limit === 'number' ? flat.slice(0, options.limit) : flat;
 }
 

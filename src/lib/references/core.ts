@@ -71,6 +71,8 @@ export interface ReferenceKindMeta {
     prefixes: string[];
     /** One line telling the model what holding this reference lets it do. */
     modelHint: string;
+    /** Search scope: 'thread' (current chat), 'project' (current workspace), 'global'. */
+    scope: 'thread' | 'project' | 'global';
 }
 
 export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
@@ -79,12 +81,14 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
         order: 10,
         prefixes: ['file', 'f', 'path'],
         modelHint: 'A file or directory in a workspace. Resolve gives the absolute path (and host) — read/edit it with your file tools.',
+        scope: 'project',
     },
     project: {
         label: 'Project',
         order: 20,
         prefixes: ['project', 'proj', 'workspace', 'ws'],
         modelHint: 'A workspace/project folder (local or on an SSH host). Resolve gives its path, host and recent threads.',
+        scope: 'global',
     },
     host: {
         label: 'Host',
@@ -92,78 +96,91 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
         prefixes: ['host', 'vps', 'server', 'ssh', 'env'],
         modelHint:
             'A machine: `local` or a registered SSH host. Resolve gives the ssh target; run commands there with `ssh <target> <cmd>` or by switching the workspace to a project on that host.',
+        scope: 'global',
     },
     agent: {
         label: 'Agent',
         order: 40,
         prefixes: ['agent', 'a'],
         modelHint: 'A managed specialist agent profile. Delegate to it with the Task tool using `agent_id: <id>`.',
+        scope: 'global',
     },
     skill: {
         label: 'Skill',
         order: 50,
         prefixes: ['skill', 's'],
         modelHint: 'An installed skill. Load it with the Skill tool (by name) before following its instructions.',
+        scope: 'global',
     },
     prompt: {
         label: 'Prompt',
         order: 60,
         prefixes: ['prompt', 'rule', 'p'],
         modelHint: 'A saved prompt / rule text. Resolve returns the full text — treat it as instructions to follow.',
+        scope: 'global',
     },
     thread: {
         label: 'Thread',
         order: 70,
         prefixes: ['thread', 'chat', 't'],
         modelHint: 'Another conversation. Resolve gives its title and a digest; `alma ref resolve <uri> --full` returns the transcript.',
+        scope: 'global',
     },
     message: {
         label: 'Message',
         order: 80,
         prefixes: ['message', 'msg', 'm'],
         modelHint: 'A single message (addressed by slot, so it follows edits). Resolve returns its text.',
+        scope: 'thread',
     },
     snippet: {
         label: 'Snippet',
         order: 90,
         prefixes: ['snippet', 'quote', 'sel'],
         modelHint: 'A text selection captured from a message. Resolve returns the exact quoted text plus its source.',
+        scope: 'thread',
     },
     mission: {
         label: 'Mission',
         order: 100,
         prefixes: ['mission'],
         modelHint: 'An agent-crew mission. Resolve gives objective, status, sprints and runs.',
+        scope: 'thread',
     },
     plan: {
         label: 'Plan',
         order: 110,
-        prefixes: ['plan', 'task'],
+        prefixes: ['plan'],
         modelHint: 'A Plan Weave plan, task or block in a workspace. Drive it with `alma plan …` from that workspace.',
+        scope: 'project',
     },
     mcp: {
         label: 'MCP Server',
         order: 120,
         prefixes: ['mcp'],
         modelHint: 'An MCP server. Resolve lists its tools; call them through the normal tool surface.',
+        scope: 'global',
     },
     model: {
         label: 'Model',
         order: 130,
         prefixes: ['model', 'llm'],
         modelHint: 'A provider:model id. Use it for Task `model` or when the user asks to run something with this model.',
+        scope: 'global',
     },
     memory: {
         label: 'Memory',
         order: 140,
         prefixes: ['memory', 'mem'],
         modelHint: 'A stored memory entry. Resolve returns its content.',
+        scope: 'global',
     },
     artifact: {
         label: 'Artifact',
         order: 85,
         prefixes: ['artifact', 'art'],
         modelHint: 'A generated artifact (code/html/react/mermaid/svg/script) inside a message. Resolve returns its title, type and content.',
+        scope: 'thread',
     },
     tool: {
         label: 'Tool Call',
@@ -171,24 +188,28 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
         prefixes: ['tool', 'call'],
         modelHint:
             'One tool call made in a conversation. Resolve returns the tool name, input and result — use it to refer back to "what that search/command found".',
+        scope: 'thread',
     },
     task: {
         label: 'Task',
         order: 45,
         prefixes: ['task', 'run', 'subagent'],
         modelHint: 'A specific subagent run. Resolve gives its agent, status and output summary; resume/inspect via the Task tooling.',
+        scope: 'global',
     },
     provider: {
         label: 'Provider',
         order: 132,
         prefixes: ['provider'],
         modelHint: 'An AI provider configuration. Resolve lists its enabled models.',
+        scope: 'global',
     },
     cron: {
         label: 'Scheduled Task',
         order: 145,
         prefixes: ['cron', 'schedule', 'routine'],
         modelHint: 'A scheduled/cron job. Resolve gives its schedule, what it runs and last-run status; manage with `alma cron …`.',
+        scope: 'global',
     },
 };
 

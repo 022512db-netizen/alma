@@ -369,6 +369,32 @@ function ChatComposerInner({
         [insertReferenceToken]
     );
 
+    // Kind autocomplete: rewrite the active `@<query>` run to `@<prefix>:` so
+    // the picker narrows to that kind. Keeps the picker open (it re-reads the
+    // new search value), no token inserted.
+    const handleReferenceKindPick = useCallback(
+        (prefix: string) => {
+            const textarea = internalTextareaRef.current;
+            const current = inputRef.current;
+            const caret = textarea && document.activeElement === textarea ? textarea.selectionStart : current.length;
+            const before = current.slice(0, caret);
+            const m = /(?:^|[^\w@])@([^\s@]*)$/.exec(before);
+            const runStart = m ? caret - m[1].length : caret;
+            const next = `${current.slice(0, runStart)}@${prefix}:${current.slice(caret)}`;
+            const nextCaret = runStart + prefix.length + 2; // '@' + prefix + ':'
+            onInputChange(next);
+            setRefSearchValue(`${prefix}:`);
+            setRefPickerOpen(true);
+            setTimeout(() => {
+                const node = internalTextareaRef.current;
+                if (!node) return;
+                node.focus();
+                node.setSelectionRange(nextCaret, nextCaret);
+            }, 0);
+        },
+        [onInputChange]
+    );
+
     // "Reference this" requests from the message action bar / selection popover /
     // artifact file tree land here. Only the composer that has a picker config
     // (i.e. the active page's composer) consumes them.
@@ -651,6 +677,7 @@ function ChatComposerInner({
                         open={refPickerOpen}
                         onOpenChange={setRefPickerOpen}
                         onSelect={handleReferenceSelect}
+                        onKindPick={handleReferenceKindPick}
                         searchValue={refSearchValue}
                         threadId={referencePicker.threadId}
                         workspaceId={referencePicker.workspaceId}

@@ -6,6 +6,7 @@ export interface ReferenceKindInfo {
     label: string;
     prefixes: string[];
     order: number;
+    scope: 'thread' | 'project' | 'global';
     available: boolean;
 }
 
