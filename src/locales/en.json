@@ -3600,7 +3600,12 @@
             "plan": "Plan",
             "mcp": "MCP Server",
             "model": "Model",
-            "memory": "Memory"
+            "memory": "Memory",
+            "artifact": "Artifact",
+            "tool": "Tool Call",
+            "task": "Task",
+            "provider": "Provider",
+            "cron": "Scheduled Task"
         },
         "picker": {
             "title": "Reference anything",

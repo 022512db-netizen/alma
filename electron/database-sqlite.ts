@@ -4357,6 +4357,20 @@ export class DatabaseService {
         return rows.slice(0, limit);
     }
 
+    /** Subagent runs across all missions, newest first, optional text filter. */
+    searchAgentRuns(query: string, options?: { limit?: number }): AgentRun[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        let rows = this.db.select().from(agentRuns).orderBy(desc(agentRuns.updatedAt)).limit(300).all();
+        const q = query.trim().toLowerCase();
+        if (q)
+            rows = rows.filter(
+                r => r.agentName.toLowerCase().includes(q) || r.inputSummary.toLowerCase().includes(q) || r.taskId === query.trim() || r.id === query.trim()
+            );
+        return rows.slice(0, options?.limit ?? 20);
+    }
+
     getAgentMissionStats(missionId: string): { runs: number; sprints: number } {
         if (!this.sqlite) {
             throw new Error('Database not initialized');

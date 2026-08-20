@@ -17,6 +17,9 @@ import {
     splitFileId,
     splitMessageId,
     splitModelId,
+    formatArtifactUri,
+    formatToolUri,
+    formatMcpToolUri,
     stripInlineReferences,
     tokensInDraft,
 } from './core';
@@ -77,6 +80,42 @@ describe('reference URIs', () => {
     it('ignores query and fragment tails', () => {
         expect(parseReferenceUri('alma://skill/browser#L1')!.id).toBe('browser');
         expect(parseReferenceUri('alma://skill/browser?x=1')!.id).toBe('browser');
+    });
+});
+
+describe('new object kinds', () => {
+    it('parses artifact URIs (thread/message/artifact)', () => {
+        const uri = formatArtifactUri('t1', 't1--asst-9', 'art-abc');
+        const parsed = parseReferenceUri(uri)!;
+        expect(parsed.kind).toBe('artifact');
+        expect(parsed.segments).toEqual(['t1', 't1--asst-9', 'art-abc']);
+    });
+
+    it('parses tool-call URIs (thread/toolCallId)', () => {
+        const uri = formatToolUri('t1', 'call_123');
+        const parsed = parseReferenceUri(uri)!;
+        expect(parsed.kind).toBe('tool');
+        expect(parsed.segments).toEqual(['t1', 'call_123']);
+    });
+
+    it('parses mcp server and mcp tool URIs', () => {
+        expect(parseReferenceUri('alma://mcp/srv1')!.segments).toEqual(['srv1']);
+        const toolUri = formatMcpToolUri('srv1', 'create_issue');
+        const parsed = parseReferenceUri(toolUri)!;
+        expect(parsed.kind).toBe('mcp');
+        expect(parsed.segments).toEqual(['srv1', 'create_issue']);
+    });
+
+    it('parses single-segment kinds (task/provider/cron)', () => {
+        for (const kind of ['task', 'provider', 'cron'] as const) {
+            const uri = formatReferenceUri(kind, 'id-1');
+            expect(parseReferenceUri(uri)!.kind).toBe(kind);
+        }
+    });
+
+    it('rejects incomplete artifact/tool URIs', () => {
+        expect(parseReferenceUri('alma://artifact/t1/m1')).toBeNull();
+        expect(parseReferenceUri('alma://tool/t1')).toBeNull();
     });
 });
 

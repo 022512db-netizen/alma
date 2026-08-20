@@ -3457,7 +3457,12 @@
             "plan": "プラン",
             "mcp": "MCP サーバー",
             "model": "モデル",
-            "memory": "メモリ"
+            "memory": "メモリ",
+            "artifact": "アーティファクト",
+            "tool": "ツール呼び出し",
+            "task": "タスク",
+            "provider": "プロバイダー",
+            "cron": "予約タスク"
         },
         "picker": {
             "title": "何でも参照",

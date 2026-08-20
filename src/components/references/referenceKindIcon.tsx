@@ -1,7 +1,9 @@
 import type { ComponentType } from 'react';
 import {
+    Blocks,
     Bot,
     Brain,
+    Clock,
     Cpu,
     File,
     Flag,
@@ -13,7 +15,10 @@ import {
     Quote,
     ScrollText,
     Server,
+    Terminal,
     Wand2,
+    Boxes,
+    ListChecks,
     type LucideProps,
 } from 'lucide-react';
 import type { ReferenceKind } from '@/lib/references/core';
@@ -33,6 +38,11 @@ export const REFERENCE_KIND_ICONS: Record<ReferenceKind, ComponentType<LucidePro
     mcp: Plug,
     model: Cpu,
     memory: Brain,
+    artifact: Blocks,
+    tool: Terminal,
+    task: ListChecks,
+    provider: Boxes,
+    cron: Clock,
 };
 
 export function ReferenceKindIcon({ kind, className, size = 14 }: { kind: ReferenceKind; className?: string; size?: number }) {

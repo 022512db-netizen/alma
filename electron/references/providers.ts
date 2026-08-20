@@ -19,11 +19,18 @@ import type { FileTreeNode } from '../fileWatcher';
 import { wfsReadTextFile, wfsStat } from '../remote/workspaceFs';
 import { resolveHostIdForPath } from '../remote/remoteHostService';
 import * as planWeave from '../plan-weave';
+import os from 'os';
+import { readFileSync } from 'fs';
+import { parseArtifacts, getDisplayLanguage } from '../../src/lib/artifactParser';
+import { getTask, listTasks } from '../tools/taskManager';
 import {
+    formatArtifactUri,
     formatFileUri,
+    formatMcpToolUri,
     formatMessageUri,
     formatModelUri,
     formatReferenceUri,
+    formatToolUri,
     splitFileId,
     splitMessageId,
     splitModelId,
@@ -877,7 +884,7 @@ const mcpProvider: ReferenceProvider = {
     kind: 'mcp',
     async search({ query, limit = 8 }) {
         const servers = databaseService.getAllMCPServers();
-        const cand = servers.map(s => ({
+        const cand: ReferenceCandidate[] = servers.map(s => ({
             uri: formatReferenceUri('mcp', s.id),
             kind: 'mcp' as const,
             id: s.id,
@@ -886,13 +893,55 @@ const mcpProvider: ReferenceProvider = {
             score: (query ? fuzzyScore(query, s.name, s.description) : 1) * (s.enabled ? 1 : 0.5),
             meta: { status: s.status, enabled: s.enabled },
         }));
+        // When searching, also surface individual tools (e.g. "@mcp:create").
+        if (query) {
+            for (const s of servers) {
+                for (const tool of mcpClientManager.getServerTools(s.name)) {
+                    cand.push({
+                        uri: formatMcpToolUri(s.id, tool.name),
+                        kind: 'mcp',
+                        id: `${s.id}/${tool.name}`,
+                        title: tool.name,
+                        subtitle: `tool on ${s.name}`,
+                        score: fuzzyScore(query, tool.name, tool.description),
+                    });
+                }
+            }
+        }
         if (!query) return cand.slice(0, limit);
         return rankCandidates(cand, limit);
     },
     async resolve(ref) {
-        const s = databaseService.getMCPServerById(ref.id) ?? databaseService.getAllMCPServers().find(x => x.name === ref.id);
+        // alma://mcp/<serverId>/<toolName> resolves the specific tool.
+        const [serverSeg, toolSeg] = ref.segments;
+        const s = databaseService.getMCPServerById(serverSeg) ?? databaseService.getAllMCPServers().find(x => x.name === serverSeg);
         if (!s) return null;
         const tools = mcpClientManager.getServerTools(s.name);
+        if (toolSeg) {
+            const tool = tools.find(t => t.name === toolSeg);
+            if (!tool)
+                return {
+                    uri: ref.uri,
+                    kind: 'mcp',
+                    id: ref.id,
+                    exists: false,
+                    title: toolSeg,
+                    subtitle: `${s.name} (tool not found)`,
+                    summary: `No tool "${toolSeg}" on MCP server "${s.name}".`,
+                };
+            return {
+                uri: ref.uri,
+                kind: 'mcp',
+                id: ref.id,
+                exists: true,
+                title: tool.name,
+                subtitle: `tool on ${s.name}`,
+                summary: `MCP tool "${tool.name}" on server "${s.name}". ${clip(tool.description, 300)}`,
+                payload: { server: s.name, serverId: s.id, tool: tool.name, description: tool.description ?? null, inputSchema: tool.inputSchema ?? null },
+                actions: [`Call ${tool.name} through the normal tool surface (enable "${s.name}" for this thread if missing).`],
+                nav: { settingsSection: 'mcp', settingsAnchor: s.id },
+            };
+        }
         return {
             uri: ref.uri,
             kind: 'mcp',
@@ -1028,6 +1077,305 @@ const memoryProvider: ReferenceProvider = {
 };
 
 // ---------------------------------------------------------------------------
+// artifact (generated preview artifacts, extracted from message content)
+// ---------------------------------------------------------------------------
+
+function messageArtifacts(threadId: string) {
+    const thread = databaseService.getThreadWithMessages(threadId);
+    if (!thread) return [] as Array<{ threadId: string; messageId: string; artifact: ReturnType<typeof parseArtifacts>[number] }>;
+    const out: Array<{ threadId: string; messageId: string; artifact: ReturnType<typeof parseArtifacts>[number] }> = [];
+    for (const m of thread.messages) {
+        if (m.message.role !== 'assistant') continue;
+        const text = uiMessageText(m.message);
+        if (!text) continue;
+        for (const a of parseArtifacts(text, m.id, false)) out.push({ threadId, messageId: m.id, artifact: a });
+    }
+    return out;
+}
+
+const artifactProvider: ReferenceProvider = {
+    kind: 'artifact',
+    async search({ query, limit = 8 }, ctx) {
+        if (!ctx.threadId) return [];
+        const all = messageArtifacts(ctx.threadId);
+        const cand = all.map(({ threadId, messageId, artifact }) => ({
+            uri: formatArtifactUri(threadId, messageId, artifact.id),
+            kind: 'artifact' as const,
+            id: `${threadId}/${messageId}/${artifact.id}`,
+            title: artifact.title || `${artifact.type} artifact`,
+            subtitle: `${artifact.type}${artifact.language ? ` · ${artifact.language}` : ''}`,
+            score: query ? fuzzyScore(query, artifact.title, artifact.type, artifact.language) : 1,
+        }));
+        if (!query) return cand.reverse().slice(0, limit);
+        return rankCandidates(cand, limit);
+    },
+    async resolve(ref, { full }) {
+        const [threadId, messageId, artifactId] = ref.segments;
+        const message = databaseService.getMessageById(messageId);
+        if (!message || message.threadId !== threadId) return null;
+        const artifact = parseArtifacts(uiMessageText(message.message), message.id, false).find(a => a.id === artifactId);
+        if (!artifact)
+            return { uri: ref.uri, kind: 'artifact', id: ref.id, exists: false, title: artifactId, summary: 'This artifact no longer exists in the message.' };
+        const thread = databaseService.getThreadById(threadId);
+        return {
+            uri: ref.uri,
+            kind: 'artifact',
+            id: ref.id,
+            exists: true,
+            title: artifact.title || `${artifact.type} artifact`,
+            subtitle: `${artifact.type}${artifact.language ? ` · ${getDisplayLanguage(artifact)}` : ''} in "${thread?.title ?? threadId}"`,
+            summary: `A ${artifact.type} artifact "${artifact.title}"${artifact.language ? ` (${artifact.language})` : ''}, ${artifact.content.length} chars.`,
+            body: full ? artifact.content : artifact.content.length <= 600 ? artifact.content : undefined,
+            payload: {
+                threadId,
+                messageId,
+                artifactId,
+                type: artifact.type,
+                language: artifact.language ?? null,
+                title: artifact.title,
+                length: artifact.content.length,
+            },
+            nav: { route: `/chat/${threadId}#msg-${messageId}`, threadId, messageId },
+        };
+    },
+};
+
+// ---------------------------------------------------------------------------
+// tool (one tool call within a conversation)
+// ---------------------------------------------------------------------------
+
+interface ToolPart {
+    type: string;
+    toolCallId?: string;
+    input?: unknown;
+    output?: unknown;
+    state?: string;
+    errorText?: string;
+}
+
+function isToolPart(part: unknown): part is ToolPart {
+    const t = (part as { type?: string })?.type;
+    return typeof t === 'string' && (t.startsWith('tool-') || t === 'dynamic-tool');
+}
+
+function toolName(part: ToolPart): string {
+    if (part.type === 'dynamic-tool') return (part as unknown as { toolName?: string }).toolName || 'tool';
+    return part.type.slice('tool-'.length);
+}
+
+const toolProvider: ReferenceProvider = {
+    kind: 'tool',
+    async search({ query, limit = 8 }, ctx) {
+        if (!ctx.threadId) return [];
+        const thread = databaseService.getThreadWithMessages(ctx.threadId);
+        if (!thread) return [];
+        const cand: ReferenceCandidate[] = [];
+        for (const m of thread.messages) {
+            const parts = (m.message.parts || []) as unknown[];
+            for (const p of parts) {
+                if (!isToolPart(p) || !p.toolCallId) continue;
+                const name = toolName(p);
+                cand.push({
+                    uri: formatToolUri(ctx.threadId, p.toolCallId),
+                    kind: 'tool',
+                    id: `${ctx.threadId}/${p.toolCallId}`,
+                    title: name,
+                    subtitle: clip(typeof p.input === 'object' ? JSON.stringify(p.input) : String(p.input ?? ''), 80),
+                    score: query ? fuzzyScore(query, name, typeof p.input === 'string' ? p.input : JSON.stringify(p.input ?? '')) : 1,
+                });
+            }
+        }
+        if (!query) return cand.reverse().slice(0, limit);
+        return rankCandidates(cand, limit);
+    },
+    async resolve(ref, { full }) {
+        const [threadId, toolCallId] = ref.segments;
+        const thread = databaseService.getThreadWithMessages(threadId);
+        if (!thread) return null;
+        for (const m of thread.messages) {
+            const parts = (m.message.parts || []) as unknown[];
+            const part = parts.find(p => isToolPart(p) && (p as ToolPart).toolCallId === toolCallId) as ToolPart | undefined;
+            if (!part) continue;
+            const name = toolName(part);
+            const inputStr = typeof part.input === 'string' ? part.input : JSON.stringify(part.input ?? null, null, 2);
+            const outputStr = typeof part.output === 'string' ? part.output : JSON.stringify(part.output ?? null, null, 2);
+            return {
+                uri: ref.uri,
+                kind: 'tool',
+                id: ref.id,
+                exists: true,
+                title: name,
+                subtitle: `tool call · ${part.state ?? 'done'}`,
+                summary: `Tool ${name}(${clip(inputStr, 160)})${part.errorText ? ` — error: ${clip(part.errorText, 120)}` : ` → ${clip(outputStr, 200)}`}`,
+                body: full ? `# ${name}\n\n## input\n${inputStr}\n\n## output\n${part.errorText ? `ERROR: ${part.errorText}` : outputStr}` : undefined,
+                payload: { threadId, toolCallId, tool: name, state: part.state ?? null, input: part.input ?? null },
+                nav: { route: `/chat/${threadId}#msg-${m.id}`, threadId, messageId: m.id },
+            };
+        }
+        return { uri: ref.uri, kind: 'tool', id: ref.id, exists: false, title: toolCallId, summary: 'This tool call is no longer in the conversation.' };
+    },
+};
+
+// ---------------------------------------------------------------------------
+// task (a specific subagent run)
+// ---------------------------------------------------------------------------
+
+const taskProvider: ReferenceProvider = {
+    kind: 'task',
+    async search({ query, limit = 8 }) {
+        const runs = databaseService.searchAgentRuns(query, { limit });
+        const persisted = runs.map(r => ({
+            uri: formatReferenceUri('task', r.taskId),
+            kind: 'task' as const,
+            id: r.taskId,
+            title: r.agentName || 'subagent',
+            subtitle: `${r.status} · ${clip(r.inputSummary, 70)}`,
+            score: query ? fuzzyScore(query, r.agentName, r.inputSummary) || 1 : 1,
+        }));
+        if (persisted.length >= limit) return persisted;
+        // Live in-memory tasks not yet persisted to agent_runs.
+        const seen = new Set(persisted.map(p => p.id));
+        const live = listTasks()
+            .filter(t => !seen.has(t.id))
+            .map(t => ({
+                uri: formatReferenceUri('task', t.id),
+                kind: 'task' as const,
+                id: t.id,
+                title: t.agentProfileName || t.subagentType || 'subagent',
+                subtitle: `${t.status} · ${clip(t.description, 70)}`,
+                score: query ? fuzzyScore(query, t.agentProfileName, t.subagentType, t.description) || 1 : 1,
+            }));
+        return [...persisted, ...(query ? rankCandidates(live, limit) : live)].slice(0, limit);
+    },
+    async resolve(ref) {
+        const run = databaseService.getAgentRunByTaskId(ref.id);
+        const live = getTask(ref.id);
+        if (!run && !live) return null;
+        const status = live?.status ?? run?.status ?? 'unknown';
+        const agent = run?.agentName ?? live?.agentProfileName ?? live?.subagentType ?? 'subagent';
+        const missionId = run?.missionId;
+        return {
+            uri: ref.uri,
+            kind: 'task',
+            id: ref.id,
+            exists: true,
+            title: agent,
+            subtitle: `subagent run · ${status}`,
+            summary: `Subagent "${agent}" (${status}).${run ? ` Task: ${clip(run.inputSummary, 200)}${run.outputSummary ? ` Result: ${clip(run.outputSummary, 200)}` : ''}` : live ? ` ${clip(live.description, 200)}` : ''}`,
+            payload: { taskId: ref.id, status, agent, missionId: missionId ?? null, model: run?.model ?? live?.model ?? null },
+            actions: [`alma agent tasks ${ref.id}`],
+            nav: missionId ? undefined : undefined,
+        };
+    },
+};
+
+// ---------------------------------------------------------------------------
+// provider (AI provider configuration)
+// ---------------------------------------------------------------------------
+
+const providerProvider: ReferenceProvider = {
+    kind: 'provider',
+    async search({ query, limit = 8 }) {
+        const cand = databaseService.getAllProviders().map(p => ({
+            uri: formatReferenceUri('provider', p.id),
+            kind: 'provider' as const,
+            id: p.id,
+            title: p.name,
+            subtitle: `${p.type}${p.enabled ? '' : ' (disabled)'}`,
+            score: (query ? fuzzyScore(query, p.name, p.type) : 1) * (p.enabled ? 1 : 0.6),
+        }));
+        if (!query) return cand.slice(0, limit);
+        return rankCandidates(cand, limit);
+    },
+    async resolve(ref) {
+        const p = databaseService.getProviderByIdFromDatabaseOnly(ref.id) ?? databaseService.getAllProviders().find(x => x.id === ref.id);
+        if (!p) return null;
+        const enabled = ((p.models || []) as unknown[]).map(m => (typeof m === 'string' ? m : (m as { id?: string })?.id)).filter(Boolean) as string[];
+        return {
+            uri: ref.uri,
+            kind: 'provider',
+            id: p.id,
+            exists: true,
+            title: p.name,
+            subtitle: `${p.type}${p.enabled ? '' : ' (disabled)'}`,
+            summary: `AI provider "${p.name}" (${p.type}). ${enabled.length} enabled model(s)${enabled.length ? `: ${enabled.slice(0, 12).join(', ')}` : ''}.`,
+            payload: { id: p.id, name: p.name, type: p.type, enabled: p.enabled, models: enabled },
+            nav: { settingsSection: 'providers', settingsAnchor: p.id },
+        };
+    },
+};
+
+// ---------------------------------------------------------------------------
+// cron (scheduled tasks — ~/.config/alma/cron/jobs.json)
+// ---------------------------------------------------------------------------
+
+interface CronJobFileRecord {
+    id: string;
+    name: string;
+    scheduleType: string;
+    schedule: string;
+    executionMode?: string;
+    enabled: boolean;
+    payload?: { prompt?: string; command?: string; [k: string]: unknown };
+    lastRunAt?: string | null;
+    lastRunResult?: string | null;
+    runCount?: number;
+}
+
+function readCronJobs(): CronJobFileRecord[] {
+    try {
+        const file = path.join(os.homedir(), '.config', 'alma', 'cron', 'jobs.json');
+        const raw = readFileSync(file, 'utf-8');
+        const arr = JSON.parse(raw);
+        return Array.isArray(arr) ? arr : [];
+    } catch {
+        return [];
+    }
+}
+
+const cronProvider: ReferenceProvider = {
+    kind: 'cron',
+    async search({ query, limit = 8 }) {
+        const cand = readCronJobs().map(j => ({
+            uri: formatReferenceUri('cron', j.id),
+            kind: 'cron' as const,
+            id: j.id,
+            title: j.name,
+            subtitle: `${j.schedule}${j.enabled ? '' : ' · disabled'}`,
+            score: query ? fuzzyScore(query, j.name, j.schedule, j.payload?.prompt) : 1,
+        }));
+        if (!query) return cand.slice(0, limit);
+        return rankCandidates(cand, limit);
+    },
+    async resolve(ref) {
+        const j = readCronJobs().find(x => x.id === ref.id);
+        if (!j) return null;
+        const runs = j.payload?.prompt || j.payload?.command || '';
+        return {
+            uri: ref.uri,
+            kind: 'cron',
+            id: j.id,
+            exists: true,
+            title: j.name,
+            subtitle: `${j.scheduleType}: ${j.schedule}${j.enabled ? '' : ' (disabled)'}`,
+            summary: `Scheduled task "${j.name}" — ${j.scheduleType} ${j.schedule}${j.enabled ? '' : ' (disabled)'}. Runs: ${clip(String(runs), 200)}. ${j.runCount ?? 0} run(s)${j.lastRunAt ? `, last ${j.lastRunAt}` : ''}.`,
+            payload: {
+                id: j.id,
+                name: j.name,
+                scheduleType: j.scheduleType,
+                schedule: j.schedule,
+                enabled: j.enabled,
+                executionMode: j.executionMode ?? null,
+                lastRunAt: j.lastRunAt ?? null,
+                runCount: j.runCount ?? 0,
+            },
+            actions: [`alma cron list`, `alma cron run ${j.id}`],
+            nav: { settingsSection: 'general' },
+        };
+    },
+};
+
+// ---------------------------------------------------------------------------
 
 let registered = false;
 export function registerBuiltinReferenceProviders(): void {
@@ -1048,6 +1396,11 @@ export function registerBuiltinReferenceProviders(): void {
         mcpProvider,
         modelProvider,
         memoryProvider,
+        artifactProvider,
+        toolProvider,
+        taskProvider,
+        providerProvider,
+        cronProvider,
     ]) {
         registerReferenceProvider(p);
     }

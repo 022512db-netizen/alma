@@ -33,7 +33,12 @@ export type ReferenceKind =
     | 'prompt'
     | 'mcp'
     | 'model'
-    | 'memory';
+    | 'memory'
+    | 'artifact'
+    | 'tool'
+    | 'task'
+    | 'provider'
+    | 'cron';
 
 export const REFERENCE_KINDS: readonly ReferenceKind[] = [
     'thread',
@@ -50,6 +55,11 @@ export const REFERENCE_KINDS: readonly ReferenceKind[] = [
     'mcp',
     'model',
     'memory',
+    'artifact',
+    'tool',
+    'task',
+    'provider',
+    'cron',
 ];
 
 export interface ReferenceKindMeta {
@@ -148,6 +158,37 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
         order: 140,
         prefixes: ['memory', 'mem'],
         modelHint: 'A stored memory entry. Resolve returns its content.',
+    },
+    artifact: {
+        label: 'Artifact',
+        order: 85,
+        prefixes: ['artifact', 'art'],
+        modelHint: 'A generated artifact (code/html/react/mermaid/svg/script) inside a message. Resolve returns its title, type and content.',
+    },
+    tool: {
+        label: 'Tool Call',
+        order: 86,
+        prefixes: ['tool', 'call'],
+        modelHint:
+            'One tool call made in a conversation. Resolve returns the tool name, input and result — use it to refer back to "what that search/command found".',
+    },
+    task: {
+        label: 'Task',
+        order: 45,
+        prefixes: ['task', 'run', 'subagent'],
+        modelHint: 'A specific subagent run. Resolve gives its agent, status and output summary; resume/inspect via the Task tooling.',
+    },
+    provider: {
+        label: 'Provider',
+        order: 132,
+        prefixes: ['provider'],
+        modelHint: 'An AI provider configuration. Resolve lists its enabled models.',
+    },
+    cron: {
+        label: 'Scheduled Task',
+        order: 145,
+        prefixes: ['cron', 'schedule', 'routine'],
+        modelHint: 'A scheduled/cron job. Resolve gives its schedule, what it runs and last-run status; manage with `alma cron …`.',
     },
 };
 
@@ -267,6 +308,21 @@ export function parseReferenceUri(raw: string | null | undefined): ReferenceUri 
             if (segments.length < 1) return null;
             return { kind, id: segments.join('/'), segments, uri: formatReferenceUri('plan', ...segments) };
         }
+        case 'artifact': {
+            // alma://artifact/<threadId>/<messageId>/<artifactId>
+            if (segments.length < 3) return null;
+            return { kind, id: segments.join('/'), segments, uri: formatReferenceUri('artifact', ...segments) };
+        }
+        case 'tool': {
+            // alma://tool/<threadId>/<toolCallId>
+            if (segments.length < 2) return null;
+            return { kind, id: segments.join('/'), segments, uri: formatReferenceUri('tool', ...segments) };
+        }
+        case 'mcp': {
+            // alma://mcp/<serverId>[/<toolName>]
+            if (segments.length < 1) return null;
+            return { kind, id: segments.join('/'), segments, uri: formatReferenceUri('mcp', ...segments) };
+        }
         default: {
             if (segments.length !== 1 || !segments[0]) return null;
             return { kind, id: segments[0], segments: [segments[0]], uri: formatReferenceUri(kind, segments[0]) };
@@ -288,6 +344,21 @@ export function formatMessageUri(threadId: string, slotId: string): string {
 /** Model URIs: provider + model id (which may itself contain '/'). */
 export function formatModelUri(providerId: string, modelId: string): string {
     return formatReferenceUri('model', providerId, ...modelId.split('/'));
+}
+
+/** Artifact URIs: thread + message + the artifact's stable id. */
+export function formatArtifactUri(threadId: string, messageId: string, artifactId: string): string {
+    return formatReferenceUri('artifact', threadId, messageId, artifactId);
+}
+
+/** Tool-call URIs: thread + the tool call id. */
+export function formatToolUri(threadId: string, toolCallId: string): string {
+    return formatReferenceUri('tool', threadId, toolCallId);
+}
+
+/** MCP tool URIs: server + tool name. */
+export function formatMcpToolUri(serverId: string, toolName: string): string {
+    return formatReferenceUri('mcp', serverId, toolName);
 }
 
 /** Split a message-kind id back into its parts. */

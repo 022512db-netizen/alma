@@ -36,8 +36,13 @@ alma ref resolve <uri1> <uri2> --json           # batch
 | `project` | WHERE to read/write | `payload.path` (+ `payload.host`). Switch the thread's workspace to it when you need file tools there |
 | `plan` | A Plan Weave plan/task/block | `cd <payload.root> && alma plan status` |
 | `mission` | An agent-crew mission | see its thread / crew panel |
-| `mcp` | A tool server | call its tools; `payload.tools` lists them |
+| `mcp` | A tool server (or one tool via `alma://mcp/<srv>/<tool>`) | call its tools; `payload.tools` lists them |
 | `model` | A provider:model id | `Task(model: "<payload.fullId>")` |
+| `provider` | An AI provider config | `payload.models` lists its enabled models |
+| `artifact` | A generated artifact in a message | `--full` returns its code/content |
+| `tool` | One tool call in a conversation | `--full` returns its input+output — refer back to "what that search found" |
+| `task` | A specific subagent run | `payload.status`/`payload.agent`; inspect via Task tooling |
+| `cron` | A scheduled/cron job | `alma cron run <id>` / `alma cron list` |
 
 Resolve the `host`/`project` refs **before** running anything: a command meant for `@Debian-VPS` must go through its ssh command, never run locally by accident.
 

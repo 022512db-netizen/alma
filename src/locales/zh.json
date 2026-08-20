@@ -3592,7 +3592,12 @@
             "plan": "计划",
             "mcp": "MCP 服务",
             "model": "模型",
-            "memory": "记忆"
+            "memory": "记忆",
+            "artifact": "制品",
+            "tool": "工具调用",
+            "task": "子任务",
+            "provider": "服务商",
+            "cron": "定时任务"
         },
         "picker": {
             "title": "引用任意对象",
