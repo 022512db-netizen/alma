@@ -2553,7 +2553,17 @@
         "copied": "クリップボードにコピーしました",
         "saved": "保存しました",
         "reveal": "Finder に表示",
-        "failed": "キャプチャに失敗しました"
+        "failed": "キャプチャに失敗しました",
+        "panTool": "移動",
+        "redactTool": "範囲マスク",
+        "zoomIn": "拡大",
+        "zoomOut": "縮小",
+        "zoomReset": "ズームをリセット",
+        "regionHint": "点線の候補をクリック、またはドラッグで範囲をマスク",
+        "regionSuggestion": "クリックでマスク",
+        "regionRemove": "クリックでマスクを解除",
+        "undo": "元に戻す",
+        "redo": "やり直す"
     },
     "liveCoding": {
         "title": "ライブコーディング",

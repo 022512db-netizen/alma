@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { HexColorInput, HexColorPicker } from 'react-colorful';
-import { Camera, Copy, ImagePlus, Pipette, RefreshCw, Save, X } from 'lucide-react';
+import { Camera, Copy, Hand, ImagePlus, Pipette, Redo2, RefreshCw, Save, SquareDashed, Undo2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Slider } from '@/components/ui/slider';
@@ -16,10 +16,13 @@ import {
     DEFAULT_CAPTURE_OPTIONS,
     DEFAULT_CAPTURE_SOLID_COLOR,
     backgroundFromHeadlessString,
+    bakeRegionRedactions,
     canvasToPngDataUrl,
+    captureBitmapSize,
     captureCornerRadius,
     captureWindowRaw,
     composeCapture,
+    computeComposedWindowPlacement,
     loadCapturePreferences,
     loadWallpaperImage,
     normalizeCaptureOptions,
@@ -27,6 +30,7 @@ import {
     type CaptureBackground,
     type CaptureOptions,
     type RawCapture,
+    type RedactionRegion,
 } from '@/lib/windowCapture';
 import { CAPTURE_COLOR_BACKGROUNDS, CAPTURE_PHOTO_BACKGROUNDS, loadPresetBackgroundImage } from '@/lib/captureBackgrounds';
 
@@ -41,6 +45,35 @@ import { CAPTURE_COLOR_BACKGROUNDS, CAPTURE_PHOTO_BACKGROUNDS, loadPresetBackgro
  */
 
 const PREVIEW_MAX_EDGE = 1280;
+
+/** Zoom bounds for the preview editor (1 = fit-to-frame). */
+const MIN_ZOOM = 0.4;
+const MAX_ZOOM = 6;
+/** Smallest draggable redaction, in logical viewport px — filters out slips. */
+const MIN_REGION_EDGE = 6;
+
+type EditorMode = 'pan' | 'redact';
+
+type DragState = { kind: 'pan'; startX: number; startY: number; panX: number; panY: number } | { kind: 'draft'; startX: number; startY: number };
+
+/** One undoable state of the region editor. Snapshots are immutable. */
+interface RegionSnapshot {
+    /** Free-drawn redactions, in viewport coords. */
+    custom: RedactionRegion[];
+    /** Keys of auto-detected candidates the user clicked to redact. */
+    picked: ReadonlySet<string>;
+}
+
+const EMPTY_SNAPSHOT: RegionSnapshot = { custom: [], picked: new Set() };
+const MAX_HISTORY = 100;
+
+function clampZoom(zoom: number): number {
+    return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+}
+
+function normalizedRect(x1: number, y1: number, x2: number, y2: number): RedactionRegion {
+    return { x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) };
+}
 
 /** Checkerboard shown behind transparent previews. */
 const CHECKER_STYLE: CSSProperties = {
@@ -92,6 +125,239 @@ export function WindowCaptureHost() {
     const optionsRef = useRef(options);
     optionsRef.current = options;
 
+    // --- Region-redaction editor state -----------------------------------
+    const [mode, setMode] = useState<EditorMode>('pan');
+    const [zoom, setZoom] = useState(1);
+    const [pan, setPan] = useState({ x: 0, y: 0 });
+    const [isPanning, setIsPanning] = useState(false);
+    /** Region-edit history (undo/redo). The current snapshot is stack[index]. */
+    const [history, setHistory] = useState<{ stack: RegionSnapshot[]; index: number }>({ stack: [EMPTY_SNAPSHOT], index: 0 });
+    const regions = history.stack[history.index] ?? EMPTY_SNAPSHOT;
+    const canUndo = history.index > 0;
+    const canRedo = history.index < history.stack.length - 1;
+
+    /** Apply an edit as a new history entry (dropping any redo tail). */
+    const pushRegionEdit = useCallback((mutate: (previous: RegionSnapshot) => RegionSnapshot) => {
+        setHistory(current => {
+            const previous = current.stack[current.index] ?? EMPTY_SNAPSHOT;
+            const next = mutate(previous);
+            if (next === previous) return current;
+            const stack = [...current.stack.slice(0, current.index + 1), next];
+            const overflow = Math.max(0, stack.length - MAX_HISTORY);
+            return { stack: stack.slice(overflow), index: stack.length - 1 - overflow };
+        });
+    }, []);
+
+    const undoRegionEdit = useCallback(() => {
+        setHistory(current => (current.index > 0 ? { ...current, index: current.index - 1 } : current));
+    }, []);
+
+    const redoRegionEdit = useCallback(() => {
+        setHistory(current => (current.index < current.stack.length - 1 ? { ...current, index: current.index + 1 } : current));
+    }, []);
+    /** In-progress rubber-band rect while drawing, in viewport coords. */
+    const [draft, setDraft] = useState<RedactionRegion | null>(null);
+    const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
+    const frameRef = useRef<HTMLDivElement | null>(null);
+    const dragRef = useRef<DragState | null>(null);
+    // Live mirrors for native-event handlers (wheel) and drag math.
+    const panRef = useRef(pan);
+    panRef.current = pan;
+    const zoomRef = useRef(zoom);
+    zoomRef.current = zoom;
+    const draftRef = useRef(draft);
+    draftRef.current = draft;
+
+    /** Preview output scale + viewport→composed-canvas placement. */
+    const previewGeometry = useMemo(() => {
+        if (!raw) return null;
+        const size = captureBitmapSize(raw.image);
+        const longEdge = Math.max(size.width, size.height);
+        const outputScale = Math.min(1, PREVIEW_MAX_EDGE / Math.max(1, longEdge));
+        const placement = computeComposedWindowPlacement({
+            imageWidth: size.width,
+            imageHeight: size.height,
+            native: raw.native,
+            windowRect: raw.windowRect,
+            scaleFactor: raw.scaleFactor,
+            viewportWidth: raw.viewportWidth,
+            viewportHeight: raw.viewportHeight,
+            padding: options.padding,
+            cornerRadius,
+            outputScale,
+        });
+        return { outputScale, placement };
+    }, [raw, options.padding, cornerRadius]);
+
+    /** CSS px per composed-canvas device px at zoom 1 (fit-to-frame). */
+    const fit =
+        previewGeometry && frameSize.width > 0 && frameSize.height > 0
+            ? Math.min(frameSize.width / previewGeometry.placement.canvasWidth, frameSize.height / previewGeometry.placement.canvasHeight)
+            : 1;
+    const fitRef = useRef(fit);
+    fitRef.current = fit;
+    const displayWidth = previewGeometry ? previewGeometry.placement.canvasWidth * fit : 0;
+    const displayHeight = previewGeometry ? previewGeometry.placement.canvasHeight * fit : 0;
+
+    const pickedCandidates = useMemo(() => (raw ? raw.candidates.filter(c => regions.picked.has(c.key)) : []), [raw, regions.picked]);
+    const activeRegions = useMemo<RedactionRegion[]>(() => [...pickedCandidates, ...regions.custom], [pickedCandidates, regions.custom]);
+    /** The capture with pixelation baked in — feeds preview AND export. */
+    const redactedRaw = useMemo(() => (raw && activeRegions.length > 0 ? bakeRegionRedactions(raw, activeRegions) : raw), [raw, activeRegions]);
+
+    /** Viewport-region → frame CSS rect (through compose placement, fit, view). */
+    const regionToCss = useCallback(
+        (region: RedactionRegion) => {
+            if (!previewGeometry) return { left: 0, top: 0, width: 0, height: 0 };
+            const p = previewGeometry.placement;
+            const k = fit * zoom;
+            return {
+                left: pan.x + (p.offsetX + region.x * p.scaleX) * k,
+                top: pan.y + (p.offsetY + region.y * p.scaleY) * k,
+                width: region.width * p.scaleX * k,
+                height: region.height * p.scaleY * k,
+            };
+        },
+        [previewGeometry, fit, zoom, pan]
+    );
+
+    /** Frame client point → viewport coords, clamped to the window. */
+    const clientToViewport = useCallback(
+        (clientX: number, clientY: number): { x: number; y: number } | null => {
+            const frame = frameRef.current;
+            if (!frame || !previewGeometry || !raw) return null;
+            const rect = frame.getBoundingClientRect();
+            const p = previewGeometry.placement;
+            const k = fitRef.current * zoomRef.current;
+            const vx = (clientX - rect.left - panRef.current.x - p.offsetX * k) / (p.scaleX * k);
+            const vy = (clientY - rect.top - panRef.current.y - p.offsetY * k) / (p.scaleY * k);
+            return { x: Math.min(raw.viewportWidth, Math.max(0, vx)), y: Math.min(raw.viewportHeight, Math.max(0, vy)) };
+        },
+        [previewGeometry, raw]
+    );
+
+    const resetView = useCallback(() => {
+        setZoom(1);
+        setPan({
+            x: (frameSize.width - displayWidth) / 2,
+            y: (frameSize.height - displayHeight) / 2,
+        });
+    }, [frameSize.width, frameSize.height, displayWidth, displayHeight]);
+
+    /** Zoom keeping the given frame point stationary. */
+    const zoomAt = useCallback((cx: number, cy: number, nextZoom: number) => {
+        const prev = zoomRef.current;
+        const next = clampZoom(nextZoom);
+        if (next === prev) return;
+        const p = panRef.current;
+        setPan({ x: cx - ((cx - p.x) / prev) * next, y: cy - ((cy - p.y) / prev) * next });
+        setZoom(next);
+    }, []);
+
+    const zoomBy = useCallback(
+        (factor: number) => {
+            zoomAt(frameSize.width / 2, frameSize.height / 2, zoomRef.current * factor);
+        },
+        [zoomAt, frameSize.width, frameSize.height]
+    );
+
+    // Track the preview frame's size (it depends on the dialog's viewport).
+    useEffect(() => {
+        if (!open) return;
+        const frame = frameRef.current;
+        if (!frame) return;
+        const observer = new ResizeObserver(entries => {
+            const rect = entries[0]?.contentRect;
+            if (rect) setFrameSize({ width: rect.width, height: rect.height });
+        });
+        observer.observe(frame);
+        return () => observer.disconnect();
+    }, [open]);
+
+    // Re-fit whenever the composed size or the frame changes (padding slider,
+    // window resize) — the view always starts centered at fit scale.
+    useEffect(() => {
+        if (displayWidth <= 0 || displayHeight <= 0) return;
+        resetView();
+    }, [displayWidth, displayHeight, resetView]);
+
+    // Wheel zoom toward the cursor. Native listener: React attaches wheel
+    // handlers passively at the root, so preventDefault would be ignored.
+    useEffect(() => {
+        if (!open) return;
+        const frame = frameRef.current;
+        if (!frame) return;
+        const onWheel = (event: WheelEvent) => {
+            event.preventDefault();
+            const rect = frame.getBoundingClientRect();
+            zoomAt(event.clientX - rect.left, event.clientY - rect.top, zoomRef.current * Math.exp(-event.deltaY * 0.0016));
+        };
+        frame.addEventListener('wheel', onWheel, { passive: false });
+        return () => frame.removeEventListener('wheel', onWheel);
+    }, [open, zoomAt]);
+
+    const handleFramePointerDown = useCallback(
+        (event: React.PointerEvent<HTMLDivElement>) => {
+            if (!previewGeometry) return;
+            // The floating toolbar lives inside the frame — its clicks bubble
+            // here and must never start a pan or a rubber band.
+            if ((event.target as HTMLElement).closest?.('button')) return;
+            // Capture may throw for exotic/synthetic pointers — the drag still
+            // works through the React handlers, so it's best-effort only.
+            const capturePointer = () => {
+                try {
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                } catch {
+                    /* non-capturable pointer */
+                }
+            };
+            if (event.button === 1 || (mode === 'pan' && event.button === 0)) {
+                dragRef.current = { kind: 'pan', startX: event.clientX, startY: event.clientY, panX: panRef.current.x, panY: panRef.current.y };
+                setIsPanning(true);
+                capturePointer();
+                event.preventDefault();
+                return;
+            }
+            if (mode === 'redact' && event.button === 0) {
+                // Clicks on an existing region / suggestion are handled by it.
+                if ((event.target as HTMLElement).closest?.('[data-region]')) return;
+                const point = clientToViewport(event.clientX, event.clientY);
+                if (!point) return;
+                dragRef.current = { kind: 'draft', startX: point.x, startY: point.y };
+                setDraft({ x: point.x, y: point.y, width: 0, height: 0 });
+                capturePointer();
+                event.preventDefault();
+            }
+        },
+        [previewGeometry, mode, clientToViewport]
+    );
+
+    const handleFramePointerMove = useCallback(
+        (event: React.PointerEvent<HTMLDivElement>) => {
+            const drag = dragRef.current;
+            if (!drag) return;
+            if (drag.kind === 'pan') {
+                setPan({ x: drag.panX + event.clientX - drag.startX, y: drag.panY + event.clientY - drag.startY });
+            } else {
+                const point = clientToViewport(event.clientX, event.clientY);
+                if (point) setDraft(normalizedRect(drag.startX, drag.startY, point.x, point.y));
+            }
+        },
+        [clientToViewport]
+    );
+
+    const handleFramePointerUp = useCallback(() => {
+        const drag = dragRef.current;
+        dragRef.current = null;
+        setIsPanning(false);
+        if (drag?.kind === 'draft') {
+            const done = draftRef.current;
+            if (done && done.width >= MIN_REGION_EDGE && done.height >= MIN_REGION_EDGE) {
+                pushRegionEdit(previous => ({ ...previous, custom: [...previous.custom, done] }));
+            }
+            setDraft(null);
+        }
+    }, [pushRegionEdit]);
+
     const persistOptions = useCallback((next: CaptureOptions) => {
         setOptions(next);
         saveCapturePreferences(next);
@@ -125,6 +391,10 @@ export function WindowCaptureHost() {
         if (prefs.background.kind === 'wallpaper' && !wallpaperImage) {
             setOptions(current => ({ ...current, background: DEFAULT_CAPTURE_OPTIONS.background }));
         }
+        // Region redactions are per-shot, never persisted across sessions.
+        setHistory({ stack: [EMPTY_SNAPSHOT], index: 0 });
+        setDraft(null);
+        setMode('pan');
         setRaw(shot);
         setOpen(true);
     }, [open, isCapturing, takeCapture]);
@@ -188,16 +458,20 @@ export function WindowCaptureHost() {
         };
     }, [open, options.background, wallpaper]);
 
-    // Live preview: recompose at a bounded scale whenever the source or any
-    // option changes. Full-resolution composition only happens on export.
+    // Live preview: recompose at a bounded scale whenever the source, any
+    // option, or the baked region redactions change. Full-resolution
+    // composition only happens on export.
     useEffect(() => {
-        if (!open || !raw) return;
+        if (!open || !redactedRaw || !previewGeometry) return;
         const canvas = previewCanvasRef.current;
         if (!canvas) return;
         const frame = requestAnimationFrame(() => {
-            const longEdge = Math.max(raw.image.naturalWidth, raw.image.naturalHeight);
-            const outputScale = Math.min(1, PREVIEW_MAX_EDGE / Math.max(1, longEdge));
-            const composed = composeCapture(raw, options, { cornerRadius, backgroundImage: bgImage, outputScale, clipCorners: !isMac });
+            const composed = composeCapture(redactedRaw, options, {
+                cornerRadius,
+                backgroundImage: bgImage,
+                outputScale: previewGeometry.outputScale,
+                clipCorners: !isMac,
+            });
             canvas.width = composed.width;
             canvas.height = composed.height;
             const ctx = canvas.getContext('2d');
@@ -207,16 +481,17 @@ export function WindowCaptureHost() {
             }
         });
         return () => cancelAnimationFrame(frame);
-    }, [open, raw, options, bgImage, cornerRadius, isMac]);
+    }, [open, redactedRaw, previewGeometry, options, bgImage, cornerRadius, isMac]);
 
     // Async so the export never races the bgImage effect — it resolves the
-    // background itself.
+    // background itself. Exports the region-redacted bitmap (baked at full
+    // resolution — the bake works on the raw capture's pixels).
     const composeFullResolution = useCallback(async (): Promise<string | null> => {
-        if (!raw) return null;
+        if (!redactedRaw) return null;
         const backgroundImage = await resolveBackgroundImage(options.background, wallpaper);
-        const canvas = composeCapture(raw, options, { cornerRadius, backgroundImage, clipCorners: !isMac });
+        const canvas = composeCapture(redactedRaw, options, { cornerRadius, backgroundImage, clipCorners: !isMac });
         return canvasToPngDataUrl(canvas);
-    }, [raw, options, wallpaper, cornerRadius, isMac]);
+    }, [redactedRaw, options, wallpaper, cornerRadius, isMac]);
 
     const handleCopy = useCallback(async () => {
         setIsExporting(true);
@@ -283,21 +558,32 @@ export function WindowCaptureHost() {
         image.src = result.dataUrl;
     }, [persistOptions, t]);
 
-    // Escape closes; ⌘/Ctrl+C copies the composed result.
+    // Escape closes; ⌘/Ctrl+C copies; ⌘/Ctrl+Z / ⇧⌘Z / Ctrl+Y undo/redo
+    // region edits.
     useEffect(() => {
         if (!open) return;
         const onKeyDown = (event: KeyboardEvent) => {
+            const key = event.key.toLowerCase();
             if (event.key === 'Escape') {
                 event.stopPropagation();
                 setOpen(false);
-            } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'c') {
+            } else if ((event.metaKey || event.ctrlKey) && key === 'z') {
+                event.preventDefault();
+                event.stopPropagation();
+                if (event.shiftKey) redoRegionEdit();
+                else undoRegionEdit();
+            } else if (event.ctrlKey && key === 'y') {
+                event.preventDefault();
+                event.stopPropagation();
+                redoRegionEdit();
+            } else if ((event.metaKey || event.ctrlKey) && key === 'c') {
                 event.preventDefault();
                 void handleCopy();
             }
         };
         window.addEventListener('keydown', onKeyDown, true);
         return () => window.removeEventListener('keydown', onKeyDown, true);
-    }, [open, handleCopy]);
+    }, [open, handleCopy, undoRegionEdit, redoRegionEdit]);
 
     const isTransparent = options.background.kind === 'transparent';
     const isSolid = options.background.kind === 'solid';
@@ -315,7 +601,7 @@ export function WindowCaptureHost() {
                 aria-modal="true"
                 aria-label={t('capture.title')}
                 className={cn(
-                    'relative z-10 w-full max-w-3xl mx-4 rounded-xl shadow-2xl overflow-hidden',
+                    'relative z-10 w-full max-w-4xl mx-4 rounded-xl shadow-2xl overflow-hidden',
                     'bg-white text-gray-800 border border-gray-200/60',
                     'dark:bg-neutral-800 dark:text-gray-100 dark:border-neutral-700/50 dark:shadow-black/30'
                 )}
@@ -331,9 +617,169 @@ export function WindowCaptureHost() {
                 </div>
 
                 <div className="flex gap-5 px-5 pb-4">
-                    {/* Preview */}
-                    <div className="flex-1 min-w-0 rounded-lg border border-border/50 overflow-hidden flex items-center justify-center" style={CHECKER_STYLE}>
-                        <canvas ref={previewCanvasRef} className="max-w-full max-h-[52vh] object-contain block" />
+                    {/* Preview / region editor */}
+                    <div
+                        ref={frameRef}
+                        className={cn(
+                            'relative flex-1 min-w-0 h-[52vh] rounded-lg border border-border/50 overflow-hidden select-none',
+                            mode === 'pan' ? (isPanning ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-crosshair'
+                        )}
+                        style={CHECKER_STYLE}
+                        onPointerDown={handleFramePointerDown}
+                        onPointerMove={handleFramePointerMove}
+                        onPointerUp={handleFramePointerUp}
+                        onPointerCancel={handleFramePointerUp}
+                    >
+                        <div
+                            className="absolute left-0 top-0"
+                            style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '0 0' }}
+                        >
+                            <canvas ref={previewCanvasRef} className="block" style={{ width: displayWidth || undefined, height: displayHeight || undefined }} />
+                        </div>
+
+                        {/* Region overlay — only interactive in redact mode. */}
+                        {mode === 'redact' && previewGeometry && raw && (
+                            <div className="absolute inset-0 overflow-hidden pointer-events-none">
+                                {/* Auto-detected suggestions (dashed; click to redact) */}
+                                {raw.candidates
+                                    .filter(candidate => !regions.picked.has(candidate.key))
+                                    .map(candidate => (
+                                        <div
+                                            key={candidate.key}
+                                            data-region=""
+                                            role="button"
+                                            title={t('capture.regionSuggestion')}
+                                            className="absolute pointer-events-auto cursor-pointer rounded-[3px] border border-dashed border-primary/55 hover:border-primary hover:bg-primary/10"
+                                            style={regionToCss(candidate)}
+                                            onClick={() => pushRegionEdit(previous => ({ ...previous, picked: new Set(previous.picked).add(candidate.key) }))}
+                                        />
+                                    ))}
+                                {/* Applied: picked suggestions (click to undo) */}
+                                {pickedCandidates.map(candidate => (
+                                    <div
+                                        key={candidate.key}
+                                        data-region=""
+                                        role="button"
+                                        title={t('capture.regionRemove')}
+                                        className="group absolute pointer-events-auto cursor-pointer rounded-[3px] border border-transparent hover:border-primary/70"
+                                        style={regionToCss(candidate)}
+                                        onClick={() =>
+                                            pushRegionEdit(previous => {
+                                                const picked = new Set(previous.picked);
+                                                picked.delete(candidate.key);
+                                                return { ...previous, picked };
+                                            })
+                                        }
+                                    >
+                                        <span className="absolute -top-2 -right-2 hidden group-hover:flex h-4 w-4 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
+                                            <X size={9} />
+                                        </span>
+                                    </div>
+                                ))}
+                                {/* Applied: free-drawn regions (click to undo) */}
+                                {regions.custom.map((region, index) => (
+                                    <div
+                                        key={`custom-${index}`}
+                                        data-region=""
+                                        role="button"
+                                        title={t('capture.regionRemove')}
+                                        className="group absolute pointer-events-auto cursor-pointer rounded-[3px] border border-transparent hover:border-primary/70"
+                                        style={regionToCss(region)}
+                                        onClick={() => pushRegionEdit(previous => ({ ...previous, custom: previous.custom.filter((_, i) => i !== index) }))}
+                                    >
+                                        <span className="absolute -top-2 -right-2 hidden group-hover:flex h-4 w-4 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
+                                            <X size={9} />
+                                        </span>
+                                    </div>
+                                ))}
+                                {/* Rubber band while drawing */}
+                                {draft && draft.width > 0 && draft.height > 0 && (
+                                    <div className="absolute rounded-[3px] border border-dashed border-primary bg-primary/10" style={regionToCss(draft)} />
+                                )}
+                            </div>
+                        )}
+
+                        {/* Editor toolbar */}
+                        <div className="absolute top-2 right-2 z-10 flex items-center gap-0.5 rounded-md border border-border/60 bg-background/85 backdrop-blur-sm p-1 shadow-sm">
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className={cn('h-6 w-6 p-0 rounded-full', mode === 'pan' && 'bg-muted text-foreground')}
+                                onClick={() => setMode('pan')}
+                                aria-label={t('capture.panTool')}
+                                title={t('capture.panTool')}
+                            >
+                                <Hand size={12} />
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className={cn('h-6 w-6 p-0 rounded-full', mode === 'redact' && 'bg-muted text-foreground')}
+                                onClick={() => setMode('redact')}
+                                aria-label={t('capture.redactTool')}
+                                title={t('capture.redactTool')}
+                            >
+                                <SquareDashed size={12} />
+                            </Button>
+                            <div className="w-px h-4 bg-border/70 mx-0.5" />
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 w-6 p-0 rounded-full"
+                                onClick={undoRegionEdit}
+                                disabled={!canUndo}
+                                aria-label={t('capture.undo')}
+                                title={t('capture.undo')}
+                            >
+                                <Undo2 size={12} />
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 w-6 p-0 rounded-full"
+                                onClick={redoRegionEdit}
+                                disabled={!canRedo}
+                                aria-label={t('capture.redo')}
+                                title={t('capture.redo')}
+                            >
+                                <Redo2 size={12} />
+                            </Button>
+                            <div className="w-px h-4 bg-border/70 mx-0.5" />
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 w-6 p-0 rounded-full"
+                                onClick={() => zoomBy(1 / 1.25)}
+                                aria-label={t('capture.zoomOut')}
+                                title={t('capture.zoomOut')}
+                            >
+                                <ZoomOut size={12} />
+                            </Button>
+                            <button
+                                type="button"
+                                className="h-6 min-w-10 px-1 text-[10px] tabular-nums text-muted-foreground hover:text-foreground"
+                                onClick={resetView}
+                                title={t('capture.zoomReset')}
+                            >
+                                {Math.round(zoom * 100)}%
+                            </button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 w-6 p-0 rounded-full"
+                                onClick={() => zoomBy(1.25)}
+                                aria-label={t('capture.zoomIn')}
+                                title={t('capture.zoomIn')}
+                            >
+                                <ZoomIn size={12} />
+                            </Button>
+                        </div>
+
+                        {mode === 'redact' && (
+                            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 pointer-events-none rounded-md border border-border/60 bg-background/85 px-2 py-0.5 text-[11px] text-muted-foreground whitespace-nowrap">
+                                {t('capture.regionHint')}
+                            </div>
+                        )}
                     </div>
 
                     {/* Controls */}

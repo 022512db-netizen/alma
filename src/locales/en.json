@@ -2658,7 +2658,17 @@
         "copied": "Copied to clipboard",
         "saved": "Saved",
         "reveal": "Show in Finder",
-        "failed": "Capture failed"
+        "failed": "Capture failed",
+        "panTool": "Move",
+        "redactTool": "Redact areas",
+        "zoomIn": "Zoom in",
+        "zoomOut": "Zoom out",
+        "zoomReset": "Reset zoom",
+        "regionHint": "Click a dashed suggestion, or drag to redact an area",
+        "regionSuggestion": "Click to redact",
+        "regionRemove": "Click to remove redaction",
+        "undo": "Undo",
+        "redo": "Redo"
     },
     "liveCoding": {
         "title": "Live Coding",

@@ -5,9 +5,12 @@ import {
     backgroundFromHeadlessString,
     captureCornerRadius,
     computeComposeLayout,
+    computeComposedWindowPlacement,
     computeCoverRect,
     computeNativeComposeLayout,
+    computeViewportToImageTransform,
     findOpaqueBounds,
+    mapViewportRectToImage,
     normalizeCaptureOptions,
 } from './windowCapture';
 
@@ -182,5 +185,106 @@ describe('captureCornerRadius', () => {
     it('matches the macOS window radius and a softer default elsewhere', () => {
         expect(captureCornerRadius(true)).toBe(26);
         expect(captureCornerRadius(false)).toBe(12);
+    });
+});
+
+describe('computeViewportToImageTransform', () => {
+    it('maps a fallback capture as viewport × scale factor', () => {
+        const t = computeViewportToImageTransform({
+            native: false,
+            windowRect: null,
+            imageWidth: 2400,
+            imageHeight: 1600,
+            viewportWidth: 1200,
+            viewportHeight: 800,
+        });
+        expect(t).toEqual({ offsetX: 0, offsetY: 0, scaleX: 2, scaleY: 2, bounds: { x: 0, y: 0, width: 2400, height: 1600 } });
+    });
+
+    it('maps a native capture through its alpha-scanned window body', () => {
+        const windowRect = { x: 100, y: 60, width: 2400, height: 1600 };
+        const t = computeViewportToImageTransform({
+            native: true,
+            windowRect,
+            imageWidth: 2600,
+            imageHeight: 1800,
+            viewportWidth: 1200,
+            viewportHeight: 800,
+        });
+        expect(t.offsetX).toBe(100);
+        expect(t.offsetY).toBe(60);
+        expect(t.scaleX).toBe(2);
+        expect(t.scaleY).toBe(2);
+        expect(t.bounds).toBe(windowRect);
+    });
+});
+
+describe('mapViewportRectToImage', () => {
+    const transform = computeViewportToImageTransform({
+        native: true,
+        windowRect: { x: 100, y: 60, width: 2400, height: 1600 },
+        imageWidth: 2600,
+        imageHeight: 1800,
+        viewportWidth: 1200,
+        viewportHeight: 800,
+    });
+
+    it('offsets and scales a viewport region into image device px', () => {
+        expect(mapViewportRectToImage({ x: 10, y: 20, width: 100, height: 50 }, transform)).toEqual({ x: 120, y: 100, width: 200, height: 100 });
+    });
+
+    it('clamps to the window body so redaction never bleeds onto the shadow alpha', () => {
+        const mapped = mapViewportRectToImage({ x: -50, y: -50, width: 100, height: 100 }, transform);
+        // Left/top halves fall outside the window body and are trimmed away.
+        expect(mapped).toEqual({ x: 100, y: 60, width: 100, height: 100 });
+    });
+
+    it('returns null when nothing remains after clamping', () => {
+        expect(mapViewportRectToImage({ x: -500, y: -500, width: 100, height: 100 }, transform)).toBeNull();
+        expect(mapViewportRectToImage({ x: 10, y: 10, width: 0, height: 0 }, transform)).toBeNull();
+    });
+});
+
+describe('computeComposedWindowPlacement', () => {
+    it('agrees with computeComposeLayout for fallback captures', () => {
+        const placement = computeComposedWindowPlacement({
+            imageWidth: 2400,
+            imageHeight: 1600,
+            native: false,
+            windowRect: null,
+            scaleFactor: 2,
+            viewportWidth: 1200,
+            viewportHeight: 800,
+            padding: 64,
+            cornerRadius: 26,
+        });
+        const layout = computeComposeLayout({ imageWidth: 2400, imageHeight: 1600, scaleFactor: 2, padding: 64, cornerRadius: 26 });
+        expect(placement.offsetX).toBe(layout.windowX);
+        expect(placement.offsetY).toBe(layout.windowY);
+        expect(placement.scaleX).toBe(2);
+        expect(placement.scaleY).toBe(2);
+        expect(placement.canvasWidth).toBe(layout.canvasWidth);
+        expect(placement.canvasHeight).toBe(layout.canvasHeight);
+    });
+
+    it('agrees with computeNativeComposeLayout for native captures', () => {
+        const windowRect = { x: 100, y: 60, width: 2400, height: 1600 };
+        const placement = computeComposedWindowPlacement({
+            imageWidth: 2600,
+            imageHeight: 1800,
+            native: true,
+            windowRect,
+            scaleFactor: 2,
+            viewportWidth: 1200,
+            viewportHeight: 800,
+            padding: 64,
+            cornerRadius: 26,
+            outputScale: 0.5,
+        });
+        const layout = computeNativeComposeLayout({ imageWidth: 2600, imageHeight: 1800, windowRect, scaleFactor: 2, padding: 64, outputScale: 0.5 });
+        expect(placement.offsetX).toBe(layout.windowX);
+        expect(placement.offsetY).toBe(layout.windowY);
+        expect(placement.scaleX).toBeCloseTo(layout.windowWidth / 1200);
+        expect(placement.canvasWidth).toBe(layout.canvasWidth);
     });
 });

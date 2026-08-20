@@ -20,6 +20,8 @@
  * the exact same code path.
  */
 
+import { collectRedactionCandidates } from './captureRedactionCandidates';
+
 export type CaptureBackground = { kind: 'solid'; color: string } | { kind: 'preset'; id: string } | { kind: 'wallpaper' } | { kind: 'transparent' };
 
 /**
@@ -45,8 +47,30 @@ export interface CaptureOptions {
     shadow: boolean;
 }
 
+/** The window bitmap: decoded capture, or a canvas with redactions baked in. */
+export type CaptureBitmap = HTMLImageElement | HTMLCanvasElement;
+
+export function captureBitmapSize(bitmap: CaptureBitmap): { width: number; height: number } {
+    if ('naturalWidth' in bitmap) return { width: bitmap.naturalWidth, height: bitmap.naturalHeight };
+    return { width: bitmap.width, height: bitmap.height };
+}
+
+/** An axis-aligned redaction rectangle in viewport (logical CSS px) coords. */
+export interface RedactionRegion {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+/** An auto-detected redaction suggestion (content block in the viewport). */
+export interface CandidateRegion extends RedactionRegion {
+    /** Stable across retakes as long as the layout hasn't changed. */
+    key: string;
+}
+
 export interface RawCapture {
-    image: HTMLImageElement;
+    image: CaptureBitmap;
     /** Display scale factor of the captured bitmap (device px per logical px). */
     scaleFactor: number;
     /**
@@ -57,6 +81,11 @@ export interface RawCapture {
     native: boolean;
     /** Device-px bounds of the opaque window inside `image` (native only). */
     windowRect: { x: number; y: number; width: number; height: number } | null;
+    /** Logical viewport size at capture time — the coordinate space of regions. */
+    viewportWidth: number;
+    viewportHeight: number;
+    /** Auto-detected redactable content blocks, collected at capture time. */
+    candidates: CandidateRegion[];
 }
 
 /** Starting color for the free-form solid picker. */
@@ -181,6 +210,16 @@ export async function captureWindowRaw({ redact }: { redact: boolean }): Promise
         // the backing store.
         await nextFrame();
         await nextFrame();
+        // Collect region-redaction suggestions from the live DOM at the same
+        // moment the frame is captured, so their rects match the pixels.
+        const viewportWidth = window.innerWidth;
+        const viewportHeight = window.innerHeight;
+        let candidates: CandidateRegion[] = [];
+        try {
+            candidates = collectRedactionCandidates(viewportWidth, viewportHeight);
+        } catch (error) {
+            console.warn('[WindowCapture] candidate collection failed:', error);
+        }
         let result = await withTimeout(window.windowCapture.capturePage(), RAW_CAPTURE_TIMEOUT_MS, 'Window capture timed out');
         if (!result.ok || !result.dataUrl) {
             throw new Error(result.error || 'Window capture failed');
@@ -201,7 +240,15 @@ export async function captureWindowRaw({ redact }: { redact: boolean }): Promise
                 image = await decodeImage(result.dataUrl);
             }
         }
-        return { image, scaleFactor: result.scaleFactor && result.scaleFactor > 0 ? result.scaleFactor : 1, native, windowRect };
+        return {
+            image,
+            scaleFactor: result.scaleFactor && result.scaleFactor > 0 ? result.scaleFactor : 1,
+            native,
+            windowRect,
+            viewportWidth,
+            viewportHeight,
+            candidates,
+        };
     } finally {
         root.classList.remove(CAPTURING_CLASS);
         root.classList.remove(REDACT_CLASS);
@@ -357,6 +404,188 @@ export function computeNativeComposeLayout(params: {
     };
 }
 
+/** Affine map from viewport (logical CSS px) into raw-capture-image device px. */
+export interface ViewportToImageTransform {
+    offsetX: number;
+    offsetY: number;
+    scaleX: number;
+    scaleY: number;
+    /** The window body inside the image — regions are clamped to it so a
+     *  redaction can never smear onto a native capture's shadow alpha. */
+    bounds: { x: number; y: number; width: number; height: number };
+}
+
+/**
+ * Where the viewport's pixels live inside the raw capture. Native captures
+ * locate the window body via the alpha-scanned windowRect; fallback captures
+ * are exactly the viewport times the display scale factor. Pure — tested.
+ */
+export function computeViewportToImageTransform(params: {
+    native: boolean;
+    windowRect: { x: number; y: number; width: number; height: number } | null;
+    imageWidth: number;
+    imageHeight: number;
+    viewportWidth: number;
+    viewportHeight: number;
+}): ViewportToImageTransform {
+    const vw = Math.max(1, params.viewportWidth);
+    const vh = Math.max(1, params.viewportHeight);
+    if (params.native && params.windowRect) {
+        const rect = params.windowRect;
+        return { offsetX: rect.x, offsetY: rect.y, scaleX: rect.width / vw, scaleY: rect.height / vh, bounds: rect };
+    }
+    return {
+        offsetX: 0,
+        offsetY: 0,
+        scaleX: params.imageWidth / vw,
+        scaleY: params.imageHeight / vh,
+        bounds: { x: 0, y: 0, width: params.imageWidth, height: params.imageHeight },
+    };
+}
+
+/** Map a viewport region into image device px, clamped to the window body.
+ *  Returns null when nothing remains after clamping. Pure — tested. */
+export function mapViewportRectToImage(
+    region: RedactionRegion,
+    transform: ViewportToImageTransform
+): { x: number; y: number; width: number; height: number } | null {
+    const left = transform.offsetX + region.x * transform.scaleX;
+    const top = transform.offsetY + region.y * transform.scaleY;
+    const right = left + region.width * transform.scaleX;
+    const bottom = top + region.height * transform.scaleY;
+    const b = transform.bounds;
+    const x = Math.max(left, b.x);
+    const y = Math.max(top, b.y);
+    const x2 = Math.min(right, b.x + b.width);
+    const y2 = Math.min(bottom, b.y + b.height);
+    const width = Math.round(x2 - x);
+    const height = Math.round(y2 - y);
+    if (width < 1 || height < 1) return null;
+    return { x: Math.round(x), y: Math.round(y), width, height };
+}
+
+/** Where the viewport lands inside a COMPOSED canvas (background + padding). */
+export interface ComposedWindowPlacement {
+    offsetX: number;
+    offsetY: number;
+    scaleX: number;
+    scaleY: number;
+    canvasWidth: number;
+    canvasHeight: number;
+}
+
+/**
+ * Affine map from viewport coords into a composed canvas — drives the
+ * region-redaction overlay, which draws on top of the preview. Mirrors the
+ * placement math of composeCapture for both capture flavors. Pure — tested.
+ */
+export function computeComposedWindowPlacement(params: {
+    imageWidth: number;
+    imageHeight: number;
+    native: boolean;
+    windowRect: { x: number; y: number; width: number; height: number } | null;
+    scaleFactor: number;
+    viewportWidth: number;
+    viewportHeight: number;
+    padding: number;
+    cornerRadius: number;
+    outputScale?: number;
+}): ComposedWindowPlacement {
+    const vw = Math.max(1, params.viewportWidth);
+    const vh = Math.max(1, params.viewportHeight);
+    if (params.native && params.windowRect) {
+        const layout = computeNativeComposeLayout({
+            imageWidth: params.imageWidth,
+            imageHeight: params.imageHeight,
+            windowRect: params.windowRect,
+            scaleFactor: params.scaleFactor,
+            padding: params.padding,
+            outputScale: params.outputScale,
+        });
+        return {
+            offsetX: layout.windowX,
+            offsetY: layout.windowY,
+            scaleX: layout.windowWidth / vw,
+            scaleY: layout.windowHeight / vh,
+            canvasWidth: layout.canvasWidth,
+            canvasHeight: layout.canvasHeight,
+        };
+    }
+    const layout = computeComposeLayout({
+        imageWidth: params.imageWidth,
+        imageHeight: params.imageHeight,
+        scaleFactor: params.scaleFactor,
+        padding: params.padding,
+        cornerRadius: params.cornerRadius,
+        outputScale: params.outputScale,
+    });
+    return {
+        offsetX: layout.windowX,
+        offsetY: layout.windowY,
+        scaleX: layout.windowWidth / vw,
+        scaleY: layout.windowHeight / vh,
+        canvasWidth: layout.canvasWidth,
+        canvasHeight: layout.canvasHeight,
+    };
+}
+
+/** Mosaic cell size in logical px — chunky enough to be unrecoverable. */
+const REDACTION_BLOCK_LOGICAL_PX = 9;
+
+function pixelateRegion(
+    ctx: CanvasRenderingContext2D,
+    source: HTMLCanvasElement,
+    rect: { x: number; y: number; width: number; height: number },
+    block: number
+): void {
+    const cols = Math.max(1, Math.round(rect.width / block));
+    const rows = Math.max(1, Math.round(rect.height / block));
+    const small = document.createElement('canvas');
+    small.width = cols;
+    small.height = rows;
+    const smallCtx = small.getContext('2d');
+    if (!smallCtx) return;
+    smallCtx.drawImage(source, rect.x, rect.y, rect.width, rect.height, 0, 0, cols, rows);
+    ctx.save();
+    roundedRectPath(ctx, rect.x, rect.y, rect.width, rect.height, Math.min(block, 6));
+    ctx.clip();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(small, 0, 0, cols, rows, rect.x, rect.y, rect.width, rect.height);
+    ctx.restore();
+}
+
+/**
+ * Bake pixelation over the given viewport regions into the window bitmap.
+ * Returns a new RawCapture whose image is a canvas copy — the original stays
+ * untouched so toggling regions off never needs a retake. Regions are clamped
+ * to the window body, so native captures' baked shadow alpha is never touched.
+ */
+export function bakeRegionRedactions(raw: RawCapture, regions: readonly RedactionRegion[]): RawCapture {
+    if (regions.length === 0) return raw;
+    const { width, height } = captureBitmapSize(raw.image);
+    if (width < 1 || height < 1 || raw.viewportWidth < 1 || raw.viewportHeight < 1) return raw;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return raw;
+    ctx.drawImage(raw.image, 0, 0);
+    const transform = computeViewportToImageTransform({
+        native: raw.native,
+        windowRect: raw.windowRect,
+        imageWidth: width,
+        imageHeight: height,
+        viewportWidth: raw.viewportWidth,
+        viewportHeight: raw.viewportHeight,
+    });
+    const block = Math.max(4, Math.round(REDACTION_BLOCK_LOGICAL_PX * transform.scaleX));
+    for (const region of regions) {
+        const mapped = mapViewportRectToImage(region, transform);
+        if (mapped) pixelateRegion(ctx, canvas, mapped, block);
+    }
+    return { ...raw, image: canvas };
+}
+
 /**
  * Paint the selected background onto a composition canvas. 'transparent'
  * (or a missing wallpaper/preset image) leaves the field empty — the export
@@ -415,10 +644,11 @@ export function composeCapture(
     // Native (macOS WindowServer) captures carry the real shadow and edge in
     // their alpha — composition is just background + placement. The shadow
     // toggle crops to the opaque window body instead of re-capturing.
+    const bitmapSize = captureBitmapSize(raw.image);
     if (raw.native && raw.windowRect) {
         const layout = computeNativeComposeLayout({
-            imageWidth: raw.image.naturalWidth,
-            imageHeight: raw.image.naturalHeight,
+            imageWidth: bitmapSize.width,
+            imageHeight: bitmapSize.height,
             windowRect: raw.windowRect,
             scaleFactor: raw.scaleFactor,
             padding: options.padding,
@@ -440,8 +670,8 @@ export function composeCapture(
     }
 
     const layout = computeComposeLayout({
-        imageWidth: raw.image.naturalWidth,
-        imageHeight: raw.image.naturalHeight,
+        imageWidth: bitmapSize.width,
+        imageHeight: bitmapSize.height,
         scaleFactor: raw.scaleFactor,
         padding: options.padding,
         cornerRadius: context.cornerRadius,

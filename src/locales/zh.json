@@ -2657,7 +2657,17 @@
         "copied": "已复制到剪贴板",
         "saved": "已保存",
         "reveal": "在 Finder 中显示",
-        "failed": "截图失败"
+        "failed": "截图失败",
+        "panTool": "移动",
+        "redactTool": "区域打码",
+        "zoomIn": "放大",
+        "zoomOut": "缩小",
+        "zoomReset": "重置缩放",
+        "regionHint": "点击虚线建议区域，或拖拽框选打码",
+        "regionSuggestion": "点击打码",
+        "regionRemove": "点击移除打码",
+        "undo": "撤销",
+        "redo": "重做"
     },
     "liveCoding": {
         "title": "现场编程",
