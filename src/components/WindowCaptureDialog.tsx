@@ -2,7 +2,24 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { HexColorInput, HexColorPicker } from 'react-colorful';
-import { Camera, Copy, Hand, ImagePlus, Pipette, Redo2, RefreshCw, Save, SquareDashed, Undo2, X, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+    Camera,
+    Copy,
+    Droplet,
+    Grid3x3,
+    Hand,
+    ImagePlus,
+    Pipette,
+    Redo2,
+    RefreshCw,
+    Save,
+    Square,
+    SquareDashed,
+    Undo2,
+    X,
+    ZoomIn,
+    ZoomOut,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Slider } from '@/components/ui/slider';
@@ -29,8 +46,10 @@ import {
     saveCapturePreferences,
     type CaptureBackground,
     type CaptureOptions,
+    DEFAULT_REDACTION_STYLE,
     type RawCapture,
     type RedactionRegion,
+    type RedactionStyle,
 } from '@/lib/windowCapture';
 import { CAPTURE_COLOR_BACKGROUNDS, CAPTURE_PHOTO_BACKGROUNDS, loadPresetBackgroundImage } from '@/lib/captureBackgrounds';
 
@@ -58,13 +77,13 @@ type DragState = { kind: 'pan'; startX: number; startY: number; panX: number; pa
 
 /** One undoable state of the region editor. Snapshots are immutable. */
 interface RegionSnapshot {
-    /** Free-drawn redactions, in viewport coords. */
+    /** Free-drawn redactions, in viewport coords (each carries its style). */
     custom: RedactionRegion[];
-    /** Keys of auto-detected candidates the user clicked to redact. */
-    picked: ReadonlySet<string>;
+    /** Auto-detected candidates the user clicked to redact → their style. */
+    picked: ReadonlyMap<string, RedactionStyle>;
 }
 
-const EMPTY_SNAPSHOT: RegionSnapshot = { custom: [], picked: new Set() };
+const EMPTY_SNAPSHOT: RegionSnapshot = { custom: [], picked: new Map() };
 const MAX_HISTORY = 100;
 
 function clampZoom(zoom: number): number {
@@ -127,6 +146,10 @@ export function WindowCaptureHost() {
 
     // --- Region-redaction editor state -----------------------------------
     const [mode, setMode] = useState<EditorMode>('pan');
+    /** Style applied to regions added from now on; existing ones keep theirs. */
+    const [style, setStyle] = useState<RedactionStyle>(DEFAULT_REDACTION_STYLE);
+    const styleRef = useRef(style);
+    styleRef.current = style;
     const [zoom, setZoom] = useState(1);
     const [pan, setPan] = useState({ x: 0, y: 0 });
     const [isPanning, setIsPanning] = useState(false);
@@ -199,7 +222,10 @@ export function WindowCaptureHost() {
     const displayWidth = previewGeometry ? previewGeometry.placement.canvasWidth * fit : 0;
     const displayHeight = previewGeometry ? previewGeometry.placement.canvasHeight * fit : 0;
 
-    const pickedCandidates = useMemo(() => (raw ? raw.candidates.filter(c => regions.picked.has(c.key)) : []), [raw, regions.picked]);
+    const pickedCandidates = useMemo(
+        () => (raw ? raw.candidates.filter(c => regions.picked.has(c.key)).map(c => ({ ...c, style: regions.picked.get(c.key) })) : []),
+        [raw, regions.picked]
+    );
     const activeRegions = useMemo<RedactionRegion[]>(() => [...pickedCandidates, ...regions.custom], [pickedCandidates, regions.custom]);
     /** The capture with pixelation baked in — feeds preview AND export. */
     const redactedRaw = useMemo(() => (raw && activeRegions.length > 0 ? bakeRegionRedactions(raw, activeRegions) : raw), [raw, activeRegions]);
@@ -352,7 +378,8 @@ export function WindowCaptureHost() {
         if (drag?.kind === 'draft') {
             const done = draftRef.current;
             if (done && done.width >= MIN_REGION_EDGE && done.height >= MIN_REGION_EDGE) {
-                pushRegionEdit(previous => ({ ...previous, custom: [...previous.custom, done] }));
+                const styled = { ...done, style: styleRef.current };
+                pushRegionEdit(previous => ({ ...previous, custom: [...previous.custom, styled] }));
             }
             setDraft(null);
         }
@@ -651,7 +678,12 @@ export function WindowCaptureHost() {
                                             title={t('capture.regionSuggestion')}
                                             className="absolute pointer-events-auto cursor-pointer rounded-[3px] border border-dashed border-primary/55 hover:border-primary hover:bg-primary/10"
                                             style={regionToCss(candidate)}
-                                            onClick={() => pushRegionEdit(previous => ({ ...previous, picked: new Set(previous.picked).add(candidate.key) }))}
+                                            onClick={() =>
+                                                pushRegionEdit(previous => ({
+                                                    ...previous,
+                                                    picked: new Map(previous.picked).set(candidate.key, styleRef.current),
+                                                }))
+                                            }
                                         />
                                     ))}
                                 {/* Applied: picked suggestions (click to undo) */}
@@ -665,7 +697,7 @@ export function WindowCaptureHost() {
                                         style={regionToCss(candidate)}
                                         onClick={() =>
                                             pushRegionEdit(previous => {
-                                                const picked = new Set(previous.picked);
+                                                const picked = new Map(previous.picked);
                                                 picked.delete(candidate.key);
                                                 return { ...previous, picked };
                                             })
@@ -721,6 +753,41 @@ export function WindowCaptureHost() {
                             >
                                 <SquareDashed size={12} />
                             </Button>
+                            {mode === 'redact' && (
+                                <>
+                                    <div className="w-px h-4 bg-border/70 mx-0.5" />
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className={cn('h-6 w-6 p-0 rounded-full', style === 'mosaic' && 'bg-muted text-foreground')}
+                                        onClick={() => setStyle('mosaic')}
+                                        aria-label={t('capture.styleMosaic')}
+                                        title={t('capture.styleMosaic')}
+                                    >
+                                        <Grid3x3 size={12} />
+                                    </Button>
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className={cn('h-6 w-6 p-0 rounded-full', style === 'blur' && 'bg-muted text-foreground')}
+                                        onClick={() => setStyle('blur')}
+                                        aria-label={t('capture.styleBlur')}
+                                        title={t('capture.styleBlur')}
+                                    >
+                                        <Droplet size={12} />
+                                    </Button>
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className={cn('h-6 w-6 p-0 rounded-full', style === 'solid' && 'bg-muted text-foreground')}
+                                        onClick={() => setStyle('solid')}
+                                        aria-label={t('capture.styleSolid')}
+                                        title={t('capture.styleSolid')}
+                                    >
+                                        <Square size={12} fill="currentColor" />
+                                    </Button>
+                                </>
+                            )}
                             <div className="w-px h-4 bg-border/70 mx-0.5" />
                             <Button
                                 variant="ghost"

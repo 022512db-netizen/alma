@@ -2667,7 +2667,10 @@
         "regionSuggestion": "点击打码",
         "regionRemove": "点击移除打码",
         "undo": "撤销",
-        "redo": "重做"
+        "redo": "重做",
+        "styleMosaic": "马赛克",
+        "styleBlur": "模糊",
+        "styleSolid": "纯色遮盖"
     },
     "liveCoding": {
         "title": "现场编程",

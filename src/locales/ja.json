@@ -2563,7 +2563,10 @@
         "regionSuggestion": "クリックでマスク",
         "regionRemove": "クリックでマスクを解除",
         "undo": "元に戻す",
-        "redo": "やり直す"
+        "redo": "やり直す",
+        "styleMosaic": "モザイク",
+        "styleBlur": "ぼかし",
+        "styleSolid": "塗りつぶし"
     },
     "liveCoding": {
         "title": "ライブコーディング",

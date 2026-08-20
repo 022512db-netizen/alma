@@ -2668,7 +2668,10 @@
         "regionSuggestion": "Click to redact",
         "regionRemove": "Click to remove redaction",
         "undo": "Undo",
-        "redo": "Redo"
+        "redo": "Redo",
+        "styleMosaic": "Mosaic",
+        "styleBlur": "Blur",
+        "styleSolid": "Blackout"
     },
     "liveCoding": {
         "title": "Live Coding",

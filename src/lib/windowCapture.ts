@@ -55,12 +55,19 @@ export function captureBitmapSize(bitmap: CaptureBitmap): { width: number; heigh
     return { width: bitmap.width, height: bitmap.height };
 }
 
+/** How a redaction region obscures its pixels. */
+export type RedactionStyle = 'mosaic' | 'blur' | 'solid';
+
+export const DEFAULT_REDACTION_STYLE: RedactionStyle = 'mosaic';
+
 /** An axis-aligned redaction rectangle in viewport (logical CSS px) coords. */
 export interface RedactionRegion {
     x: number;
     y: number;
     width: number;
     height: number;
+    /** Defaults to 'mosaic'. */
+    style?: RedactionStyle;
 }
 
 /** An auto-detected redaction suggestion (content block in the viewport). */
@@ -532,25 +539,49 @@ export function computeComposedWindowPlacement(params: {
 /** Mosaic cell size in logical px — chunky enough to be unrecoverable. */
 const REDACTION_BLOCK_LOGICAL_PX = 9;
 
-function pixelateRegion(
+/**
+ * Downscale a region into a small offscreen canvas, then draw it back over
+ * itself clipped to a rounded rect. With smoothing OFF on the way back this
+ * is a classic mosaic; with smoothing ON it reads as a heavy frosted blur —
+ * both destroy the text irrecoverably and neither has the edge-bleed
+ * artifacts of ctx.filter's gaussian at region borders.
+ */
+function downsampleRegion(
     ctx: CanvasRenderingContext2D,
     source: HTMLCanvasElement,
     rect: { x: number; y: number; width: number; height: number },
-    block: number
+    cell: number,
+    smooth: boolean
 ): void {
-    const cols = Math.max(1, Math.round(rect.width / block));
-    const rows = Math.max(1, Math.round(rect.height / block));
+    const cols = Math.max(1, Math.round(rect.width / cell));
+    const rows = Math.max(1, Math.round(rect.height / cell));
     const small = document.createElement('canvas');
     small.width = cols;
     small.height = rows;
     const smallCtx = small.getContext('2d');
     if (!smallCtx) return;
+    smallCtx.imageSmoothingEnabled = true;
+    smallCtx.imageSmoothingQuality = 'high';
     smallCtx.drawImage(source, rect.x, rect.y, rect.width, rect.height, 0, 0, cols, rows);
     ctx.save();
-    roundedRectPath(ctx, rect.x, rect.y, rect.width, rect.height, Math.min(block, 6));
+    roundedRectPath(ctx, rect.x, rect.y, rect.width, rect.height, Math.min(cell, 6));
     ctx.clip();
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = smooth;
+    if (smooth) ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(small, 0, 0, cols, rows, rect.x, rect.y, rect.width, rect.height);
+    ctx.restore();
+    ctx.imageSmoothingEnabled = true;
+}
+
+/** Classic solid redaction bar. */
+const SOLID_REDACTION_COLOR = '#101114';
+
+function fillRegion(ctx: CanvasRenderingContext2D, rect: { x: number; y: number; width: number; height: number }, radius: number): void {
+    ctx.save();
+    roundedRectPath(ctx, rect.x, rect.y, rect.width, rect.height, radius);
+    ctx.clip();
+    ctx.fillStyle = SOLID_REDACTION_COLOR;
+    ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
     ctx.restore();
 }
 
@@ -581,7 +612,14 @@ export function bakeRegionRedactions(raw: RawCapture, regions: readonly Redactio
     const block = Math.max(4, Math.round(REDACTION_BLOCK_LOGICAL_PX * transform.scaleX));
     for (const region of regions) {
         const mapped = mapViewportRectToImage(region, transform);
-        if (mapped) pixelateRegion(ctx, canvas, mapped, block);
+        if (!mapped) continue;
+        const style = region.style ?? DEFAULT_REDACTION_STYLE;
+        if (style === 'solid') {
+            fillRegion(ctx, mapped, Math.min(block, 6));
+        } else {
+            // blur = same downsample with smooth reconstruction (frosted look).
+            downsampleRegion(ctx, canvas, mapped, block, style === 'blur');
+        }
     }
     return { ...raw, image: canvas };
 }
