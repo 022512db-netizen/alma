@@ -298,7 +298,12 @@ function ChatComposerInner({
                 // end of the value) so editing mid-text does not pop the picker.
                 const caret = internalTextareaRef.current?.selectionStart ?? value.length;
                 const before = value.slice(0, caret);
-                const atMatch = /(?:^|\s)@([^\s@]*)$/.exec(before);
+                // Trigger when `@` is at start or preceded by any non-word char —
+                // whitespace, ASCII punctuation, CJK punctuation ("：，。、"), or a
+                // CJK character itself (Chinese has no spaces, so "写回@Michels"
+                // must work). `[^\w@]` excludes only ASCII word chars, so emails
+                // (me@example.com) still don't trigger.
+                const atMatch = /(?:^|[^\w@])@([^\s@]*)$/.exec(before);
                 // `@[` is a materialised token being typed/pasted, not a trigger.
                 if (atMatch && !atMatch[1].startsWith('[')) {
                     setRefSearchValue(atMatch[1] || '');
