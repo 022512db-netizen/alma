@@ -805,7 +805,14 @@
         padding-inline: calc(var(--ui-density-card-padding, 1.25rem) - 0.25rem) !important;
     }
 
-    [data-slot='button'] {
+    /* Density owns the geometry of TEXT buttons only. The `icon-*` sizes
+       (button.tsx) declare exact square geometry in the component and are
+       exempt — this blanket !important block force-inflating every button
+       is why "icon buttons keep rendering as pills instead of squares/
+       circles" kept recurring (see the counter-!important patches below;
+       new code should use size="icon-xs" instead of adding more). Legacy
+       size='icon' stays density-managed on purpose. */
+    [data-slot='button']:not([data-button-size^='icon-']) {
         min-height: var(--ui-density-control-height-default, 2.5rem) !important;
         padding-inline: var(--ui-density-control-padding-x, 1rem) !important;
         padding-block: var(--ui-density-control-padding-y, 0.55rem) !important;
@@ -871,7 +878,9 @@
         gap: 0.3125rem;
     }
 
-    [data-slot='button']:has(> svg:only-child) {
+    /* Same icon-* exemption as the block above: fixed-geometry icon sizes
+       own their padding (p-0), this shape-based guess must not re-add it. */
+    [data-slot='button']:not([data-button-size^='icon-']):has(> svg:only-child) {
         padding-inline: calc(var(--ui-density-control-padding-x, 1rem) - 0.25rem) !important;
     }
 

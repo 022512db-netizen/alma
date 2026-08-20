@@ -653,7 +653,7 @@ export function WindowCaptureHost() {
                         <Camera size={15} className="text-muted-foreground" />
                         <h3 className="text-base font-medium leading-none tracking-tight">{t('capture.title')}</h3>
                     </div>
-                    <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => setOpen(false)} aria-label={t('common.close')}>
+                    <Button variant="ghost" size="icon" onClick={() => setOpen(false)} aria-label={t('common.close')}>
                         <X size={14} />
                     </Button>
                 </div>
@@ -668,8 +668,8 @@ export function WindowCaptureHost() {
                             <div className="flex shrink-0 items-center gap-0.5">
                                 <Button
                                     variant="ghost"
-                                    size="sm"
-                                    className={cn('h-6 w-6 p-0 rounded-full', mode === 'pan' && 'bg-muted text-foreground')}
+                                    size="icon-xs"
+                                    className={cn('rounded-full', mode === 'pan' && 'bg-muted text-foreground')}
                                     onClick={() => setMode('pan')}
                                     aria-label={t('capture.panTool')}
                                     title={t('capture.panTool')}
@@ -678,8 +678,8 @@ export function WindowCaptureHost() {
                                 </Button>
                                 <Button
                                     variant="ghost"
-                                    size="sm"
-                                    className={cn('h-6 w-6 p-0 rounded-full', mode === 'redact' && 'bg-muted text-foreground')}
+                                    size="icon-xs"
+                                    className={cn('rounded-full', mode === 'redact' && 'bg-muted text-foreground')}
                                     onClick={() => setMode('redact')}
                                     aria-label={t('capture.redactTool')}
                                     title={t('capture.redactTool')}
@@ -691,8 +691,8 @@ export function WindowCaptureHost() {
                                         <div className="w-px h-4 bg-border/70 mx-0.5" />
                                         <Button
                                             variant="ghost"
-                                            size="sm"
-                                            className={cn('h-6 w-6 p-0 rounded-full', style === 'mosaic' && 'bg-muted text-foreground')}
+                                            size="icon-xs"
+                                            className={cn('rounded-full', style === 'mosaic' && 'bg-muted text-foreground')}
                                             onClick={() => setStyle('mosaic')}
                                             aria-label={t('capture.styleMosaic')}
                                             title={t('capture.styleMosaic')}
@@ -701,8 +701,8 @@ export function WindowCaptureHost() {
                                         </Button>
                                         <Button
                                             variant="ghost"
-                                            size="sm"
-                                            className={cn('h-6 w-6 p-0 rounded-full', style === 'blur' && 'bg-muted text-foreground')}
+                                            size="icon-xs"
+                                            className={cn('rounded-full', style === 'blur' && 'bg-muted text-foreground')}
                                             onClick={() => setStyle('blur')}
                                             aria-label={t('capture.styleBlur')}
                                             title={t('capture.styleBlur')}
@@ -711,8 +711,8 @@ export function WindowCaptureHost() {
                                         </Button>
                                         <Button
                                             variant="ghost"
-                                            size="sm"
-                                            className={cn('h-6 w-6 p-0 rounded-full', style === 'solid' && 'bg-muted text-foreground')}
+                                            size="icon-xs"
+                                            className={cn('rounded-full', style === 'solid' && 'bg-muted text-foreground')}
                                             onClick={() => setStyle('solid')}
                                             aria-label={t('capture.styleSolid')}
                                             title={t('capture.styleSolid')}
@@ -752,8 +752,8 @@ export function WindowCaptureHost() {
                                 <div className="w-px h-4 bg-border/70 mx-0.5" />
                                 <Button
                                     variant="ghost"
-                                    size="sm"
-                                    className="h-6 w-6 p-0 rounded-full"
+                                    size="icon-xs"
+                                    className="rounded-full"
                                     onClick={undoRegionEdit}
                                     disabled={!canUndo}
                                     aria-label={t('capture.undo')}
@@ -763,8 +763,8 @@ export function WindowCaptureHost() {
                                 </Button>
                                 <Button
                                     variant="ghost"
-                                    size="sm"
-                                    className="h-6 w-6 p-0 rounded-full"
+                                    size="icon-xs"
+                                    className="rounded-full"
                                     onClick={redoRegionEdit}
                                     disabled={!canRedo}
                                     aria-label={t('capture.redo')}
@@ -775,8 +775,8 @@ export function WindowCaptureHost() {
                                 <div className="w-px h-4 bg-border/70 mx-0.5" />
                                 <Button
                                     variant="ghost"
-                                    size="sm"
-                                    className="h-6 w-6 p-0 rounded-full"
+                                    size="icon-xs"
+                                    className="rounded-full"
                                     onClick={() => zoomBy(1 / 1.25)}
                                     aria-label={t('capture.zoomOut')}
                                     title={t('capture.zoomOut')}
@@ -793,8 +793,8 @@ export function WindowCaptureHost() {
                                 </button>
                                 <Button
                                     variant="ghost"
-                                    size="sm"
-                                    className="h-6 w-6 p-0 rounded-full"
+                                    size="icon-xs"
+                                    className="rounded-full"
                                     onClick={() => zoomBy(1.25)}
                                     aria-label={t('capture.zoomIn')}
                                     title={t('capture.zoomIn')}

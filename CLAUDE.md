@@ -119,6 +119,8 @@ This is a React + TypeScript Electron desktop application built with Vite. The p
 
 ### UI Style Guidelines
 
+- **⚠️ Icon-only buttons MUST use an `icon-*` size variant (`size="icon-xs"`, `size="icon"`) — NEVER `size="sm"` + `h-* w-* p-0` className overrides.** The UI-density CSS in `src/index.css` force-inflates every non-icon `[data-slot='button']` with `!important` min-height/padding, so className geometry silently loses and the button renders as a pill/ellipse instead of a square/circle (this bug recurred many times before the `icon-*` exemption existed). The contract: `icon-*` sizes own their exact square geometry and density never touches them; add new fixed-geometry needs as new `icon-*` variants in `button.tsx`, never as per-button counter-`!important` CSS.
+
 - **Menu/Dropdown hover states**: Use `focus:bg-muted focus:text-foreground` instead of `focus:bg-accent focus:text-accent-foreground`. The `--accent` color in dark mode is a bright green (#98c379) which is too vibrant for hover backgrounds. The `--muted` color provides a subtle, consistent hover effect across light and dark modes.
 
 - **Destructive/Delete buttons in dialogs**: Use `className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"` for all destructive action buttons (delete, uninstall, revoke, etc.) in AlertDialog components. This provides a consistent outline style that fills on hover.

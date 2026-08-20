@@ -23,6 +23,12 @@ const buttonVariants = cva(
                 sm: 'h-8 rounded-xl gap-1.5 px-3 has-[>svg]:px-2.5',
                 lg: 'h-10 rounded-xl px-6 has-[>svg]:px-4',
                 icon: 'size-7 rounded-xl',
+                // Fixed-geometry icon sizes: the density CSS in index.css
+                // exempts every `icon-*` size from its !important min-height/
+                // padding, so these are EXACTLY square. Use one of these for
+                // icon-only buttons — never size="sm" + h-*/w-*/p-0 overrides,
+                // which density silently inflates into a pill.
+                'icon-xs': 'size-6 rounded-md p-0',
             },
         },
         defaultVariants: {
