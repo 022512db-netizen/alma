@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef, useLayoutEffect } from 'react';
 import { cn } from '@/lib/utils';
+import { spawnTitleDeleteDust } from '@/lib/titleDeleteDust';
 
 interface ThreadTitleProps {
     title: string;
@@ -72,6 +73,12 @@ export function ThreadTitle({ title, isGenerating, newTitle, onAnimationComplete
                 const easedProgress = easeInQuart(progress);
                 const charsToShow = Math.round(deleteLength * (1 - easedProgress));
                 if (charsToShow !== lastCharsToShow) {
+                    // Disintegrate the batch of characters removed this frame:
+                    // measure BEFORE the state update so the text's right edge
+                    // still includes the glyphs that are about to vanish.
+                    if (textRef.current && containerRef.current) {
+                        spawnTitleDeleteDust(textRef.current, containerRef.current, fromText.slice(charsToShow, lastCharsToShow));
+                    }
                     lastCharsToShow = charsToShow;
                     setDisplayText(fromText.slice(0, charsToShow));
                 }
