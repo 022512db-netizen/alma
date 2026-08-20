@@ -2566,7 +2566,8 @@
         "redo": "やり直す",
         "styleMosaic": "モザイク",
         "styleBlur": "ぼかし",
-        "styleSolid": "塗りつぶし"
+        "styleSolid": "塗りつぶし",
+        "solidColor": "マスクの色"
     },
     "liveCoding": {
         "title": "ライブコーディング",

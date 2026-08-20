@@ -68,6 +68,8 @@ export interface RedactionRegion {
     height: number;
     /** Defaults to 'mosaic'. */
     style?: RedactionStyle;
+    /** Bar color for the 'solid' style; defaults to DEFAULT_SOLID_REDACTION_COLOR. */
+    color?: string;
 }
 
 /** An auto-detected redaction suggestion (content block in the viewport). */
@@ -573,14 +575,14 @@ function downsampleRegion(
     ctx.imageSmoothingEnabled = true;
 }
 
-/** Classic solid redaction bar. */
-const SOLID_REDACTION_COLOR = '#101114';
+/** Default color for the solid redaction bar (classic near-black). */
+export const DEFAULT_SOLID_REDACTION_COLOR = '#101114';
 
-function fillRegion(ctx: CanvasRenderingContext2D, rect: { x: number; y: number; width: number; height: number }, radius: number): void {
+function fillRegion(ctx: CanvasRenderingContext2D, rect: { x: number; y: number; width: number; height: number }, radius: number, color: string): void {
     ctx.save();
     roundedRectPath(ctx, rect.x, rect.y, rect.width, rect.height, radius);
     ctx.clip();
-    ctx.fillStyle = SOLID_REDACTION_COLOR;
+    ctx.fillStyle = color;
     ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
     ctx.restore();
 }
@@ -615,7 +617,7 @@ export function bakeRegionRedactions(raw: RawCapture, regions: readonly Redactio
         if (!mapped) continue;
         const style = region.style ?? DEFAULT_REDACTION_STYLE;
         if (style === 'solid') {
-            fillRegion(ctx, mapped, Math.min(block, 6));
+            fillRegion(ctx, mapped, Math.min(block, 6), region.color || DEFAULT_SOLID_REDACTION_COLOR);
         } else {
             // blur = same downsample with smooth reconstruction (frosted look).
             downsampleRegion(ctx, canvas, mapped, block, style === 'blur');

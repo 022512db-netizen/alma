@@ -47,6 +47,7 @@ import {
     type CaptureBackground,
     type CaptureOptions,
     DEFAULT_REDACTION_STYLE,
+    DEFAULT_SOLID_REDACTION_COLOR,
     type RawCapture,
     type RedactionRegion,
     type RedactionStyle,
@@ -79,8 +80,8 @@ type DragState = { kind: 'pan'; startX: number; startY: number; panX: number; pa
 interface RegionSnapshot {
     /** Free-drawn redactions, in viewport coords (each carries its style). */
     custom: RedactionRegion[];
-    /** Auto-detected candidates the user clicked to redact → their style. */
-    picked: ReadonlyMap<string, RedactionStyle>;
+    /** Auto-detected candidates the user clicked to redact → style + color. */
+    picked: ReadonlyMap<string, { style: RedactionStyle; color?: string }>;
 }
 
 const EMPTY_SNAPSHOT: RegionSnapshot = { custom: [], picked: new Map() };
@@ -150,6 +151,17 @@ export function WindowCaptureHost() {
     const [style, setStyle] = useState<RedactionStyle>(DEFAULT_REDACTION_STYLE);
     const styleRef = useRef(style);
     styleRef.current = style;
+    /** Bar color for the 'solid' style (session-scoped, like the style). */
+    const [redactColor, setRedactColor] = useState<string>(DEFAULT_SOLID_REDACTION_COLOR);
+    const redactColorRef = useRef(redactColor);
+    redactColorRef.current = redactColor;
+
+    /** The style+color regions added right now should carry. */
+    const currentStyleInfo = useCallback(
+        (): { style: RedactionStyle; color?: string } =>
+            styleRef.current === 'solid' ? { style: 'solid', color: redactColorRef.current } : { style: styleRef.current },
+        []
+    );
     const [zoom, setZoom] = useState(1);
     const [pan, setPan] = useState({ x: 0, y: 0 });
     const [isPanning, setIsPanning] = useState(false);
@@ -223,7 +235,7 @@ export function WindowCaptureHost() {
     const displayHeight = previewGeometry ? previewGeometry.placement.canvasHeight * fit : 0;
 
     const pickedCandidates = useMemo(
-        () => (raw ? raw.candidates.filter(c => regions.picked.has(c.key)).map(c => ({ ...c, style: regions.picked.get(c.key) })) : []),
+        () => (raw ? raw.candidates.filter(c => regions.picked.has(c.key)).map(c => ({ ...c, ...regions.picked.get(c.key) })) : []),
         [raw, regions.picked]
     );
     const activeRegions = useMemo<RedactionRegion[]>(() => [...pickedCandidates, ...regions.custom], [pickedCandidates, regions.custom]);
@@ -378,12 +390,12 @@ export function WindowCaptureHost() {
         if (drag?.kind === 'draft') {
             const done = draftRef.current;
             if (done && done.width >= MIN_REGION_EDGE && done.height >= MIN_REGION_EDGE) {
-                const styled = { ...done, style: styleRef.current };
+                const styled = { ...done, ...currentStyleInfo() };
                 pushRegionEdit(previous => ({ ...previous, custom: [...previous.custom, styled] }));
             }
             setDraft(null);
         }
-    }, [pushRegionEdit]);
+    }, [pushRegionEdit, currentStyleInfo]);
 
     const persistOptions = useCallback((next: CaptureOptions) => {
         setOptions(next);
@@ -592,6 +604,9 @@ export function WindowCaptureHost() {
         const onKeyDown = (event: KeyboardEvent) => {
             const key = event.key.toLowerCase();
             if (event.key === 'Escape') {
+                // An open popover (the color pickers) claims Escape for itself —
+                // fall through so Radix closes it instead of the whole dialog.
+                if (document.querySelector('[data-radix-popper-content-wrapper]')) return;
                 event.stopPropagation();
                 setOpen(false);
             } else if ((event.metaKey || event.ctrlKey) && key === 'z') {
@@ -681,7 +696,7 @@ export function WindowCaptureHost() {
                                             onClick={() =>
                                                 pushRegionEdit(previous => ({
                                                     ...previous,
-                                                    picked: new Map(previous.picked).set(candidate.key, styleRef.current),
+                                                    picked: new Map(previous.picked).set(candidate.key, currentStyleInfo()),
                                                 }))
                                             }
                                         />
@@ -784,8 +799,36 @@ export function WindowCaptureHost() {
                                         aria-label={t('capture.styleSolid')}
                                         title={t('capture.styleSolid')}
                                     >
-                                        <Square size={12} fill="currentColor" />
+                                        <Square size={12} fill={redactColor} className="text-transparent" />
                                     </Button>
+                                    {style === 'solid' && (
+                                        <Popover>
+                                            <PopoverTrigger asChild>
+                                                <button
+                                                    type="button"
+                                                    aria-label={t('capture.solidColor')}
+                                                    title={t('capture.solidColor')}
+                                                    className="h-6 w-6 p-0 rounded-full flex items-center justify-center"
+                                                >
+                                                    <span
+                                                        className="h-3.5 w-3.5 rounded-full border border-black/20 dark:border-white/25"
+                                                        style={{ backgroundColor: redactColor }}
+                                                    />
+                                                </button>
+                                            </PopoverTrigger>
+                                            <PopoverContent data-capture-hide="" className="w-auto p-3" align="end">
+                                                <div className="flex flex-col gap-3">
+                                                    <HexColorPicker color={redactColor} onChange={setRedactColor} />
+                                                    <HexColorInput
+                                                        color={redactColor}
+                                                        onChange={setRedactColor}
+                                                        prefixed
+                                                        className="flex h-8 w-full rounded-md border border-input bg-background px-3 py-1 text-sm font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                    />
+                                                </div>
+                                            </PopoverContent>
+                                        </Popover>
+                                    )}
                                 </>
                             )}
                             <div className="w-px h-4 bg-border/70 mx-0.5" />

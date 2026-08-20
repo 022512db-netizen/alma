@@ -2671,7 +2671,8 @@
         "redo": "Redo",
         "styleMosaic": "Mosaic",
         "styleBlur": "Blur",
-        "styleSolid": "Blackout"
+        "styleSolid": "Blackout",
+        "solidColor": "Bar color"
     },
     "liveCoding": {
         "title": "Live Coding",

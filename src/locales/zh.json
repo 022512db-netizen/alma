@@ -2670,7 +2670,8 @@
         "redo": "重做",
         "styleMosaic": "马赛克",
         "styleBlur": "模糊",
-        "styleSolid": "纯色遮盖"
+        "styleSolid": "纯色遮盖",
+        "solidColor": "遮盖颜色"
     },
     "liveCoding": {
         "title": "现场编程",
