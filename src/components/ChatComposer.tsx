@@ -30,6 +30,11 @@ import { useI18n, useSettings, usePrompts, useSkills, usePluginCommands } from '
 import { PromptsPicker, type BuiltInCommand, type PickerSelectResult } from '@/components/PromptsPicker';
 import type { ACPAvailableCommand } from '@/types/acp';
 import { cn } from '@/lib/utils';
+import { useAtom } from 'jotai';
+import { pendingReferenceInsertAtom } from '@/atoms/references';
+import { ReferencePicker } from '@/components/references/ReferencePicker';
+import { allocateTokenLabel, type ComposerReferenceToken, type ReferenceCandidate } from '@/lib/references/core';
+import { insertReferenceShorthand } from '@/lib/references/composer';
 
 const DEFAULT_ACCEPT =
     'image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv,.tex,.bib,.log,.xml,.yaml,.yml,.toml,.ini,.html,.css,.js,.jsx,.ts,.tsx,.py,.rb,.go,.rs,.java,.c,.cc,.cpp,.h,.hpp,.sh,.zsh,.sql,.ipynb,.rtf';
@@ -57,10 +62,28 @@ export interface SlashPickerConfig {
     onSubmitContent: (content: string) => void;
 }
 
+/**
+ * Configuration for the `@` reference picker. When provided, the composer owns
+ * the whole mechanic: caret-aware trigger detection, the grouped candidate
+ * popup (files, projects, hosts, agents, skills, prompts, threads, messages,
+ * snippets, …), trigger-text replacement with a `@label` badge, the token
+ * table kept in sync via onReferenceTokensChange, and consumption of
+ * "reference this" requests from elsewhere in the UI (pendingReferenceInsertAtom).
+ * Pages materialise `@label` → `@[label](alma://…)` at submit time.
+ */
+export interface ReferencePickerConfig {
+    threadId?: string | null;
+    workspaceId?: string | null;
+}
+
+const NO_REFERENCE_TOKENS: ComposerReferenceToken[] = [];
+
 export interface ChatComposerProps {
     // Form state
     input: string;
     onInputChange: (value: string) => void;
+    referenceTokens?: ComposerReferenceToken[];
+    onReferenceTokensChange?: (tokens: ComposerReferenceToken[]) => void;
     attachments: AttachmentDraft[];
     onFileSelect: (file: File, dataUrl?: string, mediaType?: string, filePath?: string) => void;
     onImagePaste?: (file: File, dataUrl: string) => void;
@@ -112,6 +135,8 @@ export interface ChatComposerProps {
 
     // Built-in slash-command picker (see SlashPickerConfig)
     slashPicker?: SlashPickerConfig;
+    // Built-in `@` reference picker (see ReferencePickerConfig)
+    referencePicker?: ReferencePickerConfig;
 
     // Slots — consumers extend the toolbar without re-implementing it
     toolsExtras?: ReactNode;
@@ -193,6 +218,9 @@ function ChatComposerInner({
     onTextareaHeightChange,
 
     slashPicker,
+    referencePicker,
+    referenceTokens = NO_REFERENCE_TOKENS,
+    onReferenceTokensChange,
 
     toolsExtras,
     rightExtras,
@@ -208,6 +236,15 @@ function ChatComposerInner({
     // ── Slash-command picker (owned by the composer; see SlashPickerConfig) ──
     const [slashPickerOpen, setSlashPickerOpen] = useState(false);
     const [slashSearchValue, setSlashSearchValue] = useState('');
+    const [refPickerOpen, setRefPickerOpen] = useState(false);
+    const [refSearchValue, setRefSearchValue] = useState('');
+    const [pendingReferenceInsert, setPendingReferenceInsert] = useAtom(pendingReferenceInsertAtom);
+    const consumedReferenceInsertRef = useRef<number | null>(null);
+    // Latest values for callbacks that must stay referentially stable.
+    const inputRef = useRef(input);
+    inputRef.current = input;
+    const referenceTokensRef = useRef(referenceTokens);
+    referenceTokensRef.current = referenceTokens;
     const { prompts } = usePrompts();
     const { enabledSkills } = useSkills();
     const { commands: pluginCommands, executeCommand: executePluginCommand } = usePluginCommands();
@@ -256,6 +293,21 @@ function ChatComposerInner({
     const handleInputChange = useCallback(
         (value: string) => {
             onInputChange(value);
+            if (referencePicker) {
+                // Caret-aware: the `@` run must end at the caret (not just at the
+                // end of the value) so editing mid-text does not pop the picker.
+                const caret = internalTextareaRef.current?.selectionStart ?? value.length;
+                const before = value.slice(0, caret);
+                const atMatch = /(?:^|\s)@([^\s@]*)$/.exec(before);
+                // `@[` is a materialised token being typed/pasted, not a trigger.
+                if (atMatch && !atMatch[1].startsWith('[')) {
+                    setRefSearchValue(atMatch[1] || '');
+                    setRefPickerOpen(true);
+                } else if (refPickerOpen) {
+                    setRefPickerOpen(false);
+                    setRefSearchValue('');
+                }
+            }
             if (!slashPicker) return;
             // Trigger when "/" is at start or after whitespace and any candidates exist
             const match = value.match(/(?:^|\s)\/(\S*)$/);
@@ -273,8 +325,56 @@ function ChatComposerInner({
                 setSlashSearchValue('');
             }
         },
-        [onInputChange, slashPicker, prompts.length, pluginCommands.length, enabledSkills.length]
+        [onInputChange, slashPicker, referencePicker, refPickerOpen, prompts.length, pluginCommands.length, enabledSkills.length]
     );
+
+    /**
+     * Insert a reference as a `@label` badge at the caret (replacing an active
+     * `@query` trigger run) and register its token.
+     */
+    const insertReferenceToken = useCallback(
+        (candidate: { uri: string; kind: ComposerReferenceToken['kind']; title: string }, options?: { replaceTrigger?: boolean }) => {
+            const currentTokens = referenceTokensRef.current;
+            const label = allocateTokenLabel(candidate.title, candidate.uri, currentTokens);
+            const nextTokens = currentTokens.some(t => t.uri === candidate.uri)
+                ? currentTokens
+                : [...currentTokens, { label, uri: candidate.uri, kind: candidate.kind }];
+            const textarea = internalTextareaRef.current;
+            const current = inputRef.current;
+            const caret = textarea && document.activeElement === textarea ? textarea.selectionStart : current.length;
+            const { text, caret: nextCaret } = insertReferenceShorthand(current, caret, label, options);
+            onReferenceTokensChange?.(nextTokens);
+            onInputChange(text);
+            setRefPickerOpen(false);
+            setRefSearchValue('');
+            setTimeout(() => {
+                const node = internalTextareaRef.current;
+                if (!node) return;
+                node.focus();
+                node.setSelectionRange(nextCaret, nextCaret);
+            }, 0);
+        },
+        [onInputChange, onReferenceTokensChange]
+    );
+
+    const handleReferenceSelect = useCallback(
+        (candidate: ReferenceCandidate) => {
+            insertReferenceToken({ uri: candidate.uri, kind: candidate.kind, title: candidate.title }, { replaceTrigger: true });
+        },
+        [insertReferenceToken]
+    );
+
+    // "Reference this" requests from the message action bar / selection popover /
+    // artifact file tree land here. Only the composer that has a picker config
+    // (i.e. the active page's composer) consumes them.
+    useEffect(() => {
+        if (!referencePicker || !pendingReferenceInsert) return;
+        if (consumedReferenceInsertRef.current === pendingReferenceInsert.nonce) return;
+        consumedReferenceInsertRef.current = pendingReferenceInsert.nonce;
+        setPendingReferenceInsert(null);
+        const { token } = pendingReferenceInsert;
+        insertReferenceToken({ uri: token.uri, kind: token.kind, title: token.label }, { replaceTrigger: false });
+    }, [pendingReferenceInsert, referencePicker, insertReferenceToken, setPendingReferenceInsert]);
 
     const handleSlashSelect = useCallback(
         (result: PickerSelectResult) => {
@@ -431,6 +531,7 @@ function ChatComposerInner({
                     submitKey={settings?.keybindings?.sendMessage}
                     useSystemCaret={settings?.ui?.useSystemCaret}
                     skillTokens={slashSelectedSkills}
+                    referenceTokens={referenceTokens}
                 />
                 <PromptInputToolbar>
                     <PromptInputTools>
@@ -538,6 +639,16 @@ function ChatComposerInner({
                         pluginCommands={pluginCommands}
                         builtInCommands={slashPicker.builtInCommands}
                         skills={enabledSkills}
+                    />
+                )}
+                {referencePicker && (
+                    <ReferencePicker
+                        open={refPickerOpen}
+                        onOpenChange={setRefPickerOpen}
+                        onSelect={handleReferenceSelect}
+                        searchValue={refSearchValue}
+                        threadId={referencePicker.threadId}
+                        workspaceId={referencePicker.workspaceId}
                     />
                 )}
                 {children}

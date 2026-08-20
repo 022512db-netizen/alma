@@ -2,6 +2,7 @@ import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import type { AttachmentDraft } from '@/lib/attachmentUtils';
 import type { QueuedMessage } from '@/types/chat';
+import type { ComposerReferenceToken } from '@/lib/references/core';
 
 export interface ThreadState {
     input: string;
@@ -11,6 +12,8 @@ export interface ThreadState {
     selectedMCPServers: string[];
     reasoningEffort: ReasoningEffort;
     queuedMessages: QueuedMessage[];
+    /** `@label` → alma:// token table for the draft in `input` (see lib/references). */
+    referenceTokens?: ComposerReferenceToken[];
 }
 
 // Per-thread state storage (shared between Chat page and other components)

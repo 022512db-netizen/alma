@@ -1,0 +1,131 @@
+import type { APIServerInfo } from '@/types';
+import type { ReferenceBacklink, ReferenceCandidate, ReferenceGraphEdge, ReferenceGraphNode, ReferenceKind, ResolvedReference } from '@/lib/references/core';
+
+export interface ReferenceKindInfo {
+    kind: ReferenceKind;
+    label: string;
+    prefixes: string[];
+    order: number;
+    available: boolean;
+}
+
+export interface ReferenceSnippetCreated {
+    uri: string;
+    id: string;
+}
+
+/**
+ * API client for References (双链). Mirrors /api/refs/*; the model side uses
+ * the same routes through `alma ref` (skill-first), the UI uses this client.
+ */
+class ReferencesAPIClient {
+    private baseURL: string | null = null;
+
+    async initialize(): Promise<void> {
+        if (typeof window !== 'undefined' && window.apiServer) {
+            const info: APIServerInfo = await window.apiServer.getInfo();
+            this.baseURL = info.baseURL;
+        }
+    }
+
+    private async request<T>(endpoint: string, init?: RequestInit): Promise<T> {
+        if (!this.baseURL) await this.initialize();
+        if (!this.baseURL) throw new Error('API server not available');
+        const response = await fetch(`${this.baseURL}${endpoint}`, {
+            ...init,
+            headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+        });
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({ error: 'Network error' }));
+            throw new Error(error.error || `HTTP ${response.status}`);
+        }
+        return response.json();
+    }
+
+    async getKinds(): Promise<ReferenceKindInfo[]> {
+        const r = await this.request<{ kinds: ReferenceKindInfo[] }>('/api/refs/kinds');
+        return r.kinds;
+    }
+
+    async search(params: {
+        query: string;
+        kinds?: ReferenceKind[];
+        threadId?: string | null;
+        workspaceId?: string | null;
+        limit?: number;
+        limitPerKind?: number;
+    }): Promise<ReferenceCandidate[]> {
+        const qs = new URLSearchParams();
+        qs.set('q', params.query);
+        if (params.kinds?.length) qs.set('kinds', params.kinds.join(','));
+        if (params.threadId) qs.set('threadId', params.threadId);
+        if (params.workspaceId) qs.set('workspaceId', params.workspaceId);
+        if (params.limit) qs.set('limit', String(params.limit));
+        if (params.limitPerKind) qs.set('limitPerKind', String(params.limitPerKind));
+        const r = await this.request<{ results: ReferenceCandidate[] }>(`/api/refs/search?${qs.toString()}`);
+        return r.results;
+    }
+
+    async resolve(uri: string, options?: { full?: boolean; threadId?: string | null }): Promise<ResolvedReference> {
+        const qs = new URLSearchParams({ uri });
+        if (options?.full) qs.set('full', '1');
+        if (options?.threadId) qs.set('threadId', options.threadId);
+        return this.request<ResolvedReference>(`/api/refs/resolve?${qs.toString()}`);
+    }
+
+    async resolveMany(uris: string[], options?: { full?: boolean; threadId?: string | null }): Promise<ResolvedReference[]> {
+        if (uris.length === 0) return [];
+        const r = await this.request<{ results: ResolvedReference[] }>('/api/refs/resolve', {
+            method: 'POST',
+            body: JSON.stringify({ uris, full: options?.full ?? false, threadId: options?.threadId ?? undefined }),
+        });
+        return r.results;
+    }
+
+    async backlinks(uri: string, limit = 50): Promise<ReferenceBacklink[]> {
+        const r = await this.request<{ backlinks: ReferenceBacklink[] }>(`/api/refs/backlinks?uri=${encodeURIComponent(uri)}&limit=${limit}`);
+        return r.backlinks;
+    }
+
+    async backlinkCounts(uris: string[]): Promise<Record<string, number>> {
+        if (uris.length === 0) return {};
+        const r = await this.request<{ counts: Record<string, number> }>('/api/refs/backlink-counts', { method: 'POST', body: JSON.stringify({ uris }) });
+        return r.counts;
+    }
+
+    async outlinks(uri: string): Promise<Array<{ uri: string; kind: ReferenceKind; label: string | null }>> {
+        const r = await this.request<{ outlinks: Array<{ uri: string; kind: ReferenceKind; label: string | null }> }>(
+            `/api/refs/outlinks?uri=${encodeURIComponent(uri)}`
+        );
+        return r.outlinks;
+    }
+
+    async graph(uri: string, depth = 1, threadId?: string | null): Promise<{ nodes: ReferenceGraphNode[]; edges: ReferenceGraphEdge[] }> {
+        const qs = new URLSearchParams({ uri, depth: String(depth) });
+        if (threadId) qs.set('threadId', threadId);
+        return this.request(`/api/refs/graph?${qs.toString()}`);
+    }
+
+    async recent(limit = 20, kind?: ReferenceKind): Promise<Array<{ uri: string; kind: ReferenceKind; label: string | null; count: number; lastAt: string }>> {
+        const qs = new URLSearchParams({ limit: String(limit) });
+        if (kind) qs.set('kind', kind);
+        const r = await this.request<{ items: Array<{ uri: string; kind: ReferenceKind; label: string | null; count: number; lastAt: string }> }>(
+            `/api/refs/recent?${qs.toString()}`
+        );
+        return r.items;
+    }
+
+    async createSnippet(input: { threadId: string; messageId?: string | null; text: string; title?: string | null }): Promise<ReferenceSnippetCreated> {
+        return this.request<ReferenceSnippetCreated>('/api/refs/snippets', { method: 'POST', body: JSON.stringify(input) });
+    }
+
+    async deleteSnippet(id: string): Promise<void> {
+        await this.request(`/api/refs/snippets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    }
+
+    async open(uri: string, threadId?: string | null): Promise<void> {
+        await this.request('/api/refs/open', { method: 'POST', body: JSON.stringify({ uri, threadId: threadId ?? null }) });
+    }
+}
+
+export const referencesApiClient = new ReferencesAPIClient();

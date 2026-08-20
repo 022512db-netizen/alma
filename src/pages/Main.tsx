@@ -14,7 +14,11 @@ import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { newChatThreadManager as chatThreadManager, ChatThread, ChatMessage, ChatThreadWithMessages } from '@/lib/newChatThreads';
 import type { AttachmentDraft } from '@/lib/attachmentUtils';
 import { useI18n, useProviders, useActivitySuggestions, useSettings, useModelsWithSync, useMCPServers, useMCPClientTools, useSkills } from '@/hooks';
-import type { SlashPickerConfig } from '@/components/ChatComposer';
+import type { ReferencePickerConfig, SlashPickerConfig } from '@/components/ChatComposer';
+import { materializeDraft, tokensInDraft, type ComposerReferenceToken } from '@/lib/references/core';
+import { ReferenceOpenListener } from '@/components/references/ReferenceOpenListener';
+import { segmentUserText } from '@/lib/references/userText';
+import { ReferenceChip } from '@/components/references/ReferenceChip';
 import { ALL_TOOL_KEYS, AUTO_TOOL_SELECTION, type ExtendedToolSelectionMode } from '@/constants/tools';
 import { apiClient } from '@/services';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
@@ -85,6 +89,7 @@ export function Main() {
     }, [settings?.chat?.defaultSkillSelection]);
 
     const [input, setInput] = useState('');
+    const [referenceTokens, setReferenceTokens] = useState<ComposerReferenceToken[]>([]);
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
@@ -609,8 +614,16 @@ export function Main() {
     );
 
     const handleComposerSubmit = useCallback(() => {
-        submit(input);
-    }, [input, submit]);
+        // References: materialise `@label` badges into wire-form tokens before
+        // the hand-off; Chat.tsx renders them as chips on first paint.
+        const content = materializeDraft(input, tokensInDraft(input, referenceTokens));
+        setReferenceTokens([]);
+        submit(content);
+    }, [input, referenceTokens, submit]);
+
+    // `@` reference picker on the new-chat page: no thread yet, but the
+    // selected workspace scopes file/plan searches.
+    const referencePicker = useMemo<ReferencePickerConfig>(() => ({ threadId: null, workspaceId: workspaceId ?? null }), [workspaceId]);
 
     // Slash-command picker: the composer owns the mechanics (trigger detection,
     // popup, plugin command execution); we only define what submit/skill mean
@@ -720,24 +733,10 @@ export function Main() {
     // style ChatMessageCard uses for user messages) so the preview→real
     // handoff doesn't flash raw "<skill>" text.
     const renderPreviewText = (text: string) => {
-        if (!text.includes('<')) return text;
-        const parts: Array<{ type: 'text' | 'skill'; content: string }> = [];
-        const regex = /<([^>\n]+)>/g;
-        let lastIndex = 0;
-        let match;
-        while ((match = regex.exec(text)) !== null) {
-            const skillName = match[1].trim();
-            if (!enabledSkillsByName.has(skillName)) continue;
-            if (match.index > lastIndex) {
-                parts.push({ type: 'text', content: text.slice(lastIndex, match.index) });
-            }
-            parts.push({ type: 'skill', content: skillName });
-            lastIndex = match.index + match[0].length;
-        }
-        if (parts.length === 0) return text;
-        if (lastIndex < text.length) {
-            parts.push({ type: 'text', content: text.slice(lastIndex) });
-        }
+        if (!text.includes('<') && !text.includes('](alma://')) return text;
+        const skillNames = new Set(enabledSkillsByName.keys());
+        const parts = segmentUserText(text, skillNames);
+        if (parts.length === 1 && parts[0].type === 'text') return text;
         return parts.map((part, i) =>
             part.type === 'skill' ? (
                 <span
@@ -747,6 +746,8 @@ export function Main() {
                     <Wand2 className="size-3" />
                     {part.content}
                 </span>
+            ) : part.type === 'ref' ? (
+                <ReferenceChip key={i} uri={part.uri} label={part.label} variant="inline" interactive={false} />
             ) : (
                 <span key={i}>{part.content}</span>
             )
@@ -807,9 +808,13 @@ export function Main() {
                     }}
                     className="hero-fade max-w-none will-change-transform"
                 >
+                    <ReferenceOpenListener />
                     <ChatComposer
                         input={input}
                         onInputChange={setInput}
+                        referenceTokens={referenceTokens}
+                        onReferenceTokensChange={setReferenceTokens}
+                        referencePicker={referencePicker}
                         slashPicker={slashPicker}
                         attachments={attachedFiles}
                         onFileSelect={handleFileSelect}

@@ -1,6 +1,7 @@
 import { memo, useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import i18n from '@/lib/i18n';
 import {
+    AtSign,
     ChevronRight,
     ChevronDown,
     Folder,
@@ -23,6 +24,9 @@ import {
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { useSetAtom } from 'jotai';
+import { makeReferenceInsert, pendingReferenceInsertAtom } from '@/atoms/references';
+import { formatFileUri } from '@/lib/references/core';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import type { FileTreeNode, StreamingFile } from '@/contexts/artifactWorkspaceContextDef';
 import { Button } from '@/components/ui/button';
@@ -111,6 +115,15 @@ const FileTreeItem = memo(function FileTreeItem({
         }
         return <FileTypeIcon filename={node.name} />;
     };
+
+    // "Reference in chat": insert an @token for this file/folder into the composer
+    const setPendingReferenceInsert = useSetAtom(pendingReferenceInsertAtom);
+    const handleReferenceInChat = useCallback(() => {
+        if (!workspaceId) return;
+        setPendingReferenceInsert(
+            makeReferenceInsert({ label: node.name + (node.type === 'directory' ? '/' : ''), uri: formatFileUri(workspaceId, node.path), kind: 'file' })
+        );
+    }, [workspaceId, node, setPendingReferenceInsert]);
 
     // Handle copy
     const handleCopy = useCallback(() => {
@@ -290,6 +303,11 @@ const FileTreeItem = memo(function FileTreeItem({
                     </div>
                 </ContextMenuTrigger>
                 <ContextMenuContent>
+                    <ContextMenuItem onClick={handleReferenceInChat}>
+                        <AtSign className="size-4 mr-2" />
+                        {t('references.actions.referenceFile')}
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
                     <ContextMenuItem onClick={handleCopy}>
                         <Copy className="size-4 mr-2" />
                         {t('fileExplorer.contextMenu.copy')}

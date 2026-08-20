@@ -138,7 +138,9 @@ export interface BroadcastMessage {
         | 'remote_host_created'
         | 'remote_host_deleted'
         | 'remote_host_status'
-        | 'tool_group_summary';
+        | 'tool_group_summary'
+        | 'reference_open'
+        | 'reference_snippet_created';
 
     data:
         | ChatThread
@@ -189,6 +191,8 @@ export interface ChatMessage {
     createdAt: string;
     updatedAt: string;
     parentToolCallId?: string | null; // For subagent messages, links to parent tool-Task part
+    /** Logical slot shared by every version of this message (edit/retry). Defaults to the message id. */
+    slotId?: string | null;
 }
 
 // File change from Write or Edit tool call

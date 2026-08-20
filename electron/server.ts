@@ -85,6 +85,9 @@ import { createPtcExecutorTool, isPtcDenylisted } from './tools/ptcExecutorTool'
 import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/ptcResultShaping';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos } from './tools/todoState';
 import * as planWeave from './plan-weave';
+import { registerReferenceRoutes } from './references/api';
+import { buildReferencedObjectsContext } from './references/context';
+import { backfillReferenceLinks } from './references/links';
 import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState';
 import { setCreateThreadBroadcastCallback } from './tools/createThread';
 import { setDeleteThreadBroadcastCallback } from './tools/deleteThread';
@@ -5710,6 +5713,9 @@ export class APIServer {
         this.app.post('/api/plan/blocked', this.setPlanBlockedApi.bind(this));
         this.app.post('/api/plan/reset', this.resetPlanApi.bind(this));
         this.app.post('/api/plan/archive', this.archivePlanApi.bind(this));
+
+        // References (双链) — alma:// objects: search/resolve/backlinks (driven by the picker and `alma ref` CLI)
+        registerReferenceRoutes(this.app, { broadcast: (type, data) => this.broadcastThreadSync(type, data) });
 
         // Heartbeat API
         this.app.get('/api/heartbeat/config', (_req, res) => {
@@ -18041,6 +18047,18 @@ CHAT STYLE — Keep responses concise. Plain text only — WeChat does NOT rende
 NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I can't send voice", "WeChat doesn't support X". You CAN send files, images, voice, video — everything. When unsure how to do something: run \`alma skill search <keyword>\`.`;
                 }
 
+                // References (双链): compact cards for every @-mentioned object on the
+                // active path. Empty string when the thread has none, so the prompt
+                // (and its cache prefix) is untouched in the common case.
+                try {
+                    const referencedObjects = await buildReferencedObjectsContext(messages, { threadId });
+                    if (referencedObjects) {
+                        systemPrompt = `${systemPrompt}\n\n${referencedObjects}`;
+                    }
+                } catch (refErr) {
+                    console.warn('[References] Failed to build referenced objects context:', refErr instanceof Error ? refErr.message : refErr);
+                }
+
                 // Keep messages as-is (no longer injecting system messages into the array)
                 let messagesWithMemory = messages;
                 // Avoid logging the full system prompt (can be huge and may contain sensitive context)
@@ -22934,6 +22952,14 @@ Never:
                         console.log(`[APISpec] Generated at: ${specPath}`);
                     } catch (error) {
                         console.error('[APISpec] Failed to generate API spec:', error);
+                    }
+
+                    // References: one-shot backfill of the links table for pre-existing messages
+                    try {
+                        const backfill = backfillReferenceLinks();
+                        if (backfill) console.log(`[References] Backfilled ${backfill.links} links from ${backfill.messages} messages`);
+                    } catch (error) {
+                        console.error('[References] Backfill failed:', error);
                     }
 
                     // Cleanup stale tool states from previous crashes/restarts

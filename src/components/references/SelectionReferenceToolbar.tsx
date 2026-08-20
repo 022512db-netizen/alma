@@ -1,0 +1,139 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSetAtom } from 'jotai';
+import { AtSign, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { useI18n } from '@/hooks';
+import { referencesApiClient } from '@/services';
+import { makeReferenceInsert, pendingReferenceInsertAtom } from '@/atoms/references';
+import { sanitizeReferenceLabel } from '@/lib/references/core';
+
+interface SelectionState {
+    text: string;
+    messageId: string;
+    left: number;
+    top: number;
+}
+
+const MIN_SELECTION_CHARS = 3;
+const MAX_SELECTION_CHARS = 20000;
+
+function findMessageId(node: Node | null): string | null {
+    let el: HTMLElement | null = node instanceof HTMLElement ? node : (node?.parentElement ?? null);
+    while (el) {
+        const id = el.getAttribute('data-message-id');
+        if (id) return id;
+        el = el.parentElement;
+    }
+    return null;
+}
+
+/**
+ * Floating "reference this selection" affordance. Select text inside any
+ * message bubble → a small button appears above the selection; clicking it
+ * captures the text as a snippet object (alma://snippet/<id>) and drops an
+ * @token into the composer. The snippet is a first-class object, so it can
+ * be resolved and back-linked later even if the source message is edited.
+ */
+export function SelectionReferenceToolbar({ threadId }: { threadId: string | null | undefined }) {
+    const { t } = useI18n();
+    const [state, setState] = useState<SelectionState | null>(null);
+    const [busy, setBusy] = useState(false);
+    const setPendingInsert = useSetAtom(pendingReferenceInsertAtom);
+    const buttonRef = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        if (!threadId) return;
+        let raf = 0;
+        const evaluate = () => {
+            const selection = window.getSelection();
+            if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+                setState(null);
+                return;
+            }
+            const text = selection.toString().trim();
+            if (text.length < MIN_SELECTION_CHARS || text.length > MAX_SELECTION_CHARS) {
+                setState(null);
+                return;
+            }
+            const range = selection.getRangeAt(0);
+            const startMessage = findMessageId(range.startContainer);
+            const endMessage = findMessageId(range.endContainer);
+            if (!startMessage || startMessage !== endMessage) {
+                setState(null);
+                return;
+            }
+            // Ignore selections inside the composer / inputs.
+            const anchorEl = range.startContainer instanceof HTMLElement ? range.startContainer : range.startContainer.parentElement;
+            if (anchorEl?.closest('textarea, input, [contenteditable="true"], [data-slot="prompt-input"]')) {
+                setState(null);
+                return;
+            }
+            const rect = range.getBoundingClientRect();
+            if (!rect || (rect.width === 0 && rect.height === 0)) {
+                setState(null);
+                return;
+            }
+            setState({ text, messageId: startMessage, left: rect.left + rect.width / 2, top: rect.top });
+        };
+        const onMouseUp = () => {
+            cancelAnimationFrame(raf);
+            raf = requestAnimationFrame(() => setTimeout(evaluate, 0));
+        };
+        const onSelectionChange = () => {
+            const selection = window.getSelection();
+            if (!selection || selection.isCollapsed) setState(null);
+        };
+        const onKeyUp = (e: KeyboardEvent) => {
+            if (e.shiftKey || e.key === 'Shift') onMouseUp();
+        };
+        const onScroll = () => setState(null);
+        document.addEventListener('mouseup', onMouseUp);
+        document.addEventListener('keyup', onKeyUp);
+        document.addEventListener('selectionchange', onSelectionChange);
+        window.addEventListener('scroll', onScroll, true);
+        return () => {
+            cancelAnimationFrame(raf);
+            document.removeEventListener('mouseup', onMouseUp);
+            document.removeEventListener('keyup', onKeyUp);
+            document.removeEventListener('selectionchange', onSelectionChange);
+            window.removeEventListener('scroll', onScroll, true);
+        };
+    }, [threadId]);
+
+    const handleCapture = useCallback(async () => {
+        if (!state || !threadId || busy) return;
+        setBusy(true);
+        try {
+            const created = await referencesApiClient.createSnippet({ threadId, messageId: state.messageId, text: state.text });
+            const label = sanitizeReferenceLabel(state.text.split('\n')[0].slice(0, 40));
+            setPendingInsert(makeReferenceInsert({ label, uri: created.uri, kind: 'snippet' }));
+            window.getSelection()?.removeAllRanges();
+            setState(null);
+            toast.success(t('references.actions.snippetCaptured'));
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : String(err));
+        } finally {
+            setBusy(false);
+        }
+    }, [state, threadId, busy, setPendingInsert, t]);
+
+    if (!state) return null;
+
+    const top = Math.max(8, state.top - 36);
+    const left = Math.min(Math.max(60, state.left), window.innerWidth - 60);
+
+    return (
+        <button
+            ref={buttonRef}
+            type="button"
+            onMouseDown={e => e.preventDefault()}
+            onClick={handleCapture}
+            style={{ position: 'fixed', top, left, transform: 'translateX(-50%)', zIndex: 60 }}
+            className="flex items-center gap-1.5 rounded-md border border-border bg-popover px-2 py-1 text-xs font-medium text-popover-foreground shadow-md transition-colors hover:bg-muted"
+            aria-label={t('references.actions.referenceSelection')}
+        >
+            {busy ? <Loader2 size={12} className="animate-spin" /> : <AtSign size={12} />}
+            {t('references.actions.referenceSelection')}
+        </button>
+    );
+}

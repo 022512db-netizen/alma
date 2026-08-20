@@ -3584,5 +3584,47 @@
         "expandToMain": "Expand to main window",
         "newChat": "New chat",
         "scrollToBottom": "Scroll to bottom"
+    },
+    "references": {
+        "kinds": {
+            "file": "File",
+            "project": "Project",
+            "host": "Host",
+            "agent": "Agent",
+            "skill": "Skill",
+            "prompt": "Prompt",
+            "thread": "Thread",
+            "message": "Message",
+            "snippet": "Snippet",
+            "mission": "Mission",
+            "plan": "Plan",
+            "mcp": "MCP Server",
+            "model": "Model",
+            "memory": "Memory"
+        },
+        "picker": {
+            "title": "Reference anything",
+            "searching": "Searching…",
+            "empty": "No matches — try another word or a kind: prefix",
+            "filterHint": "Filter:"
+        },
+        "chip": {
+            "copied": "Reference copied",
+            "missing": "missing",
+            "loading": "Loading…",
+            "backlinks_one": "Mentioned in {{count}} message",
+            "backlinks_other": "Mentioned in {{count}} messages",
+            "noBacklinks": "Nothing else mentions this yet",
+            "open": "Open",
+            "insert": "Mention",
+            "copy": "Copy reference",
+            "thisThread": "this thread"
+        },
+        "actions": {
+            "referenceMessage": "Mention this message",
+            "referenceSelection": "Mention selection",
+            "referenceFile": "Mention in chat",
+            "snippetCaptured": "Selection saved as a snippet reference"
+        }
     }
 }

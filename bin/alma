@@ -422,6 +422,17 @@ Usage:
   alma plan block <ref> --reason <t>   Mark a block externally blocked (unblock to undo)
   alma plan reset|archive|delete       Reset state / archive plan / delete plan
 
+  alma ref kinds                       List reference kinds (what can be @-mentioned)
+  alma ref search <query> [--kind k]   Find objects → alma:// URIs (--json for machine output)
+  alma ref resolve <uri> [--full]      Describe an object (card JSON; --full adds body/transcript/file text)
+  alma ref backlinks <uri>             Messages that mention an object (双链 反向链接)
+  alma ref outlinks <uri>              What a message mentions
+  alma ref graph <uri> [--depth n]     Neighbourhood graph (nodes + edges)
+  alma ref snippet <text|-> [--title]  Capture text as a snippet object in this thread → URI
+  alma ref open <uri>                  Navigate the app to an object
+  alma ref context [--thread <id>]     Show the <referenced_objects> block the model receives for a thread
+  alma ref token <uri> [label]         Print the inline mention token @[label](uri)
+
   alma memory list                     List all memories
   alma memory search <query>           Search memories
   alma memory add <content>            Add a new memory
@@ -2758,6 +2769,202 @@ Environment:
         }
 
         console.error('Usage: alma plan <template|set|status|claim|show|submit|review|resolve|block|unblock|reset|archive|delete>');
+        process.exit(1);
+    }
+
+    if (cmd === 'ref' || cmd === 'refs' || cmd === 'reference') {
+        const subcmd = args[1];
+        const wantsJson = args.includes('--json');
+        const flagValue = name => {
+            const idx = args.indexOf(name);
+            return idx !== -1 ? args[idx + 1] : undefined;
+        };
+        const threadId = process.env.ALMA_THREAD_ID;
+        const ctxQuery = () => (threadId ? `&threadId=${encodeURIComponent(threadId)}` : '');
+        const positional = args.slice(2).filter((a, i, arr) => !a.startsWith('--') && !(i > 0 && arr[i - 1].startsWith('--') && ['--kind', '--limit', '--title', '--depth', '--thread'].includes(arr[i - 1])));
+        const printCard = r => {
+            const flag = r.exists ? '' : '  (MISSING)';
+            console.log(`${r.uri}${flag}`);
+            console.log(`  kind:     ${r.kind}`);
+            console.log(`  title:    ${r.title}`);
+            if (r.subtitle) console.log(`  subtitle: ${r.subtitle}`);
+            if (r.summary) console.log(`  summary:  ${r.summary}`);
+            if (r.actions && r.actions.length) {
+                console.log('  next:');
+                for (const a of r.actions) console.log(`    - ${a}`);
+            }
+            if (r.body) {
+                console.log('  body:');
+                console.log(r.body.split('\n').map(l => `    ${l}`).join('\n'));
+            }
+        };
+
+        if (!subcmd || subcmd === 'help') {
+            console.log('Usage: alma ref <kinds|search|resolve|backlinks|outlinks|graph|snippet|open|token> …');
+            return;
+        }
+
+        if (subcmd === 'kinds') {
+            const { kinds } = await api('GET', '/api/refs/kinds');
+            if (wantsJson) return prettyPrint(kinds);
+            for (const k of kinds) console.log(`${k.kind.padEnd(10)} ${k.available ? '✓' : '✗'}  @${k.prefixes[0]}:…   ${k.label}`);
+            return;
+        }
+
+        if (subcmd === 'search' || subcmd === 'find') {
+            const query = positional.join(' ');
+            const kind = flagValue('--kind');
+            const limit = flagValue('--limit');
+            const qs = `q=${encodeURIComponent(query)}${kind ? `&kinds=${encodeURIComponent(kind)}` : ''}${limit ? `&limit=${encodeURIComponent(limit)}` : ''}${ctxQuery()}`;
+            const { results } = await api('GET', `/api/refs/search?${qs}`);
+            if (wantsJson) return prettyPrint(results);
+            if (!results.length) {
+                console.log('No matches.');
+                return;
+            }
+            for (const r of results) {
+                console.log(`${r.uri}`);
+                console.log(`  [${r.kind}] ${r.title}${r.subtitle ? ` — ${r.subtitle}` : ''}`);
+            }
+            return;
+        }
+
+        if (subcmd === 'resolve' || subcmd === 'show' || subcmd === 'get') {
+            const uris = positional.filter(a => a.startsWith('alma://'));
+            if (!uris.length) {
+                console.error('Usage: alma ref resolve <alma://kind/id> [--full] [--json]');
+                process.exit(1);
+            }
+            const full = args.includes('--full');
+            if (uris.length === 1) {
+                const r = await api('GET', `/api/refs/resolve?uri=${encodeURIComponent(uris[0])}${full ? '&full=1' : ''}${ctxQuery()}`);
+                if (wantsJson) return prettyPrint(r);
+                printCard(r);
+                return;
+            }
+            const { results } = await api('POST', '/api/refs/resolve', { uris, full, threadId });
+            if (wantsJson) return prettyPrint(results);
+            results.forEach((r, i) => {
+                if (i) console.log('');
+                printCard(r);
+            });
+            return;
+        }
+
+        if (subcmd === 'backlinks' || subcmd === 'mentions') {
+            const uri = positional[0];
+            if (!uri) {
+                console.error('Usage: alma ref backlinks <alma://kind/id>');
+                process.exit(1);
+            }
+            const limit = flagValue('--limit');
+            const { backlinks } = await api('GET', `/api/refs/backlinks?uri=${encodeURIComponent(uri)}${limit ? `&limit=${encodeURIComponent(limit)}` : ''}`);
+            if (wantsJson) return prettyPrint(backlinks);
+            if (!backlinks.length) {
+                console.log('Nothing mentions this object yet.');
+                return;
+            }
+            for (const b of backlinks) {
+                console.log(`${b.fromUri}`);
+                console.log(`  ${b.role} in "${b.threadTitle ?? b.threadId}" · ${b.createdAt}`);
+                console.log(`  ${b.excerpt}`);
+            }
+            return;
+        }
+
+        if (subcmd === 'outlinks') {
+            const uri = positional[0];
+            if (!uri) {
+                console.error('Usage: alma ref outlinks <alma://thread/<id>/message/<slot>>');
+                process.exit(1);
+            }
+            const { outlinks } = await api('GET', `/api/refs/outlinks?uri=${encodeURIComponent(uri)}`);
+            if (wantsJson) return prettyPrint(outlinks);
+            if (!outlinks.length) {
+                console.log('This message mentions nothing.');
+                return;
+            }
+            for (const o of outlinks) console.log(`${o.uri}  [${o.kind}]${o.label ? `  @${o.label}` : ''}`);
+            return;
+        }
+
+        if (subcmd === 'graph') {
+            const uri = positional[0];
+            if (!uri) {
+                console.error('Usage: alma ref graph <alma://kind/id> [--depth n]');
+                process.exit(1);
+            }
+            const depth = flagValue('--depth');
+            const graph = await api('GET', `/api/refs/graph?uri=${encodeURIComponent(uri)}${depth ? `&depth=${encodeURIComponent(depth)}` : ''}${ctxQuery()}`);
+            if (wantsJson) return prettyPrint(graph);
+            console.log(`nodes (${graph.nodes.length}):`);
+            for (const n of graph.nodes) console.log(`  ${n.uri}  [${n.kind}] ${n.title}${n.exists ? '' : ' (missing)'}`);
+            console.log(`edges (${graph.edges.length}):`);
+            for (const e of graph.edges) console.log(`  ${e.from}  →  ${e.to}`);
+            return;
+        }
+
+        if (subcmd === 'snippet' || subcmd === 'quote') {
+            const targetThread = flagValue('--thread') || threadId;
+            if (!targetThread) {
+                console.error('Error: no thread — run inside an Alma thread or pass --thread <id>');
+                process.exit(1);
+            }
+            let text = positional.join(' ');
+            if (text === '-' || !text) {
+                text = await new Promise(resolve => {
+                    let buf = '';
+                    process.stdin.setEncoding('utf8');
+                    process.stdin.on('data', c => (buf += c));
+                    process.stdin.on('end', () => resolve(buf));
+                });
+            }
+            const created = await api('POST', '/api/refs/snippets', { threadId: targetThread, messageId: process.env.ALMA_MESSAGE_ID || null, text, title: flagValue('--title') || null });
+            if (wantsJson) return prettyPrint(created);
+            console.log(created.uri);
+            return;
+        }
+
+        if (subcmd === 'open') {
+            const uri = positional[0];
+            if (!uri) {
+                console.error('Usage: alma ref open <alma://kind/id>');
+                process.exit(1);
+            }
+            await api('POST', '/api/refs/open', { uri, threadId });
+            console.log(`Opened ${uri}`);
+            return;
+        }
+
+        if (subcmd === 'context') {
+            const targetThread = flagValue('--thread') || threadId;
+            if (!targetThread) {
+                console.error('Error: no thread — run inside an Alma thread or pass --thread <id>');
+                process.exit(1);
+            }
+            const r = await api('GET', `/api/refs/context?threadId=${encodeURIComponent(targetThread)}`);
+            if (wantsJson) return prettyPrint(r);
+            console.log(r.context || '(no references in this thread)');
+            return;
+        }
+
+        if (subcmd === 'token') {
+            const uri = positional[0];
+            if (!uri) {
+                console.error('Usage: alma ref token <alma://kind/id> [label]');
+                process.exit(1);
+            }
+            let label = positional.slice(1).join(' ');
+            if (!label) {
+                const r = await api('GET', `/api/refs/resolve?uri=${encodeURIComponent(uri)}${ctxQuery()}`);
+                label = r.title || uri;
+            }
+            const safe = label.replace(/[\[\]()]/g, ' ').replace(/\s+/g, ' ').trim();
+            console.log(`@[${safe}](${uri})`);
+            return;
+        }
+
+        console.error(`Unknown ref subcommand: ${subcmd}`);
         process.exit(1);
     }
 

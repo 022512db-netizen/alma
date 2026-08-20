@@ -1,0 +1,63 @@
+---
+name: references
+description: Understand and use Alma references (双链). Any object — a file, project, SSH host, agent, skill, prompt/rule, thread, message, snippet, mission, plan, MCP server, model, memory — has an alma:// URI and can be @-mentioned in a message as @[label](alma://kind/id). Use when a message contains such tokens, when you need to find or point at an Alma object, or when you want to see what mentions an object.
+allowed-tools:
+  - Bash
+always-inject: true
+---
+
+# References (双链)
+
+A reference is a **pointer** to a real object inside Alma. The user creates them by typing `@` in the composer; you receive them as inline tokens:
+
+```
+Let @[Researcher](alma://agent/researcher) follow @[核查规则](alma://prompt/p_9f1) to read
+@[1955专著.pdf](alma://file/ws_3a/docs/1955.pdf) on @[Debian-VPS](alma://host/h_7c) and
+write the result into @[Michels](alma://project/ws_3a).
+```
+
+For every token in the current turn the system prompt contains a `<referenced_objects>` card with the kind, title, a short summary and concrete next steps. **The cards are deliberately short.** When you need the real thing — the file body, the prompt text, a thread transcript — resolve it:
+
+```bash
+alma ref resolve alma://prompt/p_9f1            # card as JSON (title, summary, payload, actions)
+alma ref resolve alma://file/ws_3a/docs/1955.pdf --full   # + body (file text / transcript / snippet text)
+alma ref resolve <uri1> <uri2> --json           # batch
+```
+
+## Reading a sentence of references as a task graph
+
+| Kind | Meaning in a task | What to do |
+|---|---|---|
+| `agent` | WHO should do it | `Task(agent_id: "<payload.id>", …)` |
+| `skill` | HOW (a capability) | Load with the Skill tool by `payload.name` |
+| `prompt` | HOW (rules / instructions) | `alma ref resolve --full` → follow the text |
+| `file`, `thread`, `message`, `snippet`, `memory` | INPUT material | Read via Read tool / `--full` |
+| `host` | WHERE to run | `payload.sshCommand` — e.g. `ssh -p 2222 user@host 'cmd'`; `alma://host/local` means this machine |
+| `project` | WHERE to read/write | `payload.path` (+ `payload.host`). Switch the thread's workspace to it when you need file tools there |
+| `plan` | A Plan Weave plan/task/block | `cd <payload.root> && alma plan status` |
+| `mission` | An agent-crew mission | see its thread / crew panel |
+| `mcp` | A tool server | call its tools; `payload.tools` lists them |
+| `model` | A provider:model id | `Task(model: "<payload.fullId>")` |
+
+Resolve the `host`/`project` refs **before** running anything: a command meant for `@Debian-VPS` must go through its ssh command, never run locally by accident.
+
+## Finding and pointing at objects
+
+```bash
+alma ref kinds                                   # what can be referenced
+alma ref search "michels" --kind project --json  # → URIs
+alma ref search "核查"                           # all kinds
+alma ref backlinks alma://host/h_7c             # every message that mentions the VPS (反向链接)
+alma ref outlinks alma://thread/<tid>/message/<slot>  # what a message mentions
+alma ref graph alma://project/ws_3a --depth 2    # neighbourhood
+alma ref snippet "exact quote to keep" --title "key claim"   # capture text as a snippet object → URI
+alma ref open alma://thread/<id>                 # navigate the app there for the user
+```
+
+To point the user at an object in your reply, write a normal markdown link with the URI — `[Michels project](alma://project/ws_3a)` — it renders as a clickable card. Only emit URIs you obtained from a card, `alma ref search`, or `alma ref resolve`; never invent ids. A card marked `(MISSING)` means the object was deleted or moved — say so instead of guessing.
+
+## Rules
+
+- Never paste a large resolved body back into your answer; summarise and cite the URI.
+- Messages are addressed by slot (`alma://thread/<tid>/message/<slotId>`), so a message reference keeps pointing at the current version after the user edits it.
+- Backlinks update automatically whenever a message containing tokens is saved — you do not need to register anything.

@@ -3441,5 +3441,47 @@
         "expandToMain": "メインウィンドウで開く",
         "newChat": "新しいチャット",
         "scrollToBottom": "最下部へスクロール"
+    },
+    "references": {
+        "kinds": {
+            "file": "ファイル",
+            "project": "プロジェクト",
+            "host": "ホスト",
+            "agent": "エージェント",
+            "skill": "スキル",
+            "prompt": "プロンプト",
+            "thread": "スレッド",
+            "message": "メッセージ",
+            "snippet": "スニペット",
+            "mission": "ミッション",
+            "plan": "プラン",
+            "mcp": "MCP サーバー",
+            "model": "モデル",
+            "memory": "メモリ"
+        },
+        "picker": {
+            "title": "何でも参照",
+            "searching": "検索中…",
+            "empty": "一致なし — 別の語か kind: プレフィックスを試してください",
+            "filterHint": "絞り込み："
+        },
+        "chip": {
+            "copied": "参照をコピーしました",
+            "missing": "存在しません",
+            "loading": "読み込み中…",
+            "backlinks_one": "{{count}} 件のメッセージで言及",
+            "backlinks_other": "{{count}} 件のメッセージで言及",
+            "noBacklinks": "まだ他に言及はありません",
+            "open": "開く",
+            "insert": "メンション",
+            "copy": "参照をコピー",
+            "thisThread": "このスレッド"
+        },
+        "actions": {
+            "referenceMessage": "このメッセージを参照",
+            "referenceSelection": "選択範囲を参照",
+            "referenceFile": "チャットで参照",
+            "snippetCaptured": "スニペット参照として保存しました"
+        }
     }
 }

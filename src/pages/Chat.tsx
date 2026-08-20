@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } fr
 import { LoadingOrb } from '@/components/ui/loading-orb';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAtom } from 'jotai';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { ConversationTimeline } from '@/components/ConversationTimeline';
@@ -62,7 +62,10 @@ import { CHRISTMAS_MARKER, SnowAccumulation } from '@/components/ChristmasEffect
 import { threadStates } from '@/lib/threadState';
 import { cn } from '@/lib/utils';
 import type { BuiltInCommand } from '@/components/PromptsPicker';
-import { WorkspaceFilesPicker } from '@/components/WorkspaceFilesPicker';
+import { materializeDraft, tokensInDraft, type ComposerReferenceToken } from '@/lib/references/core';
+import type { ReferencePickerConfig } from '@/components/ChatComposer';
+import { SelectionReferenceToolbar } from '@/components/references/SelectionReferenceToolbar';
+import { useOpenReference } from '@/components/references/useOpenReference';
 import { useACPCommands } from '@/hooks';
 import { PluginStatusBarInline } from '@/components/PluginStatusBar';
 import { settingsSyncClient } from '@/lib/settingsSync';
@@ -195,7 +198,6 @@ export function Chat({
         isOpen: isArtifactSidebarOpen,
         width: artifactSidebarWidth,
         workspaceId,
-        fileTree,
         setSendMessage,
         setIsGenerating,
     } = useArtifactWorkspaceContext();
@@ -494,8 +496,7 @@ export function Chat({
     const stopGenerationRef = useRef<() => void>(() => {});
 
     // Workspace files picker state
-    const [filesPickerOpen, setFilesPickerOpen] = useState(false);
-    const [filesSearchValue, setFilesSearchValue] = useState('');
+    const [referenceTokens, setReferenceTokens] = useState<ComposerReferenceToken[]>([]);
 
     // Christmas easter egg
     const { enableChristmasForThread, setCurrentThread } = useChristmas();
@@ -627,6 +628,7 @@ export function Chat({
                 selectedMCPServers: string[];
                 reasoningEffort: ReasoningEffort;
                 queuedMessages: QueuedMessage[];
+                referenceTokens: ComposerReferenceToken[];
             }>
         ) => {
             const currentState = getThreadState(id);
@@ -675,6 +677,7 @@ export function Chat({
                 // (persisted effort from currentThread will be applied by a separate ref-guarded effect)
                 setReasoningEffort(state.reasoningEffort ?? 'medium');
                 setInput(state.input);
+                setReferenceTokens(state.referenceTokens ?? []);
                 // Loading-state priority: the SWR snapshot's isGenerating first. It is
                 // kept live app-wide — <ThreadGenerationCacheSync /> patches it on every
                 // thread_generating event and on the WS connect-time generating_snapshot —
@@ -925,19 +928,19 @@ export function Chat({
             if (threadId) {
                 saveThreadState(threadId, { input: value });
             }
+            // The `@` reference picker is owned by ChatComposer (see ReferencePickerConfig).
+        },
+        [threadId, saveThreadState]
+    );
 
-            // Detect "@" trigger for workspace files picker
-            // Only trigger when "@" is at start or after whitespace, and there's a workspace with files
-            const atMatch = value.match(/(?:^|\s)@(\S*)$/);
-            if (atMatch && workspaceId && fileTree.length > 0) {
-                setFilesSearchValue(atMatch[1] || '');
-                setFilesPickerOpen(true);
-            } else {
-                setFilesPickerOpen(false);
-                setFilesSearchValue('');
+    const handleReferenceTokensChange = useCallback(
+        (tokens: ComposerReferenceToken[]) => {
+            setReferenceTokens(tokens);
+            if (threadId) {
+                saveThreadState(threadId, { referenceTokens: tokens });
             }
         },
-        [threadId, saveThreadState, workspaceId, fileTree.length]
+        [threadId, saveThreadState]
     );
 
     const handleSkillsChange = useCallback(
@@ -972,24 +975,11 @@ export function Chat({
         [acpCommands, builtInCommands]
     );
 
-    // Handle file selection from workspace files picker
-    const handleWorkspaceFileSelect = useCallback(
-        (filePath: string) => {
-            // Remove the "@" trigger text and insert file reference
-            const baseInput = input.replace(/(?:^|\s)@\S*$/, '').trim();
-            const fileRef = `@${filePath}`;
-            const finalContent = baseInput ? `${baseInput} ${fileRef} ` : `${fileRef} `;
-
-            setInput(finalContent);
-            setFilesPickerOpen(false);
-            setFilesSearchValue('');
-
-            // Save to thread state
-            if (threadId) {
-                saveThreadState(threadId, { input: finalContent });
-            }
-        },
-        [input, threadId, saveThreadState]
+    // `@` reference picker config — the composer owns the mechanics; the page
+    // only scopes searches (files/messages/plans) to this thread + workspace.
+    const referencePicker = useMemo<ReferencePickerConfig>(
+        () => ({ threadId: threadId ?? null, workspaceId: currentThread?.artifactWorkspaceId ?? currentThread?.workspaceId ?? null }),
+        [threadId, currentThread?.artifactWorkspaceId, currentThread?.workspaceId]
     );
 
     const handleBranchRequest = useCallback(
@@ -1705,6 +1695,10 @@ export function Chat({
                 updateTodos(todoData.todos);
             } else if (message.type === 'plan_update') {
                 handlePlanUpdate(message.data as PlanUpdateBroadcast);
+            } else if (message.type === 'reference_open') {
+                // `alma ref open <uri>` from the model/CLI: route the user to the object.
+                const data = message.data as { uri?: string };
+                if (data?.uri) void openReferenceRef.current(data.uri);
             }
         });
 
@@ -1851,6 +1845,26 @@ export function Chat({
         [updateFollowBottom]
     );
 
+    // Reference routing: `/chat/<id>#msg-<messageId>` (from alma:// message
+    // links, reference chips and `alma ref open`) scrolls to that message once
+    // the list has mounted. Consumed once per distinct hash.
+    const location = useLocation();
+    const consumedHashRef = useRef<string | null>(null);
+    useEffect(() => {
+        const hash = location.hash;
+        if (!hash.startsWith('#msg-') || !threadContentReady) return;
+        const key = `${threadId}:${hash}`;
+        if (consumedHashRef.current === key) return;
+        consumedHashRef.current = key;
+        const target = decodeURIComponent(hash.slice('#msg-'.length));
+        const timer = setTimeout(() => scrollToMessage(target), 80);
+        return () => clearTimeout(timer);
+    }, [location.hash, threadContentReady, threadId, scrollToMessage]);
+
+    const openReference = useOpenReference();
+    const openReferenceRef = useRef(openReference);
+    openReferenceRef.current = openReference;
+
     // Crew card jump: land on the message where that mission/run is working.
     //
     // Then, when the jump names a specific run, go one level finer and bring
@@ -1957,12 +1971,13 @@ export function Chat({
     // input text — they've already been folded into the outgoing content.
     const clearComposerAfterSubmit = useCallback(() => {
         handleInputChange('');
+        setReferenceTokens([]);
         setAttachedFiles([]);
         setAppshotHiddenContexts(prev => (Object.keys(prev).length > 0 ? {} : prev));
         setElementPickHiddenContexts(prev => (Object.keys(prev).length > 0 ? {} : prev));
         setFileQuote(null);
         if (threadId) {
-            saveThreadState(threadId, { attachedFiles: [] });
+            saveThreadState(threadId, { attachedFiles: [], referenceTokens: [] });
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [handleInputChange, setAttachedFiles, setAppshotHiddenContexts, setElementPickHiddenContexts, setFileQuote, threadId]);
@@ -2278,7 +2293,11 @@ export function Chat({
         setRetrievedMemories([]);
 
         // Use pending prompt content if available (from prompt picker), otherwise use input state
-        const rawMessageContent = pendingPromptContentRef.current ?? input;
+        // References: turn the draft's `@label` badges into wire-form
+        // `@[label](alma://kind/id)` tokens. Only tokens actually present in
+        // the text are materialised; stale table entries are dropped.
+        const draftTokens = tokensInDraft(pendingPromptContentRef.current ?? input, referenceTokens);
+        const rawMessageContent = materializeDraft(pendingPromptContentRef.current ?? input, draftTokens);
         pendingPromptContentRef.current = null; // Clear the ref after use
         // Same handshake for attachments — set by the new-chat hero before
         // calling sendMessageRef so we don't race React state.
@@ -2573,18 +2592,6 @@ export function Chat({
         []
     );
     const composerRightExtras = useMemo(() => <DebugPanelToggle />, []);
-    const composerFilesPicker = useMemo(
-        () => (
-            <WorkspaceFilesPicker
-                open={filesPickerOpen}
-                onOpenChange={setFilesPickerOpen}
-                onSelect={handleWorkspaceFileSelect}
-                searchValue={filesSearchValue}
-                files={fileTree}
-            />
-        ),
-        [filesPickerOpen, handleWorkspaceFileSelect, filesSearchValue, fileTree]
-    );
     const composerToolsExtras = useMemo(
         () => (
             <>
@@ -3151,6 +3158,9 @@ export function Chat({
                 <ChatComposer
                     input={input}
                     onInputChange={handleInputChange}
+                    referenceTokens={referenceTokens}
+                    onReferenceTokensChange={handleReferenceTokensChange}
+                    referencePicker={referencePicker}
                     slashPicker={slashPicker}
                     attachments={attachedFiles}
                     onFileSelect={handleFileSelect}
@@ -3187,10 +3197,11 @@ export function Chat({
                     overlay={composerOverlay}
                     toolsExtras={composerToolsExtras}
                     rightExtras={composerRightExtras}
-                >
-                    {composerFilesPicker}
-                </ChatComposer>
+                />
             </div>
+
+            {/* "Reference this selection" floating affordance (snippet objects) */}
+            <SelectionReferenceToolbar threadId={threadId} />
 
             {/* Conversation Timeline - pinned to viewport right, vertically
                 centered in the space between the floating artifact bar's

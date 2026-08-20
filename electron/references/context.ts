@@ -1,0 +1,126 @@
+/**
+ * Builds the `<referenced_objects>` system-prompt block for a generation.
+ *
+ * Principle: references are pointers. Each mentioned object gets ONE compact
+ * card (kind, title, ≤600-char summary, concrete next steps). The model
+ * fetches anything bigger itself with `alma ref resolve <uri> --full`, so a
+ * message that @-mentions five objects costs a few hundred tokens, not the
+ * objects' combined size. Cards for the current turn come first; objects
+ * mentioned earlier in the thread are listed in a shorter "earlier" section.
+ */
+import type { UIMessage } from 'ai';
+import { REFERENCE_KIND_META, extractInlineReferences, type ReferenceKind, type ResolvedReference } from '../../src/lib/references/core';
+import { uiMessageText } from './providers';
+import { resolveReferences, type ReferenceContext } from './registry';
+
+export const MAX_CURRENT_TURN_CARDS = 24;
+export const MAX_EARLIER_CARDS = 16;
+const CARD_SUMMARY_MAX = 600;
+
+export interface ReferencedObjectsPlan {
+    /** URIs mentioned in the latest user message, in order. */
+    current: Array<{ uri: string; label: string }>;
+    /** URIs mentioned in earlier user/assistant messages (most recent first), excluding `current`. */
+    earlier: Array<{ uri: string; label: string }>;
+}
+
+/** Collect URIs from the generation's message list (the active path). */
+export function planReferencedObjects(messages: UIMessage[]): ReferencedObjectsPlan {
+    const lastUserIdx = (() => {
+        for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === 'user') return i;
+        return -1;
+    })();
+    const current = new Map<string, string>();
+    if (lastUserIdx >= 0) {
+        for (const t of extractInlineReferences(uiMessageText(messages[lastUserIdx]))) {
+            if (!current.has(t.ref.uri)) current.set(t.ref.uri, t.label);
+        }
+    }
+    const earlier = new Map<string, string>();
+    for (let i = messages.length - 1; i >= 0; i--) {
+        if (i === lastUserIdx) continue;
+        const m = messages[i];
+        if (m.role !== 'user' && m.role !== 'assistant') continue;
+        for (const t of extractInlineReferences(uiMessageText(m))) {
+            if (current.has(t.ref.uri) || earlier.has(t.ref.uri)) continue;
+            earlier.set(t.ref.uri, t.label);
+            if (earlier.size >= MAX_EARLIER_CARDS) break;
+        }
+        if (earlier.size >= MAX_EARLIER_CARDS) break;
+    }
+    return {
+        current: Array.from(current.entries())
+            .slice(0, MAX_CURRENT_TURN_CARDS)
+            .map(([uri, label]) => ({ uri, label })),
+        earlier: Array.from(earlier.entries()).map(([uri, label]) => ({ uri, label })),
+    };
+}
+
+function trimSummary(s: string | undefined): string {
+    if (!s) return '';
+    const t = s.replace(/\s+/g, ' ').trim();
+    return t.length > CARD_SUMMARY_MAX ? t.slice(0, CARD_SUMMARY_MAX - 1).trimEnd() + '…' : t;
+}
+
+export function renderReferenceCard(r: ResolvedReference, label: string, opts: { compact?: boolean } = {}): string {
+    const head = `- @${label} → ${r.uri} [${r.kind}]${r.exists ? '' : ' (MISSING)'}`;
+    const lines = [head];
+    if (r.title && r.title !== label) lines.push(`  title: ${r.title}`);
+    if (r.subtitle) lines.push(`  ${r.subtitle}`);
+    if (!opts.compact) {
+        const summary = trimSummary(r.summary);
+        if (summary) lines.push(`  ${summary}`);
+        if (r.actions && r.actions.length) {
+            for (const a of r.actions.slice(0, 3)) lines.push(`  → ${a}`);
+        }
+    }
+    return lines.join('\n');
+}
+
+const USAGE_RULES = `How to use references:
+- A token like @[label](alma://kind/id) in a message is a pointer to a real object in Alma; the cards below describe each one. Never guess at their contents — resolve when you need more than the card: \`alma ref resolve <uri>\` (card as JSON) or \`alma ref resolve <uri> --full\` (full text/transcript/file body).
+- Kinds: ${(Object.keys(REFERENCE_KIND_META) as ReferenceKind[]).map(k => `${k} — ${REFERENCE_KIND_META[k].modelHint}`).join(' ')}
+- When the user combines references, read them as a task graph: agent refs say WHO should do it (Task tool, agent_id), skill/prompt refs say HOW (load the skill / follow the rule text), file/thread/message/snippet refs are the INPUTS, host/project refs say WHERE to run and WHERE to write results.
+- Find more objects with \`alma ref search "<query>" [--kind <kind>]\`, see who mentions an object with \`alma ref backlinks <uri>\`. To point the user at an object in your reply, write a markdown link with its URI: [label](alma://kind/id) — it renders as a clickable card.`;
+
+/**
+ * Resolve and render the block. Returns '' when the thread has no references
+ * at all (the common case) so the prompt is untouched and caching stays hot.
+ */
+export async function buildReferencedObjectsContext(messages: UIMessage[], ctx: ReferenceContext): Promise<string> {
+    const plan = planReferencedObjects(messages);
+    if (plan.current.length === 0 && plan.earlier.length === 0) return '';
+
+    const [current, earlier] = await Promise.all([
+        resolveReferences(
+            plan.current.map(c => c.uri),
+            {},
+            ctx
+        ),
+        resolveReferences(
+            plan.earlier.map(c => c.uri),
+            {},
+            ctx
+        ),
+    ]);
+    const byUri = new Map<string, ResolvedReference>();
+    for (const r of [...current, ...earlier]) byUri.set(r.uri, r);
+
+    const sections: string[] = ['<referenced_objects>', USAGE_RULES];
+    if (plan.current.length) {
+        sections.push('\nReferenced in the current message:');
+        for (const c of plan.current) {
+            const r = byUri.get(c.uri);
+            if (r) sections.push(renderReferenceCard(r, c.label));
+        }
+    }
+    if (plan.earlier.length) {
+        sections.push('\nReferenced earlier in this thread (resolve if relevant):');
+        for (const c of plan.earlier) {
+            const r = byUri.get(c.uri);
+            if (r) sections.push(renderReferenceCard(r, c.label, { compact: true }));
+        }
+    }
+    sections.push('</referenced_objects>');
+    return sections.join('\n');
+}

@@ -1,0 +1,208 @@
+/**
+ * HTTP surface for references — consumed by the renderer picker/chips and by
+ * the `alma ref` CLI (skill-first: the model never gets a dedicated tool, it
+ * shells out to the CLI which hits these routes on loopback).
+ */
+import type { Express, Request, Response } from 'express';
+import { REFERENCE_KINDS, parseReferenceUri, type ReferenceKind } from '../../src/lib/references/core';
+import { databaseService } from '../database-sqlite';
+import { backfillReferenceLinks, getBacklinks, getOutlinks, getReferenceGraph, reindexThreadReferences } from './links';
+import { createSnippetReference, invalidateFileTreeCache, registerBuiltinReferenceProviders } from './providers';
+import { invalidateResolveCache, listReferenceKinds, resolveReference, resolveReferences, searchReferences } from './registry';
+import { buildReferencedObjectsContext } from './context';
+
+export interface ReferenceApiDeps {
+    /** Broadcast to /ws/threads subscribers (renderer + bridges). */
+    broadcast: (type: string, data: unknown) => void;
+}
+
+function str(v: unknown): string | undefined {
+    if (typeof v === 'string') return v;
+    if (Array.isArray(v) && typeof v[0] === 'string') return v[0];
+    return undefined;
+}
+
+function parseKinds(raw: string | undefined): ReferenceKind[] | undefined {
+    if (!raw) return undefined;
+    const kinds = raw
+        .split(',')
+        .map(k => k.trim())
+        .filter((k): k is ReferenceKind => (REFERENCE_KINDS as readonly string[]).includes(k));
+    return kinds.length ? kinds : undefined;
+}
+
+export function registerReferenceRoutes(app: Express, deps: ReferenceApiDeps): void {
+    registerBuiltinReferenceProviders();
+
+    app.get('/api/refs/kinds', (_req: Request, res: Response) => {
+        res.json({ kinds: listReferenceKinds() });
+    });
+
+    app.get('/api/refs/search', async (req: Request, res: Response) => {
+        try {
+            const q = str(req.query.q) ?? str(req.query.query) ?? '';
+            const kinds = parseKinds(str(req.query.kinds) ?? str(req.query.kind));
+            const limit = Number(str(req.query.limit)) || undefined;
+            const limitPerKind = Number(str(req.query.limitPerKind)) || undefined;
+            const results = await searchReferences(
+                { query: q, kinds, limit, limitPerKind },
+                { threadId: str(req.query.threadId) ?? null, workspaceId: str(req.query.workspaceId) ?? null }
+            );
+            res.json({ query: q, results });
+        } catch (err) {
+            res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    const resolveHandler = async (req: Request, res: Response) => {
+        try {
+            const body = (req.body ?? {}) as { uri?: string; uris?: string[]; full?: boolean; threadId?: string };
+            const single = str(req.query.uri) ?? body.uri;
+            const many = Array.isArray(body.uris) ? body.uris : undefined;
+            const full = str(req.query.full) === '1' || str(req.query.full) === 'true' || body.full === true;
+            const ctx = { threadId: str(req.query.threadId) ?? body.threadId ?? null };
+            if (many) {
+                const results = await resolveReferences(many.slice(0, 64), { full }, ctx);
+                return res.json({ results });
+            }
+            if (!single) return res.status(400).json({ error: 'uri is required' });
+            if (!parseReferenceUri(single)) return res.status(400).json({ error: `Not a reference URI: ${single}` });
+            const result = await resolveReference(single, { full }, ctx);
+            if (!result) return res.status(404).json({ error: 'not found' });
+            return res.json(result);
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    };
+    app.get('/api/refs/resolve', resolveHandler);
+    app.post('/api/refs/resolve', resolveHandler);
+
+    app.get('/api/refs/backlinks', (req: Request, res: Response) => {
+        const uri = str(req.query.uri);
+        if (!uri) return res.status(400).json({ error: 'uri is required' });
+        const limit = Number(str(req.query.limit)) || 50;
+        try {
+            return res.json({ uri, backlinks: getBacklinks(uri, limit) });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    app.get('/api/refs/outlinks', (req: Request, res: Response) => {
+        const uri = str(req.query.uri);
+        if (!uri) return res.status(400).json({ error: 'uri is required' });
+        try {
+            return res.json({ uri, outlinks: getOutlinks(uri) });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    app.get('/api/refs/graph', async (req: Request, res: Response) => {
+        const uri = str(req.query.uri);
+        if (!uri) return res.status(400).json({ error: 'uri is required' });
+        const depth = Number(str(req.query.depth)) || 1;
+        try {
+            return res.json(await getReferenceGraph(uri, depth, { threadId: str(req.query.threadId) ?? null }));
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    app.post('/api/refs/backlink-counts', (req: Request, res: Response) => {
+        const uris = Array.isArray(req.body?.uris) ? (req.body.uris as string[]).slice(0, 200) : [];
+        const canonical = uris.map(u => parseReferenceUri(u)?.uri ?? u);
+        try {
+            return res.json({ counts: databaseService.countReferenceBacklinks(canonical) });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    app.get('/api/refs/recent', (req: Request, res: Response) => {
+        const limit = Number(str(req.query.limit)) || 20;
+        const kind = str(req.query.kind);
+        try {
+            return res.json({ items: databaseService.getTopReferencedUris(limit, kind) });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    // Snippets
+    app.get('/api/refs/snippets', (req: Request, res: Response) => {
+        try {
+            return res.json({
+                snippets: databaseService.listReferenceSnippets({
+                    threadId: str(req.query.threadId),
+                    query: str(req.query.q),
+                    limit: Number(str(req.query.limit)) || 50,
+                }),
+            });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    app.post('/api/refs/snippets', (req: Request, res: Response) => {
+        const body = (req.body ?? {}) as { threadId?: string; messageId?: string | null; text?: string; title?: string | null };
+        if (!body.threadId || !body.text) return res.status(400).json({ error: 'threadId and text are required' });
+        try {
+            const created = createSnippetReference({ threadId: body.threadId, messageId: body.messageId ?? null, text: body.text, title: body.title ?? null });
+            deps.broadcast('reference_snippet_created', { uri: created.uri, id: created.id, threadId: body.threadId });
+            return res.json(created);
+        } catch (err) {
+            return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    app.delete('/api/refs/snippets/:id', (req: Request, res: Response) => {
+        const id = req.params.id;
+        try {
+            const ok = databaseService.deleteReferenceSnippet(id);
+            invalidateResolveCache(`alma://snippet/${id}`);
+            return res.json({ ok });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    // `alma ref open <uri>` — ask the renderer to navigate to an object.
+    app.post('/api/refs/open', (req: Request, res: Response) => {
+        const uri = str(req.body?.uri);
+        if (!uri || !parseReferenceUri(uri)) return res.status(400).json({ error: 'valid uri is required' });
+        deps.broadcast('reference_open', { uri: parseReferenceUri(uri)!.uri, threadId: str(req.body?.threadId) ?? null });
+        return res.json({ ok: true });
+    });
+
+    // The exact <referenced_objects> block the next generation in this thread
+    // would receive — for `alma ref context` and for debugging prompt injection.
+    app.get('/api/refs/context', async (req: Request, res: Response) => {
+        const threadId = str(req.query.threadId);
+        if (!threadId) return res.status(400).json({ error: 'threadId is required' });
+        try {
+            const thread = databaseService.getThreadWithMessages(threadId);
+            if (!thread) return res.status(404).json({ error: 'thread not found' });
+            const context = await buildReferencedObjectsContext(
+                thread.messages.map(m => m.message),
+                { threadId }
+            );
+            return res.json({ threadId, context });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    // Maintenance
+    app.post('/api/refs/reindex', (req: Request, res: Response) => {
+        try {
+            const threadId = str(req.body?.threadId);
+            if (threadId) return res.json({ threadId, links: reindexThreadReferences(threadId) });
+            invalidateResolveCache();
+            invalidateFileTreeCache();
+            return res.json(backfillReferenceLinks() ?? { skipped: true });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+}

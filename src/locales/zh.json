@@ -3576,5 +3576,47 @@
         "expandToMain": "展开到主窗口",
         "newChat": "新对话",
         "scrollToBottom": "滚动到底部"
+    },
+    "references": {
+        "kinds": {
+            "file": "文件",
+            "project": "项目",
+            "host": "主机",
+            "agent": "Agent",
+            "skill": "技能",
+            "prompt": "提示词",
+            "thread": "会话",
+            "message": "消息",
+            "snippet": "片段",
+            "mission": "任务",
+            "plan": "计划",
+            "mcp": "MCP 服务",
+            "model": "模型",
+            "memory": "记忆"
+        },
+        "picker": {
+            "title": "引用任意对象",
+            "searching": "搜索中…",
+            "empty": "没有匹配项 — 换个词，或用 kind: 前缀限定类型",
+            "filterHint": "筛选："
+        },
+        "chip": {
+            "copied": "引用已复制",
+            "missing": "已不存在",
+            "loading": "加载中…",
+            "backlinks_one": "被 {{count}} 条消息提及",
+            "backlinks_other": "被 {{count}} 条消息提及",
+            "noBacklinks": "还没有其他消息提及它",
+            "open": "打开",
+            "insert": "引用",
+            "copy": "复制引用",
+            "thisThread": "当前会话"
+        },
+        "actions": {
+            "referenceMessage": "引用这条消息",
+            "referenceSelection": "引用选中内容",
+            "referenceFile": "在对话中引用",
+            "snippetCaptured": "已保存为片段引用"
+        }
     }
 }

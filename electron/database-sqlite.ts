@@ -9,6 +9,32 @@ import { createRequire } from 'module';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { eq, desc, asc, isNull, isNotNull, inArray, and, or, sql } from 'drizzle-orm';
 import imageSize from 'image-size';
+import { extractInlineReferences, formatMessageUri } from '../src/lib/references/core';
+
+/** Raw row shapes for the reference tables (managed with prepared statements, not Drizzle). */
+export interface ReferenceLinkRow {
+    id: number;
+    from_uri: string;
+    to_uri: string;
+    to_kind: string;
+    label: string | null;
+    thread_id: string | null;
+    message_id: string | null;
+    slot_id: string | null;
+    role: string | null;
+    created_at: string;
+}
+
+export interface ReferenceSnippetRow {
+    id: string;
+    thread_id: string;
+    message_id: string | null;
+    slot_id: string | null;
+    text: string;
+    text_hash: string;
+    title: string | null;
+    created_at: string;
+}
 import {
     chatThreads,
     chatMessages,
@@ -992,6 +1018,58 @@ export class DatabaseService {
         this.sqlite.exec(createActivitySummariesTable);
         this.sqlite.exec(createAgentOpTracesTable);
         this.sqlite.exec(createAgentOpTraceStepsTable);
+
+        // References (双链): who mentions what. Plain text columns, no foreign
+        // keys on purpose (see postmortem/091) — rows are reaped explicitly in
+        // deleteThread/deleteMessage. `to_uri` is the canonical alma:// form.
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS reference_links (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                from_uri TEXT NOT NULL,
+                to_uri TEXT NOT NULL,
+                to_kind TEXT NOT NULL,
+                label TEXT,
+                thread_id TEXT,
+                message_id TEXT,
+                slot_id TEXT,
+                role TEXT,
+                created_at TEXT NOT NULL
+            )
+        `);
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_reference_links_to ON reference_links (to_uri, created_at)');
+        } catch {}
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_reference_links_from ON reference_links (from_uri)');
+        } catch {}
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_reference_links_message ON reference_links (message_id)');
+        } catch {}
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_reference_links_thread ON reference_links (thread_id)');
+        } catch {}
+        try {
+            this.sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_reference_links_unique ON reference_links (from_uri, to_uri)');
+        } catch {}
+
+        // A snippet is a user-captured text selection from a message. It is a
+        // first-class object so it can be @-mentioned, resolved and back-linked
+        // even after the source message is edited (hash lets us flag drift).
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS reference_snippets (
+                id TEXT PRIMARY KEY,
+                thread_id TEXT NOT NULL,
+                message_id TEXT,
+                slot_id TEXT,
+                text TEXT NOT NULL,
+                text_hash TEXT NOT NULL,
+                title TEXT,
+                created_at TEXT NOT NULL
+            )
+        `);
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_reference_snippets_thread ON reference_snippets (thread_id, created_at)');
+        } catch {}
 
         // Computer Use: per-app approval gate. Matches Codex's
         // computer_use_mcp_app_approval_requested flow — the first time
@@ -2252,6 +2330,40 @@ export class DatabaseService {
             }
         } catch (err) {
             console.error('Error updating FTS for message:', err);
+        }
+
+        this.indexReferenceLinksForMessage(messageId, threadId, message);
+    }
+
+    /**
+     * References (双链): keep `reference_links` in step with every message
+     * write. Rides on the FTS hook so every persistence path (insert, edit,
+     * stream finalise, import) is covered without touching each caller. The
+     * substring probe keeps the no-reference path at one string scan.
+     */
+    private indexReferenceLinksForMessage(messageId: string, threadId: string, message: UIMessage | string): void {
+        if (!this.sqlite) return;
+        try {
+            const content = typeof message === 'string' ? this.extractTextFromMessageJson(message) : this.extractTextFromMessageObject(message);
+            if (!content || !content.includes('](alma://')) {
+                this.sqlite.prepare('DELETE FROM reference_links WHERE message_id = ?').run(messageId);
+                return;
+            }
+            const row = this.sqlite.prepare('SELECT slot_id FROM chat_messages WHERE id = ?').get(messageId) as { slot_id: string | null } | undefined;
+            const slotId = row?.slot_id || messageId;
+            const role = typeof message === 'string' ? 'user' : (message.role as string);
+            const fromUri = formatMessageUri(threadId, slotId);
+            const byUri = new Map<string, { kind: string; label: string }>();
+            for (const t of extractInlineReferences(content)) {
+                if (t.ref.uri === fromUri) continue;
+                if (!byUri.has(t.ref.uri)) byUri.set(t.ref.uri, { kind: t.ref.kind, label: t.label });
+            }
+            this.replaceReferenceLinks(
+                { fromUri, threadId, messageId, slotId, role },
+                Array.from(byUri.entries()).map(([toUri, v]) => ({ toUri, toKind: v.kind, label: v.label }))
+            );
+        } catch (err) {
+            console.error('Error indexing reference links for message:', err);
         }
     }
 
@@ -3723,6 +3835,9 @@ export class DatabaseService {
         // Remove FTS entries for the thread
         this.deleteFtsForThread(id);
 
+        // Reap reference links/snippets that originate in this thread
+        this.deleteReferenceDataForThread(id);
+
         // Then delete the thread
         const result = this.db.delete(chatThreads).where(eq(chatThreads.id, id)).run();
 
@@ -4172,12 +4287,239 @@ export class DatabaseService {
             // Remove from FTS index
             this.deleteFtsForMessage(messageId);
 
+            // Reap outgoing reference links of this message
+            this.deleteReferenceLinksForMessage(messageId);
+
             // Update thread's updated_at timestamp
             this.db.update(chatThreads).set({ updatedAt: new Date().toISOString() }).where(eq(chatThreads.id, message.threadId)).run();
             return true;
         }
 
         return false;
+    }
+
+    // =====================================================================
+    // References (双链) — links + snippets + slot resolution
+    // =====================================================================
+
+    /**
+     * Resolve the message currently occupying a slot. Prefers the version on
+     * the thread's active path; falls back to the newest version in the slot
+     * (the slot may live on an inactive branch). Accepts a plain message id
+     * too, since a message's default slotId is its own id.
+     */
+    resolveMessageBySlot(threadId: string, slotId: string): ChatMessage | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        const candidates = this.db
+            .select()
+            .from(chatMessages)
+            .where(and(eq(chatMessages.threadId, threadId), or(eq(chatMessages.slotId, slotId), eq(chatMessages.id, slotId))))
+            .orderBy(desc(chatMessages.createdAt))
+            .all();
+        if (candidates.length === 0) return undefined;
+        const thread = this.getThreadById(threadId);
+        const meta = (thread?.metadata || {}) as Record<string, unknown>;
+        const activePath: string[] = Array.isArray(meta.activePath) ? (meta.activePath as string[]) : [];
+        if (activePath.length > 0) {
+            const onPath = candidates.find(m => activePath.includes(m.id));
+            if (onPath) return onPath;
+        }
+        return candidates[0];
+    }
+
+    /** Missions across all threads, optionally filtered by text; current thread's missions first. */
+    searchAgentMissions(query: string, options?: { limit?: number; preferThreadId?: string }): AgentMission[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        const limit = options?.limit ?? 20;
+        let rows = this.db.select().from(agentMissions).orderBy(desc(agentMissions.updatedAt)).limit(400).all();
+        const q = query.trim().toLowerCase();
+        if (q) rows = rows.filter(m => m.title.toLowerCase().includes(q) || m.objective.toLowerCase().includes(q) || m.id === query.trim());
+        if (options?.preferThreadId) {
+            const pref = options.preferThreadId;
+            rows.sort((a, b) => Number(b.threadId === pref) - Number(a.threadId === pref));
+        }
+        return rows.slice(0, limit);
+    }
+
+    getAgentMissionStats(missionId: string): { runs: number; sprints: number } {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        const runs = (this.sqlite.prepare('SELECT COUNT(*) AS n FROM agent_runs WHERE mission_id = ?').get(missionId) as { n: number } | undefined)?.n ?? 0;
+        let sprints = 0;
+        try {
+            sprints =
+                (this.sqlite.prepare('SELECT COUNT(*) AS n FROM mission_sprints WHERE mission_id = ?').get(missionId) as { n: number } | undefined)?.n ?? 0;
+        } catch {}
+        return { runs, sprints };
+    }
+
+    /**
+     * Messages that contain at least one inline reference token. SQL LIKE
+     * prefilter so SQLite scans the JSON in C; only matching rows are
+     * materialised (the diff-stats pattern — see getDiffStatsMessages).
+     */
+    getMessagesWithReferenceTokens(limit = 5000): Array<Pick<ChatMessage, 'id' | 'threadId' | 'slotId' | 'message'>> {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db
+            .select({ id: chatMessages.id, threadId: chatMessages.threadId, slotId: chatMessages.slotId, message: chatMessages.message })
+            .from(chatMessages)
+            .where(sql`${chatMessages.message} LIKE '%](alma://%'`)
+            .limit(limit)
+            .all();
+    }
+
+    hasNamedMigrationRun(name: string): boolean {
+        return this.hasMigrationRun(name);
+    }
+
+    markNamedMigrationComplete(name: string): void {
+        this.markMigrationComplete(name);
+    }
+
+    /** Replace the outgoing links of one message with a fresh set (idempotent re-index). */
+    replaceReferenceLinks(
+        from: { fromUri: string; threadId: string; messageId: string; slotId: string; role: string },
+        links: Array<{ toUri: string; toKind: string; label?: string | null }>
+    ): void {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        const now = new Date().toISOString();
+        const del = this.sqlite.prepare('DELETE FROM reference_links WHERE from_uri = ?');
+        const ins = this.sqlite.prepare(
+            'INSERT OR IGNORE INTO reference_links (from_uri, to_uri, to_kind, label, thread_id, message_id, slot_id, role, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        const tx = this.sqlite.transaction(() => {
+            del.run(from.fromUri);
+            for (const l of links) {
+                ins.run(from.fromUri, l.toUri, l.toKind, l.label ?? null, from.threadId, from.messageId, from.slotId, from.role, now);
+            }
+        });
+        tx();
+    }
+
+    deleteReferenceLinksForMessage(messageId: string): void {
+        if (!this.sqlite) return;
+        try {
+            this.sqlite.prepare('DELETE FROM reference_links WHERE message_id = ?').run(messageId);
+        } catch {}
+    }
+
+    deleteReferenceDataForThread(threadId: string): void {
+        if (!this.sqlite) return;
+        try {
+            this.sqlite.prepare('DELETE FROM reference_links WHERE thread_id = ?').run(threadId);
+            this.sqlite.prepare('DELETE FROM reference_snippets WHERE thread_id = ?').run(threadId);
+        } catch {}
+    }
+
+    /** Messages that mention `toUri`, newest first. */
+    getReferenceBacklinks(toUri: string, limit = 50): ReferenceLinkRow[] {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return this.sqlite.prepare('SELECT * FROM reference_links WHERE to_uri = ? ORDER BY created_at DESC LIMIT ?').all(toUri, limit) as ReferenceLinkRow[];
+    }
+
+    /** Everything `fromUri` mentions. */
+    getReferenceOutlinks(fromUri: string): ReferenceLinkRow[] {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return this.sqlite.prepare('SELECT * FROM reference_links WHERE from_uri = ? ORDER BY id ASC').all(fromUri) as ReferenceLinkRow[];
+    }
+
+    /** All links originating in a thread (for the thread-level graph). */
+    getReferenceLinksForThread(threadId: string): ReferenceLinkRow[] {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return this.sqlite.prepare('SELECT * FROM reference_links WHERE thread_id = ? ORDER BY id ASC').all(threadId) as ReferenceLinkRow[];
+    }
+
+    countReferenceBacklinks(toUris: string[]): Record<string, number> {
+        if (!this.sqlite || toUris.length === 0) return {};
+        const placeholders = toUris.map(() => '?').join(',');
+        const rows = this.sqlite
+            .prepare(`SELECT to_uri AS uri, COUNT(*) AS n FROM reference_links WHERE to_uri IN (${placeholders}) GROUP BY to_uri`)
+            .all(...toUris) as Array<{ uri: string; n: number }>;
+        const out: Record<string, number> = {};
+        for (const r of rows) out[r.uri] = r.n;
+        return out;
+    }
+
+    /** Most-referenced targets overall (for the picker's "recent/popular" section). */
+    getTopReferencedUris(limit = 20, kind?: string): Array<{ uri: string; kind: string; label: string | null; count: number; lastAt: string }> {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        const where = kind ? 'WHERE to_kind = ?' : '';
+        const params: unknown[] = kind ? [kind, limit] : [limit];
+        return this.sqlite
+            .prepare(
+                `SELECT to_uri AS uri, to_kind AS kind, MAX(label) AS label, COUNT(*) AS count, MAX(created_at) AS lastAt FROM reference_links ${where} GROUP BY to_uri ORDER BY lastAt DESC LIMIT ?`
+            )
+            .all(...params) as Array<{ uri: string; kind: string; label: string | null; count: number; lastAt: string }>;
+    }
+
+    createReferenceSnippet(input: {
+        id: string;
+        threadId: string;
+        messageId?: string | null;
+        slotId?: string | null;
+        text: string;
+        textHash: string;
+        title?: string | null;
+    }): ReferenceSnippetRow {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        const createdAt = new Date().toISOString();
+        this.sqlite
+            .prepare('INSERT INTO reference_snippets (id, thread_id, message_id, slot_id, text, text_hash, title, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            .run(input.id, input.threadId, input.messageId ?? null, input.slotId ?? null, input.text, input.textHash, input.title ?? null, createdAt);
+        return this.getReferenceSnippet(input.id)!;
+    }
+
+    getReferenceSnippet(id: string): ReferenceSnippetRow | undefined {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return this.sqlite.prepare('SELECT * FROM reference_snippets WHERE id = ?').get(id) as ReferenceSnippetRow | undefined;
+    }
+
+    listReferenceSnippets(options?: { threadId?: string; query?: string; limit?: number }): ReferenceSnippetRow[] {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        const clauses: string[] = [];
+        const params: unknown[] = [];
+        if (options?.threadId) {
+            clauses.push('thread_id = ?');
+            params.push(options.threadId);
+        }
+        if (options?.query) {
+            clauses.push('(text LIKE ? OR title LIKE ?)');
+            const like = `%${options.query.replace(/[%_]/g, '')}%`;
+            params.push(like, like);
+        }
+        const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+        params.push(options?.limit ?? 50);
+        return this.sqlite.prepare(`SELECT * FROM reference_snippets ${where} ORDER BY created_at DESC LIMIT ?`).all(...params) as ReferenceSnippetRow[];
+    }
+
+    deleteReferenceSnippet(id: string): boolean {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return this.sqlite.prepare('DELETE FROM reference_snippets WHERE id = ?').run(id).changes > 0;
     }
 
     // --- Conversation branching helpers ---
@@ -5602,7 +5944,13 @@ export class DatabaseService {
         return this.db.select().from(remoteHosts).where(eq(remoteHosts.sshTarget, sshTarget)).get();
     }
 
-    createRemoteHost(data: { name?: string; sshTarget: string; port?: number | null; identityFile?: string | null; source?: 'manual' | 'ssh_config' }): RemoteHost {
+    createRemoteHost(data: {
+        name?: string;
+        sshTarget: string;
+        port?: number | null;
+        identityFile?: string | null;
+        source?: 'manual' | 'ssh_config';
+    }): RemoteHost {
         if (!this.db) throw new Error('Database not initialized');
         const now = new Date().toISOString();
         const newHost: NewRemoteHost = {

@@ -35,6 +35,9 @@ import type { ChangeEvent, ComponentProps, ErrorInfo, HTMLAttributes, KeyboardEv
 import { Children, Component, forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import * as Sentry from '@sentry/electron/renderer';
 import { apiClient } from '@/services';
+import type { ComposerReferenceToken } from '@/lib/references/core';
+import { referenceTokenAtCaret, segmentComposerOverlay } from '@/lib/references/composer';
+import { ReferenceKindIcon } from '@/components/references/referenceKindIcon';
 
 /**
  * Compress an image File via canvas (max 1024x1024, JPEG q=0.8) and upload the
@@ -269,6 +272,8 @@ export type PromptInputTextareaProps = ComponentProps<typeof Textarea> & {
     useSystemCaret?: boolean;
     /** Skill tokens to render as inline badges in the textarea overlay */
     skillTokens?: SkillToken[];
+    /** Reference tokens (`@label` shorthand → alma:// URI) rendered as inline badges */
+    referenceTokens?: ComposerReferenceToken[];
 };
 
 export type PromptInputTextareaRef = HTMLTextAreaElement & {
@@ -295,6 +300,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             submitKey = 'Enter',
             useSystemCaret = false,
             skillTokens,
+            referenceTokens,
             ...props
         },
         ref
@@ -767,14 +773,20 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             // Implemented by selecting the token and running the native delete
             // command so the browser undo stack stays intact (Cmd+Z restores
             // the badge in one step).
-            if ((e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && !e.ctrlKey && !e.altKey && hasSkillTokens) {
+            if ((e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && !e.ctrlKey && !e.altKey && (hasSkillTokens || hasReferenceTokens)) {
                 const textarea = e.currentTarget;
                 const { selectionStart, selectionEnd, value } = textarea;
                 if (selectionStart === selectionEnd) {
-                    const tokenNames = new Set(skillTokens!.map(s => s.name));
+                    const tokenNames = new Set((skillTokens ?? []).map(s => s.name));
                     let deleteFrom = -1;
                     let deleteTo = -1;
-                    if (e.key === 'Backspace') {
+                    const refRun = hasReferenceTokens
+                        ? referenceTokenAtCaret(value, selectionStart, referenceTokens!, e.key === 'Backspace' ? 'backward' : 'forward')
+                        : null;
+                    if (refRun) {
+                        deleteFrom = refRun.from;
+                        deleteTo = refRun.to;
+                    } else if (e.key === 'Backspace') {
                         // Swallow the single trailing space the slash picker
                         // auto-inserts after the token, so the common flow
                         // (pick skill → change your mind → Backspace) kills
@@ -863,6 +875,8 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
 
         // Build a set of skill token names for fast matching
         const hasSkillTokens = skillTokens && skillTokens.length > 0;
+        const hasReferenceTokens = referenceTokens && referenceTokens.length > 0;
+        const hasOverlay = Boolean(hasSkillTokens || hasReferenceTokens);
 
         // Build overlay content that mirrors textarea text but renders skill tokens as badges
         const overlayRef = useRef<HTMLDivElement>(null);
@@ -881,34 +895,12 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
         // Compute skillTokenNameSet inline (not via useMemo) to avoid stale cache issues
         // when transitioning from 0 skills to 1 skill
         const renderOverlayContent = (text: string) => {
-            if (!skillTokens || skillTokens.length === 0) return text;
+            if (!hasOverlay) return text;
+            const nameSet = new Set((skillTokens ?? []).map(s => s.name));
+            const segments = segmentComposerOverlay(text, nameSet, referenceTokens ?? []);
+            if (segments.length === 0) return text;
 
-            const nameSet = new Set(skillTokens.map(s => s.name));
-
-            // Match <skill-name> patterns
-            const parts: Array<{ type: 'text' | 'skill'; content: string }> = [];
-            const regex = /<([^>]+)>/g;
-            let lastIndex = 0;
-            let match;
-
-            while ((match = regex.exec(text)) !== null) {
-                const skillName = match[1];
-                if (nameSet.has(skillName)) {
-                    if (match.index > lastIndex) {
-                        parts.push({ type: 'text', content: text.slice(lastIndex, match.index) });
-                    }
-                    parts.push({ type: 'skill', content: skillName });
-                    lastIndex = match.index + match[0].length;
-                }
-            }
-            if (lastIndex < text.length) {
-                parts.push({ type: 'text', content: text.slice(lastIndex) });
-            }
-            if (parts.length === 0) {
-                parts.push({ type: 'text', content: text });
-            }
-
-            return parts.map((part, i) => {
+            return segments.map((part, i) => {
                 if (part.type === 'skill') {
                     // Render skill token as a rich inline badge
                     // Use ring (box-shadow) instead of border to avoid layout shift / cursor misalignment
@@ -928,13 +920,38 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                                 <span className="text-transparent">{'<'}</span>
                                 <Wand2 className="absolute left-[86%] top-1/2 -translate-x-1/2 -translate-y-1/2 size-[0.62em] text-primary/85" />
                             </span>
-                            <span className="text-primary">{part.content}</span>
+                            <span className="text-primary">{part.name}</span>
                             <span className="text-transparent -ml-[0.38em]">{'>'}</span>
                         </span>
                     );
                 }
+                if (part.type === 'ref') {
+                    // Reference badge. Same zero-net-width contract as the skill
+                    // badge: the raw text is `@label` (or a fully materialised
+                    // token restored from a draft); every character keeps its
+                    // natural width, only paint changes. The '@' glyph keeps its
+                    // width but is painted transparent with the kind icon on top.
+                    return (
+                        <span
+                            key={i}
+                            className="inline-block align-baseline bg-foreground/[0.06] ring-1 ring-foreground/15 rounded-[3px]"
+                            style={{ boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' as never }}
+                            data-reference-kind={part.token.kind}
+                        >
+                            <span className="relative inline-block">
+                                <span className="text-transparent">{'@'}</span>
+                                <ReferenceKindIcon
+                                    kind={part.token.kind}
+                                    size={11}
+                                    className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-[0.7em] text-foreground/70"
+                                />
+                            </span>
+                            <span className="text-foreground/90">{part.text.slice(1)}</span>
+                        </span>
+                    );
+                }
                 // Preserve whitespace and newlines exactly like textarea
-                return <span key={i}>{part.content}</span>;
+                return <span key={i}>{part.text}</span>;
             });
         };
 
@@ -966,7 +983,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     style={{
                         ...(hasCustomHeight ? { height: `${height ?? defaultHeight}px` } : {}),
                         // Make text transparent when overlay is active, keep caret visible
-                        ...(hasSkillTokens
+                        ...(hasOverlay
                             ? {
                                   color: 'transparent',
                                   WebkitTextFillColor: 'transparent',
@@ -1030,7 +1047,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     ref={overlayRef}
                     className={cn(
                         'absolute inset-x-0 z-10 p-3 pointer-events-none overflow-hidden whitespace-pre-wrap break-words text-base text-foreground md:text-sm',
-                        !hasSkillTokens && 'invisible'
+                        !hasOverlay && 'invisible'
                     )}
                     style={{
                         // Match textarea top offset: resize handle is h-1.5 (6px)
@@ -1041,7 +1058,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     }}
                     aria-hidden="true"
                 >
-                    {hasSkillTokens ? renderOverlayContent((props.value as string) || '') : null}
+                    {hasOverlay ? renderOverlayContent((props.value as string) || '') : null}
                 </div>
                 {!useSystemCaret && (
                     <div ref={caretRef} className={cn('prompt-custom-caret', (!isFocused || !caretPlaced) && 'invisible')} style={{ zIndex: 20 }} />

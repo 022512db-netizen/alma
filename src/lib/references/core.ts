@@ -1,0 +1,613 @@
+/**
+ * References ("双链") — the shared core.
+ *
+ * Any object in Alma can be addressed by an `alma://<kind>/<id>` URI and
+ * mentioned inline in a message as `@[label](alma://kind/id)`. This module is
+ * the single source of truth for the URI grammar, the inline token syntax and
+ * the kind registry. It is pure (no IO, no React, no Node) so both the main
+ * process (resolver, context builder, CLI API) and the renderer (picker,
+ * chips, overlay badges) import the same rules.
+ *
+ * Design notes:
+ * - A reference is a *pointer*, never inlined content. The model receives a
+ *   short card per referenced object in the system prompt and pulls the full
+ *   payload on demand via `alma ref resolve <uri>` (skill-first).
+ * - Messages are addressed by `slotId`, not row id: edit/retry create a new
+ *   row in the same slot, so `(threadId, slotId)` survives branching and
+ *   resolves to whichever version is on the active path.
+ * - The `thread` namespace is shared with the pre-existing deep-link scheme
+ *   (`alma://thread/<id>[/message/<id>]`) so old links keep working.
+ */
+
+export type ReferenceKind =
+    | 'thread'
+    | 'message'
+    | 'snippet'
+    | 'file'
+    | 'project'
+    | 'host'
+    | 'skill'
+    | 'agent'
+    | 'mission'
+    | 'plan'
+    | 'prompt'
+    | 'mcp'
+    | 'model'
+    | 'memory';
+
+export const REFERENCE_KINDS: readonly ReferenceKind[] = [
+    'thread',
+    'message',
+    'snippet',
+    'file',
+    'project',
+    'host',
+    'skill',
+    'agent',
+    'mission',
+    'plan',
+    'prompt',
+    'mcp',
+    'model',
+    'memory',
+];
+
+export interface ReferenceKindMeta {
+    /** English singular label; the renderer overrides via i18n. */
+    label: string;
+    /** Group ordering in the picker (lower first). */
+    order: number;
+    /** `@<prefix>:` filters the picker to this kind, e.g. `@skill:brow`. */
+    prefixes: string[];
+    /** One line telling the model what holding this reference lets it do. */
+    modelHint: string;
+}
+
+export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
+    file: {
+        label: 'File',
+        order: 10,
+        prefixes: ['file', 'f', 'path'],
+        modelHint: 'A file or directory in a workspace. Resolve gives the absolute path (and host) — read/edit it with your file tools.',
+    },
+    project: {
+        label: 'Project',
+        order: 20,
+        prefixes: ['project', 'proj', 'workspace', 'ws'],
+        modelHint: 'A workspace/project folder (local or on an SSH host). Resolve gives its path, host and recent threads.',
+    },
+    host: {
+        label: 'Host',
+        order: 30,
+        prefixes: ['host', 'vps', 'server', 'ssh', 'env'],
+        modelHint:
+            'A machine: `local` or a registered SSH host. Resolve gives the ssh target; run commands there with `ssh <target> <cmd>` or by switching the workspace to a project on that host.',
+    },
+    agent: {
+        label: 'Agent',
+        order: 40,
+        prefixes: ['agent', 'a'],
+        modelHint: 'A managed specialist agent profile. Delegate to it with the Task tool using `agent_id: <id>`.',
+    },
+    skill: {
+        label: 'Skill',
+        order: 50,
+        prefixes: ['skill', 's'],
+        modelHint: 'An installed skill. Load it with the Skill tool (by name) before following its instructions.',
+    },
+    prompt: {
+        label: 'Prompt',
+        order: 60,
+        prefixes: ['prompt', 'rule', 'p'],
+        modelHint: 'A saved prompt / rule text. Resolve returns the full text — treat it as instructions to follow.',
+    },
+    thread: {
+        label: 'Thread',
+        order: 70,
+        prefixes: ['thread', 'chat', 't'],
+        modelHint: 'Another conversation. Resolve gives its title and a digest; `alma ref resolve <uri> --full` returns the transcript.',
+    },
+    message: {
+        label: 'Message',
+        order: 80,
+        prefixes: ['message', 'msg', 'm'],
+        modelHint: 'A single message (addressed by slot, so it follows edits). Resolve returns its text.',
+    },
+    snippet: {
+        label: 'Snippet',
+        order: 90,
+        prefixes: ['snippet', 'quote', 'sel'],
+        modelHint: 'A text selection captured from a message. Resolve returns the exact quoted text plus its source.',
+    },
+    mission: {
+        label: 'Mission',
+        order: 100,
+        prefixes: ['mission'],
+        modelHint: 'An agent-crew mission. Resolve gives objective, status, sprints and runs.',
+    },
+    plan: {
+        label: 'Plan',
+        order: 110,
+        prefixes: ['plan', 'task'],
+        modelHint: 'A Plan Weave plan, task or block in a workspace. Drive it with `alma plan …` from that workspace.',
+    },
+    mcp: {
+        label: 'MCP Server',
+        order: 120,
+        prefixes: ['mcp'],
+        modelHint: 'An MCP server. Resolve lists its tools; call them through the normal tool surface.',
+    },
+    model: {
+        label: 'Model',
+        order: 130,
+        prefixes: ['model', 'llm'],
+        modelHint: 'A provider:model id. Use it for Task `model` or when the user asks to run something with this model.',
+    },
+    memory: {
+        label: 'Memory',
+        order: 140,
+        prefixes: ['memory', 'mem'],
+        modelHint: 'A stored memory entry. Resolve returns its content.',
+    },
+};
+
+export const REFERENCE_SCHEME = 'alma://';
+
+export interface ReferenceUri {
+    kind: ReferenceKind;
+    /** Kind-scoped identity, already decoded. Composite ids join segments with '/'. */
+    id: string;
+    /** Decoded path segments after the kind host. */
+    segments: string[];
+    /** Canonical serialised form. */
+    uri: string;
+}
+
+const MAX_URI_LENGTH = 4096;
+
+function encodeSegment(segment: string): string {
+    // Keep URIs readable for humans and models: only escape what would break
+    // the grammar (whitespace, brackets, parens, percent, hash, question mark).
+    // encodeURIComponent leaves ()!'* alone; parens would terminate the
+    // `@[label](uri)` token early, so escape them explicitly.
+    return encodeURIComponent(segment).replace(/[()!'*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+function decodeSegment(segment: string): string {
+    try {
+        return decodeURIComponent(segment);
+    } catch {
+        return segment;
+    }
+}
+
+/** Build a canonical reference URI from a kind and raw (unencoded) segments. */
+export function formatReferenceUri(kind: ReferenceKind, ...segments: string[]): string {
+    const parts = segments.filter(s => s !== undefined && s !== null && s !== '').map(encodeSegment);
+    return `${REFERENCE_SCHEME}${kind}/${parts.join('/')}`;
+}
+
+export function isReferenceUri(value: string | null | undefined): boolean {
+    return typeof value === 'string' && value.toLowerCase().startsWith(REFERENCE_SCHEME);
+}
+
+/**
+ * Parse an `alma://` URI into a reference. Returns null for the non-reference
+ * deep-link namespaces (`compose`, `settings`, `thread/new`) and for anything
+ * malformed, so callers can fall through to the legacy deep-link parser.
+ */
+export function parseReferenceUri(raw: string | null | undefined): ReferenceUri | null {
+    if (!raw || typeof raw !== 'string' || raw.length > MAX_URI_LENGTH) return null;
+    const trimmed = raw.trim();
+    if (!isReferenceUri(trimmed)) return null;
+
+    // Manual split instead of `new URL()` — non-special schemes lower-case the
+    // host in some engines and reject characters we want to tolerate.
+    const rest = trimmed.slice(REFERENCE_SCHEME.length);
+    const hashIdx = rest.indexOf('#');
+    const queryIdx = rest.indexOf('?');
+    const cut = Math.min(hashIdx === -1 ? rest.length : hashIdx, queryIdx === -1 ? rest.length : queryIdx);
+    const pathOnly = rest.slice(0, cut);
+    const rawSegments = pathOnly.split('/');
+    const host = (rawSegments.shift() || '').toLowerCase();
+    const segments = rawSegments.filter(Boolean).map(decodeSegment);
+
+    if (!(REFERENCE_KINDS as readonly string[]).includes(host)) return null;
+    const kind = host as ReferenceKind;
+
+    switch (kind) {
+        case 'thread': {
+            if (segments.length === 0 || segments[0] === 'new') return null;
+            if (segments.length >= 3 && segments[1] === 'message') {
+                const threadId = segments[0];
+                const slotId = segments[2];
+                return {
+                    kind: 'message',
+                    id: `${threadId}/${slotId}`,
+                    segments: [threadId, slotId],
+                    uri: formatReferenceUri('thread', threadId, 'message', slotId),
+                };
+            }
+            return { kind: 'thread', id: segments[0], segments: [segments[0]], uri: formatReferenceUri('thread', segments[0]) };
+        }
+        case 'message': {
+            // Alias form: alma://message/<threadId>/<slotId>
+            if (segments.length < 2) return null;
+            const [threadId, slotId] = segments;
+            return {
+                kind: 'message',
+                id: `${threadId}/${slotId}`,
+                segments: [threadId, slotId],
+                uri: formatReferenceUri('thread', threadId, 'message', slotId),
+            };
+        }
+        case 'file': {
+            if (segments.length < 1) return null;
+            const workspaceId = segments[0];
+            const relPath = segments.slice(1).join('/');
+            return {
+                kind,
+                id: relPath ? `${workspaceId}/${relPath}` : workspaceId,
+                segments: [workspaceId, ...segments.slice(1)],
+                uri: formatReferenceUri('file', workspaceId, ...segments.slice(1)),
+            };
+        }
+        case 'model': {
+            if (segments.length < 2) return null;
+            const providerId = segments[0];
+            const modelId = segments.slice(1).join('/');
+            return {
+                kind,
+                id: `${providerId}:${modelId}`,
+                segments: [providerId, ...segments.slice(1)],
+                uri: formatReferenceUri('model', providerId, ...segments.slice(1)),
+            };
+        }
+        case 'plan': {
+            if (segments.length < 1) return null;
+            return { kind, id: segments.join('/'), segments, uri: formatReferenceUri('plan', ...segments) };
+        }
+        default: {
+            if (segments.length !== 1 || !segments[0]) return null;
+            return { kind, id: segments[0], segments: [segments[0]], uri: formatReferenceUri(kind, segments[0]) };
+        }
+    }
+}
+
+/** File URIs take the relative path as one string; each component becomes a segment. */
+export function formatFileUri(workspaceId: string, relPath: string): string {
+    const parts = (relPath || '').split('/').filter(Boolean);
+    return formatReferenceUri('file', workspaceId, ...parts);
+}
+
+/** Message URIs live under the shared `thread` namespace. */
+export function formatMessageUri(threadId: string, slotId: string): string {
+    return formatReferenceUri('thread', threadId, 'message', slotId);
+}
+
+/** Model URIs: provider + model id (which may itself contain '/'). */
+export function formatModelUri(providerId: string, modelId: string): string {
+    return formatReferenceUri('model', providerId, ...modelId.split('/'));
+}
+
+/** Split a message-kind id back into its parts. */
+export function splitMessageId(id: string): { threadId: string; slotId: string } | null {
+    const idx = id.indexOf('/');
+    if (idx <= 0) return null;
+    return { threadId: id.slice(0, idx), slotId: id.slice(idx + 1) };
+}
+
+/** Split a file-kind id into workspace + relative path. */
+export function splitFileId(id: string): { workspaceId: string; path: string } {
+    const idx = id.indexOf('/');
+    if (idx === -1) return { workspaceId: id, path: '' };
+    return { workspaceId: id.slice(0, idx), path: id.slice(idx + 1) };
+}
+
+/** Split a model-kind id (`provider:model`). */
+export function splitModelId(id: string): { providerId: string; modelId: string } | null {
+    const idx = id.indexOf(':');
+    if (idx <= 0) return null;
+    return { providerId: id.slice(0, idx), modelId: id.slice(idx + 1) };
+}
+
+// ---------------------------------------------------------------------------
+// Inline token syntax: `@[label](alma://kind/id)`
+// ---------------------------------------------------------------------------
+
+export const MAX_REFERENCE_LABEL_LENGTH = 80;
+
+export interface InlineReference {
+    label: string;
+    uri: string;
+    ref: ReferenceUri;
+    /** Offset of the leading '@' in the source text. */
+    start: number;
+    /** Offset just past the closing ')'. */
+    end: number;
+}
+
+/** One materialised inline token. Anchored regex used by the scanner. */
+const INLINE_TOKEN_RE = /^@\[([^\]\n]{1,200})\]\((alma:\/\/[^\s()]+)\)/;
+
+/**
+ * Try to read a materialised `@[label](uri)` token starting exactly at
+ * `text[index]`. Returns null when the text there is not a token.
+ */
+export function matchInlineReferenceAt(text: string, index: number): InlineReference | null {
+    if (text.charCodeAt(index) !== 64 /* @ */) return null;
+    const m = INLINE_TOKEN_RE.exec(text.slice(index, index + 4400));
+    if (!m) return null;
+    const ref = parseReferenceUri(m[2]);
+    if (!ref) return null;
+    return { label: m[1], uri: m[2], ref, start: index, end: index + m[0].length };
+}
+
+/** Extract every inline reference token in document order. */
+export function extractInlineReferences(text: string | null | undefined): InlineReference[] {
+    if (!text) return [];
+    const out: InlineReference[] = [];
+    let i = 0;
+    while (i < text.length) {
+        const at = text.indexOf('@', i);
+        if (at === -1) break;
+        const token = matchInlineReferenceAt(text, at);
+        if (token) {
+            out.push(token);
+            i = token.end;
+        } else {
+            i = at + 1;
+        }
+    }
+    return out;
+}
+
+/** Unique canonical URIs referenced in a text, in first-seen order. */
+export function extractReferenceUris(text: string | null | undefined): string[] {
+    const seen = new Set<string>();
+    for (const t of extractInlineReferences(text)) {
+        seen.add(t.ref.uri);
+    }
+    return Array.from(seen);
+}
+
+/** Render a token for a label+uri pair, sanitising the label. */
+export function formatInlineReference(label: string, uri: string): string {
+    return `@[${sanitizeReferenceLabel(label)}](${uri})`;
+}
+
+/** Collapse a materialised text back to plain `@label` mentions (for display / search). */
+export function stripInlineReferences(text: string, render: (t: InlineReference) => string = t => `@${t.label}`): string {
+    const tokens = extractInlineReferences(text);
+    if (tokens.length === 0) return text;
+    let out = '';
+    let cursor = 0;
+    for (const t of tokens) {
+        out += text.slice(cursor, t.start) + render(t);
+        cursor = t.end;
+    }
+    return out + text.slice(cursor);
+}
+
+/** Make an arbitrary title safe to live inside `@[…]`. */
+export function sanitizeReferenceLabel(input: string | null | undefined): string {
+    const cleaned = (input || '')
+        .replace(/[[\]()]/g, ' ')
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (!cleaned) return 'untitled';
+    return cleaned.length > MAX_REFERENCE_LABEL_LENGTH ? cleaned.slice(0, MAX_REFERENCE_LABEL_LENGTH - 1).trimEnd() + '…' : cleaned;
+}
+
+// ---------------------------------------------------------------------------
+// Composer drafts: `@label` shorthand backed by a token table
+// ---------------------------------------------------------------------------
+
+/**
+ * While the user is typing, the textarea holds the short `@label` form (the
+ * overlay paints it as a badge) and the composer keeps a side table mapping
+ * labels to URIs. On submit the draft is materialised to `@[label](uri)`.
+ */
+export interface ComposerReferenceToken {
+    label: string;
+    uri: string;
+    kind: ReferenceKind;
+}
+
+export type DraftSegment = { type: 'text'; text: string } | { type: 'token'; token: ComposerReferenceToken; text: string; start: number; end: number };
+
+/**
+ * Segment a draft into plain text and `@label` token runs. Longest labels win
+ * so `@Alma Project` is not eaten by `@Alma`. Already-materialised tokens are
+ * recognised as well (draft restored from a persisted message, pasted text).
+ */
+export function segmentDraft(text: string, tokens: readonly ComposerReferenceToken[]): DraftSegment[] {
+    const segments: DraftSegment[] = [];
+    if (!text) return segments;
+    const byLength = [...tokens].filter(t => t.label).sort((a, b) => b.label.length - a.label.length);
+    let textStart = 0;
+    let i = 0;
+    const flushText = (until: number) => {
+        if (until > textStart) segments.push({ type: 'text', text: text.slice(textStart, until) });
+    };
+    while (i < text.length) {
+        if (text.charCodeAt(i) !== 64 /* @ */) {
+            i++;
+            continue;
+        }
+        const materialised = matchInlineReferenceAt(text, i);
+        if (materialised) {
+            flushText(i);
+            segments.push({
+                type: 'token',
+                token: { label: materialised.label, uri: materialised.ref.uri, kind: materialised.ref.kind },
+                text: text.slice(i, materialised.end),
+                start: i,
+                end: materialised.end,
+            });
+            i = materialised.end;
+            textStart = i;
+            continue;
+        }
+        let matched: ComposerReferenceToken | null = null;
+        for (const t of byLength) {
+            if (text.startsWith(t.label, i + 1)) {
+                matched = t;
+                break;
+            }
+        }
+        if (matched) {
+            flushText(i);
+            const end = i + 1 + matched.label.length;
+            segments.push({ type: 'token', token: matched, text: text.slice(i, end), start: i, end });
+            i = end;
+            textStart = i;
+            continue;
+        }
+        i++;
+    }
+    flushText(text.length);
+    return segments;
+}
+
+/** Turn a draft into the wire form: every `@label` becomes `@[label](uri)`. */
+export function materializeDraft(text: string, tokens: readonly ComposerReferenceToken[]): string {
+    if (!text || tokens.length === 0) return text;
+    return segmentDraft(text, tokens)
+        .map(seg => (seg.type === 'token' ? formatInlineReference(seg.token.label, seg.token.uri) : seg.text))
+        .join('');
+}
+
+/** The subset of tokens actually present in the draft text. */
+export function tokensInDraft(text: string, tokens: readonly ComposerReferenceToken[]): ComposerReferenceToken[] {
+    const present = new Map<string, ComposerReferenceToken>();
+    for (const seg of segmentDraft(text, tokens)) {
+        if (seg.type === 'token') present.set(seg.token.uri, seg.token);
+    }
+    return Array.from(present.values());
+}
+
+/**
+ * Pick a label for a new token that does not collide with an existing token
+ * pointing somewhere else. Same-URI re-insertions reuse the existing label.
+ */
+export function allocateTokenLabel(desired: string, uri: string, existing: readonly ComposerReferenceToken[]): string {
+    const base = sanitizeReferenceLabel(desired);
+    const same = existing.find(t => t.uri === uri);
+    if (same) return same.label;
+    const taken = new Set(existing.filter(t => t.uri !== uri).map(t => t.label));
+    if (!taken.has(base)) return base;
+    for (let n = 2; n < 100; n++) {
+        const candidate = `${base} ${n}`;
+        if (!taken.has(candidate)) return candidate;
+    }
+    return `${base} ${uri.slice(-6)}`;
+}
+
+/**
+ * Rebuild the token table from a materialised text (e.g. restoring a draft
+ * after reload) and return the short-form text plus its tokens.
+ */
+export function dematerializeDraft(text: string): { text: string; tokens: ComposerReferenceToken[] } {
+    const tokens: ComposerReferenceToken[] = [];
+    const short = stripInlineReferences(text, t => {
+        const label = allocateTokenLabel(t.label, t.ref.uri, tokens);
+        if (!tokens.some(x => x.uri === t.ref.uri)) tokens.push({ label, uri: t.ref.uri, kind: t.ref.kind });
+        return `@${label}`;
+    });
+    return { text: short, tokens };
+}
+
+// ---------------------------------------------------------------------------
+// Picker query parsing: `@skill:brow` → kind filter + query
+// ---------------------------------------------------------------------------
+
+const PREFIX_TO_KIND: Map<string, ReferenceKind> = (() => {
+    const map = new Map<string, ReferenceKind>();
+    for (const kind of REFERENCE_KINDS) {
+        for (const p of REFERENCE_KIND_META[kind].prefixes) map.set(p, kind);
+        map.set(kind, kind);
+    }
+    return map;
+})();
+
+export function parsePickerQuery(raw: string): { kind: ReferenceKind | null; query: string } {
+    const m = /^([a-zA-Z]{1,12}):(.*)$/.exec(raw);
+    if (m) {
+        const kind = PREFIX_TO_KIND.get(m[1].toLowerCase());
+        if (kind) return { kind, query: m[2] };
+    }
+    return { kind: null, query: raw };
+}
+
+export function kindForPrefix(prefix: string): ReferenceKind | null {
+    return PREFIX_TO_KIND.get(prefix.toLowerCase()) ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Resolver contracts shared by server + renderer
+// ---------------------------------------------------------------------------
+
+/** A search hit shown in the picker. */
+export interface ReferenceCandidate {
+    uri: string;
+    kind: ReferenceKind;
+    id: string;
+    title: string;
+    subtitle?: string;
+    /** Higher wins within a kind; the server already sorts. */
+    score?: number;
+    /** Optional kind-specific extras for the picker row (e.g. file path, host name). */
+    meta?: Record<string, string | number | boolean | null | undefined>;
+}
+
+/** A fully resolved object. `summary` is model-facing; `payload` is structured. */
+export interface ResolvedReference {
+    uri: string;
+    kind: ReferenceKind;
+    id: string;
+    exists: boolean;
+    title: string;
+    subtitle?: string;
+    /** Short model-facing description (≤ ~600 chars) used in the system-prompt card. */
+    summary?: string;
+    /** Full text body, only returned when `full` is requested (transcripts, file contents, prompt bodies…). */
+    body?: string;
+    /** Kind-specific structured data for UI and scripts. */
+    payload?: Record<string, unknown>;
+    /** Concrete next-step hints for the model ("run: ssh foo", "Task agent_id=researcher"). */
+    actions?: string[];
+    /** Where the renderer should navigate on click. */
+    nav?: { route?: string; settingsSection?: string; settingsAnchor?: string; filePath?: string; workspaceId?: string; threadId?: string; messageId?: string };
+    /** Unix ms of the underlying object's last change, when known. */
+    updatedAt?: number;
+}
+
+export interface ReferenceBacklink {
+    /** Canonical URI of the mentioning message. */
+    fromUri: string;
+    threadId: string;
+    threadTitle?: string;
+    messageId: string;
+    slotId: string;
+    role: 'user' | 'assistant' | string;
+    /** Short excerpt around the mention (materialised tokens collapsed to `@label`). */
+    excerpt: string;
+    createdAt: string;
+}
+
+export interface ReferenceGraphNode {
+    uri: string;
+    kind: ReferenceKind;
+    title: string;
+    exists: boolean;
+}
+
+export interface ReferenceGraphEdge {
+    from: string;
+    to: string;
+    threadId: string;
+    messageId: string;
+    createdAt: string;
+}

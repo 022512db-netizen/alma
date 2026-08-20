@@ -61,6 +61,8 @@ export {
 } from './pluginsApiClient';
 export { threadLabelsApiClient } from './threadLabelsApiClient';
 export { planApiClient } from './planApiClient';
+export { referencesApiClient } from './referencesApiClient';
+export type { ReferenceKindInfo, ReferenceSnippetCreated } from './referencesApiClient';
 export type { PlanSnapshot, PlanSnapshotTask, PlanSnapshotBlock, PlanUpdateBroadcast } from './planApiClient';
 export { hooksApiClient, type HooksConfig, type HookRuleConfig, type HookCommandConfig, type HooksConfigResponse } from './hooksApiClient';
 export type { ThreadLabel, CreateThreadLabelInput, UpdateThreadLabelInput, LabelColor } from '@/types/threadLabel';

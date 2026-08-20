@@ -1,0 +1,194 @@
+/**
+ * Reference links — the "backlink" half of 双链.
+ *
+ * Every persisted message is scanned for `@[label](alma://…)` tokens and the
+ * edges are written to `reference_links` with the message as `from`. Because
+ * a message is addressed by slot, the edge survives edits: re-indexing the
+ * new version of a slot replaces the old version's edges (same from_uri).
+ */
+import type { UIMessage } from 'ai';
+import { databaseService, type ReferenceLinkRow } from '../database-sqlite';
+import type { ChatMessage } from '../database-schema';
+import {
+    extractInlineReferences,
+    formatMessageUri,
+    parseReferenceUri,
+    stripInlineReferences,
+    type ReferenceBacklink,
+    type ReferenceGraphEdge,
+    type ReferenceGraphNode,
+} from '../../src/lib/references/core';
+import { uiMessageText } from './providers';
+import { resolveReferences } from './registry';
+import { clip } from './registry';
+
+export interface IndexedMessageRefs {
+    fromUri: string;
+    uris: string[];
+}
+
+/** Scan a stored message and (re)write its outgoing links. Cheap no-op when it has none and had none. */
+export function indexMessageReferences(message: Pick<ChatMessage, 'id' | 'threadId' | 'slotId' | 'message'>): IndexedMessageRefs {
+    const slotId = message.slotId || message.id;
+    const fromUri = formatMessageUri(message.threadId, slotId);
+    const text = uiMessageText(message.message as UIMessage);
+    const tokens = extractInlineReferences(text);
+    const byUri = new Map<string, { kind: string; label: string }>();
+    for (const t of tokens) {
+        // Self-references are noise (a message pointing at its own slot).
+        if (t.ref.uri === fromUri) continue;
+        if (!byUri.has(t.ref.uri)) byUri.set(t.ref.uri, { kind: t.ref.kind, label: t.label });
+    }
+    try {
+        if (byUri.size === 0) {
+            databaseService.deleteReferenceLinksForMessage(message.id);
+            // An edited slot version with refs removed: also clear by from_uri.
+            databaseService.replaceReferenceLinks(
+                { fromUri, threadId: message.threadId, messageId: message.id, slotId, role: (message.message as UIMessage).role },
+                []
+            );
+        } else {
+            databaseService.replaceReferenceLinks(
+                { fromUri, threadId: message.threadId, messageId: message.id, slotId, role: (message.message as UIMessage).role },
+                Array.from(byUri.entries()).map(([toUri, v]) => ({ toUri, toKind: v.kind, label: v.label }))
+            );
+        }
+    } catch (err) {
+        console.warn('[References] indexMessageReferences failed:', err instanceof Error ? err.message : err);
+    }
+    return { fromUri, uris: Array.from(byUri.keys()) };
+}
+
+function excerptAround(text: string, toUri: string, radius = 90): string {
+    const tokens = extractInlineReferences(text);
+    const hit = tokens.find(t => t.ref.uri === toUri);
+    const plain = stripInlineReferences(text);
+    if (!hit) return clip(plain, radius * 2);
+    // Recompute the hit position in the stripped text: strip everything before the hit and measure.
+    const before = stripInlineReferences(text.slice(0, hit.start));
+    const start = Math.max(0, before.length - radius);
+    const end = Math.min(plain.length, before.length + hit.label.length + 1 + radius);
+    return `${start > 0 ? '…' : ''}${plain.slice(start, end).replace(/\s+/g, ' ').trim()}${end < plain.length ? '…' : ''}`;
+}
+
+function rowToBacklink(row: ReferenceLinkRow, toUri: string, threadTitles: Map<string, string>): ReferenceBacklink | null {
+    if (!row.thread_id || !row.slot_id) return null;
+    const message = databaseService.resolveMessageBySlot(row.thread_id, row.slot_id);
+    const text = message ? uiMessageText(message.message) : '';
+    return {
+        fromUri: row.from_uri,
+        threadId: row.thread_id,
+        threadTitle: threadTitles.get(row.thread_id),
+        messageId: message?.id ?? row.message_id ?? '',
+        slotId: row.slot_id,
+        role: row.role ?? message?.message.role ?? 'user',
+        excerpt: message ? excerptAround(text, toUri) : '(message no longer exists)',
+        createdAt: message?.createdAt ?? row.created_at,
+    };
+}
+
+/** Who mentions `uri`. Newest first, dead rows filtered. */
+export function getBacklinks(uri: string, limit = 50): ReferenceBacklink[] {
+    const ref = parseReferenceUri(uri);
+    const canonical = ref?.uri ?? uri;
+    const rows = databaseService.getReferenceBacklinks(canonical, limit);
+    const threadTitles = new Map<string, string>();
+    for (const r of rows) {
+        if (r.thread_id && !threadTitles.has(r.thread_id)) {
+            const t = databaseService.getThreadById(r.thread_id);
+            if (t) threadTitles.set(r.thread_id, t.title);
+        }
+    }
+    return rows.map(r => rowToBacklink(r, canonical, threadTitles)).filter((b): b is ReferenceBacklink => Boolean(b));
+}
+
+/** What a message (by slot URI) mentions. */
+export function getOutlinks(fromUri: string): Array<{ uri: string; kind: string; label: string | null }> {
+    const ref = parseReferenceUri(fromUri);
+    const canonical = ref?.uri ?? fromUri;
+    return databaseService.getReferenceOutlinks(canonical).map(r => ({ uri: r.to_uri, kind: r.to_kind, label: r.label }));
+}
+
+/**
+ * Neighbourhood graph around a URI: the node itself, everything it mentions
+ * (if it is a message), everyone who mentions it, and — at depth 2 — what
+ * those mentioning messages also mention (co-references, the "related" set).
+ */
+export async function getReferenceGraph(
+    uri: string,
+    depth = 1,
+    ctx?: { threadId?: string | null }
+): Promise<{ nodes: ReferenceGraphNode[]; edges: ReferenceGraphEdge[] }> {
+    const ref = parseReferenceUri(uri);
+    if (!ref) return { nodes: [], edges: [] };
+    const edges: ReferenceGraphEdge[] = [];
+    const uris = new Set<string>([ref.uri]);
+    const frontier: string[] = [ref.uri];
+    for (let d = 0; d < Math.max(1, Math.min(depth, 3)); d++) {
+        const next: string[] = [];
+        for (const u of frontier) {
+            for (const row of databaseService.getReferenceBacklinks(u, 100)) {
+                edges.push({ from: row.from_uri, to: row.to_uri, threadId: row.thread_id ?? '', messageId: row.message_id ?? '', createdAt: row.created_at });
+                if (!uris.has(row.from_uri)) {
+                    uris.add(row.from_uri);
+                    next.push(row.from_uri);
+                }
+            }
+            for (const row of databaseService.getReferenceOutlinks(u)) {
+                edges.push({ from: row.from_uri, to: row.to_uri, threadId: row.thread_id ?? '', messageId: row.message_id ?? '', createdAt: row.created_at });
+                if (!uris.has(row.to_uri)) {
+                    uris.add(row.to_uri);
+                    next.push(row.to_uri);
+                }
+            }
+            if (uris.size > 300) break;
+        }
+        frontier.splice(0, frontier.length, ...next);
+        if (frontier.length === 0) break;
+    }
+    const resolved = await resolveReferences(Array.from(uris), {}, { threadId: ctx?.threadId ?? null });
+    const nodes: ReferenceGraphNode[] = resolved.map(r => ({ uri: r.uri, kind: r.kind, title: r.title, exists: r.exists }));
+    // dedupe edges
+    const seen = new Set<string>();
+    const uniqueEdges = edges.filter(e => {
+        const k = `${e.from}→${e.to}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+    });
+    return { nodes, edges: uniqueEdges };
+}
+
+/** Re-index every message of a thread (used after imports / migrations). */
+export function reindexThreadReferences(threadId: string): number {
+    const messages = databaseService.getMessagesByThreadId(threadId);
+    let count = 0;
+    for (const m of messages) {
+        const { uris } = indexMessageReferences(m);
+        count += uris.length;
+    }
+    return count;
+}
+
+/**
+ * One-shot backfill of links for messages written before the links table
+ * existed. Uses a SQL prefilter so only messages that actually contain a
+ * token are loaded — never the whole corpus. Idempotent via the migrations
+ * table; safe to call on every startup.
+ */
+const BACKFILL_MIGRATION = 'reference_links_backfill_v1';
+export function backfillReferenceLinks(): { messages: number; links: number } | null {
+    if (databaseService.hasNamedMigrationRun(BACKFILL_MIGRATION)) return null;
+    let links = 0;
+    let messages = 0;
+    try {
+        for (const m of databaseService.getMessagesWithReferenceTokens()) {
+            messages++;
+            links += indexMessageReferences(m).uris.length;
+        }
+        databaseService.markNamedMigrationComplete(BACKFILL_MIGRATION);
+    } catch (err) {
+        console.warn('[References] backfill failed:', err instanceof Error ? err.message : err);
+    }
+    return { messages, links };
+}

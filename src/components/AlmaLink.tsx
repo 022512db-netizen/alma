@@ -5,6 +5,8 @@ import useSWR from 'swr';
 import { ArrowUpRight, MessageCircle, MessageSquarePlus, PencilLine, Settings } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { parseAlmaUri, type AlmaUri } from '@/lib/almaUri';
+import { parseReferenceUri } from '@/lib/references/core';
+import { ReferenceChip } from '@/components/references/ReferenceChip';
 import { composerPrefillAtom, makeComposerPrefill } from '@/atoms/composerPrefill';
 import { chatApiClient } from '@/services/chatApiClient';
 import type { ChatThread } from '@/types/chat';
@@ -106,8 +108,8 @@ export function AlmaLink({ href, className, children }: AlmaLinkProps) {
     // current link isn't a thread link.
     const threads = useAllThreads();
 
-    const parsed = parseAlmaUri(href);
     const childText = typeof children === 'string' ? children : '';
+    const parsed = parseAlmaUri(href);
 
     const card = parsed.ok ? resolveCard({ uri: parsed.value, childText, threads, navigate, setPrefill }) : null;
 
@@ -118,6 +120,17 @@ export function AlmaLink({ href, className, children }: AlmaLinkProps) {
         },
         [card]
     );
+
+    // Reference URIs (alma://<kind>/<id> for any referenceable object, including
+    // threads and slot-addressed messages) render as reference chips with a
+    // hover card (summary + backlinks). Only the legacy navigation namespaces
+    // (compose, settings, thread/new) fall through to the deep-link cards.
+    // Placed after every hook so hook order stays stable.
+    const reference = parseReferenceUri(href);
+    if (reference) {
+        const label = childText && childText !== href ? childText : undefined;
+        return <ReferenceChip uri={reference.uri} label={label} variant="card" className={className} />;
+    }
 
     if (!card) {
         return (

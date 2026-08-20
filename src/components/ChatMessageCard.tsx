@@ -49,6 +49,7 @@ import {
     FileTextIcon,
     DownloadIcon,
     GitBranch,
+    AtSign,
     Trash2,
     ExternalLink,
     Save,
@@ -96,7 +97,11 @@ import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { UserMessageQuote } from '@/components/UserMessageQuote';
 import { parseQuoteFromText } from '@/atoms/quote';
 import { stripAppshotBlocks } from '@/atoms/appshot';
+import { segmentUserText } from '@/lib/references/userText';
+import { ReferenceChip } from '@/components/references/ReferenceChip';
 import { useSetAtom } from 'jotai';
+import { makeReferenceInsert, pendingReferenceInsertAtom } from '@/atoms/references';
+import { formatMessageUri, sanitizeReferenceLabel, stripInlineReferences } from '@/lib/references/core';
 import { stripElementPickBlocks, PICKED_ELEMENTS_MARKER, previewHighlightAtom, type PickedElementCardItem } from '@/atoms/elementPick';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 import { isGenerativeUITool } from '@/components/generative-ui';
@@ -1644,6 +1649,8 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
 }: TextPartProps) {
     const { t } = useI18n();
     const { settings } = useSettings();
+    // Message ids are `${threadId}--${uiMessageId}`; chips use it to de-emphasise self-backlinks.
+    const threadIdForRefs = messageId.includes('--') ? messageId.slice(0, messageId.indexOf('--')) : null;
     // Render the user's prompt math the same way the assistant reply does, so
     // `$x$` / `$$…$$` / `\underline{\qquad}` show as real formulas instead of raw
     // LaTeX source. Honors the same singleDollarTextMath setting as <Response>.
@@ -1667,7 +1674,11 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
 
         // Render text with inline skill badges if present
         const renderUserText = (content: string) => {
-            if (!slashSelectedSkills || slashSelectedSkills.length === 0) {
+            const skillNameSet = new Set((slashSelectedSkills ?? []).map(s => s.name));
+            const segments = segmentUserText(content, skillNameSet);
+            const inlineOnly = segments.length > 1 || segments[0]?.type !== 'text';
+
+            if (!inlineOnly) {
                 return (
                     <ReactMarkdown
                         // remarkBreaks: keep the user's single line-breaks (we no longer rely on the
@@ -1693,30 +1704,8 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
                 );
             }
 
-            // Parse <skill-name> patterns and render as inline badges
-            const skillNameSet = new Set(slashSelectedSkills.map(s => s.name));
-            const regex = /<([^>]+)>/g;
-            const segments: Array<{ type: 'text' | 'skill'; content: string }> = [];
-            let lastIndex = 0;
-            let match;
-
-            while ((match = regex.exec(content)) !== null) {
-                const skillName = match[1];
-                if (skillNameSet.has(skillName)) {
-                    if (match.index > lastIndex) {
-                        segments.push({ type: 'text', content: content.slice(lastIndex, match.index) });
-                    }
-                    segments.push({ type: 'skill', content: skillName });
-                    lastIndex = match.index + match[0].length;
-                }
-            }
-            if (lastIndex < content.length) {
-                segments.push({ type: 'text', content: content.slice(lastIndex) });
-            }
-            if (segments.length === 0) {
-                segments.push({ type: 'text', content });
-            }
-
+            // Mixed content: markdown runs interleaved with <skill> badges and
+            // @[label](alma://…) reference chips, kept in one inline flow.
             return segments.map((segment, i) => {
                 if (segment.type === 'skill') {
                     return (
@@ -1728,6 +1717,9 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
                             {segment.content}
                         </span>
                     );
+                }
+                if (segment.type === 'ref') {
+                    return <ReferenceChip key={i} uri={segment.uri} label={segment.label} variant="inline" currentThreadId={threadIdForRefs} />;
                 }
                 return (
                     <ReactMarkdown
@@ -2900,6 +2892,21 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     const [copyMarkdownSuccess, setCopyMarkdownSuccess] = useState(false);
     const [copyPlainSuccess, setCopyPlainSuccess] = useState(false);
     const [branching, setBranching] = useState(false);
+    // "Reference this message": drop a slot-addressed @token into the composer.
+    const setPendingReferenceInsert = useSetAtom(pendingReferenceInsertAtom);
+    const handleReferenceMessage = useCallback(() => {
+        const text = (message.message.parts || [])
+            .filter((p): p is TextUIPart => p.type === 'text')
+            .map(p => p.text)
+            .join('\n');
+        const firstLine = stripInlineReferences(stripElementPickBlocks(stripAppshotBlocks(text)))
+            .split('\n')
+            .map(l => l.trim())
+            .find(Boolean);
+        const label = sanitizeReferenceLabel((firstLine || `${message.message.role} message`).slice(0, 40));
+        setPendingReferenceInsert(makeReferenceInsert({ label, uri: formatMessageUri(message.threadId, message.slotId || message.id), kind: 'message' }));
+        setMenuOpen(false);
+    }, [message, setPendingReferenceInsert]);
     const [branchSuccess, setBranchSuccess] = useState(false);
     // Rollback states
     const [rollbackDialogOpen, setRollbackDialogOpen] = useState(false);
@@ -3897,6 +3904,14 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                     >
                                         {copyPlainSuccess ? <Check className="w-3.5 h-3.5 flex-shrink-0" /> : <Copy className="w-3.5 h-3.5 flex-shrink-0" />}
                                         {t('chat.messageMenu.copyAsPlainText')}
+                                    </button>
+                                    <button
+                                        role="menuitem"
+                                        className="w-full text-left px-3 h-8 leading-8 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2"
+                                        onClick={handleReferenceMessage}
+                                    >
+                                        <AtSign className="w-3.5 h-3.5 flex-shrink-0" />
+                                        {t('references.actions.referenceMessage')}
                                     </button>
                                     {onBranchRequest && (
                                         <button
