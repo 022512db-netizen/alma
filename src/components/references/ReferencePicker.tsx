@@ -86,6 +86,12 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, thr
     useEffect(() => {
         if (!open) return;
         const handleKeyDown = (e: KeyboardEvent) => {
+            // IME-safe: while a composition is in progress (typing pinyin →
+            // Chinese), let Enter/arrows go to the input method. Otherwise the
+            // capture-phase listener would steal the Enter that confirms the
+            // candidate. Once composition ends, Enter selects the highlighted
+            // reference (first option by default).
+            if (e.isComposing || e.keyCode === 229) return;
             const n = flat.length;
             if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n') || (e.key === 'Tab' && !e.shiftKey)) {
                 e.preventDefault();

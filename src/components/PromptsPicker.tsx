@@ -183,6 +183,9 @@ export function PromptsPicker({
         if (!open || filteredItems.length === 0) return;
 
         const handleKeyDown = (e: KeyboardEvent) => {
+            // IME-safe: don't hijack the Enter/arrows that drive an active
+            // input-method composition (see ReferencePicker for the rationale).
+            if (e.isComposing || e.keyCode === 229) return;
             // Ctrl+N or ArrowDown: move down
             if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) {
                 e.preventDefault();
