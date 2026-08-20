@@ -659,237 +659,240 @@ export function WindowCaptureHost() {
                 </div>
 
                 <div className="flex gap-5 px-5 pb-4">
-                    {/* Preview / region editor */}
-                    <div
-                        ref={frameRef}
-                        className={cn(
-                            'relative flex-1 min-w-0 h-[52vh] rounded-lg border border-border/50 overflow-hidden select-none',
-                            mode === 'pan' ? (isPanning ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-crosshair'
-                        )}
-                        style={CHECKER_STYLE}
-                        onPointerDown={handleFramePointerDown}
-                        onPointerMove={handleFramePointerMove}
-                        onPointerUp={handleFramePointerUp}
-                        onPointerCancel={handleFramePointerUp}
-                    >
-                        <div
-                            className="absolute left-0 top-0"
-                            style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '0 0' }}
-                        >
-                            <canvas ref={previewCanvasRef} className="block" style={{ width: displayWidth || undefined, height: displayHeight || undefined }} />
+                    {/* Preview column — the toolbar row sits ABOVE the editor
+                        frame so controls never cover the composed image. */}
+                    <div className="flex-1 min-w-0 flex flex-col gap-2">
+                        <div className="flex h-7 shrink-0 items-center justify-between gap-2">
+                            <div className="min-w-0 truncate text-[11px] text-muted-foreground">{mode === 'redact' ? t('capture.regionHint') : ''}</div>
+                            {/* Editor toolbar */}
+                            <div className="flex shrink-0 items-center gap-0.5">
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className={cn('h-6 w-6 p-0 rounded-full', mode === 'pan' && 'bg-muted text-foreground')}
+                                    onClick={() => setMode('pan')}
+                                    aria-label={t('capture.panTool')}
+                                    title={t('capture.panTool')}
+                                >
+                                    <Hand size={12} />
+                                </Button>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className={cn('h-6 w-6 p-0 rounded-full', mode === 'redact' && 'bg-muted text-foreground')}
+                                    onClick={() => setMode('redact')}
+                                    aria-label={t('capture.redactTool')}
+                                    title={t('capture.redactTool')}
+                                >
+                                    <SquareDashed size={12} />
+                                </Button>
+                                {mode === 'redact' && (
+                                    <>
+                                        <div className="w-px h-4 bg-border/70 mx-0.5" />
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className={cn('h-6 w-6 p-0 rounded-full', style === 'mosaic' && 'bg-muted text-foreground')}
+                                            onClick={() => setStyle('mosaic')}
+                                            aria-label={t('capture.styleMosaic')}
+                                            title={t('capture.styleMosaic')}
+                                        >
+                                            <Grid3x3 size={12} />
+                                        </Button>
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className={cn('h-6 w-6 p-0 rounded-full', style === 'blur' && 'bg-muted text-foreground')}
+                                            onClick={() => setStyle('blur')}
+                                            aria-label={t('capture.styleBlur')}
+                                            title={t('capture.styleBlur')}
+                                        >
+                                            <Droplet size={12} />
+                                        </Button>
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className={cn('h-6 w-6 p-0 rounded-full', style === 'solid' && 'bg-muted text-foreground')}
+                                            onClick={() => setStyle('solid')}
+                                            aria-label={t('capture.styleSolid')}
+                                            title={t('capture.styleSolid')}
+                                        >
+                                            <Square size={12} fill={redactColor} className="text-transparent" />
+                                        </Button>
+                                        {style === 'solid' && (
+                                            <Popover>
+                                                <PopoverTrigger asChild>
+                                                    <button
+                                                        type="button"
+                                                        aria-label={t('capture.solidColor')}
+                                                        title={t('capture.solidColor')}
+                                                        className="h-6 w-6 p-0 rounded-full flex items-center justify-center"
+                                                    >
+                                                        <span
+                                                            className="h-3.5 w-3.5 rounded-full border border-black/20 dark:border-white/25"
+                                                            style={{ backgroundColor: redactColor }}
+                                                        />
+                                                    </button>
+                                                </PopoverTrigger>
+                                                <PopoverContent data-capture-hide="" className="w-auto p-3" align="end">
+                                                    <div className="flex flex-col gap-3">
+                                                        <HexColorPicker color={redactColor} onChange={setRedactColor} />
+                                                        <HexColorInput
+                                                            color={redactColor}
+                                                            onChange={setRedactColor}
+                                                            prefixed
+                                                            className="flex h-8 w-full rounded-md border border-input bg-background px-3 py-1 text-sm font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                        />
+                                                    </div>
+                                                </PopoverContent>
+                                            </Popover>
+                                        )}
+                                    </>
+                                )}
+                                <div className="w-px h-4 bg-border/70 mx-0.5" />
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-6 w-6 p-0 rounded-full"
+                                    onClick={undoRegionEdit}
+                                    disabled={!canUndo}
+                                    aria-label={t('capture.undo')}
+                                    title={t('capture.undo')}
+                                >
+                                    <Undo2 size={12} />
+                                </Button>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-6 w-6 p-0 rounded-full"
+                                    onClick={redoRegionEdit}
+                                    disabled={!canRedo}
+                                    aria-label={t('capture.redo')}
+                                    title={t('capture.redo')}
+                                >
+                                    <Redo2 size={12} />
+                                </Button>
+                                <div className="w-px h-4 bg-border/70 mx-0.5" />
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-6 w-6 p-0 rounded-full"
+                                    onClick={() => zoomBy(1 / 1.25)}
+                                    aria-label={t('capture.zoomOut')}
+                                    title={t('capture.zoomOut')}
+                                >
+                                    <ZoomOut size={12} />
+                                </Button>
+                                <button
+                                    type="button"
+                                    className="h-6 min-w-10 px-1 text-[10px] tabular-nums text-muted-foreground hover:text-foreground"
+                                    onClick={resetView}
+                                    title={t('capture.zoomReset')}
+                                >
+                                    {Math.round(zoom * 100)}%
+                                </button>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-6 w-6 p-0 rounded-full"
+                                    onClick={() => zoomBy(1.25)}
+                                    aria-label={t('capture.zoomIn')}
+                                    title={t('capture.zoomIn')}
+                                >
+                                    <ZoomIn size={12} />
+                                </Button>
+                            </div>
                         </div>
+                        <div
+                            ref={frameRef}
+                            className={cn(
+                                'relative h-[50vh] rounded-lg border border-border/50 overflow-hidden select-none',
+                                mode === 'pan' ? (isPanning ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-crosshair'
+                            )}
+                            style={CHECKER_STYLE}
+                            onPointerDown={handleFramePointerDown}
+                            onPointerMove={handleFramePointerMove}
+                            onPointerUp={handleFramePointerUp}
+                            onPointerCancel={handleFramePointerUp}
+                        >
+                            <div
+                                className="absolute left-0 top-0"
+                                style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '0 0' }}
+                            >
+                                <canvas
+                                    ref={previewCanvasRef}
+                                    className="block"
+                                    style={{ width: displayWidth || undefined, height: displayHeight || undefined }}
+                                />
+                            </div>
 
-                        {/* Region overlay — only interactive in redact mode. */}
-                        {mode === 'redact' && previewGeometry && raw && (
-                            <div className="absolute inset-0 overflow-hidden pointer-events-none">
-                                {/* Auto-detected suggestions (dashed; click to redact) */}
-                                {raw.candidates
-                                    .filter(candidate => !regions.picked.has(candidate.key))
-                                    .map(candidate => (
+                            {/* Region overlay — only interactive in redact mode. */}
+                            {mode === 'redact' && previewGeometry && raw && (
+                                <div className="absolute inset-0 overflow-hidden pointer-events-none">
+                                    {/* Auto-detected suggestions (dashed; click to redact) */}
+                                    {raw.candidates
+                                        .filter(candidate => !regions.picked.has(candidate.key))
+                                        .map(candidate => (
+                                            <div
+                                                key={candidate.key}
+                                                data-region=""
+                                                role="button"
+                                                title={t('capture.regionSuggestion')}
+                                                className="absolute pointer-events-auto cursor-pointer rounded-[3px] border border-dashed border-primary/55 hover:border-primary hover:bg-primary/10"
+                                                style={regionToCss(candidate)}
+                                                onClick={() =>
+                                                    pushRegionEdit(previous => ({
+                                                        ...previous,
+                                                        picked: new Map(previous.picked).set(candidate.key, currentStyleInfo()),
+                                                    }))
+                                                }
+                                            />
+                                        ))}
+                                    {/* Applied: picked suggestions (click to undo) */}
+                                    {pickedCandidates.map(candidate => (
                                         <div
                                             key={candidate.key}
                                             data-region=""
                                             role="button"
-                                            title={t('capture.regionSuggestion')}
-                                            className="absolute pointer-events-auto cursor-pointer rounded-[3px] border border-dashed border-primary/55 hover:border-primary hover:bg-primary/10"
+                                            title={t('capture.regionRemove')}
+                                            className="group absolute pointer-events-auto cursor-pointer rounded-[3px] border border-transparent hover:border-primary/70"
                                             style={regionToCss(candidate)}
                                             onClick={() =>
-                                                pushRegionEdit(previous => ({
-                                                    ...previous,
-                                                    picked: new Map(previous.picked).set(candidate.key, currentStyleInfo()),
-                                                }))
+                                                pushRegionEdit(previous => {
+                                                    const picked = new Map(previous.picked);
+                                                    picked.delete(candidate.key);
+                                                    return { ...previous, picked };
+                                                })
                                             }
-                                        />
+                                        >
+                                            <span className="absolute -top-2 -right-2 hidden group-hover:flex h-4 w-4 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
+                                                <X size={9} />
+                                            </span>
+                                        </div>
                                     ))}
-                                {/* Applied: picked suggestions (click to undo) */}
-                                {pickedCandidates.map(candidate => (
-                                    <div
-                                        key={candidate.key}
-                                        data-region=""
-                                        role="button"
-                                        title={t('capture.regionRemove')}
-                                        className="group absolute pointer-events-auto cursor-pointer rounded-[3px] border border-transparent hover:border-primary/70"
-                                        style={regionToCss(candidate)}
-                                        onClick={() =>
-                                            pushRegionEdit(previous => {
-                                                const picked = new Map(previous.picked);
-                                                picked.delete(candidate.key);
-                                                return { ...previous, picked };
-                                            })
-                                        }
-                                    >
-                                        <span className="absolute -top-2 -right-2 hidden group-hover:flex h-4 w-4 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
-                                            <X size={9} />
-                                        </span>
-                                    </div>
-                                ))}
-                                {/* Applied: free-drawn regions (click to undo) */}
-                                {regions.custom.map((region, index) => (
-                                    <div
-                                        key={`custom-${index}`}
-                                        data-region=""
-                                        role="button"
-                                        title={t('capture.regionRemove')}
-                                        className="group absolute pointer-events-auto cursor-pointer rounded-[3px] border border-transparent hover:border-primary/70"
-                                        style={regionToCss(region)}
-                                        onClick={() => pushRegionEdit(previous => ({ ...previous, custom: previous.custom.filter((_, i) => i !== index) }))}
-                                    >
-                                        <span className="absolute -top-2 -right-2 hidden group-hover:flex h-4 w-4 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
-                                            <X size={9} />
-                                        </span>
-                                    </div>
-                                ))}
-                                {/* Rubber band while drawing */}
-                                {draft && draft.width > 0 && draft.height > 0 && (
-                                    <div className="absolute rounded-[3px] border border-dashed border-primary bg-primary/10" style={regionToCss(draft)} />
-                                )}
-                            </div>
-                        )}
-
-                        {/* Editor toolbar */}
-                        <div className="absolute top-2 right-2 z-10 flex items-center gap-0.5 rounded-md border border-border/60 bg-background/85 backdrop-blur-sm p-1 shadow-sm">
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className={cn('h-6 w-6 p-0 rounded-full', mode === 'pan' && 'bg-muted text-foreground')}
-                                onClick={() => setMode('pan')}
-                                aria-label={t('capture.panTool')}
-                                title={t('capture.panTool')}
-                            >
-                                <Hand size={12} />
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className={cn('h-6 w-6 p-0 rounded-full', mode === 'redact' && 'bg-muted text-foreground')}
-                                onClick={() => setMode('redact')}
-                                aria-label={t('capture.redactTool')}
-                                title={t('capture.redactTool')}
-                            >
-                                <SquareDashed size={12} />
-                            </Button>
-                            {mode === 'redact' && (
-                                <>
-                                    <div className="w-px h-4 bg-border/70 mx-0.5" />
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className={cn('h-6 w-6 p-0 rounded-full', style === 'mosaic' && 'bg-muted text-foreground')}
-                                        onClick={() => setStyle('mosaic')}
-                                        aria-label={t('capture.styleMosaic')}
-                                        title={t('capture.styleMosaic')}
-                                    >
-                                        <Grid3x3 size={12} />
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className={cn('h-6 w-6 p-0 rounded-full', style === 'blur' && 'bg-muted text-foreground')}
-                                        onClick={() => setStyle('blur')}
-                                        aria-label={t('capture.styleBlur')}
-                                        title={t('capture.styleBlur')}
-                                    >
-                                        <Droplet size={12} />
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className={cn('h-6 w-6 p-0 rounded-full', style === 'solid' && 'bg-muted text-foreground')}
-                                        onClick={() => setStyle('solid')}
-                                        aria-label={t('capture.styleSolid')}
-                                        title={t('capture.styleSolid')}
-                                    >
-                                        <Square size={12} fill={redactColor} className="text-transparent" />
-                                    </Button>
-                                    {style === 'solid' && (
-                                        <Popover>
-                                            <PopoverTrigger asChild>
-                                                <button
-                                                    type="button"
-                                                    aria-label={t('capture.solidColor')}
-                                                    title={t('capture.solidColor')}
-                                                    className="h-6 w-6 p-0 rounded-full flex items-center justify-center"
-                                                >
-                                                    <span
-                                                        className="h-3.5 w-3.5 rounded-full border border-black/20 dark:border-white/25"
-                                                        style={{ backgroundColor: redactColor }}
-                                                    />
-                                                </button>
-                                            </PopoverTrigger>
-                                            <PopoverContent data-capture-hide="" className="w-auto p-3" align="end">
-                                                <div className="flex flex-col gap-3">
-                                                    <HexColorPicker color={redactColor} onChange={setRedactColor} />
-                                                    <HexColorInput
-                                                        color={redactColor}
-                                                        onChange={setRedactColor}
-                                                        prefixed
-                                                        className="flex h-8 w-full rounded-md border border-input bg-background px-3 py-1 text-sm font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                                    />
-                                                </div>
-                                            </PopoverContent>
-                                        </Popover>
+                                    {/* Applied: free-drawn regions (click to undo) */}
+                                    {regions.custom.map((region, index) => (
+                                        <div
+                                            key={`custom-${index}`}
+                                            data-region=""
+                                            role="button"
+                                            title={t('capture.regionRemove')}
+                                            className="group absolute pointer-events-auto cursor-pointer rounded-[3px] border border-transparent hover:border-primary/70"
+                                            style={regionToCss(region)}
+                                            onClick={() => pushRegionEdit(previous => ({ ...previous, custom: previous.custom.filter((_, i) => i !== index) }))}
+                                        >
+                                            <span className="absolute -top-2 -right-2 hidden group-hover:flex h-4 w-4 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
+                                                <X size={9} />
+                                            </span>
+                                        </div>
+                                    ))}
+                                    {/* Rubber band while drawing */}
+                                    {draft && draft.width > 0 && draft.height > 0 && (
+                                        <div className="absolute rounded-[3px] border border-dashed border-primary bg-primary/10" style={regionToCss(draft)} />
                                     )}
-                                </>
+                                </div>
                             )}
-                            <div className="w-px h-4 bg-border/70 mx-0.5" />
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-6 w-6 p-0 rounded-full"
-                                onClick={undoRegionEdit}
-                                disabled={!canUndo}
-                                aria-label={t('capture.undo')}
-                                title={t('capture.undo')}
-                            >
-                                <Undo2 size={12} />
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-6 w-6 p-0 rounded-full"
-                                onClick={redoRegionEdit}
-                                disabled={!canRedo}
-                                aria-label={t('capture.redo')}
-                                title={t('capture.redo')}
-                            >
-                                <Redo2 size={12} />
-                            </Button>
-                            <div className="w-px h-4 bg-border/70 mx-0.5" />
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-6 w-6 p-0 rounded-full"
-                                onClick={() => zoomBy(1 / 1.25)}
-                                aria-label={t('capture.zoomOut')}
-                                title={t('capture.zoomOut')}
-                            >
-                                <ZoomOut size={12} />
-                            </Button>
-                            <button
-                                type="button"
-                                className="h-6 min-w-10 px-1 text-[10px] tabular-nums text-muted-foreground hover:text-foreground"
-                                onClick={resetView}
-                                title={t('capture.zoomReset')}
-                            >
-                                {Math.round(zoom * 100)}%
-                            </button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-6 w-6 p-0 rounded-full"
-                                onClick={() => zoomBy(1.25)}
-                                aria-label={t('capture.zoomIn')}
-                                title={t('capture.zoomIn')}
-                            >
-                                <ZoomIn size={12} />
-                            </Button>
                         </div>
-
-                        {mode === 'redact' && (
-                            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 pointer-events-none rounded-md border border-border/60 bg-background/85 px-2 py-0.5 text-[11px] text-muted-foreground whitespace-nowrap">
-                                {t('capture.regionHint')}
-                            </div>
-                        )}
                     </div>
 
                     {/* Controls */}
