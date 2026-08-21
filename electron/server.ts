@@ -21876,7 +21876,34 @@ Never:
             throw new Error(`Plugin provider image ${isEdit ? 'edit' : 'generation'} failed: ${response.status} ${errorBody}`);
         }
 
-        const data = await response.json();
+        // xAI's Imagine API answers simple requests with plain JSON but switches
+        // to SSE (`data: {...}` lines) for long-running edits (reported:
+        // reference-image outfit swaps failed with `Unexpected token 'd',
+        // "data: {"id"...`). Parse both: for SSE, the last event carrying image
+        // data wins (earlier events are progress).
+        const rawBody = await response.text();
+        const contentType = response.headers.get('content-type') || '';
+        let data: { data?: Array<{ b64_json?: string; url?: string; mime_type?: string }> };
+        if (contentType.includes('text/event-stream') || rawBody.trimStart().startsWith('data:')) {
+            let finalEvent: typeof data | undefined;
+            for (const line of rawBody.split('\n')) {
+                const m = /^data:\s*(.+)$/.exec(line.trim());
+                if (!m || m[1] === '[DONE]') continue;
+                try {
+                    const evt = JSON.parse(m[1]) as { data?: Array<{ b64_json?: string; url?: string }>; b64_json?: string; url?: string };
+                    if (evt?.data?.[0]?.b64_json || evt?.data?.[0]?.url) finalEvent = evt as typeof data;
+                    else if (evt?.b64_json || evt?.url) finalEvent = { data: [evt] } as typeof data;
+                } catch {
+                    /* progress/keepalive lines without valid JSON */
+                }
+            }
+            if (!finalEvent) {
+                throw new Error(`Plugin provider image API streamed no final image event (SSE, ${rawBody.length} bytes)`);
+            }
+            data = finalEvent;
+        } else {
+            data = JSON.parse(rawBody);
+        }
         const imageItem = data.data?.[0];
         if (!imageItem) {
             throw new Error('No image returned from plugin provider image API');

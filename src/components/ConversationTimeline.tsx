@@ -241,17 +241,29 @@ export function ConversationTimeline({
             // continues. Pure vertical scanning (my dominant) never locks and
             // stays instant; a stray sideways jitter costs one ~300ms pause at
             // most.
-            if (isHovered) {
+            const top = e.currentTarget.getBoundingClientRect().top;
+            const idx = nearestIndexAt(e.clientY, top);
+            if (isHovered && hoveredIndex !== null && idx !== hoveredIndex) {
                 const mx = e.nativeEvent.movementX;
                 const my = e.nativeEvent.movementY;
                 if (mx < 0 && Math.abs(mx) >= Math.abs(my)) {
                     retargetLockUntilRef.current = performance.now() + 300;
                 }
                 if (performance.now() < retargetLockUntilRef.current) return;
+                // Dead zone (v3): the lock only renews on dominantly-left steps,
+                // so a slow reach whose occasional steps are pure-vertical
+                // (movementX = 0, ±1px Y) still retargeted after the lock
+                // expired — "the card became another card while I was on my way"
+                // (reported twice). Switching turns now requires the pointer to
+                // travel decisively past the current marker: more than 1.25×
+                // marker spacing from its centre. Real scanning sweeps several
+                // markers and clears this instantly; hand wobble never does.
+                const currentY = hoveredIndex * markerSpacing + 4;
+                if (Math.abs(e.clientY - top - 4 - currentY) < markerSpacing * 1.25 + 4) return;
             }
-            setHoveredIndex(nearestIndexAt(e.clientY, e.currentTarget.getBoundingClientRect().top));
+            setHoveredIndex(idx);
         },
-        [nearestIndexAt, isHovered]
+        [nearestIndexAt, isHovered, hoveredIndex, markerSpacing]
     );
 
     const handleTrackClick = useCallback(

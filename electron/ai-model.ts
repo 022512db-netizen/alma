@@ -7,6 +7,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { resolveModelCapabilities } from './resolve-model-capabilities';
 import { pickCustomUserAgent, forceCustomUserAgent } from './services/customUserAgent';
 import { createAihubmix } from '@aihubmix/ai-sdk-provider';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
@@ -64,6 +65,26 @@ export async function getAIModel(provider: Provider, modelId: string) {
             return openrouter(modelId);
         }
         case 'deepseek': {
+            // @ai-sdk/deepseek's message converter flattens user content to a
+            // plain string and silently DROPS image/file parts — it predates
+            // DeepSeek's multimodal models (deepseek-v4-flash-vision-exp), so a
+            // vision-enabled model never received its images (reported: vision
+            // toggle on, model can't see the image). DeepSeek's API is
+            // OpenAI-compatible, so vision-capable models go through the
+            // OpenAI-compatible adapter, which passes image_url parts through.
+            const caps = await resolveModelCapabilities(provider.id, modelId).catch(() => null);
+            if (caps?.vision) {
+                // DeepSeek serves /chat/completions with or without the /v1
+                // prefix, so the configured baseURL passes through unchanged
+                // (same default as createDeepSeek).
+                const deepseekVision = createOpenAICompatible({
+                    name: 'deepseek',
+                    apiKey: provider.apiKey ?? '',
+                    baseURL: provider.baseURL || 'https://api.deepseek.com',
+                    fetch: openaiNetworkFetch,
+                });
+                return deepseekVision(modelId);
+            }
             const deepseek = createDeepSeek({
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL || undefined,
