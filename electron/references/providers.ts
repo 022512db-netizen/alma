@@ -568,12 +568,28 @@ const hostProvider: ReferenceProvider = {
 // skill
 // ---------------------------------------------------------------------------
 
+/**
+ * Read the currently-loaded skills WITHOUT forcing a workspace-scoped reload.
+ *
+ * skillsManager.loadSkills(workspacePath) rebuilds the shared singleton skills
+ * map and re-hashes every skill id by path (project skills can even override a
+ * bundled skill's id by name). Calling it here on every @skill search/resolve
+ * — under the thread's workspace — churned that map out from under the Settings
+ * window, whose list was loaded with no workspace, so toggling a skill hit a
+ * now-missing id → 404 "Skill not found" (Sentry ALMA-427). We only cold-load
+ * (no workspace, matching the Settings window) when the map is empty; otherwise
+ * we read whatever is already loaded. Project skills still show once a normal
+ * generation has loaded them.
+ */
+async function loadedSkills() {
+    if (skillsManager.getAllSkills().length === 0) await skillsManager.loadSkills();
+    return skillsManager.getAllSkills();
+}
+
 const skillProvider: ReferenceProvider = {
     kind: 'skill',
-    async search({ query, limit = 8 }, ctx) {
-        const ws = contextWorkspace(ctx);
-        await skillsManager.loadSkills(ws?.path || undefined);
-        const skills = skillsManager.getAllSkills().filter(s => s.enabled);
+    async search({ query, limit = 8 }) {
+        const skills = (await loadedSkills()).filter(s => s.enabled);
         const cand = skills.map(s => ({
             uri: formatReferenceUri('skill', s.name),
             kind: 'skill' as const,
@@ -586,9 +602,8 @@ const skillProvider: ReferenceProvider = {
         if (!query) return cand.slice(0, limit);
         return rankCandidates(cand, limit);
     },
-    async resolve(ref, { full }, ctx) {
-        const ws = contextWorkspace(ctx);
-        await skillsManager.loadSkills(ws?.path || undefined);
+    async resolve(ref, { full }) {
+        await loadedSkills();
         const skill = skillsManager.getSkillByName(ref.id) ?? skillsManager.getAllSkills().find(s => s.name.toLowerCase() === ref.id.toLowerCase());
         if (!skill) return null;
         return {

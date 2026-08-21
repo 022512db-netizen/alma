@@ -1,5 +1,6 @@
 import useSWR from 'swr';
 import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import type { Skill, UpdateSkillInput } from '@/types/skill';
 import { skillsApiClient } from '@/services/skillsApiClient';
 import { skillsSyncClient } from '@/lib/skillsSync';
@@ -58,9 +59,20 @@ export function useSkills(workspacePath?: string) {
 
     const toggleSkill = useCallback(
         async (id: string, enabled: boolean) => {
-            const updatedSkill = await skillsApiClient.updateSkill(id, { enabled });
-            mutate(current => current?.map(skill => (skill.id === id ? updatedSkill : skill)), false);
-            return updatedSkill;
+            try {
+                const updatedSkill = await skillsApiClient.updateSkill(id, { enabled });
+                mutate(current => current?.map(skill => (skill.id === id ? updatedSkill : skill)), false);
+                return updatedSkill;
+            } catch (err) {
+                // The Switch fires this fire-and-forget; without catching, a
+                // stale skill id (e.g. the in-memory map was reloaded under a
+                // different workspace → "Skill not found") becomes an unhandled
+                // rejection (Sentry ALMA-427). Surface it and re-sync the list
+                // so the stale id is corrected.
+                toast.error(err instanceof Error ? err.message : 'Failed to update skill');
+                void mutate();
+                return undefined;
+            }
         },
         [mutate]
     );
