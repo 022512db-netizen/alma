@@ -226,9 +226,16 @@ export function ConversationTimeline({
 
     const handleTrackMove = useCallback(
         (e: React.MouseEvent<HTMLDivElement>) => {
+            // Travel-intent lock: while the card is open and the pointer is
+            // heading LEFT (toward the card / its select button), vertical
+            // drift on the narrow track must not retarget the hovered turn —
+            // otherwise the card switches to another turn mid-reach (reported
+            // by Been). Pure vertical scanning has movementX ≈ 0 and still
+            // retargets instantly.
+            if (isHovered && e.nativeEvent.movementX < -1) return;
             setHoveredIndex(nearestIndexAt(e.clientY, e.currentTarget.getBoundingClientRect().top));
         },
-        [nearestIndexAt]
+        [nearestIndexAt, isHovered]
     );
 
     const handleTrackClick = useCallback(
@@ -316,59 +323,65 @@ export function ConversationTimeline({
                 {/* Codex-style preview card — a single turn, anchored to the active marker. */}
                 {isHovered && (
                     <div
-                        ref={cardRef}
                         onMouseEnter={open}
                         onMouseLeave={close}
-                        onClick={() => onMessageClick(activeTurn.id)}
-                        className="absolute right-full mr-2 w-80 cursor-pointer overflow-hidden rounded-2xl border border-border/70 bg-popover/95 p-3.5 text-left shadow-xl backdrop-blur-md"
+                        className="absolute right-full pr-2"
                         style={{ top: `${activeY}px`, transform: 'translateY(-50%)' }}
                     >
-                        {onCreateSnippet && (
-                            <button
-                                type="button"
-                                aria-label={selectedIds.has(activeTurn.id) ? t('references.timeline.deselect') : t('references.timeline.select')}
-                                onClick={e => {
-                                    // The card's own click locates; the select button must not.
-                                    e.stopPropagation();
-                                    toggleSelected(activeTurn.id);
-                                }}
-                                className={cn(
-                                    'absolute right-2.5 top-2.5 z-10 flex size-5 items-center justify-center rounded-full border transition-colors',
-                                    selectedIds.has(activeTurn.id)
-                                        ? 'border-primary bg-primary text-primary-foreground'
-                                        : 'border-border bg-background/80 text-muted-foreground hover:border-primary hover:text-primary'
-                                )}
-                            >
-                                {selectedIds.has(activeTurn.id) ? <Check size={12} strokeWidth={2.5} /> : <Plus size={12} strokeWidth={2.2} />}
-                            </button>
-                        )}
-                        <div className={cn('line-clamp-2 text-[13px] font-semibold leading-snug text-foreground', onCreateSnippet && 'pr-6')}>{cardTitle}</div>
-                        {cardBody && <div className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-muted-foreground">{cardBody}</div>}
-                        {cardFiles.length > 0 && (
-                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                                {cardFiles.slice(0, MAX_CHIPS).map(path => {
-                                    const Icon = FILE_TYPE_ICONS[getFileResourceKind(path)] ?? FileIcon;
-                                    return (
-                                        <span
-                                            key={path}
-                                            className="inline-flex max-w-[9rem] items-center gap-1 rounded-md border border-border/60 bg-foreground/[0.04] px-1.5 py-0.5 text-[11px] font-medium leading-none text-muted-foreground"
-                                        >
-                                            <Icon className="size-3.5 shrink-0" />
-                                            <span className="truncate">{fileBasename(path)}</span>
-                                        </span>
-                                    );
-                                })}
-                                {cardFiles.length > MAX_CHIPS && (
-                                    <span className="text-[11px] font-medium leading-none text-muted-foreground/70">+{cardFiles.length - MAX_CHIPS}</span>
-                                )}
+                        <div
+                            ref={cardRef}
+                            onClick={() => onMessageClick(activeTurn.id)}
+                            className="w-80 cursor-pointer overflow-hidden rounded-2xl border border-border/70 bg-popover/95 p-3.5 text-left shadow-xl backdrop-blur-md"
+                        >
+                            {onCreateSnippet && (
+                                <button
+                                    type="button"
+                                    aria-label={selectedIds.has(activeTurn.id) ? t('references.timeline.deselect') : t('references.timeline.select')}
+                                    onClick={e => {
+                                        // The card's own click locates; the select button must not.
+                                        e.stopPropagation();
+                                        toggleSelected(activeTurn.id);
+                                    }}
+                                    className={cn(
+                                        'absolute right-2 top-2 z-10 flex size-6 items-center justify-center rounded-full border transition-colors',
+                                        selectedIds.has(activeTurn.id)
+                                            ? 'border-primary bg-primary text-primary-foreground'
+                                            : 'border-border bg-background/80 text-muted-foreground hover:border-primary hover:text-primary'
+                                    )}
+                                >
+                                    {selectedIds.has(activeTurn.id) ? <Check size={13} strokeWidth={2.5} /> : <Plus size={13} strokeWidth={2.2} />}
+                                </button>
+                            )}
+                            <div className={cn('line-clamp-2 text-[13px] font-semibold leading-snug text-foreground', onCreateSnippet && 'pr-6')}>
+                                {cardTitle}
                             </div>
-                        )}
+                            {cardBody && <div className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-muted-foreground">{cardBody}</div>}
+                            {cardFiles.length > 0 && (
+                                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                                    {cardFiles.slice(0, MAX_CHIPS).map(path => {
+                                        const Icon = FILE_TYPE_ICONS[getFileResourceKind(path)] ?? FileIcon;
+                                        return (
+                                            <span
+                                                key={path}
+                                                className="inline-flex max-w-[9rem] items-center gap-1 rounded-md border border-border/60 bg-foreground/[0.04] px-1.5 py-0.5 text-[11px] font-medium leading-none text-muted-foreground"
+                                            >
+                                                <Icon className="size-3.5 shrink-0" />
+                                                <span className="truncate">{fileBasename(path)}</span>
+                                            </span>
+                                        );
+                                    })}
+                                    {cardFiles.length > MAX_CHIPS && (
+                                        <span className="text-[11px] font-medium leading-none text-muted-foreground/70">+{cardFiles.length - MAX_CHIPS}</span>
+                                    )}
+                                </div>
+                            )}
+                        </div>
                     </div>
                 )}
             </div>
 
             {/* Selection bar: appears once at least one turn is picked. */}
-            {onCreateSnippet && selectedIds.size > 0 && (
+            {onCreateSnippet && selectedIds.size > 0 && !isHovered && (
                 <div className="mt-2 flex items-center gap-1 rounded-full border border-border/70 bg-popover/95 py-1 pl-2.5 pr-1 shadow-lg backdrop-blur-md">
                     <button
                         type="button"
