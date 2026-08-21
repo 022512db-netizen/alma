@@ -99,6 +99,11 @@ export function ConversationTimeline({
 }: ConversationTimelineProps) {
     const { t } = useI18n();
     const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+    // Instant, purely-visual marker emphasis that follows the pointer on every
+    // move. The CARD retarget stays dwell-gated (see pendingRetargetRef) so it
+    // can't switch under a traveling cursor, but the rail itself must feel
+    // live — gating the highlight on the same dwell made scanning feel dead.
+    const [pointerIndex, setPointerIndex] = useState<number | null>(null);
     const [isHovered, setIsHovered] = useState(false);
     // Turn selection (hover-card checkbox → non-contiguous multi-select →
     // floating "create snippet" bar). Click on the track still ONLY locates.
@@ -234,6 +239,7 @@ export function ConversationTimeline({
         closeTimer.current = setTimeout(() => {
             setIsHovered(false);
             setHoveredIndex(null);
+            setPointerIndex(null);
         }, CLOSE_DELAY);
     }, [cancelPendingRetarget]);
 
@@ -255,19 +261,20 @@ export function ConversationTimeline({
             open();
             const rect = e.currentTarget.getBoundingClientRect();
             const idx = nearestIndexAt(e.clientY, rect.top);
+            // Left strip = departure lane along the card's edge: spills from the
+            // card land here; never a deliberate scan position (markers are
+            // right-aligned), so it neither retargets nor dwells — and the
+            // highlight must not chase the cursor away from the card's turn.
+            const inDepartureLane = isHovered && hoveredIndex !== null && e.clientX - rect.left < 14;
+            if (!inDepartureLane) {
+                setPointerIndex(idx);
+            }
             if (!isHovered || hoveredIndex === null) {
                 cancelPendingRetarget();
                 setHoveredIndex(idx);
                 return;
             }
-            if (idx === hoveredIndex) {
-                cancelPendingRetarget();
-                return;
-            }
-            // Left strip = departure lane along the card's edge: spills from the
-            // card land here; never a deliberate scan position (markers are
-            // right-aligned), so it neither retargets nor dwells.
-            if (e.clientX - rect.left < 14) {
+            if (idx === hoveredIndex || inDepartureLane) {
                 cancelPendingRetarget();
                 return;
             }
@@ -358,10 +365,13 @@ export function ConversationTimeline({
             >
                 {turns.map((turn, index) => {
                     const isActive = index === activeIndex;
+                    // The pointer highlight is instant (no dwell) so scanning the
+                    // rail feels live even while the card lags behind on purpose.
+                    const isUnderPointer = index === pointerIndex;
                     const isCurrent = index === currentIndex;
                     const y = index * markerSpacing + 4;
                     const baseWidth = markerWidths[index] || MIN_MARKER_WIDTH;
-                    const width = isActive || isCurrent ? baseWidth : baseWidth * 0.55;
+                    const width = isActive || isUnderPointer || isCurrent ? baseWidth : baseWidth * 0.55;
 
                     return (
                         <div
@@ -371,10 +381,10 @@ export function ConversationTimeline({
                         >
                             <div
                                 className={cn(
-                                    'rounded-full transition-all duration-200 ease-out',
+                                    'rounded-full transition-all duration-150 ease-out',
                                     selectedIds.has(turn.id)
                                         ? 'h-[2.5px] bg-primary'
-                                        : isActive
+                                        : isActive || isUnderPointer
                                           ? 'h-[2px] bg-foreground'
                                           : isCurrent
                                             ? 'h-[2px] bg-foreground/70'
@@ -391,8 +401,10 @@ export function ConversationTimeline({
                     <div
                         onMouseEnter={() => {
                             // Entering the card locks the current turn: kill any
-                            // dwell that was still pending from the track.
+                            // dwell that was still pending from the track, and snap
+                            // the pointer highlight back to the card's own marker.
                             cancelPendingRetarget();
+                            setPointerIndex(activeIndex);
                             open();
                         }}
                         onMouseLeave={close}
