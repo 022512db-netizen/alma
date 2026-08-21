@@ -1085,6 +1085,8 @@
             "hapticsDesc": "Feel a tick for every marker you sweep across on the conversation timeline rail (Force Touch trackpads only).",
             "hapticsEnabled": "Enable haptic feedback",
             "hapticsStyle": "Ratchet style",
+            "hapticStyle_edc": "EDC",
+            "hapticStyle_edc_desc": "Velocity-adaptive: deep detents when slow, fine teeth when fast, end stops at the edges",
             "hapticStyle_single": "Single",
             "hapticStyle_single_desc": "One crisp click per notch",
             "hapticStyle_double": "Double",

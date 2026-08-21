@@ -99,7 +99,7 @@ export interface AppSettings {
         // Trackpad haptic feedback for the conversation timeline rail (macOS Force Touch only)
         haptics?: {
             enabled: boolean;
-            style: 'single' | 'double' | 'engage' | 'triple' | 'soft';
+            style: 'edc' | 'single' | 'double' | 'engage' | 'triple' | 'soft';
             strength: 'weak' | 'medium' | 'strong';
         };
     };

@@ -2,7 +2,7 @@ import { useCallback, useState, useMemo, useEffect, useRef } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import { useI18n, useSettings } from '@/hooks';
 import { cn } from '@/lib/utils';
-import { composeHapticSequence, fireHaptic, HAPTIC_DEFAULTS } from '@/lib/haptics';
+import { composeHapticSequence, composeEdcCrossing, fireHaptic, HAPTIC_DEFAULTS } from '@/lib/haptics';
 import type { ChatMessage } from '@/types/chat';
 import type { TextUIPart } from 'ai';
 import twemoji from 'twemoji';
@@ -100,13 +100,18 @@ export function ConversationTimeline({
 }: ConversationTimelineProps) {
     const { t } = useI18n();
     const { settings } = useSettings();
-    // The composed helper sequence for one marker crossing, or null when the
-    // user turned rail haptics off. Recomputed only when the settings change.
+    // Rail haptics. Static styles precompose one sequence; the 'edc' style is
+    // velocity-adaptive and composes per crossing (see composeEdcCrossing).
     const hapticPrefs = settings?.ui?.haptics;
+    const hapticsEnabled = hapticPrefs?.enabled !== false;
+    const hapticStyle = hapticPrefs?.style ?? HAPTIC_DEFAULTS.style;
+    const hapticStrength = hapticPrefs?.strength ?? HAPTIC_DEFAULTS.strength;
     const hapticSequence = useMemo(() => {
-        if (hapticPrefs?.enabled === false) return null;
-        return composeHapticSequence(hapticPrefs?.style ?? HAPTIC_DEFAULTS.style, hapticPrefs?.strength ?? HAPTIC_DEFAULTS.strength);
-    }, [hapticPrefs]);
+        if (!hapticsEnabled || hapticStyle === 'edc') return null;
+        return composeHapticSequence(hapticStyle, hapticStrength);
+    }, [hapticsEnabled, hapticStyle, hapticStrength]);
+    // Timestamp of the previous marker crossing — the EDC style's speed input.
+    const lastCrossAtRef = useRef(0);
     const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
     // Instant, purely-visual marker emphasis that follows the pointer on every
     // move. The CARD retarget stays dwell-gated (see pendingRetargetRef) so it
@@ -285,7 +290,15 @@ export function ConversationTimeline({
                 setPointerIndex(idx);
                 if (lastHapticIndexRef.current !== idx) {
                     lastHapticIndexRef.current = idx;
-                    if (hapticSequence) fireHaptic(hapticSequence);
+                    if (hapticsEnabled && hapticStyle === 'edc') {
+                        const now = performance.now();
+                        const dtMs = lastCrossAtRef.current > 0 ? now - lastCrossAtRef.current : Infinity;
+                        lastCrossAtRef.current = now;
+                        const seq = composeEdcCrossing(hapticStrength, { dtMs, isEndStop: idx === 0 || idx === turns.length - 1 });
+                        if (seq) fireHaptic(seq);
+                    } else if (hapticSequence) {
+                        fireHaptic(hapticSequence);
+                    }
                 }
             }
             if (!isHovered || hoveredIndex === null) {
@@ -311,7 +324,7 @@ export function ConversationTimeline({
                 }, 90),
             };
         },
-        [nearestIndexAt, isHovered, hoveredIndex, open, cancelPendingRetarget, hapticSequence]
+        [nearestIndexAt, isHovered, hoveredIndex, open, cancelPendingRetarget, hapticSequence, hapticsEnabled, hapticStyle, hapticStrength, turns.length]
     );
 
     const handleTrackClick = useCallback(

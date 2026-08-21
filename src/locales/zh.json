@@ -1084,6 +1084,8 @@
             "hapticsDesc": "鼠标扫过右侧对话导航条时，每越过一格刻度触摸板就震动一下（仅限 Force Touch 触摸板）。",
             "hapticsEnabled": "启用触觉反馈",
             "hapticsStyle": "棘轮方式",
+            "hapticStyle_edc": "EDC 机械",
+            "hapticStyle_edc_desc": "速度自适应：慢扫深咬合、快扫细密齿、两端有挡块",
             "hapticStyle_single": "单齿",
             "hapticStyle_single_desc": "每格一声干脆的哒",
             "hapticStyle_double": "双齿",

@@ -992,6 +992,8 @@
             "hapticsDesc": "会話タイムラインのレールを掃くとき、目盛りを越えるたびにトラックパッドが振動します（Force Touch トラックパッドのみ）。",
             "hapticsEnabled": "触覚フィードバックを有効にする",
             "hapticsStyle": "ラチェットスタイル",
+            "hapticStyle_edc": "EDC メカニカル",
+            "hapticStyle_edc_desc": "速度適応型：ゆっくりで深い噛み合い、速くで細かい歯、両端にストッパー",
             "hapticStyle_single": "シングル",
             "hapticStyle_single_desc": "目盛りごとに軽快なクリック",
             "hapticStyle_double": "ダブル",

@@ -97,7 +97,7 @@ const defaultSettings: AppSettings = {
         toolCardDefaultExpand: 'auto',
         haptics: {
             enabled: true,
-            style: 'single',
+            style: 'edc',
             strength: 'strong',
         },
     },
