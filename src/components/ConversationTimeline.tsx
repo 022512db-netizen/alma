@@ -116,6 +116,8 @@ export function ConversationTimeline({
     }, []);
 
     const cardRef = useRef<HTMLDivElement>(null);
+    // See handleTrackMove: retargeting is paused briefly during leftward travel.
+    const retargetLockUntilRef = useRef(0);
     const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Group the flat message list into prompt → response turns (Codex-style entries).
@@ -230,9 +232,23 @@ export function ConversationTimeline({
             // heading LEFT (toward the card / its select button), vertical
             // drift on the narrow track must not retarget the hovered turn —
             // otherwise the card switches to another turn mid-reach (reported
-            // by Been). Pure vertical scanning has movementX ≈ 0 and still
-            // retargets instantly.
-            if (isHovered && e.nativeEvent.movementX < -1) return;
+            // by Been, twice: the first guard required movementX ≤ -2 per
+            // event, but a SLOW deliberate reach — exactly how people aim at a
+            // button — emits movementX of -1/0 and slipped through).
+            //
+            // v2, menu-style: any dominantly-leftward step (|mx| ≥ |my|, mx<0)
+            // grants a short retarget lock, renewed while the leftward travel
+            // continues. Pure vertical scanning (my dominant) never locks and
+            // stays instant; a stray sideways jitter costs one ~300ms pause at
+            // most.
+            if (isHovered) {
+                const mx = e.nativeEvent.movementX;
+                const my = e.nativeEvent.movementY;
+                if (mx < 0 && Math.abs(mx) >= Math.abs(my)) {
+                    retargetLockUntilRef.current = performance.now() + 300;
+                }
+                if (performance.now() < retargetLockUntilRef.current) return;
+            }
             setHoveredIndex(nearestIndexAt(e.clientY, e.currentTarget.getBoundingClientRect().top));
         },
         [nearestIndexAt, isHovered]
