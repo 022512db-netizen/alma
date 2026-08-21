@@ -379,7 +379,10 @@ function ChatComposerInner({
             const caret = textarea && document.activeElement === textarea ? textarea.selectionStart : current.length;
             const before = current.slice(0, caret);
             const m = /(?:^|[^\w@])@([^\s@]*)$/.exec(before);
-            const runStart = m ? caret - m[1].length : caret;
+            // The run includes the leading '@' itself: m[1] is only the query
+            // after it. Forgetting the -1 left the old '@' in place and the
+            // rewrite produced "@@kind:" (reported by Been).
+            const runStart = m ? caret - m[1].length - 1 : caret;
             const next = `${current.slice(0, runStart)}@${prefix}:${current.slice(caret)}`;
             const nextCaret = runStart + prefix.length + 2; // '@' + prefix + ':'
             onInputChange(next);

@@ -1304,17 +1304,38 @@ const taskProvider: ReferenceProvider = {
         const status = live?.status ?? run?.status ?? 'unknown';
         const agent = run?.agentName ?? live?.agentProfileName ?? live?.subagentType ?? 'subagent';
         const missionId = run?.missionId;
+        // Source thread: a mission-backed run points at its mission's thread;
+        // a live/plain task carries its parent thread directly. Without this,
+        // the chip's "Open" had nowhere to go (reported: button did nothing).
+        const mission = missionId ? databaseService.getAgentMissionById(missionId) : undefined;
+        const sourceThreadId = mission?.threadId ?? live?.parentThreadId ?? null;
+        const sourceMessageId = live?.parentMessageId ?? mission?.rootMessageId ?? null;
+        const sourceThread = sourceThreadId ? databaseService.getThreadById(sourceThreadId) : undefined;
         return {
             uri: ref.uri,
             kind: 'task',
             id: ref.id,
             exists: true,
             title: agent,
-            subtitle: `subagent run · ${status}`,
-            summary: `Subagent "${agent}" (${status}).${run ? ` Task: ${clip(run.inputSummary, 200)}${run.outputSummary ? ` Result: ${clip(run.outputSummary, 200)}` : ''}` : live ? ` ${clip(live.description, 200)}` : ''}`,
-            payload: { taskId: ref.id, status, agent, missionId: missionId ?? null, model: run?.model ?? live?.model ?? null },
+            subtitle: `subagent run · ${status}${sourceThread ? ` · in "${clip(sourceThread.title, 40)}"` : ''}`,
+            summary: `Subagent "${agent}" (${status}).${sourceThread ? ` From thread "${clip(sourceThread.title, 60)}" (${formatReferenceUri('thread', sourceThread.id)}).` : ''}${run ? ` Task: ${clip(run.inputSummary, 200)}${run.outputSummary ? ` Result: ${clip(run.outputSummary, 200)}` : ''}` : live ? ` ${clip(live.description, 200)}` : ''}`,
+            payload: {
+                taskId: ref.id,
+                status,
+                agent,
+                missionId: missionId ?? null,
+                model: run?.model ?? live?.model ?? null,
+                threadId: sourceThreadId,
+                threadTitle: sourceThread?.title ?? null,
+            },
             actions: [`alma agent tasks ${ref.id}`],
-            nav: missionId ? undefined : undefined,
+            nav: sourceThreadId
+                ? {
+                      route: sourceMessageId ? `/chat/${sourceThreadId}#msg-${sourceMessageId}` : `/chat/${sourceThreadId}`,
+                      threadId: sourceThreadId,
+                      messageId: sourceMessageId ?? undefined,
+                  }
+                : undefined,
         };
     },
 };

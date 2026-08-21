@@ -15,8 +15,10 @@ import { describe, expect, it } from 'vitest';
 const SIGTERM = 15;
 const SIGKILL = 9;
 
+const STATUS_DLL_INIT_FAILED_LOGOFF = -1073741205; // 0xC000026B — Windows logoff/shutdown
+
 const isRoutineProcessExit = (reason: string, exitCode: number, isIntentionalQuit: boolean): boolean =>
-    isIntentionalQuit || reason === 'clean-exit' || (reason === 'killed' && exitCode === SIGTERM);
+    isIntentionalQuit || reason === 'clean-exit' || (reason === 'killed' && exitCode === SIGTERM) || exitCode === STATUS_DLL_INIT_FAILED_LOGOFF;
 
 describe('process-gone classification', () => {
     it('treats the reported GPU shutdown as routine', () => {
@@ -45,5 +47,17 @@ describe('process-gone classification', () => {
 
     it('treats a clean exit as routine', () => {
         expect(isRoutineProcessExit('clean-exit', 0, false)).toBe(true);
+    });
+
+    it('treats a Windows logoff killing the GPU process as routine', () => {
+        // The exact event from Sentry ALMA-42J: type=GPU reason=crashed
+        // exitCode=-1073741205 (0xC000026B STATUS_DLL_INIT_FAILED_LOGOFF) —
+        // the window station shutting down at user logoff, not a GPU fault.
+        expect(isRoutineProcessExit('crashed', STATUS_DLL_INIT_FAILED_LOGOFF, false)).toBe(true);
+    });
+
+    it('still reports a real Windows access violation', () => {
+        // 0xC0000005 STATUS_ACCESS_VIOLATION — a genuine native crash.
+        expect(isRoutineProcessExit('crashed', -1073741819, false)).toBe(false);
     });
 });

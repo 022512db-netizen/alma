@@ -5018,8 +5018,16 @@ const NETWORK_SERVICE_CRASH_WINDOW_MS = 5 * 60 * 1000;
  * reclaiming memory under pressure, which is real evidence and keeps being
  * reported.
  */
+// Windows session teardown: when the user logs off / Windows shuts down, the
+// window station closes and child processes die with
+// STATUS_DLL_INIT_FAILED_LOGOFF (0xC000026B, -1073741205 as a signed int32) —
+// reported by Chromium as reason=crashed. That is the Windows analogue of the
+// SIGTERM-during-shutdown case above (Sentry ALMA-42J: 8 GPU "crashes" in an
+// hour, all one machine logging off), not evidence of anything wrong.
+const STATUS_DLL_INIT_FAILED_LOGOFF = -1073741205;
+
 const isRoutineProcessExit = (reason: string, exitCode: number): boolean =>
-    isIntentionalQuit || reason === 'clean-exit' || (reason === 'killed' && exitCode === 15);
+    isIntentionalQuit || reason === 'clean-exit' || (reason === 'killed' && exitCode === 15) || exitCode === STATUS_DLL_INIT_FAILED_LOGOFF;
 
 const logProcessGone = (kind: string, summary: string, reason: string, exitCode: number): void => {
     if (isRoutineProcessExit(reason, exitCode)) {
