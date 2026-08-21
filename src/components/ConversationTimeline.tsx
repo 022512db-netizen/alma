@@ -118,6 +118,7 @@ export function ConversationTimeline({
     const cardRef = useRef<HTMLDivElement>(null);
     // See handleTrackMove: retargeting is paused briefly during leftward travel.
     const retargetLockUntilRef = useRef(0);
+    const lockVerticalBudgetRef = useRef(0);
     const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Group the flat message list into prompt → response turns (Codex-style entries).
@@ -246,18 +247,31 @@ export function ConversationTimeline({
             if (isHovered && hoveredIndex !== null && idx !== hoveredIndex) {
                 const mx = e.nativeEvent.movementX;
                 const my = e.nativeEvent.movementY;
-                if (mx < 0 && Math.abs(mx) >= Math.abs(my)) {
-                    retargetLockUntilRef.current = performance.now() + 300;
+                // Travel-intent lock v4. The select button sits at the card's
+                // TOP-RIGHT while the card is centred on the marker — reaching
+                // it means moving up-and-left at a steep angle, so the vertical
+                // component dominates and both the v2 dominance test and the v3
+                // dead zone let the first in-track steps retarget one marker up
+                // ("the card moves up a slot whenever I go for the +").
+                //
+                // v4: ANY step with a leftward component renews the lock and
+                // refills a vertical budget; while locked, vertical movement
+                // consumes the budget. A diagonal reach keeps refilling (every
+                // step trends left) and stays locked all the way off the track;
+                // a genuine scan with a stray -1px sideways jitter burns the
+                // 16px budget within one or two 7px marker steps and resumes
+                // retargeting almost immediately.
+                if (mx < 0) {
+                    retargetLockUntilRef.current = performance.now() + 350;
+                    lockVerticalBudgetRef.current = 16;
                 }
-                if (performance.now() < retargetLockUntilRef.current) return;
-                // Dead zone (v3): the lock only renews on dominantly-left steps,
-                // so a slow reach whose occasional steps are pure-vertical
-                // (movementX = 0, ±1px Y) still retargeted after the lock
-                // expired — "the card became another card while I was on my way"
-                // (reported twice). Switching turns now requires the pointer to
-                // travel decisively past the current marker: more than 1.25×
-                // marker spacing from its centre. Real scanning sweeps several
-                // markers and clears this instantly; hand wobble never does.
+                if (performance.now() < retargetLockUntilRef.current) {
+                    lockVerticalBudgetRef.current -= Math.abs(my);
+                    if (lockVerticalBudgetRef.current > 0) return;
+                }
+                // Dead zone (v3) for pure-vertical wobble with no leftward
+                // component at all: switching turns requires travelling
+                // decisively past the current marker.
                 const currentY = hoveredIndex * markerSpacing + 4;
                 if (Math.abs(e.clientY - top - 4 - currentY) < markerSpacing * 1.25 + 4) return;
             }
