@@ -242,9 +242,25 @@ export function ConversationTimeline({
             // continues. Pure vertical scanning (my dominant) never locks and
             // stays instant; a stray sideways jitter costs one ~300ms pause at
             // most.
-            const top = e.currentTarget.getBoundingClientRect().top;
+            // Moving on the track is part of the hover surface: cancel any close
+            // scheduled by a card→track transition (the wrapper's mouseleave fires
+            // on that hop because leave is DOM-based, and nothing else cancelled
+            // it — so brushing back onto the track silently closed the card).
+            open();
+            const rect = e.currentTarget.getBoundingClientRect();
+            const top = rect.top;
             const idx = nearestIndexAt(e.clientY, top);
             if (isHovered && hoveredIndex !== null && idx !== hoveredIndex) {
+                // Departure lane (v5): the card's right edge touches the track's
+                // left edge, and the select button sits at the card's top-right —
+                // so travelling up the card's right side spills back onto the
+                // track with a 1-2px rightward drift. Those spill events move
+                // up-and-slightly-RIGHT, which no leftward-intent lock can catch
+                // (reported: "鼠标已经在 card 上,往上去加号还是换卡"). While the
+                // card is open, the track's left strip never retargets: spills
+                // land there; deliberate scanning happens over the right-aligned
+                // markers.
+                if (e.clientX - rect.left < 14) return;
                 const mx = e.nativeEvent.movementX;
                 const my = e.nativeEvent.movementY;
                 // Travel-intent lock v4. The select button sits at the card's
@@ -277,7 +293,7 @@ export function ConversationTimeline({
             }
             setHoveredIndex(idx);
         },
-        [nearestIndexAt, isHovered, hoveredIndex, markerSpacing]
+        [nearestIndexAt, isHovered, hoveredIndex, markerSpacing, open]
     );
 
     const handleTrackClick = useCallback(
@@ -366,7 +382,17 @@ export function ConversationTimeline({
                 {isHovered && (
                     <div
                         onMouseEnter={open}
-                        onMouseLeave={close}
+                        onMouseLeave={() => {
+                            // Spill grace: leaving the card most often means the
+                            // pointer brushed back onto the track en route to the
+                            // select button — hold the current turn briefly (and
+                            // for a vertical budget) so the card doesn't switch
+                            // under the returning cursor. A real departure to
+                            // scanning burns this in a step or two.
+                            retargetLockUntilRef.current = performance.now() + 600;
+                            lockVerticalBudgetRef.current = 40;
+                            close();
+                        }}
                         className="absolute right-full pr-2"
                         style={{ top: `${activeY}px`, transform: 'translateY(-50%)' }}
                     >
