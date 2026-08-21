@@ -141,7 +141,8 @@ export interface BroadcastMessage {
         | 'tool_group_summary'
         | 'reference_open'
         | 'reference_snippet_created'
-        | 'reference_link_changed';
+        | 'reference_link_changed'
+        | 'recipe_ready';
 
     data:
         | ChatThread

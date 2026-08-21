@@ -20,10 +20,14 @@ import {
 import { createSnippetReference, invalidateFileTreeCache, registerBuiltinReferenceProviders } from './providers';
 import { invalidateResolveCache, listReferenceKinds, resolveReference, resolveReferences, searchReferences } from './registry';
 import { buildReferencedObjectsContext } from './context';
+import { createSnippetFromTurns, type SmallTextGenerator } from './extraction';
+import { evaluateRecipes, markRecipeState } from './recipes';
 
 export interface ReferenceApiDeps {
     /** Broadcast to /ws/threads subscribers (renderer + bridges). */
     broadcast: (type: string, data: unknown) => void;
+    /** Small-model one-shot text generation (title/summary). Null when no tool model. */
+    generateSmallText?: SmallTextGenerator | null;
 }
 
 function str(v: unknown): string | undefined {
@@ -163,6 +167,55 @@ export function registerReferenceRoutes(app: Express, deps: ReferenceApiDeps): v
             return res.json(created);
         } catch (err) {
             return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    // Create a snippet from selected conversation turns (timeline multi-select).
+    app.post('/api/refs/snippets/from-turns', async (req: Request, res: Response) => {
+        const body = (req.body ?? {}) as { threadId?: string; anchorMessageIds?: string[]; title?: string | null; aiTitle?: boolean; aiSummary?: boolean };
+        if (!body.threadId || !Array.isArray(body.anchorMessageIds) || body.anchorMessageIds.length === 0) {
+            return res.status(400).json({ error: 'threadId and anchorMessageIds are required' });
+        }
+        try {
+            const result = await createSnippetFromTurns(
+                {
+                    threadId: body.threadId,
+                    anchorMessageIds: body.anchorMessageIds.slice(0, 40),
+                    title: body.title ?? null,
+                    aiTitle: body.aiTitle,
+                    aiSummary: body.aiSummary,
+                },
+                deps.generateSmallText ?? null
+            );
+            deps.broadcast('reference_snippet_created', { uri: result.uri, id: result.id, threadId: body.threadId });
+            return res.json(result);
+        } catch (err) {
+            return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    // 合成配方表 — open (filled, not dismissed/extracted) recipes for a thread.
+    app.get('/api/refs/recipes', (req: Request, res: Response) => {
+        const threadId = str(req.query.threadId);
+        if (!threadId) return res.status(400).json({ error: 'threadId is required' });
+        try {
+            const { open, all } = evaluateRecipes(threadId);
+            return res.json({ threadId, open, all });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    app.post('/api/refs/recipes/state', (req: Request, res: Response) => {
+        const body = (req.body ?? {}) as { threadId?: string; recipeId?: string; state?: string };
+        if (!body.threadId || !body.recipeId || !['dismissed', 'extracted'].includes(body.state ?? '')) {
+            return res.status(400).json({ error: 'threadId, recipeId and state (dismissed|extracted) are required' });
+        }
+        try {
+            markRecipeState(body.threadId, body.recipeId, body.state as 'dismissed' | 'extracted');
+            return res.json({ ok: true });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
         }
     });
 

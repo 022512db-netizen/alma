@@ -88,6 +88,7 @@ import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
 import { buildReferencedObjectsContext } from './references/context';
 import { backfillReferenceLinks, reindexObjectBodies } from './references/links';
+import { scheduleRecipeEvaluation } from './references/recipes';
 import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState';
 import { setCreateThreadBroadcastCallback } from './tools/createThread';
 import { setDeleteThreadBroadcastCallback } from './tools/deleteThread';
@@ -5715,7 +5716,25 @@ export class APIServer {
         this.app.post('/api/plan/archive', this.archivePlanApi.bind(this));
 
         // References (双链) — alma:// objects: search/resolve/backlinks (driven by the picker and `alma ref` CLI)
-        registerReferenceRoutes(this.app, { broadcast: (type, data) => this.broadcastThreadSync(type, data) });
+        registerReferenceRoutes(this.app, {
+            broadcast: (type, data) => this.broadcastThreadSync(type, data),
+            generateSmallText: async (system, prompt) => {
+                // One-shot small-model call (same selection as thread titles).
+                try {
+                    const toolModelResult = await getEffectiveToolModel();
+                    if (!toolModelResult.model) return null;
+                    const parsed = parseModelString(toolModelResult.model);
+                    if (!parsed) return null;
+                    const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+                    if (!aiModel) return null;
+                    const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(30000) });
+                    return result.text?.trim() || null;
+                } catch (err) {
+                    console.warn('[References] generateSmallText failed:', err instanceof Error ? err.message : err);
+                    return null;
+                }
+            },
+        });
 
         // Heartbeat API
         this.app.get('/api/heartbeat/config', (_req, res) => {
@@ -13236,6 +13255,9 @@ export class APIServer {
                 queueMicrotask(() => {
                     void this.evaluateGoalAfterTurn(goalThreadId).catch(err => console.error('[Goal] evaluation failed:', err));
                 });
+                // 合成配方表: same turn-end signal, same reset exclusion. Fully
+                // event-driven — nothing runs between turns, no LLM involved.
+                scheduleRecipeEvaluation(goalThreadId, (t, d) => this.broadcastThreadSync(t, d));
             }
         }
 

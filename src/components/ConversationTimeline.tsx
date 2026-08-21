@@ -1,4 +1,6 @@
 import { useCallback, useState, useMemo, useEffect, useRef } from 'react';
+import { Check, Plus, X } from 'lucide-react';
+import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 import type { ChatMessage } from '@/types/chat';
 import type { TextUIPart } from 'ai';
@@ -16,6 +18,10 @@ interface ConversationTimelineProps {
     messages: ChatMessage[];
     currentMessageId?: string;
     onMessageClick: (messageId: string) => void;
+    /** Multi-select turns → create a Snippet. Receives the anchor (turn-start) message ids. */
+    onCreateSnippet?: (anchorIds: string[]) => void;
+    /** Bump to clear the selection from outside (after a successful creation). */
+    selectionResetNonce?: number;
     className?: string;
     style?: React.CSSProperties;
 }
@@ -82,9 +88,32 @@ const MIN_MARKER_SPACING = 7; // Minimum vertical spacing between markers
 const MAX_CHIPS = 6; // File chips shown before collapsing into "+N"
 const CLOSE_DELAY = 140; // ms grace period so crossing the gap to the card doesn't close it
 
-export function ConversationTimeline({ messages, currentMessageId, onMessageClick, className, style }: ConversationTimelineProps) {
+export function ConversationTimeline({
+    messages,
+    currentMessageId,
+    onMessageClick,
+    onCreateSnippet,
+    selectionResetNonce,
+    className,
+    style,
+}: ConversationTimelineProps) {
+    const { t } = useI18n();
     const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
     const [isHovered, setIsHovered] = useState(false);
+    // Turn selection (hover-card checkbox → non-contiguous multi-select →
+    // floating "create snippet" bar). Click on the track still ONLY locates.
+    const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+    useEffect(() => {
+        setSelectedIds(new Set());
+    }, [selectionResetNonce]);
+    const toggleSelected = useCallback((id: string) => {
+        setSelectedIds(prev => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    }, []);
 
     const cardRef = useRef<HTMLDivElement>(null);
     const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -270,7 +299,13 @@ export function ConversationTimeline({ messages, currentMessageId, onMessageClic
                             <div
                                 className={cn(
                                     'rounded-full transition-all duration-200 ease-out',
-                                    isActive ? 'h-[2px] bg-foreground' : isCurrent ? 'h-[2px] bg-foreground/70' : 'h-[1.5px] bg-muted-foreground/30'
+                                    selectedIds.has(turn.id)
+                                        ? 'h-[2.5px] bg-primary'
+                                        : isActive
+                                          ? 'h-[2px] bg-foreground'
+                                          : isCurrent
+                                            ? 'h-[2px] bg-foreground/70'
+                                            : 'h-[1.5px] bg-muted-foreground/30'
                                 )}
                                 style={{ width: `${width}px` }}
                             />
@@ -288,7 +323,26 @@ export function ConversationTimeline({ messages, currentMessageId, onMessageClic
                         className="absolute right-full mr-2 w-80 cursor-pointer overflow-hidden rounded-2xl border border-border/70 bg-popover/95 p-3.5 text-left shadow-xl backdrop-blur-md"
                         style={{ top: `${activeY}px`, transform: 'translateY(-50%)' }}
                     >
-                        <div className="line-clamp-2 text-[13px] font-semibold leading-snug text-foreground">{cardTitle}</div>
+                        {onCreateSnippet && (
+                            <button
+                                type="button"
+                                aria-label={selectedIds.has(activeTurn.id) ? t('references.timeline.deselect') : t('references.timeline.select')}
+                                onClick={e => {
+                                    // The card's own click locates; the select button must not.
+                                    e.stopPropagation();
+                                    toggleSelected(activeTurn.id);
+                                }}
+                                className={cn(
+                                    'absolute right-2.5 top-2.5 z-10 flex size-5 items-center justify-center rounded-full border transition-colors',
+                                    selectedIds.has(activeTurn.id)
+                                        ? 'border-primary bg-primary text-primary-foreground'
+                                        : 'border-border bg-background/80 text-muted-foreground hover:border-primary hover:text-primary'
+                                )}
+                            >
+                                {selectedIds.has(activeTurn.id) ? <Check size={12} strokeWidth={2.5} /> : <Plus size={12} strokeWidth={2.2} />}
+                            </button>
+                        )}
+                        <div className={cn('line-clamp-2 text-[13px] font-semibold leading-snug text-foreground', onCreateSnippet && 'pr-6')}>{cardTitle}</div>
                         {cardBody && <div className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-muted-foreground">{cardBody}</div>}
                         {cardFiles.length > 0 && (
                             <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -312,6 +366,27 @@ export function ConversationTimeline({ messages, currentMessageId, onMessageClic
                     </div>
                 )}
             </div>
+
+            {/* Selection bar: appears once at least one turn is picked. */}
+            {onCreateSnippet && selectedIds.size > 0 && (
+                <div className="mt-2 flex items-center gap-1 rounded-full border border-border/70 bg-popover/95 py-1 pl-2.5 pr-1 shadow-lg backdrop-blur-md">
+                    <button
+                        type="button"
+                        onClick={() => onCreateSnippet(turns.filter(tn => selectedIds.has(tn.id)).map(tn => tn.id))}
+                        className="whitespace-nowrap text-xs font-medium text-foreground transition-colors hover:text-primary"
+                    >
+                        {t('references.timeline.createSnippet', { count: selectedIds.size })}
+                    </button>
+                    <button
+                        type="button"
+                        aria-label={t('references.timeline.clear')}
+                        onClick={() => setSelectedIds(new Set())}
+                        className="flex size-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                        <X size={12} />
+                    </button>
+                </div>
+            )}
         </div>
     );
 }

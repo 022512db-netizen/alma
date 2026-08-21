@@ -3652,6 +3652,27 @@
             "title": "References to this message",
             "empty": "Nothing references this message yet",
             "mentionedBy": "Mentioned by"
+        },
+        "timeline": {
+            "select": "Select this turn",
+            "deselect": "Deselect",
+            "createSnippet": "Create snippet ({{count}})",
+            "clear": "Clear selection"
+        },
+        "snippetDialog": {
+            "title": "Create snippet from {{count}} turn(s)",
+            "nameLabel": "Name",
+            "namePlaceholder": "Leave empty to let AI name it",
+            "aiSummary": "Also generate an AI summary (original content is kept)",
+            "hint": "The snippet keeps the original messages and tool calls, with automatic backlinks to their sources. Reference it anywhere with @snippet.",
+            "create": "Create",
+            "created": "Snippet “{{title}}” created — token added to composer"
+        },
+        "recipes": {
+            "ready": "“{{title}}” — these materials can be extracted into a repeatable task",
+            "extract": "Extract",
+            "dismiss": "Dismiss",
+            "prefilled": "Extraction prompt prefilled — review and send"
         }
     }
 }

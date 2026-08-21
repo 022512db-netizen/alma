@@ -20,7 +20,7 @@ import {
     type ReferenceGraphNode,
     type ReferenceKind,
 } from '../../src/lib/references/core';
-import { uiMessageText } from './providers';
+import { uiMessageText } from './messageText';
 import { skillsManager } from '../skills/skillsManager';
 import { resolveReferences } from './registry';
 import { clip } from './registry';

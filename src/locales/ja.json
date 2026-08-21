@@ -3509,6 +3509,27 @@
             "title": "このメッセージへの参照",
             "empty": "まだ参照はありません",
             "mentionedBy": "言及元"
+        },
+        "timeline": {
+            "select": "このターンを選択",
+            "deselect": "選択解除",
+            "createSnippet": "スニペット作成（{{count}}）",
+            "clear": "選択をクリア"
+        },
+        "snippetDialog": {
+            "title": "{{count}} ターンからスニペットを作成",
+            "nameLabel": "名前",
+            "namePlaceholder": "空欄で AI が命名",
+            "aiSummary": "AI 要約も生成（原文は保持）",
+            "hint": "スニペットは元の会話とツール呼び出しを保持し、ソースへのバックリンクを自動作成します。@snippet でどこからでも参照できます。",
+            "create": "作成",
+            "created": "スニペット「{{title}}」を作成しました"
+        },
+        "recipes": {
+            "ready": "「{{title}}」— これらの材料は繰り返しタスクとして抽出できます",
+            "extract": "抽出",
+            "dismiss": "無視",
+            "prefilled": "抽出プロンプトを入力欄に設定しました"
         }
     }
 }

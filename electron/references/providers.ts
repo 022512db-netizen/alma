@@ -7,7 +7,6 @@
 import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
-import type { UIMessage } from 'ai';
 import { databaseService, type ReferenceSnippetRow } from '../database-sqlite';
 import type { ChatMessage, ChatThread, Workspace } from '../database-schema';
 import { skillsManager } from '../skills/skillsManager';
@@ -43,13 +42,8 @@ import { clip, fuzzyScore, rankCandidates, registerReferenceProvider, type Refer
 // helpers
 // ---------------------------------------------------------------------------
 
-export function uiMessageText(message: UIMessage | null | undefined): string {
-    if (!message || !Array.isArray(message.parts)) return '';
-    return message.parts
-        .map(p => (p && typeof p === 'object' && (p as { type?: string }).type === 'text' ? String((p as { text?: string }).text ?? '') : ''))
-        .filter(Boolean)
-        .join('\n');
-}
+export { uiMessageText } from './messageText';
+import { uiMessageText } from './messageText';
 
 function threadWorkspace(threadId: string | null | undefined): Workspace | undefined {
     if (!threadId) return undefined;

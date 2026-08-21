@@ -15,6 +15,28 @@ export interface ReferenceSnippetCreated {
     id: string;
 }
 
+export interface SnippetFromTurnsResult {
+    uri: string;
+    id: string;
+    title: string;
+    summaryIncluded: boolean;
+    turnCount: number;
+}
+
+export interface RecipeSlot {
+    key: string;
+    label: string;
+    filled: boolean;
+}
+
+export interface ReadyRecipe {
+    id: string;
+    title: string;
+    description: string;
+    slots: RecipeSlot[];
+    extractPrompt: string;
+}
+
 export interface ReferenceRelated {
     uri: string;
     kind: ReferenceKind;
@@ -141,6 +163,24 @@ class ReferencesAPIClient {
 
     async createSnippet(input: { threadId: string; messageId?: string | null; text: string; title?: string | null }): Promise<ReferenceSnippetCreated> {
         return this.request<ReferenceSnippetCreated>('/api/refs/snippets', { method: 'POST', body: JSON.stringify(input) });
+    }
+
+    async createSnippetFromTurns(input: {
+        threadId: string;
+        anchorMessageIds: string[];
+        title?: string | null;
+        aiTitle?: boolean;
+        aiSummary?: boolean;
+    }): Promise<SnippetFromTurnsResult> {
+        return this.request<SnippetFromTurnsResult>('/api/refs/snippets/from-turns', { method: 'POST', body: JSON.stringify(input) });
+    }
+
+    async getRecipes(threadId: string): Promise<{ open: ReadyRecipe[]; all: Array<{ id: string; title: string; slots: RecipeSlot[] }> }> {
+        return this.request(`/api/refs/recipes?threadId=${encodeURIComponent(threadId)}`);
+    }
+
+    async setRecipeState(threadId: string, recipeId: string, state: 'dismissed' | 'extracted'): Promise<void> {
+        await this.request('/api/refs/recipes/state', { method: 'POST', body: JSON.stringify({ threadId, recipeId, state }) });
     }
 
     async deleteSnippet(id: string): Promise<void> {

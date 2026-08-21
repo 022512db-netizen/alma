@@ -436,6 +436,12 @@ Usage:
   alma ref context [--thread <id>]     Show the <referenced_objects> block the model receives for a thread
   alma ref token <uri> [label]         Print the inline mention token @[label](uri)
 
+  alma agent list                      List managed agent profiles
+  alma agent create <name> --prompt <f|-> [--summary <t>] [--focus a,b] [--model <provider:model>] [--execution-mode <lane>]
+                                       Create a custom managed agent (usable via Task agent_id / @agent)
+  alma agent delete <id>               Delete a custom managed agent profile
+  alma skill create <name> --file <f|->  Install a personal skill from a full SKILL.md (frontmatter required)
+
   alma memory list                     List all memories
   alma memory search <query>           Search memories
   alma memory add <content>            Add a new memory
@@ -2217,6 +2223,49 @@ Environment:
         return;
     }
 
+    if (cmd === 'skill' && args[1] === 'create') {
+        const name = args[2];
+        const fileFlagIdx = args.indexOf('--file');
+        const fileSrc = fileFlagIdx !== -1 ? args[fileFlagIdx + 1] : undefined;
+        if (!name || name.startsWith('--') || !fileSrc) {
+            console.error('Usage: alma skill create <name> --file <SKILL.md|-> (full SKILL.md with --- frontmatter: name, description)');
+            process.exit(1);
+        }
+        const fs = await import('fs');
+        const path = await import('path');
+        const os = await import('os');
+        let content;
+        if (fileSrc === '-') {
+            content = await new Promise(resolve => {
+                let buf = '';
+                process.stdin.setEncoding('utf8');
+                process.stdin.on('data', c => (buf += c));
+                process.stdin.on('end', () => resolve(buf));
+            });
+        } else {
+            content = fs.readFileSync(fileSrc, 'utf-8');
+        }
+        if (!/^---\n[\s\S]*?\n---/.test(content) || !/\bname:\s*\S/.test(content) || !/\bdescription:\s*\S/.test(content)) {
+            console.error('Error: content must be a full SKILL.md with --- frontmatter containing name and description');
+            process.exit(1);
+        }
+        const dir = path.join(os.homedir(), '.config', 'alma', 'skills', name);
+        if (fs.existsSync(path.join(dir, 'SKILL.md'))) {
+            console.error(`Error: skill "${name}" already exists at ${dir}`);
+            process.exit(1);
+        }
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'SKILL.md'), content);
+        try {
+            await api('POST', '/api/skills/refresh', {});
+        } catch {
+            // App not running — the skill is on disk and will load on next start.
+        }
+        console.log(`Installed personal skill "${name}" at ${dir}`);
+        console.log(`Reference: alma://skill/${name}`);
+        return;
+    }
+
     if (cmd === 'skill' && args[1] === 'install' && args[2]) {
         const source = args[2];
         const { execSync } = await import('child_process');
@@ -3070,6 +3119,125 @@ Environment:
         }
 
         console.error(`Unknown ref subcommand: ${subcmd}`);
+        process.exit(1);
+    }
+
+    if (cmd === 'agent' || cmd === 'agents') {
+        const subcmd = args[1];
+        const wantsJson = args.includes('--json');
+        const flagValue = name => {
+            const idx = args.indexOf(name);
+            return idx !== -1 ? args[idx + 1] : undefined;
+        };
+        const readContent = async value => {
+            if (value === '-') {
+                return await new Promise(resolve => {
+                    let buf = '';
+                    process.stdin.setEncoding('utf8');
+                    process.stdin.on('data', c => (buf += c));
+                    process.stdin.on('end', () => resolve(buf));
+                });
+            }
+            const fs = await import('fs');
+            return fs.readFileSync(value, 'utf-8');
+        };
+        const slugify = name =>
+            name
+                .toLowerCase()
+                .replace(/[^a-z0-9一-鿿]+/g, '-')
+                .replace(/^-+|-+$/g, '')
+                .slice(0, 40) || `agent-${Date.now().toString(36)}`;
+
+        const getAgents = async () => {
+            const settings = await api('GET', '/api/settings');
+            const agents = settings.agents || { enabled: true, allowSubagentDelegation: true, profiles: [] };
+            if (!Array.isArray(agents.profiles)) agents.profiles = [];
+            return { settings, agents };
+        };
+
+        if (subcmd === 'list' || !subcmd) {
+            const { agents } = await getAgents();
+            if (wantsJson) return prettyPrint(agents.profiles);
+            if (!agents.profiles.length) {
+                console.log('No managed agent profiles.');
+                return;
+            }
+            for (const p of agents.profiles) {
+                console.log(`${p.id.padEnd(20)} ${p.enabled ? '✓' : '✗'}  ${p.name}${p.builtIn ? '  (built-in)' : ''}${p.model ? `  [${p.model}]` : ''}`);
+                if (p.summary) console.log(`${' '.repeat(24)}${p.summary}`);
+            }
+            return;
+        }
+
+        if (subcmd === 'create') {
+            const name = args[2];
+            if (!name || name.startsWith('--')) {
+                console.error('Usage: alma agent create <name> --prompt <file|-> [--summary <t>] [--focus a,b] [--model <provider:model>] [--execution-mode <lane>]');
+                process.exit(1);
+            }
+            const promptSrc = flagValue('--prompt');
+            if (!promptSrc) {
+                console.error('Error: --prompt <file|-> is required (the agent system prompt)');
+                process.exit(1);
+            }
+            const prompt = (await readContent(promptSrc)).trim();
+            const { settings, agents } = await getAgents();
+            const id = flagValue('--id') || slugify(name);
+            if (agents.profiles.some(p => p.id === id)) {
+                console.error(`Error: agent profile "${id}" already exists (pass --id to pick another id)`);
+                process.exit(1);
+            }
+            const profile = {
+                id,
+                name,
+                category: 'custom',
+                executionMode: flagValue('--execution-mode') || 'general-purpose',
+                enabled: true,
+                builtIn: false,
+                color: flagValue('--color') || '#8b8b8b',
+                summary: flagValue('--summary') || '',
+                focus: (flagValue('--focus') || '')
+                    .split(',')
+                    .map(x => x.trim())
+                    .filter(Boolean),
+                delegatesTo: [],
+                prompt,
+            };
+            const model = flagValue('--model');
+            if (model) profile.model = model;
+            agents.profiles.push(profile);
+            settings.agents = agents;
+            await api('PUT', '/api/settings', settings);
+            console.log(`Created managed agent "${name}" (id: ${id})`);
+            console.log(`Reference: alma://agent/${id}`);
+            console.log(`Delegate:  Task(agent_id: "${id}", ...)`);
+            return;
+        }
+
+        if (subcmd === 'delete') {
+            const id = args[2];
+            if (!id) {
+                console.error('Usage: alma agent delete <id>');
+                process.exit(1);
+            }
+            const { settings, agents } = await getAgents();
+            const profile = agents.profiles.find(p => p.id === id);
+            if (!profile) {
+                console.error(`Error: no agent profile "${id}"`);
+                process.exit(1);
+            }
+            if (profile.builtIn) {
+                console.error('Error: built-in profiles cannot be deleted (disable them in settings instead)');
+                process.exit(1);
+            }
+            agents.profiles = agents.profiles.filter(p => p.id !== id);
+            settings.agents = agents;
+            await api('PUT', '/api/settings', settings);
+            console.log(`Deleted agent profile "${id}"`);
+            return;
+        }
+
+        console.error(`Unknown agent subcommand: ${subcmd}`);
         process.exit(1);
     }
 

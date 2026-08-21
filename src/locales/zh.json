@@ -3644,6 +3644,27 @@
             "title": "引用这条消息的关系",
             "empty": "还没有任何引用关系",
             "mentionedBy": "被以下消息提及"
+        },
+        "timeline": {
+            "select": "选择此回合",
+            "deselect": "取消选择",
+            "createSnippet": "创建片段（{{count}}）",
+            "clear": "清除选择"
+        },
+        "snippetDialog": {
+            "title": "从 {{count}} 个回合创建片段",
+            "nameLabel": "名称",
+            "namePlaceholder": "留空由 AI 自动命名",
+            "aiSummary": "同时生成 AI 摘要（不替代原始内容）",
+            "hint": "片段会保留所选原始对话与工具调用，并自动建立到来源消息的反向链接。之后可在任意会话中用 @片段 引用。",
+            "create": "创建",
+            "created": "片段「{{title}}」已创建 — 引用已放入输入框"
+        },
+        "recipes": {
+            "ready": "「{{title}}」— 这些材料现在可以提取成一个可重复任务",
+            "extract": "提取",
+            "dismiss": "忽略",
+            "prefilled": "提取指令已填入输入框 — 确认后发送"
         }
     }
 }

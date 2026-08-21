@@ -65,6 +65,8 @@ import type { BuiltInCommand } from '@/components/PromptsPicker';
 import { materializeDraft, tokensInDraft, type ComposerReferenceToken } from '@/lib/references/core';
 import type { ReferencePickerConfig } from '@/components/ChatComposer';
 import { SelectionReferenceToolbar } from '@/components/references/SelectionReferenceToolbar';
+import { CreateSnippetDialog } from '@/components/references/CreateSnippetDialog';
+import { RecipeReadyBanner } from '@/components/references/RecipeReadyBanner';
 import { useOpenReference } from '@/components/references/useOpenReference';
 import { useACPCommands } from '@/hooks';
 import { PluginStatusBarInline } from '@/components/PluginStatusBar';
@@ -497,6 +499,9 @@ export function Chat({
 
     // Workspace files picker state
     const [referenceTokens, setReferenceTokens] = useState<ComposerReferenceToken[]>([]);
+    // Timeline multi-select → snippet creation
+    const [snippetDialogAnchors, setSnippetDialogAnchors] = useState<string[] | null>(null);
+    const [timelineResetNonce, setTimelineResetNonce] = useState(0);
 
     // Christmas easter egg
     const { enableChristmasForThread, setCurrentThread } = useChristmas();
@@ -3147,6 +3152,9 @@ export function Chat({
                     </div>
                 )}
 
+                {/* 合成配方表: quiet extract-ready hint above the composer */}
+                <RecipeReadyBanner threadId={threadId} />
+
                 {/* Quote display above input */}
                 <QuoteDisplay />
 
@@ -3203,6 +3211,19 @@ export function Chat({
             {/* "Reference this selection" floating affordance (snippet objects) */}
             <SelectionReferenceToolbar threadId={threadId} />
 
+            {/* Timeline multi-select → snippet */}
+            {threadId && (
+                <CreateSnippetDialog
+                    open={snippetDialogAnchors !== null}
+                    onOpenChange={open => {
+                        if (!open) setSnippetDialogAnchors(null);
+                    }}
+                    threadId={threadId}
+                    anchorIds={snippetDialogAnchors ?? []}
+                    onCreated={() => setTimelineResetNonce(n => n + 1)}
+                />
+            )}
+
             {/* Conversation Timeline - pinned to viewport right, vertically
                 centered in the space between the floating artifact bar's
                 actual rendered bottom and the composer's top. The bar
@@ -3218,6 +3239,8 @@ export function Chat({
                 <ChatTimeline
                     messages={visibleMessages}
                     onMessageClick={scrollToMessage}
+                    onCreateSnippet={setSnippetDialogAnchors}
+                    selectionResetNonce={timelineResetNonce}
                     className="fixed -translate-y-1/2 z-30 transition-[right] duration-300 ease-out"
                     style={{
                         right: isArtifactSidebarOpen ? `${artifactSidebarWidth + 12}px` : '12px',
