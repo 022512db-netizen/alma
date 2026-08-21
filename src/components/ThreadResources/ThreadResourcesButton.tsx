@@ -321,6 +321,31 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
         crumbLeft: null,
         crumbRight: null,
     });
+    // The title bar's Agent Crew pill and this button both dodge the window
+    // controls into the same right-offset slot on Windows/Linux (and under the
+    // retro themes), so the pill's count badge landed on top of this button
+    // (reported overlap). Measure the pill and shift left of it when we'd
+    // collide. Polled cheaply because the pill appears/disappears with crew
+    // state, which this component has no other signal for.
+    const [crewRect, setCrewRect] = useState<{ left: number; right: number } | null>(null);
+    useEffect(() => {
+        const measure = () => {
+            const r = document.querySelector('[data-crew-pill]')?.getBoundingClientRect();
+            setCrewRect(prev => {
+                const next = r && r.width > 0 ? { left: r.left, right: r.right } : null;
+                if (!prev && !next) return prev;
+                if (prev && next && Math.abs(prev.left - next.left) < 1 && Math.abs(prev.right - next.right) < 1) return prev;
+                return next;
+            });
+        };
+        measure();
+        const timer = setInterval(measure, 1500);
+        window.addEventListener('resize', measure);
+        return () => {
+            clearInterval(timer);
+            window.removeEventListener('resize', measure);
+        };
+    }, []);
     useLayoutEffect(() => {
         if (!dockOpen) {
             setStrip({ dockLeft: null, dockHeaderLeft: null, crumbLeft: null, crumbRight: null });
@@ -379,7 +404,18 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
     // win98 theme: the navy title band spans the full window (over the dock
     // too) and the themed min/max/close cluster occupies the top-right corner,
     // so this button always sits snug against that cluster — dock or no dock.
-    const rightPx = isWin98Theme ? (isMac ? 66 : 116) : !dockOpen ? (isMac ? 4 : 116) : dodgeIntoHeader ? dodgeRight : normalRight;
+    let rightPx = isWin98Theme ? (isMac ? 66 : 116) : !dockOpen ? (isMac ? 4 : 116) : dodgeIntoHeader ? dodgeRight : normalRight;
+    // Crew-pill collision: our button box sits at [rightPx+8, rightPx+36] from
+    // the right edge (viewport-left coords: [windowWidth-rightPx-36,
+    // windowWidth-rightPx-8]). If it intersects the measured pill, park just
+    // left of the pill with an 8px gap.
+    if (crewRect) {
+        const btnLeftX = windowWidth - (rightPx + 36);
+        const btnRightX = windowWidth - (rightPx + 8);
+        if (btnRightX > crewRect.left - 8 && btnLeftX < crewRect.right + 8) {
+            rightPx = windowWidth - crewRect.left + 8;
+        }
+    }
 
     return createPortal(
         <div

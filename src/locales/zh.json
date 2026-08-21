@@ -3606,7 +3606,8 @@
             "filterHint": "筛选：",
             "types": "类型",
             "unknownType": "没有「{{name}}」这个引用类型 — 从下面选一个",
-            "pickType": "选择一个类型"
+            "pickType": "选择一个类型",
+            "viewAll": "查看全部{{kind}} →"
         },
         "chip": {
             "copied": "引用已复制",

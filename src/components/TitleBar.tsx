@@ -322,6 +322,7 @@ export function TitleBar({
                         isMac && !isWin98Theme ? 'right-14' : 'right-[116px]'
                     )}
                     style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                    data-crew-pill
                 >
                     <AgentCrewPanel threadId={activeThreadId} />
                 </div>

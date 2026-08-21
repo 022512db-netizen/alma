@@ -3471,7 +3471,8 @@
             "filterHint": "絞り込み：",
             "types": "タイプ",
             "unknownType": "「{{name}}」という参照タイプはありません — 下から選択",
-            "pickType": "タイプを選択"
+            "pickType": "タイプを選択",
+            "viewAll": "すべての{{kind}}を表示 →"
         },
         "chip": {
             "copied": "参照をコピーしました",

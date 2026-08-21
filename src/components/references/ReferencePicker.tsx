@@ -86,6 +86,10 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
     const kindList = useMemo(() => kinds ?? [], [kinds]);
     const { kindFilter, query, typeMatches, invalidPrefix } = useMemo(() => analyze(searchValue, kindList), [searchValue, kindList]);
     const debouncedQuery = useDebounced(query, 120);
+    // Browse mode shows a few per kind; a full group means "probably truncated"
+    // and gets a "view all" row (fixes: only part of the configured Agents
+    // were visible with no way to see the rest).
+    const perKindCap = kindFilter ? 40 : debouncedQuery ? 6 : 4;
 
     // Don't run an object search while showing a "no such type" state.
     const runObjectSearch = open && invalidPrefix === null;
@@ -97,7 +101,7 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
                 kinds: kindFilter ? [kindFilter] : undefined,
                 threadId,
                 workspaceId,
-                limitPerKind: kindFilter ? 40 : debouncedQuery ? 6 : 4,
+                limitPerKind: perKindCap,
             }),
         { revalidateOnFocus: false, dedupingInterval: 2000, keepPreviousData: true }
     );
@@ -283,6 +287,15 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
                                               />
                                           );
                                       })}
+                                      {!kindFilter && list.length >= perKindCap && (
+                                          <button
+                                              type="button"
+                                              onClick={() => onKindPick(REFERENCE_KIND_META[kind].prefixes[0])}
+                                              className="flex w-full cursor-pointer items-center gap-1.5 rounded-sm px-2 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
+                                          >
+                                              {t('references.picker.viewAll', { kind: kindLabel(kind) })}
+                                          </button>
+                                      )}
                                   </div>
                               ))
                             : !invalidPrefix &&

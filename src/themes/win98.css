@@ -228,6 +228,16 @@
     outline-offset: -4px;
 }
 
+/* The settings header's inner row (flex justify-between) is caught by the
+   generic `.desktop-title-bar > * { flex: none }` above, collapsing it to
+   content width at the LEFT — which parks "Unsaved changes" on top of the
+   pinned "Settings" window title (reported overlap). Let it fill the band
+   again and keep its right cluster clear of the themed min/max/close. */
+:root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .settings-shell .desktop-title-bar > .justify-between {
+    flex: 1 !important;
+    padding-right: 88px;
+}
+
 /* With the tab strip carrying the section names, the header's own section
    title would collide with the pinned "Settings" window title. */
 :root:is([data-base46-theme='win98'], [data-base46-theme='winxp'], [data-base46-theme='longhorn'], [data-base46-theme='longhorn-dark']) .settings-shell .desktop-title-bar h2 {
