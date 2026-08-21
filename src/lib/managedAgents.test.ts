@@ -1,0 +1,66 @@
+import { describe, it, expect } from 'vitest';
+import { getManagedAgentById, normalizeAgentId, normalizeManagedAgentsSettings } from './managedAgents';
+
+describe('normalizeAgentId', () => {
+    it('keeps the ASCII part of a mixed CJK/ASCII name (the 0.0.990 bug report shape)', () => {
+        expect(normalizeAgentId('中文代理引用测试 D039-URI-REPRO', 'fallback')).toBe('d039-uri-repro');
+    });
+
+    it('gives a pure-CJK name a stable content-hashed id, not a positional fallback', () => {
+        const first = normalizeAgentId('中文代理', 'custom-agent-1');
+        const again = normalizeAgentId('中文代理', 'custom-agent-99');
+        expect(first).toMatch(/^agent-[a-z0-9]+$/);
+        expect(again).toBe(first);
+        expect(normalizeAgentId('另一个代理', 'x')).not.toBe(first);
+    });
+
+    it('is idempotent over its own output', () => {
+        const id = normalizeAgentId('中文代理引用测试 D039-URI-REPRO', 'x');
+        expect(normalizeAgentId(id, 'y')).toBe(id);
+        const hashed = normalizeAgentId('纯中文', 'x');
+        expect(normalizeAgentId(hashed, 'y')).toBe(hashed);
+    });
+
+    it('uses the fallback only for genuinely empty input', () => {
+        expect(normalizeAgentId('', 'fb')).toBe('fb');
+        expect(normalizeAgentId('   ', 'fb')).toBe('fb');
+    });
+});
+
+describe('getManagedAgentById', () => {
+    const settings = normalizeManagedAgentsSettings({
+        enabled: true,
+        allowSubagentDelegation: true,
+        profiles: [{ id: '中文代理引用测试-d039-uri-repro', name: '中文代理引用测试 D039-URI-REPRO', prompt: 'p' }],
+    });
+
+    it('normalization stores the canonical ASCII id', () => {
+        expect(settings.profiles.some(p => p.id === 'd039-uri-repro')).toBe(true);
+    });
+
+    it('resolves the canonical id exactly', () => {
+        expect(getManagedAgentById(settings, 'd039-uri-repro')?.name).toBe('中文代理引用测试 D039-URI-REPRO');
+    });
+
+    it('forgivingly resolves the un-normalized id old CLI output echoed', () => {
+        expect(getManagedAgentById(settings, '中文代理引用测试-d039-uri-repro')?.id).toBe('d039-uri-repro');
+    });
+
+    it('returns undefined for unknown ids', () => {
+        expect(getManagedAgentById(settings, 'nope-not-here')).toBeUndefined();
+    });
+});
+
+describe('normalizeManagedAgentsSettings id collisions', () => {
+    it('suffixes profiles whose names collapse to the same canonical id', () => {
+        const settings = normalizeManagedAgentsSettings({
+            profiles: [
+                { id: '甲 report-bot', name: '甲 report-bot', prompt: 'a' },
+                { id: '乙 report-bot', name: '乙 report-bot', prompt: 'b' },
+            ],
+        });
+        const ids = settings.profiles.map(p => p.id);
+        expect(ids).toContain('report-bot');
+        expect(ids).toContain('report-bot-2');
+    });
+});

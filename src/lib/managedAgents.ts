@@ -208,14 +208,34 @@ function normalizeStringArray(value: unknown): string[] {
     return next;
 }
 
-function normalizeAgentId(input: string, fallback: string): string {
-    const normalized = input
-        .trim()
+/** Deterministic djb2 hash → base36, for ids of names with no ASCII at all. */
+function stableIdHash(input: string): string {
+    let hash = 5381;
+    for (let i = 0; i < input.length; i++) {
+        hash = ((hash << 5) + hash + input.charCodeAt(i)) >>> 0;
+    }
+    return hash.toString(36);
+}
+
+/**
+ * THE canonical agent-id rule. Every id an agent is stored, listed, referenced
+ * (alma://agent/<id>) or Task-invoked under comes from this function — the CLI
+ * (bin/alma `agent create`) mirrors it and the settings write path normalizes
+ * through it, so all views agree. Non-ASCII (e.g. CJK) name parts are dropped;
+ * a name with NO ASCII gets a STABLE content-hashed id — the old positional
+ * `custom-agent-N` fallback changed whenever profiles reordered, silently
+ * breaking existing references.
+ */
+export function normalizeAgentId(input: string, fallback: string): string {
+    const trimmed = input.trim();
+    const normalized = trimmed
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-+|-+$/g, '');
 
-    return normalized || fallback;
+    if (normalized) return normalized;
+    if (trimmed) return `agent-${stableIdHash(trimmed)}`;
+    return fallback;
 }
 
 function buildDefaultProfileMap(): Map<string, ManagedAgentProfile> {
@@ -283,6 +303,21 @@ export function normalizeManagedAgentsSettings(input?: Partial<AgentOrchestratio
     const rawProfiles = Array.isArray(input?.profiles) && input?.profiles.length > 0 ? input.profiles : DEFAULT_MANAGED_AGENT_PROFILES;
     const normalizedProfiles = rawProfiles.map((profile, index) => normalizeProfile(profile, index, defaults));
 
+    // Distinct profiles can collapse onto one id after normalization (two
+    // names differing only in their non-ASCII parts). Ids must stay unique —
+    // suffix later collisions deterministically instead of shadowing.
+    const usedIds = new Set<string>();
+    for (const profile of normalizedProfiles) {
+        if (!usedIds.has(profile.id)) {
+            usedIds.add(profile.id);
+            continue;
+        }
+        let suffix = 2;
+        while (usedIds.has(`${profile.id}-${suffix}`)) suffix++;
+        profile.id = `${profile.id}-${suffix}`;
+        usedIds.add(profile.id);
+    }
+
     const existingIds = new Set(normalizedProfiles.map(profile => profile.id));
     for (const defaultProfile of DEFAULT_MANAGED_AGENT_PROFILES) {
         if (!existingIds.has(defaultProfile.id)) {
@@ -320,7 +355,17 @@ export function getManagedAgentById(settings: AgentOrchestrationSettings | undef
         return undefined;
     }
 
-    return settings.profiles.find(profile => profile.id === agentId);
+    const exact = settings.profiles.find(profile => profile.id === agentId);
+    if (exact) return exact;
+
+    // Forgiving lookup: accept un-normalized spellings (old CLI output echoed
+    // CJK-bearing ids like "中文名-d039", whose canonical form is "d039") so
+    // ids users copied from earlier versions keep working.
+    const canonical = normalizeAgentId(agentId, '');
+    if (canonical && canonical !== agentId) {
+        return settings.profiles.find(profile => profile.id === canonical);
+    }
+    return undefined;
 }
 
 export function formatManagedAgentName(agentId: string): string {

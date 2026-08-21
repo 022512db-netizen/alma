@@ -3141,12 +3141,26 @@ Environment:
             const fs = await import('fs');
             return fs.readFileSync(value, 'utf-8');
         };
-        const slugify = name =>
-            name
+        // Mirrors normalizeAgentId in src/lib/managedAgents.ts — the ONE
+        // canonical agent-id rule (the server re-normalizes on every settings
+        // write; this local copy serves the duplicate pre-check and forgiving
+        // delete). If you change one, change both. A CJK-keeping slug here
+        // once echoed ids the Task resolver rejected (0.0.990 bug report).
+        const stableIdHash = input => {
+            let h = 5381;
+            for (let i = 0; i < input.length; i++) h = ((h << 5) + h + input.charCodeAt(i)) >>> 0;
+            return h.toString(36);
+        };
+        const slugify = name => {
+            const trimmed = String(name || '').trim();
+            const ascii = trimmed
                 .toLowerCase()
-                .replace(/[^a-z0-9一-鿿]+/g, '-')
-                .replace(/^-+|-+$/g, '')
-                .slice(0, 40) || `agent-${Date.now().toString(36)}`;
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-+|-+$/g, '');
+            if (ascii) return ascii;
+            if (trimmed) return `agent-${stableIdHash(trimmed)}`;
+            return `agent-${Date.now().toString(36)}`;
+        };
 
         const getAgents = async () => {
             const settings = await api('GET', '/api/settings');
@@ -3205,12 +3219,21 @@ Environment:
             };
             const model = flagValue('--model');
             if (model) profile.model = model;
+            const beforeIds = new Set(agents.profiles.map(p => p.id));
             agents.profiles.push(profile);
             settings.agents = agents;
-            await api('PUT', '/api/settings', settings);
-            console.log(`Created managed agent "${name}" (id: ${id})`);
-            console.log(`Reference: alma://agent/${id}`);
-            console.log(`Delegate:  Task(agent_id: "${id}", ...)`);
+            // The server normalizes agent ids on write — echo the id it
+            // actually STORED, never the locally computed one, so the printed
+            // Reference/Task examples are guaranteed to resolve.
+            const saved = await api('PUT', '/api/settings', settings);
+            const savedProfiles = saved && saved.agents && Array.isArray(saved.agents.profiles) ? saved.agents.profiles : [];
+            const created = savedProfiles.find(p => p.name === name && !beforeIds.has(p.id)) || savedProfiles.find(p => p.id === id) || { id };
+            if (created.id !== id) {
+                console.log(`Note: requested id "${id}" was normalized to "${created.id}"`);
+            }
+            console.log(`Created managed agent "${name}" (id: ${created.id})`);
+            console.log(`Reference: alma://agent/${created.id}`);
+            console.log(`Delegate:  Task(agent_id: "${created.id}", ...)`);
             return;
         }
 
@@ -3221,7 +3244,9 @@ Environment:
                 process.exit(1);
             }
             const { settings, agents } = await getAgents();
-            const profile = agents.profiles.find(p => p.id === id);
+            // Forgiving: also match the canonical form of an un-normalized id
+            // copied from older CLI output.
+            const profile = agents.profiles.find(p => p.id === id) || agents.profiles.find(p => p.id === slugify(id));
             if (!profile) {
                 console.error(`Error: no agent profile "${id}"`);
                 process.exit(1);
@@ -3230,7 +3255,7 @@ Environment:
                 console.error('Error: built-in profiles cannot be deleted (disable them in settings instead)');
                 process.exit(1);
             }
-            agents.profiles = agents.profiles.filter(p => p.id !== id);
+            agents.profiles = agents.profiles.filter(p => p.id !== profile.id);
             settings.agents = agents;
             await api('PUT', '/api/settings', settings);
             console.log(`Deleted agent profile "${id}"`);

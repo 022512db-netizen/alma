@@ -219,6 +219,7 @@ import { buildInitialActiveTools } from './tools/activeToolSet';
 import { setBackgroundResumeHandler, setBackgroundConsumedHandler, type BackgroundCompletion } from './services/backgroundTaskResume';
 import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
+import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../src/lib/managedAgents';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
 import { terminalManager, stripTerminalAnsi } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
@@ -12960,6 +12961,20 @@ export class APIServer {
                 return result;
             };
             const mergedSettings = deepMerge({ ...existingData, ...pluginProviderKeys }, settingsData);
+
+            // Normalize managed-agent profiles at the WRITE boundary so the
+            // stored ids ARE the canonical ids (normalizeAgentId). Previously
+            // raw ids (e.g. CJK-bearing slugs from the CLI) were persisted
+            // as-is while the Task resolver and the reference system read a
+            // normalized view — `agent create/list` then echoed ids that
+            // Task rejected as "unavailable or disabled".
+            if (mergedSettings.agents && typeof mergedSettings.agents === 'object') {
+                try {
+                    mergedSettings.agents = normalizeManagedAgentsSettings(mergedSettings.agents as Partial<AgentOrchestrationSettings>);
+                } catch (err) {
+                    console.warn('[Settings] Failed to normalize agents settings, saving as-is:', err);
+                }
+            }
 
             // Save settings as JSON string
             const settingsJson = JSON.stringify(mergedSettings);
