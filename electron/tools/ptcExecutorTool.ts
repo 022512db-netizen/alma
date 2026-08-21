@@ -29,6 +29,7 @@ import { toolHooksContext } from './toolHooks';
 import { requestToolApproval } from '../tool-approval';
 import { ToolPermissionDeniedError } from './toolErrors';
 import { estimateTokensFromText } from '../token-counter';
+import { databaseService } from '../database-sqlite';
 
 // ESM: derive __dirname (electron main is "type": "module")
 const __ptcDirname = path.dirname(fileURLToPath(import.meta.url));
@@ -72,6 +73,56 @@ const runScriptInputSchema = z.object({
 export interface PtcExecutorOptions {
     apiBaseUrl?: string;
     almaBin?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Shared PTC wiring — ONE injection path for every tool-set assembler (the
+// main conversation in server.ts AND subagents in agentExecutor.ts). Before
+// this existed, subagents never received run_script: a subagent that loaded
+// the programmatic-tools skill was taught the tool but not given it, and
+// improvised nonsense like `alma run_script <file>` through Bash.
+// ---------------------------------------------------------------------------
+
+let ptcApiBaseUrl: string | null = null;
+
+/** Called by the API server once its port is known (dev falls back to 23002). */
+export function setPtcApiBaseUrl(url: string): void {
+    ptcApiBaseUrl = url;
+}
+
+export function getPtcApiBaseUrl(): string {
+    return ptcApiBaseUrl || process.env.ALMA_API_URL || 'http://localhost:23001';
+}
+
+/**
+ * Whether Programmatic Tool Calling (the `run_script` executor) is enabled.
+ * Controlled by settings.advanced.programmaticToolCalling; defaults to ON.
+ */
+export function isPtcEnabled(): boolean {
+    try {
+        const row = databaseService.getSettings();
+        if (!row?.settingsData) return true;
+        const parsed = JSON.parse(row.settingsData);
+        return parsed?.advanced?.programmaticToolCalling !== false;
+    } catch {
+        return true;
+    }
+}
+
+/**
+ * Inject the `run_script` PTC executor into a resolved tool map (in place),
+ * closing over the sibling tools it may call. No-op when PTC is disabled or
+ * there are no other tools worth orchestrating.
+ */
+export function injectPtcExecutor(tools: Record<string, unknown>, apiBaseUrl?: string): void {
+    if (!isPtcEnabled()) return;
+    if (tools.run_script) return;
+    if (Object.keys(tools).length === 0) return;
+    try {
+        tools.run_script = createPtcExecutorTool({ ...tools }, { apiBaseUrl: apiBaseUrl || getPtcApiBaseUrl() });
+    } catch (err) {
+        console.error('[PTC] Failed to create run_script executor:', err);
+    }
 }
 
 function resolveAlmaBin(explicit?: string): string {

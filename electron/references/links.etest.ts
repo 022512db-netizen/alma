@@ -64,6 +64,28 @@ describe('reference link indexing via the message-write hook', () => {
     });
 });
 
+describe('streamed assistant messages (skipFtsIndex writes + settle reindex)', () => {
+    it('settle-time reindexMessageSearchIndex picks up tokens the stream wrote', () => {
+        // First chunk: no token yet (this is what the initial insert indexes).
+        const [m] = db.addMessage(threadId, uiMsg('a1', 'assistant', '好的，'), { appendToActivePath: true });
+        expect(db.getReferenceBacklinks(SKILL)).toHaveLength(0);
+        // Streaming writes persist with skipFtsIndex — the token arrives here
+        // but must NOT be indexed yet (that's the throttled hot path).
+        db.addMessage(threadId, uiMsg('a1', 'assistant', `好的，参考 @[browser](${SKILL})`), { skipFtsIndex: true });
+        expect(db.getReferenceBacklinks(SKILL)).toHaveLength(0);
+        // Turn settles → the one-shot reindex builds the links from stored state.
+        db.reindexMessageSearchIndex(m.id);
+        const backlinks = db.getReferenceBacklinks(SKILL);
+        expect(backlinks).toHaveLength(1);
+        expect(backlinks[0].role).toBe('assistant');
+        expect(backlinks[0].thread_id).toBe(threadId);
+    });
+
+    it('reindex is a no-op for missing messages', () => {
+        expect(() => db.reindexMessageSearchIndex('nope--missing')).not.toThrow();
+    });
+});
+
 describe('slot resolution', () => {
     it('resolveMessageBySlot follows edits to the active-path version', () => {
         const [m] = db.addMessage(threadId, uiMsg('u1', 'user', `first @[VPS](${HOST})`), { appendToActivePath: true });

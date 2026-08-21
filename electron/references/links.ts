@@ -22,6 +22,7 @@ import {
 } from '../../src/lib/references/core';
 import { uiMessageText } from './messageText';
 import { skillsManager } from '../skills/skillsManager';
+import { getManagedAgentsSettings } from '../tools/managedAgents';
 import { resolveReferences } from './registry';
 import { clip } from './registry';
 
@@ -241,7 +242,7 @@ export function removeManualLink(fromUri: string, toUri: string): boolean {
  * DB rows are SQL-prefiltered to those containing `](alma://`; skills are
  * filtered in JS. Runs at startup and on demand.
  */
-export async function reindexObjectBodies(): Promise<{ prompts: number; memories: number; snippets: number; skills: number }> {
+export async function reindexObjectBodies(): Promise<{ prompts: number; memories: number; snippets: number; skills: number; agents: number }> {
     let prompts = 0,
         memories = 0,
         snippets = 0,
@@ -271,16 +272,53 @@ export async function reindexObjectBodies(): Promise<{ prompts: number; memories
         console.warn('[References] snippet body reindex failed:', err instanceof Error ? err.message : err);
     }
     try {
-        for (const skill of skillsManager.getAllSkills()) {
-            const body = skill.content || '';
-            if (!body.includes('](alma://')) continue;
-            databaseService.indexBodyReferences(formatReferenceUri('skill', skill.name), body);
-            skills++;
-        }
+        skills = await reindexSkillBodies();
     } catch (err) {
         console.warn('[References] skill body reindex failed:', err instanceof Error ? err.message : err);
     }
-    return { prompts, memories, snippets, skills };
+    let agents = 0;
+    try {
+        agents = reindexAgentBodies();
+    } catch (err) {
+        console.warn('[References] agent body reindex failed:', err instanceof Error ? err.message : err);
+    }
+    return { prompts, memories, snippets, skills, agents };
+}
+
+/**
+ * Index the outgoing @[..](alma://..) tokens in every skill's body. Called
+ * from the startup sweep AND the skill write paths (create/update/refresh) —
+ * a skill created mid-session used to stay linkless until the next restart.
+ * Indexing runs even for token-free bodies so removed tokens are reaped.
+ */
+export async function reindexSkillBodies(): Promise<number> {
+    // The startup sweep can fire before skills are loaded. Load WITHOUT a
+    // workspacePath — loading with one rekeys skill ids globally (ALMA-427).
+    if (skillsManager.getAllSkills().length === 0) {
+        await skillsManager.loadSkills();
+    }
+    let count = 0;
+    for (const skill of skillsManager.getAllSkills()) {
+        const body = skill.content || '';
+        databaseService.indexBodyReferences(formatReferenceUri('skill', skill.name), body);
+        if (body.includes('](alma://')) count++;
+    }
+    return count;
+}
+
+/**
+ * Index the outgoing tokens in every managed-agent profile prompt. Agent was
+ * the one text-bearing object kind the body indexer skipped entirely. Called
+ * from the startup sweep and the settings write path.
+ */
+export function reindexAgentBodies(): number {
+    let count = 0;
+    for (const profile of getManagedAgentsSettings().profiles) {
+        const body = profile.prompt || '';
+        databaseService.indexBodyReferences(formatReferenceUri('agent', profile.id), body);
+        if (body.includes('](alma://')) count++;
+    }
+    return count;
 }
 
 /**

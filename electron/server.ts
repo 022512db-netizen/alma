@@ -81,13 +81,19 @@ import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginTo
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
 import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/toolCallRepair';
 import { ptcSessionManager } from './tools/ptcSession';
-import { createPtcExecutorTool, isPtcDenylisted } from './tools/ptcExecutorTool';
+import {
+    injectPtcExecutor as injectPtcExecutorShared,
+    isPtcDenylisted,
+    isPtcEnabled as isPtcEnabledShared,
+    setPtcApiBaseUrl,
+} from './tools/ptcExecutorTool';
 import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/ptcResultShaping';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos } from './tools/todoState';
 import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
 import { buildReferencedObjectsContext } from './references/context';
-import { backfillReferenceLinks, reindexObjectBodies } from './references/links';
+import { backfillReferenceLinks, reindexAgentBodies, reindexObjectBodies, reindexSkillBodies } from './references/links';
+import { formatReferenceUri } from '../src/lib/references/core';
 import { scheduleRecipeEvaluation } from './references/recipes';
 import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState';
 import { setCreateThreadBroadcastCallback } from './tools/createThread';
@@ -9719,14 +9725,7 @@ export class APIServer {
      * Controlled by settings.advanced.programmaticToolCalling; defaults to ON.
      */
     private isPtcEnabled(): boolean {
-        try {
-            const row = databaseService.getSettings();
-            if (!row?.settingsData) return true;
-            const parsed = JSON.parse(row.settingsData);
-            return parsed?.advanced?.programmaticToolCalling !== false;
-        } catch {
-            return true;
-        }
+        return isPtcEnabledShared();
     }
 
     /** The base URL the sandbox uses to reach this API server (loopback). */
@@ -9740,15 +9739,7 @@ export class APIServer {
      * there are no other tools worth orchestrating.
      */
     private injectPtcExecutor(tools: Record<string, any>): void {
-        if (!this.isPtcEnabled()) return;
-        if (tools.run_script) return;
-        const siblingCount = Object.keys(tools).length;
-        if (siblingCount === 0) return;
-        try {
-            tools.run_script = createPtcExecutorTool({ ...tools }, { apiBaseUrl: this.getApiBaseUrl() });
-        } catch (err) {
-            console.error('[PTC] Failed to create run_script executor:', err);
-        }
+        injectPtcExecutorShared(tools, this.getApiBaseUrl());
     }
 
     /**
@@ -12990,6 +12981,16 @@ export class APIServer {
 
             // Return the parsed settings
             const result = JSON.parse(savedSettings.settingsData);
+
+            // References: managed-agent profile prompts are reference-bearing
+            // bodies — rebuild their outgoing edges whenever agents change.
+            if (mergedSettings.agents) {
+                try {
+                    reindexAgentBodies();
+                } catch (err) {
+                    console.warn('[References] agent body reindex failed:', err);
+                }
+            }
 
             // Update hashline edit mode if tools settings changed
             if (mergedSettings.tools) {
@@ -20179,6 +20180,18 @@ Never:
                         pendingStreamingDbWrite = null;
                     }
 
+                    // Every throttled stream write above skipped FTS/reference
+                    // indexing — rebuild once now that the turn has settled, so
+                    // the streamed text is searchable and assistant-authored
+                    // @[..](alma://..) tokens enter the reference graph.
+                    if (messageStorageId) {
+                        try {
+                            databaseService.reindexMessageSearchIndex(messageStorageId);
+                        } catch (err) {
+                            console.warn('[Stream] settle-time search reindex failed:', err);
+                        }
+                    }
+
                     // Clear watchdog timer and function-call callback now that stream is complete
                     clearTimeout(watchdogTimer);
                     setOnFunctionCallDone(null);
@@ -22998,6 +23011,9 @@ Never:
 
             this.server.listen(this.port, '127.0.0.1', () => {
                 console.log(`API server started on http://localhost:${this.port}`);
+                // Out-of-server tool assemblers (subagents) build their own
+                // run_script executors — tell them where the loopback API is.
+                setPtcApiBaseUrl(this.getApiBaseUrl());
                 // Loops are persisted, so they have to be picked up again after
                 // a restart — that persistence is most of why they exist here
                 // rather than dying with a terminal session.
@@ -23028,7 +23044,9 @@ Never:
                     // References: scan object bodies (prompt/memory/snippet/skill) for outgoing links
                     reindexObjectBodies()
                         .then(r => {
-                            if (r.prompts + r.memories + r.snippets + r.skills > 0) console.log(`[References] Indexed body links: ${JSON.stringify(r)}`);
+                            if (r.prompts + r.memories + r.snippets + r.skills + r.agents > 0) {
+                                console.log(`[References] Indexed body links: ${JSON.stringify(r)}`);
+                            }
                         })
                         .catch(error => console.error('[References] Object body reindex failed:', error));
 
@@ -27527,11 +27545,18 @@ ${result.logs}
     private async deleteSkill(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
+            // Capture the name before deletion — skill reference URIs key on it.
+            const deletedName = skillsManager.getAllSkills().find(s => s.id === id)?.name;
             const success = await skillsManager.deleteSkill(id);
 
             if (!success) {
                 res.status(404).json({ error: 'Skill not found or cannot be deleted' });
                 return;
+            }
+
+            // References: reap the deleted skill's body-authored edges.
+            if (deletedName) {
+                databaseService.indexBodyReferences(formatReferenceUri('skill', deletedName), '');
             }
 
             // Broadcast skill deletion to all connected clients
@@ -27550,6 +27575,11 @@ ${result.logs}
             const rawSkills = await skillsManager.refresh(workspacePath);
             // eslint-disable-next-line @typescript-eslint/no-unused-vars
             const skills = rawSkills.map(({ content, fullContent, ...meta }: any) => meta);
+
+            // References: skills just (re)loaded — index their body tokens now
+            // instead of waiting for the next app start (`alma skill create`
+            // lands here, and its links were invisible until a restart).
+            reindexSkillBodies().catch(err => console.warn('[References] skill body reindex failed:', err));
 
             // Broadcast skills refresh to all connected clients
             this.broadcastSkillsSync('skills_refreshed', skills);
@@ -28043,6 +28073,7 @@ ${result.logs}
                     this.server = createServer(this.app);
                     this.server.listen(this.port, '127.0.0.1', () => {
                         console.log(`[Heartbeat] Server recovered on port ${this.port}`);
+                        setPtcApiBaseUrl(this.getApiBaseUrl());
                         this.setupWebSocket();
                         consecutiveFailures = 0;
                     });

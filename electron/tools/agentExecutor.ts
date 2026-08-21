@@ -59,6 +59,7 @@ import { parseModelString } from '../model-utils';
 import { pluginHooks } from '../plugins/hooks';
 import { getAIModelByProviderId, getUnifiedProvider } from '../ai-model';
 import { supportsFunctionCalling } from '../model-capabilities';
+import { injectPtcExecutor } from './ptcExecutorTool';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -537,6 +538,12 @@ export function getToolsForSubagent(subagentType: SubagentType): Record<string, 
             tools[key] = builtInTools[key];
         }
     }
+
+    // Subagents get the same run_script (PTC) executor as the main
+    // conversation. Skills like programmatic-tools teach it unconditionally —
+    // a subagent that was taught the tool but never given it improvised
+    // broken fallbacks (`alma run_script <file>` via Bash).
+    injectPtcExecutor(tools);
 
     return tools;
 }

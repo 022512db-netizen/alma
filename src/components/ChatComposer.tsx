@@ -34,7 +34,7 @@ import { useAtom } from 'jotai';
 import { pendingReferenceInsertAtom } from '@/atoms/references';
 import { ReferencePicker } from '@/components/references/ReferencePicker';
 import { allocateTokenLabel, type ComposerReferenceToken, type ReferenceCandidate } from '@/lib/references/core';
-import { insertReferenceShorthand } from '@/lib/references/composer';
+import { findReferenceTriggerRun, insertReferenceShorthand } from '@/lib/references/composer';
 
 const DEFAULT_ACCEPT =
     'image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv,.tex,.bib,.log,.xml,.yaml,.yml,.toml,.ini,.html,.css,.js,.jsx,.ts,.tsx,.py,.rb,.go,.rs,.java,.c,.cc,.cpp,.h,.hpp,.sh,.zsh,.sql,.ipynb,.rtf';
@@ -298,15 +298,13 @@ function ChatComposerInner({
                 // end of the value) so editing mid-text does not pop the picker.
                 const caret = internalTextareaRef.current?.selectionStart ?? value.length;
                 const before = value.slice(0, caret);
-                // Trigger when `@` is at start or preceded by any non-word char —
-                // whitespace, ASCII punctuation, CJK punctuation ("：，。、"), or a
-                // CJK character itself (Chinese has no spaces, so "写回@Michels"
-                // must work). `[^\w@]` excludes only ASCII word chars, so emails
-                // (me@example.com) still don't trigger.
-                const atMatch = /(?:^|[^\w@])@([^\s@]*)$/.exec(before);
-                // `@[` is a materialised token being typed/pasted, not a trigger.
-                if (atMatch && !atMatch[1].startsWith('[')) {
-                    setRefSearchValue(atMatch[1] || '');
+                // One canonical run rule (findReferenceTriggerRun). While the
+                // picker is open the query may contain single spaces so
+                // multi-word object names ("Claude Code …") stay searchable;
+                // a double space, newline or Escape ends the session.
+                const run = findReferenceTriggerRun(before, { allowSpaces: refPickerOpen });
+                if (run) {
+                    setRefSearchValue(run.query);
                     setRefPickerOpen(true);
                 } else if (refPickerOpen) {
                     setRefPickerOpen(false);
@@ -378,11 +376,8 @@ function ChatComposerInner({
             const current = inputRef.current;
             const caret = textarea && document.activeElement === textarea ? textarea.selectionStart : current.length;
             const before = current.slice(0, caret);
-            const m = /(?:^|[^\w@])@([^\s@]*)$/.exec(before);
-            // The run includes the leading '@' itself: m[1] is only the query
-            // after it. Forgetting the -1 left the old '@' in place and the
-            // rewrite produced "@@kind:" (reported by Been).
-            const runStart = m ? caret - m[1].length - 1 : caret;
+            const run = findReferenceTriggerRun(before, { allowSpaces: true });
+            const runStart = run ? run.start : caret;
             const next = `${current.slice(0, runStart)}@${prefix}:${current.slice(caret)}`;
             const nextCaret = runStart + prefix.length + 2; // '@' + prefix + ':'
             onInputChange(next);

@@ -100,6 +100,32 @@ export function referenceTokenAtCaret(
 }
 
 /**
+ * THE `@` trigger-run rule — the composer trigger, the kind autocomplete
+ * rewrite, and the select-time replacement all resolve the active run through
+ * this one function (they used to carry three drifting regexes; the
+ * select-time one still required a whitespace boundary after the CJK
+ * trigger-boundary fix, and none of them allowed spaces, so multi-word object
+ * names could only ever be searched by their first word).
+ *
+ * The `@` must sit at line start or after a non-word char (CJK text/punctuation
+ * count; emails and mid-word `@` never trigger). `allowSpaces` — used while
+ * the picker is already open — lets the query span words ("Claude Code …");
+ * the run still ends at a second consecutive space, a newline, another `@`,
+ * or 64 chars, and may not start with a space.
+ */
+export function findReferenceTriggerRun(before: string, options?: { allowSpaces?: boolean }): { start: number; query: string } | null {
+    const strict = /(?:^|[^\w@])@([^\s@]*)$/.exec(before);
+    const loose = !strict && options?.allowSpaces ? /(?:^|[^\w@])@([^\s@][^@\n]*)$/.exec(before) : null;
+    const match = strict || loose;
+    if (!match) return null;
+    const query = match[1];
+    // `@[` is a materialised inline token being typed/pasted, not a trigger.
+    if (query.startsWith('[')) return null;
+    if (loose && (query.length > 64 || query.includes('  '))) return null;
+    return { start: before.length - query.length - 1, query };
+}
+
+/**
  * Insert a `@label ` shorthand at the caret, replacing an active `@query`
  * trigger run that ends at the caret when present. Returns the new text and
  * caret position.
@@ -107,9 +133,8 @@ export function referenceTokenAtCaret(
 export function insertReferenceShorthand(text: string, caret: number, label: string, options?: { replaceTrigger?: boolean }): { text: string; caret: number } {
     let start = caret;
     if (options?.replaceTrigger !== false) {
-        const before = text.slice(0, caret);
-        const m = /(?:^|\s)@(\S*)$/.exec(before);
-        if (m) start = caret - m[0].length + (m[0].startsWith('@') ? 0 : 1);
+        const run = findReferenceTriggerRun(text.slice(0, caret), { allowSpaces: true });
+        if (run) start = run.start;
     }
     const prefix = text.slice(0, start);
     const suffix = text.slice(caret);

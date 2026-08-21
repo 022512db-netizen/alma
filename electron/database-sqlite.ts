@@ -2380,6 +2380,22 @@ export class DatabaseService {
     }
 
     /**
+     * Re-run FTS + reference-link indexing for one stored message. The
+     * streaming path persists every throttled write with skipFtsIndex (a full
+     * reindex per delta would run synchronously on the stream-draining
+     * thread) — but the final flush reuses the same closure, so without this
+     * settle-time call a streamed assistant message kept the index state of
+     * its FIRST chunk: stale full-text search and, notably, zero
+     * reference_links for any @[..](alma://..) token the model wrote.
+     */
+    reindexMessageSearchIndex(messageId: string): void {
+        if (!this.sqlite) return;
+        const row = this.getMessageById(messageId);
+        if (!row) return;
+        this.updateFtsForMessage(messageId, row.threadId, row.message);
+    }
+
+    /**
      * Remove a message from the FTS index.
      */
     private deleteFtsForMessage(messageId: string): void {
