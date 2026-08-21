@@ -16,6 +16,8 @@ import { threadLabelsApiClient } from '@/services/threadLabelsApiClient';
 import type { ThreadLabel } from '@/types/threadLabel';
 import { LabelDialog } from '@/components/LabelDialog';
 import { UI_FONT_SIZE_DEFAULT, UI_FONT_SIZE_MIN, UI_FONT_SIZE_MAX, clampUIFontSize } from '@/lib/ui-appearance-defaults';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
+import { composeHapticSequence, fireHaptic, HAPTIC_DEFAULTS, HAPTIC_STYLES, HAPTIC_STRENGTHS } from '@/lib/haptics';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -41,6 +43,23 @@ const DEFAULT_GLOBAL_FONT_FAMILY = '';
 export function UISettings({ settings, onUpdate }: UISettingsProps) {
     const { t } = useI18n();
     const { theme, setTheme } = useTheme();
+    const { isMac } = usePlatformContext();
+
+    // Timeline rail haptics (macOS Force Touch). Every change fires a preview
+    // sequence immediately so the user can FEEL the option they just picked.
+    const hapticsValue = settings.ui.haptics ?? HAPTIC_DEFAULTS;
+    const handleHapticsUpdate = (patch: Partial<NonNullable<AppSettings['ui']['haptics']>>) => {
+        const next = { ...hapticsValue, ...patch };
+        onUpdate({
+            ui: {
+                ...settings.ui,
+                haptics: next,
+            },
+        });
+        if (next.enabled) {
+            fireHaptic(composeHapticSequence(next.style, next.strength));
+        }
+    };
     const [systemFonts, setSystemFonts] = useState<string[]>([]);
     const [fontComboOpen, setFontComboOpen] = useState(false);
     const [globalFontComboOpen, setGlobalFontComboOpen] = useState(false);
@@ -473,6 +492,62 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                     </div>
                 </div>
             </Card>
+
+            {/* Timeline rail haptics (macOS Force Touch only) */}
+            {isMac && (
+                <Card id="settings-ui-haptics" className="p-6">
+                    <h3 className="text-lg font-medium mb-1">{t('settings.ui.haptics')}</h3>
+                    <p className="text-xs text-muted-foreground mb-4">{t('settings.ui.hapticsDesc')}</p>
+                    <div className="space-y-4">
+                        <div className="flex items-center justify-between">
+                            <span className="text-sm font-medium">{t('settings.ui.hapticsEnabled')}</span>
+                            <Switch checked={hapticsValue.enabled} onCheckedChange={checked => handleHapticsUpdate({ enabled: checked })} />
+                        </div>
+                        {hapticsValue.enabled && (
+                            <>
+                                <div>
+                                    <label className="block text-sm font-medium mb-2">{t('settings.ui.hapticsStyle')}</label>
+                                    <div className="grid grid-cols-3 gap-2">
+                                        {HAPTIC_STYLES.map(style => (
+                                            <button
+                                                key={style}
+                                                onClick={() => handleHapticsUpdate({ style })}
+                                                className={`p-3 border rounded-lg text-center transition-all ${
+                                                    hapticsValue.style === style
+                                                        ? 'border-primary bg-primary/10 text-primary dark:border-primary dark:bg-primary/20 dark:text-primary'
+                                                        : 'border-gray-200 hover:border-gray-300 dark:border-gray-700 dark:hover:border-gray-600'
+                                                }`}
+                                            >
+                                                <div className="font-medium">{t(`settings.ui.hapticStyle_${style}`)}</div>
+                                                <div className="text-xs text-muted-foreground mt-1">{t(`settings.ui.hapticStyle_${style}_desc`)}</div>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium mb-2">{t('settings.ui.hapticsStrength')}</label>
+                                    <div className="grid grid-cols-3 gap-2">
+                                        {HAPTIC_STRENGTHS.map(strength => (
+                                            <button
+                                                key={strength}
+                                                onClick={() => handleHapticsUpdate({ strength })}
+                                                className={`p-3 border rounded-lg text-center transition-all ${
+                                                    hapticsValue.strength === strength
+                                                        ? 'border-primary bg-primary/10 text-primary dark:border-primary dark:bg-primary/20 dark:text-primary'
+                                                        : 'border-gray-200 hover:border-gray-300 dark:border-gray-700 dark:hover:border-gray-600'
+                                                }`}
+                                            >
+                                                <div className="font-medium">{t(`settings.ui.hapticStrength_${strength}`)}</div>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                                <p className="text-xs text-muted-foreground">{t('settings.ui.hapticsPreviewHint')}</p>
+                            </>
+                        )}
+                    </div>
+                </Card>
+            )}
 
             {/* Terminal Settings */}
             <Card id="settings-ui-terminal" className="p-6">

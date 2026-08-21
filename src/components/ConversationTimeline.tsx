@@ -1,7 +1,8 @@
 import { useCallback, useState, useMemo, useEffect, useRef } from 'react';
 import { Check, Plus, X } from 'lucide-react';
-import { useI18n } from '@/hooks';
+import { useI18n, useSettings } from '@/hooks';
 import { cn } from '@/lib/utils';
+import { composeHapticSequence, fireHaptic, HAPTIC_DEFAULTS } from '@/lib/haptics';
 import type { ChatMessage } from '@/types/chat';
 import type { TextUIPart } from 'ai';
 import twemoji from 'twemoji';
@@ -98,6 +99,14 @@ export function ConversationTimeline({
     style,
 }: ConversationTimelineProps) {
     const { t } = useI18n();
+    const { settings } = useSettings();
+    // The composed helper sequence for one marker crossing, or null when the
+    // user turned rail haptics off. Recomputed only when the settings change.
+    const hapticPrefs = settings?.ui?.haptics;
+    const hapticSequence = useMemo(() => {
+        if (hapticPrefs?.enabled === false) return null;
+        return composeHapticSequence(hapticPrefs?.style ?? HAPTIC_DEFAULTS.style, hapticPrefs?.strength ?? HAPTIC_DEFAULTS.strength);
+    }, [hapticPrefs]);
     const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
     // Instant, purely-visual marker emphasis that follows the pointer on every
     // move. The CARD retarget stays dwell-gated (see pendingRetargetRef) so it
@@ -276,7 +285,7 @@ export function ConversationTimeline({
                 setPointerIndex(idx);
                 if (lastHapticIndexRef.current !== idx) {
                     lastHapticIndexRef.current = idx;
-                    window.haptics?.tick('generic');
+                    if (hapticSequence) fireHaptic(hapticSequence);
                 }
             }
             if (!isHovered || hoveredIndex === null) {
@@ -302,7 +311,7 @@ export function ConversationTimeline({
                 }, 90),
             };
         },
-        [nearestIndexAt, isHovered, hoveredIndex, open, cancelPendingRetarget]
+        [nearestIndexAt, isHovered, hoveredIndex, open, cancelPendingRetarget, hapticSequence]
     );
 
     const handleTrackClick = useCallback(

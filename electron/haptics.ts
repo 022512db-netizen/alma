@@ -18,7 +18,17 @@ import { app, ipcMain } from 'electron';
  * must never surface an error.
  */
 
-export type HapticPattern = 'generic' | 'alignment' | 'level';
+// A tick is a SEQUENCE: comma-separated pulse names and integer delays (ms),
+// e.g. "strong" or "weak,30,strong". generic/alignment/level are sanctioned
+// NSHapticFeedbackManager patterns (subtle); weak/medium/strong drive the
+// private MTActuator waveforms and fall back to the closest sanctioned
+// pattern inside the helper. Sequences are validated token-by-token so the
+// renderer can never smuggle arbitrary bytes into the helper's stdin.
+const SEQUENCE_TOKEN = /^(generic|alignment|level|weak|medium|strong|\d{1,3})$/;
+
+export function isValidHapticSequence(sequence: string): boolean {
+    return sequence.length > 0 && sequence.length <= 64 && sequence.split(',').every(token => SEQUENCE_TOKEN.test(token));
+}
 
 let helper: ChildProcess | null = null;
 let lastSpawnFailureAt = 0;
@@ -81,19 +91,19 @@ function ensureHelper(): ChildProcess | null {
     }
 }
 
-export function hapticTick(pattern: HapticPattern = 'generic'): void {
+export function hapticTick(sequence = 'generic'): void {
     const child = ensureHelper();
     if (!child?.stdin?.writable) return;
     try {
-        child.stdin.write(`${pattern}\n`);
+        child.stdin.write(`${sequence}\n`);
     } catch {
         /* a dropped tick is fine */
     }
 }
 
 export function registerHaptics(): void {
-    ipcMain.on('haptics:tick', (_event, pattern?: unknown) => {
-        hapticTick(pattern === 'alignment' || pattern === 'level' ? pattern : 'generic');
+    ipcMain.on('haptics:tick', (_event, sequence?: unknown) => {
+        hapticTick(typeof sequence === 'string' && isValidHapticSequence(sequence) ? sequence : 'generic');
     });
     app.on('will-quit', () => {
         try {

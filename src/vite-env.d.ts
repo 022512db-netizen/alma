@@ -150,7 +150,8 @@ interface RollbackResult {
 
 interface Window {
     haptics?: {
-        tick: (pattern?: 'generic' | 'alignment' | 'level') => void;
+        // sequence: comma-separated pulse names and ms delays, e.g. "weak,30,strong"
+        tick: (sequence?: string) => void;
     };
     promptAppRunner?: {
         open: (promptApp: unknown) => Promise<string>;

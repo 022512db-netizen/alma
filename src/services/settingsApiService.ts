@@ -95,6 +95,11 @@ const defaultSettings: AppSettings = {
         projectSidebarSections: {},
         projectSidebarOrder: [],
         toolCardDefaultExpand: 'auto',
+        haptics: {
+            enabled: true,
+            style: 'single',
+            strength: 'strong',
+        },
     },
     network: {
         proxy: {

@@ -96,6 +96,12 @@ export interface AppSettings {
         // Render Edit/Write tool calls as full syntax-highlighted diff views (default true);
         // disable on low-end hardware to avoid streaming jank — a lightweight summary is shown instead
         showEditDiffPreview?: boolean;
+        // Trackpad haptic feedback for the conversation timeline rail (macOS Force Touch only)
+        haptics?: {
+            enabled: boolean;
+            style: 'single' | 'double' | 'engage' | 'triple' | 'soft';
+            strength: 'weak' | 'medium' | 'strong';
+        };
     };
 
     // Network settings

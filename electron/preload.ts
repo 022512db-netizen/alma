@@ -74,7 +74,8 @@ contextBridge.exposeInMainWorld('apiServer', {
 // Trackpad haptic feedback (macOS Force Touch). Fire-and-forget `send`:
 // a detent tick that arrives late is worse than one that is dropped.
 contextBridge.exposeInMainWorld('haptics', {
-    tick: (pattern?: 'generic' | 'alignment' | 'level') => ipcRenderer.send('haptics:tick', pattern),
+    // sequence: comma-separated pulse names and ms delays, e.g. "weak,30,strong"
+    tick: (sequence?: string) => ipcRenderer.send('haptics:tick', sequence),
 });
 
 // Expose in-app browser (artifact preview <webview>) binding API.
