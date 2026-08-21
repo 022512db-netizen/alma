@@ -117,6 +117,12 @@ export function ConversationTimeline({
 
     const cardRef = useRef<HTMLDivElement>(null);
     const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    // Measured card height, used to clamp the card's BOTTOM edge to the track
+    // bottom. Without the clamp, a card anchored to a low marker dangles below
+    // the track — exactly where the selection bar lives — and covers it; the
+    // travel path to the bar then ends inside the card, which keeps itself
+    // open, and the bar can never be clicked (the chase-the-pill recording).
+    const [cardHeight, setCardHeight] = useState(0);
 
     // Group the flat message list into prompt → response turns (Codex-style entries).
     const turns = useMemo<Turn[]>(() => {
@@ -299,10 +305,13 @@ export function ConversationTimeline({
         []
     );
 
-    // Render twemoji inside the card whenever it opens or its content changes.
+    // Render twemoji inside the card whenever it opens or its content changes,
+    // and measure the card for the bottom-edge clamp below.
     useEffect(() => {
         if (isHovered && cardRef.current) {
             twemoji.parse(cardRef.current, TWEMOJI_OPTIONS);
+            const h = cardRef.current.getBoundingClientRect().height;
+            if (h > 0) setCardHeight(h);
         }
     }, [isHovered, activeIndex, activeTurn]);
 
@@ -321,16 +330,29 @@ export function ConversationTimeline({
     const cardBody = activeTurn.title.trim() ? previewBody : '';
     const cardFiles = activeTurn.files;
 
-    // Vertically anchor the card to the active marker, like Codex.
-    const activeY = activeIndex * markerSpacing + 4;
+    // Vertically anchor the card to the active marker, like Codex — but clamp
+    // its bottom edge to the track bottom so it can never cover the selection
+    // bar that lives just below the track (see cardHeight above). The card is
+    // translateY(-50%) centered, so bottom = top + height/2.
+    const trackHeight = totalMarkersHeight + 8;
+    const rawActiveY = activeIndex * markerSpacing + 4;
+    const activeY = cardHeight > 0 ? Math.min(rawActiveY, trackHeight - cardHeight / 2) : rawActiveY;
 
     return (
-        <div className={cn('flex flex-col items-end', className)} style={style} onMouseEnter={open} onMouseLeave={close}>
+        <div className={cn('relative flex flex-col items-end', className)} style={style}>
             {/* Track — one continuous hover/click surface; markers are purely visual so the
-                nearest marker to the cursor is always selected (no overlapping hit targets). */}
+                nearest marker to the cursor is always selected (no overlapping hit targets).
+                The hover surface is the TRACK (and the card inside it), NOT the whole
+                column: the selection bar below used to sit inside the hover wrapper
+                while being hidden on isHovered — entering its own area unmounted it,
+                so it was unclickable by construction (the chase-the-vanishing-pill
+                recording). Approaching the bar now leaves the track, the close grace
+                fires, and the bar is stable under the pointer. */}
             <div
                 className="relative w-8 cursor-pointer"
                 style={{ height: `${totalMarkersHeight + 8}px` }}
+                onMouseEnter={open}
+                onMouseLeave={close}
                 onMouseMove={handleTrackMove}
                 onClick={handleTrackClick}
             >
@@ -374,7 +396,7 @@ export function ConversationTimeline({
                             open();
                         }}
                         onMouseLeave={close}
-                        className="absolute right-full pr-2"
+                        className="absolute right-full z-20 pr-2"
                         style={{ top: `${activeY}px`, transform: 'translateY(-50%)' }}
                     >
                         <div
@@ -429,9 +451,15 @@ export function ConversationTimeline({
                 )}
             </div>
 
-            {/* Selection bar: appears once at least one turn is picked. */}
-            {onCreateSnippet && selectedIds.size > 0 && !isHovered && (
-                <div className="mt-2 flex items-center gap-1 rounded-full border border-border/70 bg-popover/95 py-1 pl-2.5 pr-1 shadow-lg backdrop-blur-md">
+            {/* Selection bar: appears once at least one turn is picked. Always
+                mounted (never gated on hover — that's what made it unclickable);
+                an open card stacks ABOVE it (z-20), honoring the earlier ruling
+                that the bar must not cover the card. Absolutely positioned so
+                mounting it never changes the column's height — the column is
+                translate-y centered, so in-flow mounting shifted the track AND
+                the bar itself mid-approach (a moving click target). */}
+            {onCreateSnippet && selectedIds.size > 0 && (
+                <div className="absolute right-0 top-full mt-2 flex items-center gap-1 whitespace-nowrap rounded-full border border-border/70 bg-popover/95 py-1 pl-2.5 pr-1 shadow-lg backdrop-blur-md">
                     <button
                         type="button"
                         onClick={() => onCreateSnippet(turns.filter(tn => selectedIds.has(tn.id)).map(tn => tn.id))}
