@@ -116,9 +116,6 @@ export function ConversationTimeline({
     }, []);
 
     const cardRef = useRef<HTMLDivElement>(null);
-    // See handleTrackMove: retargeting is paused briefly during leftward travel.
-    const retargetLockUntilRef = useRef(0);
-    const lockVerticalBudgetRef = useRef(0);
     const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Group the flat message list into prompt → response turns (Codex-style entries).
@@ -201,6 +198,22 @@ export function ConversationTimeline({
         return { totalMarkersHeight: MAX_TIMELINE_HEIGHT, markerSpacing: Math.max(spacing, 1) };
     }, [turns.length]);
 
+    // Retargeting is dwell-based (v6). The v2–v5 stack of motion heuristics
+    // (leftward-intent locks, dead zones, vertical budgets, spill grace) made
+    // retargeting unpredictable — half the track felt dead and follows lagged.
+    // One rule replaces them all: switching turns requires the pointer to REST
+    // on a marker for ~90ms. Scanning naturally dwells, so the card follows
+    // with an imperceptible delay; every path toward the card (diagonal
+    // reaches, spills along its edge) is transit and never dwells, so the card
+    // never switches under a traveling cursor. The first hover is instant.
+    const pendingRetargetRef = useRef<{ idx: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+    const cancelPendingRetarget = useCallback(() => {
+        if (pendingRetargetRef.current) {
+            clearTimeout(pendingRetargetRef.current.timer);
+            pendingRetargetRef.current = null;
+        }
+    }, []);
+
     const open = useCallback(() => {
         if (closeTimer.current) {
             clearTimeout(closeTimer.current);
@@ -210,12 +223,13 @@ export function ConversationTimeline({
     }, []);
 
     const close = useCallback(() => {
+        cancelPendingRetarget();
         if (closeTimer.current) clearTimeout(closeTimer.current);
         closeTimer.current = setTimeout(() => {
             setIsHovered(false);
             setHoveredIndex(null);
         }, CLOSE_DELAY);
-    }, []);
+    }, [cancelPendingRetarget]);
 
     // The whole track is one hover surface: map the cursor's Y to the nearest marker.
     // This avoids the overlapping per-marker hit targets that made hovering imprecise.
@@ -229,71 +243,43 @@ export function ConversationTimeline({
 
     const handleTrackMove = useCallback(
         (e: React.MouseEvent<HTMLDivElement>) => {
-            // Travel-intent lock: while the card is open and the pointer is
-            // heading LEFT (toward the card / its select button), vertical
-            // drift on the narrow track must not retarget the hovered turn —
-            // otherwise the card switches to another turn mid-reach (reported
-            // by Been, twice: the first guard required movementX ≤ -2 per
-            // event, but a SLOW deliberate reach — exactly how people aim at a
-            // button — emits movementX of -1/0 and slipped through).
-            //
-            // v2, menu-style: any dominantly-leftward step (|mx| ≥ |my|, mx<0)
-            // grants a short retarget lock, renewed while the leftward travel
-            // continues. Pure vertical scanning (my dominant) never locks and
-            // stays instant; a stray sideways jitter costs one ~300ms pause at
-            // most.
-            // Moving on the track is part of the hover surface: cancel any close
-            // scheduled by a card→track transition (the wrapper's mouseleave fires
-            // on that hop because leave is DOM-based, and nothing else cancelled
-            // it — so brushing back onto the track silently closed the card).
+            // The track is part of the hover surface: cancel any close scheduled
+            // by a card→track hop (mouseleave is DOM-based; nothing else cancels
+            // it, and the card would silently close under the pointer).
             open();
             const rect = e.currentTarget.getBoundingClientRect();
-            const top = rect.top;
-            const idx = nearestIndexAt(e.clientY, top);
-            if (isHovered && hoveredIndex !== null && idx !== hoveredIndex) {
-                // Departure lane (v5): the card's right edge touches the track's
-                // left edge, and the select button sits at the card's top-right —
-                // so travelling up the card's right side spills back onto the
-                // track with a 1-2px rightward drift. Those spill events move
-                // up-and-slightly-RIGHT, which no leftward-intent lock can catch
-                // (reported: "鼠标已经在 card 上,往上去加号还是换卡"). While the
-                // card is open, the track's left strip never retargets: spills
-                // land there; deliberate scanning happens over the right-aligned
-                // markers.
-                if (e.clientX - rect.left < 14) return;
-                const mx = e.nativeEvent.movementX;
-                const my = e.nativeEvent.movementY;
-                // Travel-intent lock v4. The select button sits at the card's
-                // TOP-RIGHT while the card is centred on the marker — reaching
-                // it means moving up-and-left at a steep angle, so the vertical
-                // component dominates and both the v2 dominance test and the v3
-                // dead zone let the first in-track steps retarget one marker up
-                // ("the card moves up a slot whenever I go for the +").
-                //
-                // v4: ANY step with a leftward component renews the lock and
-                // refills a vertical budget; while locked, vertical movement
-                // consumes the budget. A diagonal reach keeps refilling (every
-                // step trends left) and stays locked all the way off the track;
-                // a genuine scan with a stray -1px sideways jitter burns the
-                // 16px budget within one or two 7px marker steps and resumes
-                // retargeting almost immediately.
-                if (mx < 0) {
-                    retargetLockUntilRef.current = performance.now() + 350;
-                    lockVerticalBudgetRef.current = 16;
-                }
-                if (performance.now() < retargetLockUntilRef.current) {
-                    lockVerticalBudgetRef.current -= Math.abs(my);
-                    if (lockVerticalBudgetRef.current > 0) return;
-                }
-                // Dead zone (v3) for pure-vertical wobble with no leftward
-                // component at all: switching turns requires travelling
-                // decisively past the current marker.
-                const currentY = hoveredIndex * markerSpacing + 4;
-                if (Math.abs(e.clientY - top - 4 - currentY) < markerSpacing * 1.25 + 4) return;
+            const idx = nearestIndexAt(e.clientY, rect.top);
+            if (!isHovered || hoveredIndex === null) {
+                cancelPendingRetarget();
+                setHoveredIndex(idx);
+                return;
             }
-            setHoveredIndex(idx);
+            if (idx === hoveredIndex) {
+                cancelPendingRetarget();
+                return;
+            }
+            // Left strip = departure lane along the card's edge: spills from the
+            // card land here; never a deliberate scan position (markers are
+            // right-aligned), so it neither retargets nor dwells.
+            if (e.clientX - rect.left < 14) {
+                cancelPendingRetarget();
+                return;
+            }
+            // True dwell = the pointer at REST: every move event restarts the
+            // countdown (keying on "same marker zone" alone still fired while a
+            // slow diagonal crossed one zone in two 60ms steps). A moving
+            // pointer therefore never retargets; pausing ~90ms over a marker —
+            // the natural "show me this one" gesture — switches immediately.
+            cancelPendingRetarget();
+            pendingRetargetRef.current = {
+                idx,
+                timer: setTimeout(() => {
+                    pendingRetargetRef.current = null;
+                    setHoveredIndex(idx);
+                }, 90),
+            };
         },
-        [nearestIndexAt, isHovered, hoveredIndex, markerSpacing, open]
+        [nearestIndexAt, isHovered, hoveredIndex, open, cancelPendingRetarget]
     );
 
     const handleTrackClick = useCallback(
@@ -381,18 +367,13 @@ export function ConversationTimeline({
                 {/* Codex-style preview card — a single turn, anchored to the active marker. */}
                 {isHovered && (
                     <div
-                        onMouseEnter={open}
-                        onMouseLeave={() => {
-                            // Spill grace: leaving the card most often means the
-                            // pointer brushed back onto the track en route to the
-                            // select button — hold the current turn briefly (and
-                            // for a vertical budget) so the card doesn't switch
-                            // under the returning cursor. A real departure to
-                            // scanning burns this in a step or two.
-                            retargetLockUntilRef.current = performance.now() + 600;
-                            lockVerticalBudgetRef.current = 40;
-                            close();
+                        onMouseEnter={() => {
+                            // Entering the card locks the current turn: kill any
+                            // dwell that was still pending from the track.
+                            cancelPendingRetarget();
+                            open();
                         }}
+                        onMouseLeave={close}
                         className="absolute right-full pr-2"
                         style={{ top: `${activeY}px`, transform: 'translateY(-50%)' }}
                     >
