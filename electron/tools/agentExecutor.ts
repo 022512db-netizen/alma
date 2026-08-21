@@ -19,7 +19,7 @@ import type { SubagentType, TaskRecord } from './taskManager';
 import { coalesceLatest } from './coalesceStream';
 import { updateTaskResult, updateTaskStatus, appendTaskMessage, updateLastTaskMessage, flushLastTaskMessage, describeFailure } from './taskManager';
 import { builtInTools } from './builtInTools';
-import { getCurrentModel } from './modelRegistry';
+import { getCurrentModel, getCurrentModelContext } from './modelRegistry';
 import type { SubagentExecutionOptions, SubagentStreamContext } from './subagentStreaming';
 import { createSubagentContext } from './subagentStreaming';
 import type { MessageDelta, UIPart } from '../streaming-delta-types';
@@ -57,7 +57,7 @@ function resolveLocalAgentCwd(workspacePath: string | undefined): string {
 import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt } from './managedAgents';
 import { parseModelString } from '../model-utils';
 import { pluginHooks } from '../plugins/hooks';
-import { getAIModelByProviderId, getUnifiedProvider } from '../ai-model';
+import { getAIModelByProviderId, getUnifiedProvider, getStatelessResponsesProviderOptions } from '../ai-model';
 import { supportsFunctionCalling } from '../model-capabilities';
 import { injectPtcExecutor } from './ptcExecutorTool';
 
@@ -1772,7 +1772,19 @@ export async function executeAgent(
             }
         }
 
-        const executionModel = (await resolvePreferredBuiltinModel(task)) || model;
+        const preferredModel = await resolvePreferredBuiltinModel(task);
+        const executionModel = preferredModel || model;
+        // Identify the model as "providerId:modelId" so the Responses API
+        // statefulness policy can be applied (see getStatelessResponsesProviderOptions).
+        // Preferred models carry it on the task; the parent-model fallback
+        // recovers it from the model registry when it is the same instance.
+        const parentModelContext = getCurrentModelContext(threadId ?? task.parentThreadId ?? undefined);
+        const executionModelString = preferredModel
+            ? (task.model?.trim() ?? null)
+            : parentModelContext && parentModelContext.model === model
+              ? `${parentModelContext.providerId}:${parentModelContext.modelId}`
+              : null;
+        const statelessResponsesOptions = await getStatelessResponsesProviderOptions(executionModelString);
 
         /**
          * Mirror each tool call into the task's JSONL log as it reaches a
@@ -1830,6 +1842,7 @@ export async function executeAgent(
         // Execute the agent using streamText.
         const result = streamText({
             model: executionModel,
+            ...(statelessResponsesOptions ? { providerOptions: statelessResponsesOptions } : {}),
             instructions: systemPrompt,
             messages: [
                 {

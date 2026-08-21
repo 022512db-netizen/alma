@@ -4,6 +4,7 @@
  */
 
 import { createOpenAI } from '@ai-sdk/openai';
+import type { SharedV4ProviderOptions, JSONObject } from '@ai-sdk/provider';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
@@ -530,4 +531,83 @@ export async function getUnifiedProvider(providerId: string): Promise<UnifiedPro
             dbProvider: provider,
         };
     }
+}
+
+/**
+ * Stateless Responses API policy, shared by the main chat path (server.ts
+ * providerOptions assembly) and the subagent executor.
+ *
+ * Default to stateless full replay: store=false + encrypted reasoning
+ * content, so every round of a multi-tool loop resends complete reasoning
+ * items instead of `item_reference` ids. Providers that don't persist
+ * responses server-side (plugin Responses proxies, ZDR orgs, Copilot)
+ * otherwise reject round 2 with "Item with id 'rs_...' not found".
+ * Stateful mode is reserved for providers known to persist responses —
+ * currently none of the Responses-API paths below qualify.
+ *
+ * Returns undefined for models that don't go through the Responses API.
+ */
+export async function getStatelessResponsesProviderOptions(modelString: string | null | undefined): Promise<SharedV4ProviderOptions | undefined> {
+    const raw = modelString?.trim();
+    if (!raw) {
+        return undefined;
+    }
+    const { parseModelString } = await import('./model-utils');
+    const parsed = parseModelString(raw);
+    if (!parsed) {
+        return undefined;
+    }
+    const { providerId, modelId } = parsed;
+
+    try {
+        // Plugin providers on the OpenAI SDK with the Responses API flag
+        // (e.g. openai-codex-auth) are always stateless proxies.
+        if (providerRegistry.isPluginProvider(providerId)) {
+            if (providerRegistry.getSDKType(providerId) === 'openai') {
+                const sdkConfig = await providerRegistry.getSDKConfig(providerId);
+                if (sdkConfig?.useResponsesAPI) {
+                    return {
+                        openai: {
+                            store: false,
+                            include: ['reasoning.encrypted_content'],
+                            reasoningSummary: 'auto',
+                        },
+                    };
+                }
+            }
+            return undefined;
+        }
+
+        const provider = await getUnifiedProvider(providerId);
+        if (!provider) {
+            return undefined;
+        }
+
+        // OpenAI gpt-5* models route through the Responses API.
+        if (provider.type === 'openai' && modelId.toLowerCase().startsWith('gpt-5')) {
+            return {
+                openai: {
+                    store: false,
+                    include: ['reasoning.encrypted_content'],
+                    reasoningSummary: 'auto',
+                },
+            };
+        }
+
+        // Copilot's custom SDK reads providerOptions under the "copilot" key.
+        if (provider.type === 'copilot') {
+            const copilot: JSONObject = { store: false };
+            if (modelId.startsWith('gpt-5')) {
+                copilot.include = ['reasoning.encrypted_content'];
+                copilot.reasoningSummary = 'auto';
+                if (/^gpt-5\.\d/.test(modelId)) {
+                    copilot.textVerbosity = 'low';
+                }
+            }
+            return { copilot };
+        }
+    } catch (error) {
+        console.warn(`[AIModel] Failed to resolve stateless Responses options for ${raw}:`, error);
+    }
+    return undefined;
 }
