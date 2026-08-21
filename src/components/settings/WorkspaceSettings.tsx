@@ -33,6 +33,9 @@ export function WorkspaceSettings() {
     const [deleteError, setDeleteError] = useState<string | null>(null);
     const [gitRepoStatus, setGitRepoStatus] = useState<Record<string, boolean>>({});
     const [remoteHosts, setRemoteHosts] = useState<RemoteHost[]>([]);
+    const [newHostTarget, setNewHostTarget] = useState('');
+    const [isAddingHost, setIsAddingHost] = useState(false);
+    const [addHostError, setAddHostError] = useState<string | null>(null);
     const [testingHostId, setTestingHostId] = useState<string | null>(null);
     const [hostTestResults, setHostTestResults] = useState<Record<string, { ok: boolean; latencyMs?: number; error?: string }>>({});
 
@@ -87,6 +90,29 @@ export function WorkspaceSettings() {
     useEffect(() => {
         loadRemoteHosts();
     }, [loadRemoteHosts]);
+
+    const handleAddHost = async () => {
+        const target = newHostTarget.trim();
+        if (!target || isAddingHost) return;
+        setIsAddingHost(true);
+        setAddHostError(null);
+        try {
+            await workspaceApiClient.createRemoteHost({ sshTarget: target });
+            setNewHostTarget('');
+            await loadRemoteHosts();
+        } catch (err) {
+            // A duplicate target returns the existing host — that's success here.
+            const data = (err as Error & { data?: { host?: RemoteHost } }).data;
+            if (data?.host) {
+                setNewHostTarget('');
+                await loadRemoteHosts();
+            } else {
+                setAddHostError(err instanceof Error ? err.message : String(err));
+            }
+        } finally {
+            setIsAddingHost(false);
+        }
+    };
 
     const handleTestHost = async (host: RemoteHost) => {
         setTestingHostId(host.id);
@@ -472,6 +498,29 @@ export function WorkspaceSettings() {
                         {t('workspace.remote.hostsTitle')}
                     </h3>
                     <p className="text-sm text-muted-foreground mt-1">{t('workspace.remote.hostsDescription')}</p>
+                </div>
+
+                <div className="mb-4">
+                    <div className="flex items-center gap-2">
+                        <Input
+                            value={newHostTarget}
+                            onChange={e => setNewHostTarget(e.target.value)}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                                    e.preventDefault();
+                                    handleAddHost();
+                                }
+                            }}
+                            placeholder="user@host"
+                            spellCheck={false}
+                            className="h-9 max-w-sm font-mono text-sm"
+                        />
+                        <Button size="sm" className="h-9" onClick={handleAddHost} disabled={!newHostTarget.trim() || isAddingHost}>
+                            {isAddingHost ? <Loader2Icon size={14} className="mr-1.5 animate-spin" /> : <PlusIcon size={14} className="mr-1.5" />}
+                            {t('workspace.remote.connect')}
+                        </Button>
+                    </div>
+                    {addHostError && <p className="mt-2 text-xs text-destructive">{addHostError}</p>}
                 </div>
 
                 {remoteHosts.length === 0 ? (
