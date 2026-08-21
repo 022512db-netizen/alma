@@ -19,6 +19,7 @@ import {
     Loader2Icon,
 } from 'lucide-react';
 import { useI18n, useSettings } from '@/hooks';
+import { RemoteFolderPicker } from '@/components/RemoteFolderPicker';
 import { workspaceApiClient, type Workspace, type RemoteHost } from '@/services';
 import { cn } from '@/lib/utils';
 
@@ -33,6 +34,7 @@ export function WorkspaceSettings() {
     const [deleteError, setDeleteError] = useState<string | null>(null);
     const [gitRepoStatus, setGitRepoStatus] = useState<Record<string, boolean>>({});
     const [remoteHosts, setRemoteHosts] = useState<RemoteHost[]>([]);
+    const [remotePickerOpen, setRemotePickerOpen] = useState(false);
     const [newHostTarget, setNewHostTarget] = useState('');
     const [isAddingHost, setIsAddingHost] = useState(false);
     const [addHostError, setAddHostError] = useState<string | null>(null);
@@ -301,6 +303,10 @@ export function WorkspaceSettings() {
                         <Button variant="outline" size="sm" onClick={handleAddWorkspace}>
                             <PlusIcon size={16} className="mr-1" />
                             {t('workspace.addWorkspace')}
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={() => setRemotePickerOpen(true)}>
+                            <ServerIcon size={16} className="mr-1" />
+                            {t('workspace.remote.selectRemoteFolder')}
                         </Button>
                     </div>
                 </div>
@@ -602,6 +608,15 @@ export function WorkspaceSettings() {
                     </div>
                 )}
             </Card>
+
+            <RemoteFolderPicker
+                open={remotePickerOpen}
+                onOpenChange={setRemotePickerOpen}
+                onSelect={() => {
+                    loadWorkspaces();
+                    loadRemoteHosts();
+                }}
+            />
         </div>
     );
 }
