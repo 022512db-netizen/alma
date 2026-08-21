@@ -66,6 +66,7 @@ import { startHeapWatcher } from './services/heapWatcher';
 import type { AppshotHotkey } from './tools/computerUseManager';
 import { iabManager } from './tools/iabManager';
 import { listImportableProfiles, importProfile, type ImportProfileOptions } from './tools/chromeProfileImporter';
+import { registerHaptics } from './haptics';
 
 // ESM compatibility shim for __dirname
 const __filename = fileURLToPath(import.meta.url);
@@ -1282,6 +1283,9 @@ ipcMain.handle('window-is-maximized', event => {
 ipcMain.handle('platform-get', () => {
     return process.platform;
 });
+
+// Trackpad haptic feedback (macOS Force Touch; silent no-op elsewhere)
+registerHaptics();
 
 // Window focus state IPC handler
 ipcMain.handle('window-is-focused', event => {

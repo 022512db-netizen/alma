@@ -149,6 +149,9 @@ interface RollbackResult {
 }
 
 interface Window {
+    haptics?: {
+        tick: (pattern?: 'generic' | 'alignment' | 'level') => void;
+    };
     promptAppRunner?: {
         open: (promptApp: unknown) => Promise<string>;
         close: () => Promise<void>;

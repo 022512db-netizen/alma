@@ -71,6 +71,12 @@ contextBridge.exposeInMainWorld('apiServer', {
     getInfo: () => ipcRenderer.invoke('api-server-info'),
 });
 
+// Trackpad haptic feedback (macOS Force Touch). Fire-and-forget `send`:
+// a detent tick that arrives late is worse than one that is dropped.
+contextBridge.exposeInMainWorld('haptics', {
+    tick: (pattern?: 'generic' | 'alignment' | 'level') => ipcRenderer.send('haptics:tick', pattern),
+});
+
 // Expose in-app browser (artifact preview <webview>) binding API.
 // The renderer reports the guest webContents id of the preview <webview> so the
 // main process can attach a CDP debugger to it and let the agent drive it.

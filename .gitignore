@@ -44,6 +44,9 @@ vendor/
 # CalTool compiled binary (built via pnpm build:caltool)
 caltool/CalTool.app/Contents/MacOS/
 
+# HapticTool compiled binary (built via pnpm build:haptictool)
+haptictool/HapticTool.app/Contents/MacOS/
+
 # VitePress
 .vitepress/dist
 .vitepress/cache

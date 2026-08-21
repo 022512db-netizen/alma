@@ -104,6 +104,11 @@ export function ConversationTimeline({
     // can't switch under a traveling cursor, but the rail itself must feel
     // live — gating the highlight on the same dwell made scanning feel dead.
     const [pointerIndex, setPointerIndex] = useState<number | null>(null);
+    // Ratchet haptics: one trackpad tick per marker the pointer crosses, like
+    // turning a detented knob. Keyed off the pointer highlight (instant), not
+    // the dwell-gated card. The ref dedupes ticks while moving inside one
+    // marker's zone; clearing it on close re-arms the first tick on re-entry.
+    const lastHapticIndexRef = useRef<number | null>(null);
     const [isHovered, setIsHovered] = useState(false);
     // Turn selection (hover-card checkbox → non-contiguous multi-select →
     // floating "create snippet" bar). Click on the track still ONLY locates.
@@ -240,6 +245,7 @@ export function ConversationTimeline({
             setIsHovered(false);
             setHoveredIndex(null);
             setPointerIndex(null);
+            lastHapticIndexRef.current = null;
         }, CLOSE_DELAY);
     }, [cancelPendingRetarget]);
 
@@ -268,6 +274,10 @@ export function ConversationTimeline({
             const inDepartureLane = isHovered && hoveredIndex !== null && e.clientX - rect.left < 14;
             if (!inDepartureLane) {
                 setPointerIndex(idx);
+                if (lastHapticIndexRef.current !== idx) {
+                    lastHapticIndexRef.current = idx;
+                    window.haptics?.tick('generic');
+                }
             }
             if (!isHovered || hoveredIndex === null) {
                 cancelPendingRetarget();

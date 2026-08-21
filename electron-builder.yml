@@ -79,6 +79,10 @@ mac:
       to: CalTool.app
       filter:
         - "**/*"
+    - from: haptictool/HapticTool.app
+      to: HapticTool.app
+      filter:
+        - "**/*"
     - from: computer-use/Alma Computer Use.app
       to: Alma Computer Use.app
       filter:
