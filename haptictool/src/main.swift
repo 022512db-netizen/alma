@@ -25,15 +25,21 @@ private typealias MTActuatorCreateFromDeviceIDFunc = @convention(c) (UInt64) -> 
 private typealias MTActuatorOpenFunc = @convention(c) (CFTypeRef) -> Int32
 private typealias MTActuatorActuateFunc = @convention(c) (CFTypeRef, Int32, UInt32, Float, Float) -> Int32
 
-/// Wraps one opened MTActuator on the first multitouch device that accepts it.
+/// Wraps opened MTActuators on EVERY multitouch device. Machines routinely
+/// have more than one (built-in trackpad + Magic Trackpad); the user only
+/// feels the one under their hand, and we can't know which that is — so a
+/// pulse actuates all of them. Opening just the first device silently sent
+/// every tick to a built-in pad nobody was touching.
 private final class PrivateActuator {
     // Known-good actuation IDs (HapticKey): 3 = weak, 4 = medium, 6 = strong.
     static let weakID: Int32 = 3
     static let mediumID: Int32 = 4
     static let strongID: Int32 = 6
 
-    private let actuator: CFTypeRef
+    private let actuators: [(product: String, ref: CFTypeRef)]
     private let actuateFn: MTActuatorActuateFunc
+
+    var products: [String] { actuators.map { $0.product } }
 
     init?() {
         guard
@@ -52,7 +58,7 @@ private final class PrivateActuator {
 
         // Multitouch device IDs live in the IORegistry (HapticKey's approach —
         // avoids MTDeviceCreateList, which spins up touch callbacks we don't want).
-        var deviceIDs: [UInt64] = []
+        var devices: [(product: String, id: UInt64)] = []
         var iterator: io_iterator_t = 0
         if IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("AppleMultitouchDevice"), &iterator) == KERN_SUCCESS {
             while true {
@@ -61,27 +67,35 @@ private final class PrivateActuator {
                 if let prop = IORegistryEntryCreateCFProperty(service, "Multitouch ID" as CFString, kCFAllocatorDefault, 0)?
                     .takeRetainedValue() as? NSNumber
                 {
-                    deviceIDs.append(prop.uint64Value)
+                    let product =
+                        (IORegistryEntryCreateCFProperty(service, "Product" as CFString, kCFAllocatorDefault, 0)?
+                            .takeRetainedValue() as? String) ?? "unknown"
+                    devices.append((product, prop.uint64Value))
                 }
                 IOObjectRelease(service)
             }
             IOObjectRelease(iterator)
         }
 
-        for deviceID in deviceIDs {
-            guard let candidate = create(deviceID)?.takeRetainedValue() else { continue }
+        var opened: [(product: String, ref: CFTypeRef)] = []
+        for device in devices {
+            guard let candidate = create(device.id)?.takeRetainedValue() else { continue }
             if open(candidate) == 0 {
-                self.actuator = candidate
-                self.actuateFn = actuate
-                return
+                opened.append((device.product, candidate))
             }
         }
-        return nil
+        if opened.isEmpty { return nil }
+        self.actuators = opened
+        self.actuateFn = actuate
     }
 
     @discardableResult
     func tick(_ actuationID: Int32) -> Bool {
-        return actuateFn(actuator, actuationID, 0, 0, 0) == 0
+        var ok = false
+        for actuator in actuators where actuateFn(actuator.ref, actuationID, 0, 0, 0) == 0 {
+            ok = true
+        }
+        return ok
     }
 }
 
@@ -96,6 +110,12 @@ func log(_ message: String) {
 }
 
 func performPulse(_ pulse: String) {
+    // Tuning probe: "raw:N" actuates private actuation ID N directly.
+    if pulse.hasPrefix("raw:"), let id = Int32(pulse.dropFirst(4)) {
+        let ok = privateActuator?.tick(id) ?? false
+        log("raw \(id) -> \(ok ? "ok" : "FAILED")")
+        return
+    }
     switch pulse {
     case "weak", "medium", "strong":
         let id: Int32 = pulse == "weak" ? PrivateActuator.weakID : pulse == "medium" ? PrivateActuator.mediumID : PrivateActuator.strongID
@@ -148,5 +168,5 @@ DispatchQueue.global().async {
     DispatchQueue.main.async { exit(0) }
 }
 
-FileHandle.standardOutput.write("ready private=\(privateActuator != nil)\n".data(using: .utf8)!)
+FileHandle.standardOutput.write("ready private=\(privateActuator != nil) devices=\(privateActuator?.products.joined(separator: "|") ?? "-")\n".data(using: .utf8)!)
 RunLoop.main.run()
