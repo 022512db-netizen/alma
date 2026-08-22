@@ -406,7 +406,7 @@ export function ConversationTimeline({
             <div
                 className="relative w-8 cursor-pointer"
                 style={{ height: `${totalMarkersHeight + 8}px` }}
-                onMouseEnter={open}
+                onMouseEnter={handleTrackMove}
                 onMouseLeave={close}
                 onMouseMove={handleTrackMove}
                 onClick={handleTrackClick}
@@ -462,7 +462,7 @@ export function ConversationTimeline({
                         <div
                             ref={cardRef}
                             onClick={() => onMessageClick(activeTurn.id)}
-                            className="w-80 cursor-pointer overflow-hidden rounded-2xl border border-border/70 bg-popover/95 p-3.5 text-left shadow-xl backdrop-blur-md"
+                            className="w-80 cursor-pointer overflow-hidden rounded-2xl border border-border/70 bg-popover p-3.5 text-left shadow-xl"
                         >
                             {onCreateSnippet && (
                                 <button
