@@ -6,7 +6,18 @@ import { ShieldCheck, ShieldAlert, Send, Loader2, PhoneOff, FileDown } from 'luc
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 
-const API_BASE_URL = `http://localhost:${import.meta.env.VITE_API_PORT || 23001}`;
+let cachedBase: string | null = null;
+async function apiBase(): Promise<string> {
+    if (cachedBase) return cachedBase;
+    try {
+        const info = await window.apiServer?.getInfo();
+        if (info?.baseURL) cachedBase = info.baseURL;
+    } catch {
+        /* fall through */
+    }
+    if (!cachedBase) cachedBase = `http://localhost:${import.meta.env.VITE_API_PORT || 23001}`;
+    return cachedBase;
+}
 
 interface DefenseFlag {
     severity: 'warn' | 'terminate';
@@ -44,14 +55,18 @@ export function SupportDialog({ open, onOpenChange }: { open: boolean; onOpenCha
         setDefenseLog([]);
         setTerminated(null);
         setExportPreview(null);
-        fetch(`${API_BASE_URL}/api/support/session`, { method: 'POST' })
+        apiBase()
+            .then(base => fetch(`${base}/api/support/session`, { method: 'POST' }))
             .then(r => r.json())
             .then(d => setSessionId(d.id))
             .catch(() => setSessionId(null));
         return () => {
             // Ephemeral by construction: closing the window destroys the session.
             setSessionId(prev => {
-                if (prev) fetch(`${API_BASE_URL}/api/support/session/${prev}`, { method: 'DELETE' }).catch(() => {});
+                if (prev)
+                    apiBase()
+                        .then(base => fetch(`${base}/api/support/session/${prev}`, { method: 'DELETE' }))
+                        .catch(() => {});
                 return null;
             });
         };
@@ -68,7 +83,7 @@ export function SupportDialog({ open, onOpenChange }: { open: boolean; onOpenCha
         setItems(prev => [...prev, { role: 'user', text }]);
         setIsStreaming(true);
         try {
-            const resp = await fetch(`${API_BASE_URL}/api/support/session/${sessionId}/message`, {
+            const resp = await fetch(`${await apiBase()}/api/support/session/${sessionId}/message`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ text }),
@@ -131,7 +146,7 @@ export function SupportDialog({ open, onOpenChange }: { open: boolean; onOpenCha
 
     const loadExport = async (kind: (typeof EXPORT_KINDS)[number]) => {
         try {
-            const r = await fetch(`${API_BASE_URL}/api/support/exports/${kind}`);
+            const r = await fetch(`${await apiBase()}/api/support/exports/${kind}`);
             setExportPreview(await r.json());
         } catch {
             /* ignore */
@@ -139,7 +154,10 @@ export function SupportDialog({ open, onOpenChange }: { open: boolean; onOpenCha
     };
 
     const killSession = () => {
-        if (sessionId) fetch(`${API_BASE_URL}/api/support/session/${sessionId}`, { method: 'DELETE' }).catch(() => {});
+        if (sessionId)
+            apiBase()
+                .then(base => fetch(`${base}/api/support/session/${sessionId}`, { method: 'DELETE' }))
+                .catch(() => {});
         setTerminated(t('support.killedByUser'));
     };
 

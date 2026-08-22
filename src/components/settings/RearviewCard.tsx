@@ -6,7 +6,18 @@ import { Badge } from '@/components/ui/badge';
 import { Milestone, Snowflake, Loader2 } from 'lucide-react';
 import { useI18n } from '@/hooks';
 
-const API_BASE_URL = `http://localhost:${import.meta.env.VITE_API_PORT || 23001}`;
+let cachedBase: string | null = null;
+async function apiBase(): Promise<string> {
+    if (cachedBase) return cachedBase;
+    try {
+        const info = await window.apiServer?.getInfo();
+        if (info?.baseURL) cachedBase = info.baseURL;
+    } catch {
+        /* fall through */
+    }
+    if (!cachedBase) cachedBase = `http://localhost:${import.meta.env.VITE_API_PORT || 23001}`;
+    return cachedBase;
+}
 
 interface RearviewStatus {
     count: number;
@@ -29,13 +40,17 @@ interface RearviewEntryRow {
  */
 export function RearviewCard() {
     const { t } = useI18n();
-    const { data: status, mutate } = useSWR<RearviewStatus>('rearview-status', () => fetch(`${API_BASE_URL}/api/rearview/status`).then(r => r.json()), {
-        revalidateOnFocus: false,
-        dedupingInterval: 5000,
-    });
+    const { data: status, mutate } = useSWR<RearviewStatus>(
+        'rearview-status',
+        async () => fetch(`${await apiBase()}/api/rearview/status`).then(r => r.json()),
+        {
+            revalidateOnFocus: false,
+            dedupingInterval: 5000,
+        }
+    );
     const { data: recent } = useSWR<{ entries: RearviewEntryRow[] }>(
         'rearview-recent',
-        () => fetch(`${API_BASE_URL}/api/rearview/entries?limit=5`).then(r => r.json()),
+        async () => fetch(`${await apiBase()}/api/rearview/entries?limit=5`).then(r => r.json()),
         { revalidateOnFocus: false, dedupingInterval: 5000 }
     );
     const [isFreezing, setIsFreezing] = useState(false);
@@ -45,7 +60,7 @@ export function RearviewCard() {
         setIsFreezing(true);
         setFrozenPath(null);
         try {
-            const r = await fetch(`${API_BASE_URL}/api/rearview/freeze`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+            const r = await fetch(`${await apiBase()}/api/rearview/freeze`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
             const data = await r.json();
             if (data.path) setFrozenPath(data.path);
             mutate();
