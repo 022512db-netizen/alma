@@ -3753,7 +3753,7 @@
         "entryDescription": "A support assistant maintained by the Alma team, running on YOUR model and compute. It has no tools, cannot touch your files or settings, and can never accept credentials — even if you offer them.",
         "entryButton": "Start a support session",
         "title": "Alma Official Support",
-        "subtitle": "Zero-permission: no tools, no file access, no credentials — ever. The defense pane on the right is local and cannot be altered by the conversation.",
+        "subtitle": "Zero-permission: no tools, no file access, no credentials — ever. Defense runs locally and cannot be altered by the conversation.",
         "greeting": "Describe your problem — installation, model setup, features, or troubleshooting. Evidence you share is always previewed and confirmed by you first.",
         "inputPlaceholder": "Describe your problem… (Enter to send)",
         "defenseTitle": "Local defense",
@@ -3769,6 +3769,7 @@
         "defenseLogEmpty": "Nothing intercepted.",
         "kill": "Cut session",
         "terminated": "Session terminated: {{reason}}",
-        "killedByUser": "cut by you"
+        "killedByUser": "cut by you",
+        "zeroPermBadge": "zero-permission"
     }
 }

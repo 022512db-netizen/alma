@@ -3745,7 +3745,7 @@
         "entryDescription": "由 Alma 团队维护知识与诊断体系、跑在你自己的模型和算力上的客服。它没有任何工具，不能碰你的文件或配置，也永远不能接收凭据——即使你主动想给。",
         "entryButton": "发起客服会话",
         "title": "Alma 官方客服",
-        "subtitle": "零权限：无工具、无文件访问、永不接收凭据。右侧防御窗格由本机独立运行，对话内容无法改变它的规则。",
+        "subtitle": "零权限：无工具、无文件访问、永不接收凭据。防御由本机独立执行，对话无法改变它。",
         "greeting": "描述你的问题——安装、模型接入、功能使用或故障排查。你分享的任何证据都会先经你预览确认。",
         "inputPlaceholder": "描述你的问题…（Enter 发送）",
         "defenseTitle": "本机防御",
@@ -3761,6 +3761,7 @@
         "defenseLogEmpty": "暂无拦截。",
         "kill": "切断会话",
         "terminated": "会话已切断：{{reason}}",
-        "killedByUser": "你主动切断"
+        "killedByUser": "你主动切断",
+        "zeroPermBadge": "零权限"
     }
 }
