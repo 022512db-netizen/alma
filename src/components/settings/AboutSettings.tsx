@@ -14,6 +14,8 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useI18n } from '@/hooks';
+import { ShieldCheck } from 'lucide-react';
+import { SupportDialog } from '@/components/support/SupportDialog';
 import type { AppInfo, AppSettings, AutoUpdateStatus, AutoUpdateStatusPayload } from '@/types';
 import fable5VerifiedBadge from '@/../public/fable-5-verified-badge.png';
 
@@ -56,6 +58,7 @@ function formatEta(remainingBytes: number | undefined, bytesPerSecond: number | 
 const TIMESTAMP_STATUSES: AutoUpdateStatus[] = ['update-available', 'update-not-available', 'update-downloaded', 'error'];
 
 export function AboutSettings(props: AboutSettingsProps) {
+    const [supportOpen, setSupportOpen] = useState(false);
     void props;
     const { t } = useI18n();
     const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
@@ -199,6 +202,21 @@ export function AboutSettings(props: AboutSettingsProps) {
 
     return (
         <div className="space-y-6">
+            <Card>
+                <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                        <ShieldCheck size={17} className="text-emerald-600" />
+                        {t('support.entryTitle')}
+                    </CardTitle>
+                    <CardDescription>{t('support.entryDescription')}</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <Button variant="outline" onClick={() => setSupportOpen(true)}>
+                        {t('support.entryButton')}
+                    </Button>
+                </CardContent>
+            </Card>
+            <SupportDialog open={supportOpen} onOpenChange={setSupportOpen} />
             <Card>
                 <CardHeader>
                     <CardTitle>{t('settings.about.title')}</CardTitle>

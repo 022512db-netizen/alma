@@ -3739,5 +3739,28 @@
             "dismiss": "忽略",
             "reopen": "恢复"
         }
+    },
+    "support": {
+        "entryTitle": "官方客服（零权限）",
+        "entryDescription": "由 Alma 团队维护知识与诊断体系、跑在你自己的模型和算力上的客服。它没有任何工具，不能碰你的文件或配置，也永远不能接收凭据——即使你主动想给。",
+        "entryButton": "发起客服会话",
+        "title": "Alma 官方客服",
+        "subtitle": "零权限：无工具、无文件访问、永不接收凭据。右侧防御窗格由本机独立运行，对话内容无法改变它的规则。",
+        "greeting": "描述你的问题——安装、模型接入、功能使用或故障排查。你分享的任何证据都会先经你预览确认。",
+        "inputPlaceholder": "描述你的问题…（Enter 发送）",
+        "defenseTitle": "本机防御",
+        "defenseRules": "客服永远不能：读文件、执行命令、修改配置、索取密码/API Key。此类内容在这里被拦截，严重越界直接切断会话。",
+        "exportsTitle": "出示证据（先预览）",
+        "export_version": "版本信息",
+        "export_errors": "错误摘要",
+        "export_tasks": "最近 Task 状态",
+        "export_rearview": "倒后镜片段",
+        "exportPreviewHint": "在下方检查并删减——只有你确认的内容才进入输入框，且只有你能按发送。",
+        "exportInsert": "插入输入框",
+        "defenseLog": "防御事件",
+        "defenseLogEmpty": "暂无拦截。",
+        "kill": "切断会话",
+        "terminated": "会话已切断：{{reason}}",
+        "killedByUser": "你主动切断"
     }
 }

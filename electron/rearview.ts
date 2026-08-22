@@ -30,6 +30,7 @@ const WAYPOINTS = [
     // execution-context roots
     'turn',
     'agent',
+    'support',
     // boundaries
     'provider',
     'reference',
@@ -95,7 +96,7 @@ interface Station {
 }
 
 interface OpenChain {
-    root: 'turn' | 'agent';
+    root: 'turn' | 'agent' | 'support';
     stations: Station[];
     threadId: string | null;
     startedAt: number;
@@ -165,7 +166,7 @@ class RearviewLedger {
     }
 
     /** Open a new chain for an execution context; flushes any stale previous one as '?'. */
-    begin(key: string, root: 'turn' | 'agent', threadId?: string | null): void {
+    begin(key: string, root: 'turn' | 'agent' | 'support', threadId?: string | null): void {
         this.ensureLoaded();
         if (!this.dir) return;
         const previous = this.chains.get(key);

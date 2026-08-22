@@ -3747,5 +3747,28 @@
             "dismiss": "Dismiss",
             "reopen": "Reopen"
         }
+    },
+    "support": {
+        "entryTitle": "Official Support (zero-permission)",
+        "entryDescription": "A support assistant maintained by the Alma team, running on YOUR model and compute. It has no tools, cannot touch your files or settings, and can never accept credentials — even if you offer them.",
+        "entryButton": "Start a support session",
+        "title": "Alma Official Support",
+        "subtitle": "Zero-permission: no tools, no file access, no credentials — ever. The defense pane on the right is local and cannot be altered by the conversation.",
+        "greeting": "Describe your problem — installation, model setup, features, or troubleshooting. Evidence you share is always previewed and confirmed by you first.",
+        "inputPlaceholder": "Describe your problem… (Enter to send)",
+        "defenseTitle": "Local defense",
+        "defenseRules": "Support can never: read files, run commands, change settings, or receive passwords/API keys. Requests for any of these are blocked here, and severe ones cut the session.",
+        "exportsTitle": "Share evidence (preview first)",
+        "export_version": "Version info",
+        "export_errors": "Error summary",
+        "export_tasks": "Recent task status",
+        "export_rearview": "Rearview trails",
+        "exportPreviewHint": "Review and prune below — only what you confirm goes into the input box, and only you press send.",
+        "exportInsert": "Insert into input",
+        "defenseLog": "Defense events",
+        "defenseLogEmpty": "Nothing intercepted.",
+        "kill": "Cut session",
+        "terminated": "Session terminated: {{reason}}",
+        "killedByUser": "cut by you"
     }
 }

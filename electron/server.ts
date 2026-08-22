@@ -87,6 +87,7 @@ import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, 
 import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
 import { registerEmailRoutes } from './channels/email-api';
+import { registerSupportRoutes } from './support/support-api';
 import { rearview } from './rearview';
 import { emailChannelManager } from './channels/email-manager';
 import { buildReferencedObjectsContext } from './references/context';
@@ -5776,6 +5777,21 @@ export class APIServer {
                     return null;
                 }
             },
+        });
+
+        // 零权限官方客服: tool-less ephemeral sessions on the user's own model.
+        registerSupportRoutes(this.app, async () => {
+            try {
+                const raw = databaseService.getSettings();
+                const modelString: string | undefined = raw ? JSON.parse(raw.settingsData)?.chat?.defaultModel : undefined;
+                if (!modelString) return null;
+                const parsed = parseModelString(modelString);
+                if (!parsed) return null;
+                const model = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+                return model ? { model, label: modelString } : null;
+            } catch {
+                return null;
+            }
         });
 
         // 邮箱 Channel (原料仓): accounts, inbox items, confirm-gated send.
