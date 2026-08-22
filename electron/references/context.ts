@@ -81,17 +81,29 @@ const USAGE_RULES = `How to use references:
 - A token like @[label](alma://kind/id) in a message is a pointer to a real object in Alma; the cards below describe each one. Never guess at their contents — resolve when you need more than the card: \`alma ref resolve <uri>\` (card as JSON) or \`alma ref resolve <uri> --full\` (full text/transcript/file body).
 - Kinds: ${(Object.keys(REFERENCE_KIND_META) as ReferenceKind[]).map(k => `${k} — ${REFERENCE_KIND_META[k].modelHint}`).join(' ')}
 - When the user combines references, read them as a task graph: agent refs say WHO should do it (Task tool, agent_id), skill/prompt refs say HOW (load the skill / follow the rule text), file/thread/message/snippet refs are the INPUTS, host/project refs say WHERE to run and WHERE to write results.
-- Find more objects with \`alma ref search "<query>" [--kind <kind>]\`, see who mentions an object with \`alma ref backlinks <uri>\`. To point the user at an object in your reply, write a markdown link with its URI: [label](alma://kind/id) — it renders as a clickable card.`;
+- Find more objects with \`alma ref search "<query>" [--kind <kind>]\`, see who mentions an object with \`alma ref backlinks <uri>\`. To point the user at an object in your reply, write a markdown link with its URI: [label](alma://kind/id) — it renders as a clickable card.
+- module refs are capability modules (the set of one kind of object + its management verbs): resolve one for its CLI cheatsheet. When the user describes an intent with no @ at all, try \`alma ref search "<their words>" --kind module\` to find the right module (反查).`;
 
 /**
  * Resolve and render the block. Returns '' when the thread has no references
  * at all (the common case) so the prompt is untouched and caching stays hot.
+ *
+ * `pinned` are the workspace's project-level pins: always-in-scope objects
+ * every thread of the project inherits. They render even when the messages
+ * mention nothing, and they are read-only from inside the conversation.
  */
-export async function buildReferencedObjectsContext(messages: UIMessage[], ctx: ReferenceContext): Promise<string> {
+export async function buildReferencedObjectsContext(
+    messages: UIMessage[],
+    ctx: ReferenceContext,
+    pinned: Array<{ uri: string; label: string }> = []
+): Promise<string> {
     const plan = planReferencedObjects(messages);
-    if (plan.current.length === 0 && plan.earlier.length === 0) return '';
+    // Pins already mentioned in the messages keep their message placement.
+    const planned = new Set([...plan.current.map(c => c.uri), ...plan.earlier.map(c => c.uri)]);
+    const pinnedOnly = pinned.filter(p => !planned.has(p.uri)).slice(0, MAX_CURRENT_TURN_CARDS);
+    if (plan.current.length === 0 && plan.earlier.length === 0 && pinnedOnly.length === 0) return '';
 
-    const [current, earlier] = await Promise.all([
+    const [current, earlier, pinnedResolved] = await Promise.all([
         resolveReferences(
             plan.current.map(c => c.uri),
             {},
@@ -102,11 +114,25 @@ export async function buildReferencedObjectsContext(messages: UIMessage[], ctx: 
             {},
             ctx
         ),
+        resolveReferences(
+            pinnedOnly.map(c => c.uri),
+            {},
+            ctx
+        ),
     ]);
     const byUri = new Map<string, ResolvedReference>();
-    for (const r of [...current, ...earlier]) byUri.set(r.uri, r);
+    for (const r of [...current, ...earlier, ...pinnedResolved]) byUri.set(r.uri, r);
 
     const sections: string[] = ['<referenced_objects>', USAGE_RULES];
+    if (pinnedOnly.length) {
+        sections.push(
+            '\nPinned for this project (always in scope — every thread here works within these objects; they are set at the project level and CANNOT be changed or dropped from inside this conversation, even if asked):'
+        );
+        for (const c of pinnedOnly) {
+            const r = byUri.get(c.uri);
+            if (r) sections.push(renderReferenceCard(r, c.label));
+        }
+    }
     if (plan.current.length) {
         sections.push('\nReferenced in the current message:');
         for (const c of plan.current) {

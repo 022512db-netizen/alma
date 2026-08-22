@@ -33,6 +33,11 @@ export interface Workspace {
     threadCount?: number;
 }
 
+export interface PinnedReference {
+    uri: string;
+    label: string;
+}
+
 export interface CreateWorkspaceInput {
     path: string;
     name: string;
@@ -190,6 +195,17 @@ class WorkspaceAPIClient {
 
     async deleteRemoteHost(id: string): Promise<void> {
         await this.request(`/api/remote-hosts/${id}`, { method: 'DELETE' });
+    }
+
+    async getPinnedReferences(workspaceId: string): Promise<{ own: PinnedReference[]; effective: PinnedReference[] }> {
+        return this.request(`/api/workspaces/${workspaceId}/pinned-references`);
+    }
+
+    async setPinnedReferences(workspaceId: string, pins: PinnedReference[]): Promise<{ own: PinnedReference[]; effective: PinnedReference[] }> {
+        return this.request(`/api/workspaces/${workspaceId}/pinned-references`, {
+            method: 'PUT',
+            body: JSON.stringify({ pins }),
+        });
     }
 
     async testRemoteHost(

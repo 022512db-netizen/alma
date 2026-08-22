@@ -325,6 +325,10 @@ export const workspaces = sqliteTable('workspaces', {
     prUrl: text('pr_url'), // GitHub PR URL
     prState: text('pr_state'), // 'OPEN' | 'MERGED' | 'CLOSED'
     prBaseBranch: text('pr_base_branch'), // Base branch for the PR (e.g., 'main')
+    // Pinned references (双链 scope): JSON array of {uri,label}. Every thread in
+    // this workspace inherits these objects into <referenced_objects>. Set only
+    // at the project level (settings UI / user CLI) — never from inside a thread.
+    pinnedReferences: text('pinned_references'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });

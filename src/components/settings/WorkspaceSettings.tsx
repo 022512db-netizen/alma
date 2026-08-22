@@ -8,6 +8,7 @@ import {
     FolderIcon,
     Trash2Icon,
     PencilIcon,
+    PinIcon,
     CheckIcon,
     XIcon,
     PlusIcon,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useI18n, useSettings } from '@/hooks';
 import { RemoteFolderPicker } from '@/components/RemoteFolderPicker';
+import { WorkspacePinsDialog } from '@/components/references/WorkspacePinsDialog';
 import { workspaceApiClient, type Workspace, type RemoteHost } from '@/services';
 import { cn } from '@/lib/utils';
 
@@ -35,6 +37,7 @@ export function WorkspaceSettings() {
     const [gitRepoStatus, setGitRepoStatus] = useState<Record<string, boolean>>({});
     const [remoteHosts, setRemoteHosts] = useState<RemoteHost[]>([]);
     const [remotePickerOpen, setRemotePickerOpen] = useState(false);
+    const [pinsDialogWorkspace, setPinsDialogWorkspace] = useState<Workspace | null>(null);
     const [newHostTarget, setNewHostTarget] = useState('');
     const [isAddingHost, setIsAddingHost] = useState(false);
     const [addHostError, setAddHostError] = useState<string | null>(null);
@@ -474,6 +477,15 @@ export function WorkspaceSettings() {
                                                 size="icon"
                                                 variant="ghost"
                                                 className="h-8 w-8"
+                                                onClick={() => setPinsDialogWorkspace(workspace)}
+                                                title={t('workspace.pins.buttonTitle')}
+                                            >
+                                                <PinIcon size={16} />
+                                            </Button>
+                                            <Button
+                                                size="icon"
+                                                variant="ghost"
+                                                className="h-8 w-8"
                                                 onClick={() => handleStartEdit(workspace)}
                                                 title={t('common.edit')}
                                             >
@@ -615,6 +627,15 @@ export function WorkspaceSettings() {
                 onSelect={() => {
                     loadWorkspaces();
                     loadRemoteHosts();
+                }}
+            />
+
+            <WorkspacePinsDialog
+                workspaceId={pinsDialogWorkspace?.id ?? null}
+                workspaceName={pinsDialogWorkspace?.name ?? ''}
+                open={pinsDialogWorkspace !== null}
+                onOpenChange={isOpen => {
+                    if (!isOpen) setPinsDialogWorkspace(null);
                 }}
             />
         </div>

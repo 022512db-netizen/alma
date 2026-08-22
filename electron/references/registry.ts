@@ -214,6 +214,28 @@ export function fuzzyScore(query: string, ...fields: Array<string | null | undef
             for (let i = 0; i < f.length && qi < q.length; i++) if (f[i] === q[qi]) qi++;
             if (qi === q.length) score = 20;
         }
+        if (score === 0) {
+            // Term fallback: an intent-style query ("随机换主题", "check all
+            // servers") rarely matches whole; score by how many of its terms
+            // land. Latin terms are whitespace words; CJK runs contribute
+            // bigrams ("随机换主题" → 随机/机换/换主/主题, of which 随机+主题 hit).
+            const terms: string[] = [];
+            for (const w of q.split(/\s+/)) {
+                if (!w) continue;
+                if (/[㐀-鿿]/.test(w)) {
+                    if (w.length === 1) terms.push(w);
+                    for (let i = 0; i + 1 < w.length; i++) terms.push(w.slice(i, i + 2));
+                } else if (w.length >= 2) {
+                    terms.push(w);
+                }
+            }
+            if (terms.length >= 2) {
+                const hits = terms.filter(t => f.includes(t)).length;
+                const ratio = hits / terms.length;
+                // Two real hits or a solid ratio; keep it below prefix scores.
+                if (hits >= 2 || ratio >= 0.5) score = 10 + 30 * ratio;
+            }
+        }
         best = Math.max(best, score * weight);
     });
     return best;

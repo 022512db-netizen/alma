@@ -2995,6 +2995,14 @@
             "description": "Work in an isolated git worktree for this chat",
             "needsProject": "Select a project to enable",
             "badge": "Worktree"
+        },
+        "pins": {
+            "buttonTitle": "Pinned references",
+            "title": "Pinned references — {{name}}",
+            "description": "Objects every thread in this project always works with (plans, rules, agents, folders…). Set here or via `alma workspace pin` — conversations inherit them and cannot change them.",
+            "empty": "Nothing pinned yet. Search below to pin an object.",
+            "searchPlaceholder": "Search objects to pin (skills, agents, files, hosts…)",
+            "saving": "Saving…"
         }
     },
     "github": {
@@ -3626,7 +3634,8 @@
             "tool": "Tool Call",
             "task": "Task",
             "provider": "Provider",
-            "cron": "Scheduled Task"
+            "cron": "Scheduled Task",
+            "module": "Module"
         },
         "picker": {
             "title": "Reference anything",

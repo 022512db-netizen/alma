@@ -3297,7 +3297,158 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma workspace <list|set>');
+        if (subcmd === 'pins' || subcmd === 'pin' || subcmd === 'unpin') {
+            // Project-level scope: pins are the user's decision. A model-driven
+            // shell (ALMA_TOOL_CALL_ID set) may READ pins but never change them —
+            // the whole point is that a conversation cannot widen or drop the
+            // project's boundary.
+            const id = args[2];
+            if (!id) {
+                console.error(`Usage: alma workspace ${subcmd} <workspace-id>${subcmd === 'pins' ? '' : ' <alma://kind/id> [label]'}`);
+                process.exit(1);
+            }
+            if (subcmd === 'pins') {
+                const r = await api('GET', `/api/workspaces/${id}/pinned-references`);
+                if (args.includes('--json')) return prettyPrint(r);
+                if (!r.effective?.length) {
+                    console.log('No pinned references.');
+                    return;
+                }
+                for (const p of r.effective) console.log(`${p.uri}  ${p.label !== p.uri ? p.label : ''}`.trimEnd());
+                return;
+            }
+            if (process.env.ALMA_TOOL_CALL_ID) {
+                console.error('Refused: pinned references are set at the project level by the user (settings → Projects), not from inside a conversation.');
+                process.exit(1);
+            }
+            const uri = args[3];
+            if (!uri) {
+                console.error(`Usage: alma workspace ${subcmd} <workspace-id> <alma://kind/id>${subcmd === 'pin' ? ' [label]' : ''}`);
+                process.exit(1);
+            }
+            const current = await api('GET', `/api/workspaces/${id}/pinned-references`);
+            const own = Array.isArray(current.own) ? current.own : [];
+            let pins;
+            if (subcmd === 'pin') {
+                const label = args.slice(4).filter(a => !a.startsWith('--')).join(' ');
+                pins = [...own.filter(p => p.uri !== uri), { uri, label: label || undefined }];
+            } else {
+                pins = own.filter(p => p.uri !== uri);
+                if (pins.length === own.length) {
+                    console.error(`Not pinned: ${uri}`);
+                    process.exit(1);
+                }
+            }
+            const r = await api('PUT', `/api/workspaces/${id}/pinned-references`, { pins });
+            console.log(`✅ ${subcmd === 'pin' ? 'Pinned' : 'Unpinned'} ${uri} (${r.own.length} pin${r.own.length === 1 ? '' : 's'})`);
+            return;
+        }
+
+        console.error('Usage: alma workspace <list|set|pins|pin|unpin>');
+        process.exit(1);
+    }
+
+    // ── Themes (base46 color schemes) ───────────────────────
+    if (cmd === 'theme' || cmd === 'themes') {
+        const subcmd = args[1] || 'list';
+        const wantsJson = args.includes('--json');
+        const wantsLight = args.includes('--light');
+
+        if (subcmd === 'list') {
+            const r = await api('GET', '/api/themes');
+            if (wantsJson) return prettyPrint(r);
+            for (const t of r.themes) console.log(`${t.id}  (${t.type})`);
+            return;
+        }
+
+        if (subcmd === 'current') {
+            const settings = await api('GET', '/api/settings');
+            const tc = settings.themeConfig || {};
+            console.log(`mode:  ${settings.general?.theme || 'system'}`);
+            console.log(`dark:  ${tc.darkTheme || '(built-in default)'}`);
+            console.log(`light: ${tc.lightTheme || '(built-in default)'}`);
+            return;
+        }
+
+        if (subcmd === 'set' || subcmd === 'random') {
+            const { themes } = await api('GET', '/api/themes');
+            let id;
+            if (subcmd === 'set') {
+                id = args[2];
+                if (!id || id.startsWith('--')) {
+                    console.error('Usage: alma theme set <theme-id> [--light]   (see: alma theme list)');
+                    process.exit(1);
+                }
+                if (!themes.some(t => t.id === id)) {
+                    console.error(`Unknown theme: ${id}. See: alma theme list`);
+                    process.exit(1);
+                }
+            } else {
+                const pool = themes.filter(t => t.type === (wantsLight ? 'light' : 'dark'));
+                id = pool[Math.floor(Math.random() * pool.length)].id;
+            }
+            const settings = await api('GET', '/api/settings');
+            settings.themeConfig = settings.themeConfig || {};
+            if (wantsLight) settings.themeConfig.lightTheme = id;
+            else settings.themeConfig.darkTheme = id;
+            await api('PUT', '/api/settings', settings);
+            console.log(`✅ ${wantsLight ? 'Light' : 'Dark'} theme set to: ${id}`);
+            return;
+        }
+
+        console.error('Usage: alma theme <list|current|set <id>|random> [--light] [--json]');
+        process.exit(1);
+    }
+
+    // ── Remote Hosts (SSH) ──────────────────────────────────
+    if (cmd === 'host' || cmd === 'hosts') {
+        const subcmd = args[1] || 'list';
+        const wantsJson = args.includes('--json');
+
+        if (subcmd === 'list') {
+            const hosts = await api('GET', '/api/remote-hosts');
+            if (wantsJson) return prettyPrint(hosts);
+            if (!Array.isArray(hosts) || hosts.length === 0) {
+                console.log('No remote hosts.');
+                return;
+            }
+            for (const h of hosts) console.log(`${h.id}  ${h.name}  ${h.sshTarget}  [${h.status?.state || 'unknown'}]`);
+            return;
+        }
+
+        if (subcmd === 'test') {
+            const target = args[2];
+            if (!target) {
+                console.error('Usage: alma host test <id|name|all>');
+                process.exit(1);
+            }
+            const hosts = await api('GET', '/api/remote-hosts');
+            const list = Array.isArray(hosts) ? hosts : [];
+            const picked = target === 'all' ? list : list.filter(h => h.id === target || h.name === target || h.sshTarget === target);
+            if (picked.length === 0) {
+                console.error(`No matching host: ${target}`);
+                process.exit(1);
+            }
+            let failed = 0;
+            for (const h of picked) {
+                try {
+                    const r = await api('POST', `/api/remote-hosts/${h.id}/test`);
+                    if (r.ok) {
+                        console.log(`✅ ${h.name} (${h.sshTarget})${typeof r.latencyMs === 'number' ? ` ${r.latencyMs}ms` : ''}`);
+                    } else {
+                        failed++;
+                        console.log(`❌ ${h.name} (${h.sshTarget}) — ${r.error || 'failed'}`);
+                    }
+                } catch (err) {
+                    failed++;
+                    console.log(`❌ ${h.name} (${h.sshTarget}) — ${err.message}`);
+                }
+            }
+            if (failed > 0) process.exit(1);
+            return;
+        }
+
+        console.error('Usage: alma host <list|test <id|name|all>> [--json]');
         process.exit(1);
     }
 

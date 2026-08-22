@@ -19,10 +19,12 @@ import {
     Wand2,
     Boxes,
     ListChecks,
+    LayoutGrid,
     type LucideProps,
 } from 'lucide-react';
 import type { ReferenceKind } from '@/lib/references/core';
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const REFERENCE_KIND_ICONS: Record<ReferenceKind, ComponentType<LucideProps>> = {
     file: File,
     project: FolderKanban,
@@ -43,6 +45,7 @@ export const REFERENCE_KIND_ICONS: Record<ReferenceKind, ComponentType<LucidePro
     task: ListChecks,
     provider: Boxes,
     cron: Clock,
+    module: LayoutGrid,
 };
 
 export function ReferenceKindIcon({ kind, className, size = 14 }: { kind: ReferenceKind; className?: string; size?: number }) {

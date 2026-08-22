@@ -73,6 +73,31 @@ Two objects can be linked directly, without a message in between:
 
 Prefer body tokens when the relationship is part of the object's content; use manual links for standalone associations.
 
+## Modules: @ the collection, not just the instance
+
+`alma://module/<id>` objects are Alma's capability modules — each is the SET of
+one kind of object plus its management verbs. `@Themes` can list/switch/pick a
+random color scheme; `@Remote Hosts` can test every host at once; a specific
+theme or host is still its own @. Resolve a module to get its CLI cheatsheet,
+then run those commands — never guess at verbs.
+
+**Reverse discovery (反查):** when the user describes an intent without any @
+("我想统一检查所有服务器", "有没有能随机换主题的地方"), first run
+`alma ref search "<their words>" --kind module`. If a module matches, use its
+cheatsheet and mention it as a link (`[Remote Hosts](alma://module/remote-hosts)`)
+so the user learns the entry point. Multiple @modules in one request are a
+wiring instruction: chain their verbs into one flow.
+
+## Pinned references (project scope)
+
+A project can pin references (置顶) — the `<referenced_objects>` block shows
+them under "Pinned for this project". They are the standing objects every
+thread here works with: treat them as always-relevant context and defaults
+(which plan, which rules, which agent, where results go). They are set at the
+project level only; if the user asks to change them mid-conversation, point
+them to Settings → Projects → 置顶引用 (or `alma workspace pin` in their own
+terminal) — do not try to alter or ignore them yourself.
+
 ## Rules
 
 - Never paste a large resolved body back into your answer; summarise and cite the URI.

@@ -283,14 +283,60 @@ export function registerReferenceRoutes(app: Express, deps: ReferenceApiDeps): v
         try {
             const thread = databaseService.getThreadWithMessages(threadId);
             if (!thread) return res.status(404).json({ error: 'thread not found' });
+            const pinned = thread.workspaceId ? databaseService.getWorkspacePinnedReferences(thread.workspaceId) : [];
             const context = await buildReferencedObjectsContext(
                 thread.messages.map(m => m.message),
-                { threadId }
+                { threadId },
+                pinned
             );
             return res.json({ threadId, context });
         } catch (err) {
             return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
         }
+    });
+
+    // ------------------------------------------------------------------
+    // Project pinned references (双链 scope). Read is open; WRITE is the
+    // project-level entry only: the settings UI and the user's own CLI.
+    // Model-driven Bash carries ALMA_TOOL_CALL_ID, and `alma workspace pin`
+    // refuses under it — no tool exists that mutates pins from a thread.
+    // ------------------------------------------------------------------
+
+    app.get('/api/workspaces/:id/pinned-references', (req: Request, res: Response) => {
+        const { id } = req.params;
+        const workspace = databaseService.getWorkspaceById(id);
+        if (!workspace) return res.status(404).json({ error: 'Workspace not found' });
+        let own: Array<{ uri: string; label: string }> = [];
+        try {
+            const parsed = workspace.pinnedReferences ? JSON.parse(workspace.pinnedReferences) : [];
+            if (Array.isArray(parsed)) own = parsed.filter(p => typeof p?.uri === 'string');
+        } catch {
+            /* malformed = empty */
+        }
+        // `effective` includes worktree-parent pins the workspace inherits.
+        return res.json({ own, effective: databaseService.getWorkspacePinnedReferences(id) });
+    });
+
+    app.put('/api/workspaces/:id/pinned-references', (req: Request, res: Response) => {
+        const { id } = req.params;
+        const workspace = databaseService.getWorkspaceById(id);
+        if (!workspace) return res.status(404).json({ error: 'Workspace not found' });
+        const raw = req.body?.pins;
+        if (!Array.isArray(raw)) return res.status(400).json({ error: 'pins must be an array of {uri,label}' });
+        if (raw.length > 32) return res.status(400).json({ error: 'too many pins (max 32)' });
+        const pins: Array<{ uri: string; label: string }> = [];
+        const seen = new Set<string>();
+        for (const p of raw) {
+            const uri = typeof p?.uri === 'string' ? p.uri.trim() : '';
+            const ref = parseReferenceUri(uri);
+            if (!ref) return res.status(400).json({ error: `invalid reference uri: ${uri || '(empty)'}` });
+            if (seen.has(ref.uri)) continue;
+            seen.add(ref.uri);
+            pins.push({ uri: ref.uri, label: typeof p?.label === 'string' && p.label.trim() ? p.label.trim() : ref.uri });
+        }
+        const updated = databaseService.updateWorkspace(id, { pinnedReferences: JSON.stringify(pins) });
+        if (!updated) return res.status(404).json({ error: 'Workspace not found' });
+        return res.json({ own: pins, effective: databaseService.getWorkspacePinnedReferences(id) });
     });
 
     // Maintenance

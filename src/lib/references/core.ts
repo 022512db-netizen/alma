@@ -38,7 +38,8 @@ export type ReferenceKind =
     | 'tool'
     | 'task'
     | 'provider'
-    | 'cron';
+    | 'cron'
+    | 'module';
 
 export const REFERENCE_KINDS: readonly ReferenceKind[] = [
     'thread',
@@ -60,6 +61,7 @@ export const REFERENCE_KINDS: readonly ReferenceKind[] = [
     'task',
     'provider',
     'cron',
+    'module',
 ];
 
 export interface ReferenceKindMeta {
@@ -209,6 +211,14 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
         order: 145,
         prefixes: ['cron', 'schedule', 'routine'],
         modelHint: 'A scheduled/cron job. Resolve gives its schedule, what it runs and last-run status; manage with `alma cron …`.',
+        scope: 'global',
+    },
+    module: {
+        label: 'Module',
+        order: 150,
+        prefixes: ['module', 'mod', 'settings'],
+        modelHint:
+            "An Alma capability module — the COLLECTION of one kind of object plus its management verbs (e.g. @Themes can switch/randomize, @Remote Hosts can test all). Resolve gives the module's CLI cheatsheet; a specific object of that kind is its own @.",
         scope: 'global',
     },
 };

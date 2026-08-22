@@ -35,6 +35,7 @@ import {
     splitModelId,
     stripInlineReferences,
     type ReferenceCandidate,
+    type ReferenceKind,
 } from '../../src/lib/references/core';
 import { clip, fuzzyScore, rankCandidates, registerReferenceProvider, type ReferenceContext, type ReferenceProvider } from './registry';
 
@@ -1441,6 +1442,204 @@ const cronProvider: ReferenceProvider = {
 };
 
 // ---------------------------------------------------------------------------
+// Module provider — Alma's capability modules as first-class objects.
+//
+// A module is the COLLECTION of one kind of object plus its management verbs:
+// @Themes can list/switch/randomize, @Remote Hosts can test them all, while a
+// specific theme or host stays its own @. This gives @ two layers (module =
+// set + verbs, object = instance) and powers reverse discovery: a fuzzy "有没有
+// 能随机换主题的地方" finds the module by its keywords, then the card's CLI
+// cheatsheet tells the model exactly what to run. Purely declarative — no new
+// built-in tools, everything routes through the `alma` CLI (skill-first).
+// ---------------------------------------------------------------------------
+
+interface ModuleCatalogEntry {
+    id: string;
+    title: string;
+    /** zh + en synonyms so fuzzy search hits either language. */
+    keywords: string;
+    description: string;
+    /** CLI cheatsheet — the module's management verbs. */
+    actions: string[];
+    settingsSection?: string;
+    /** The object kind this module manages, if it maps to one. */
+    objectKind?: ReferenceKind;
+}
+
+const MODULE_CATALOG: ModuleCatalogEntry[] = [
+    {
+        id: 'themes',
+        title: 'Themes',
+        keywords: '配色方案 主题 颜色 外观 深色 浅色 暗色 亮色 换肤 切换主题 color scheme theme appearance dark light 随机 random',
+        description: 'Color schemes (74 bundled base46 themes, dark + light). Can list them, switch to a named theme, or pick one at random.',
+        actions: ['alma theme list', 'alma theme random', 'alma theme set <id> [--light]', 'alma theme current'],
+        settingsSection: 'themeConfig',
+    },
+    {
+        id: 'remote-hosts',
+        title: 'Remote Hosts',
+        keywords: '远程主机 服务器 SSH VPS 主机 连通性 检查 server host connectivity test batch',
+        description: 'SSH hosts backing remote projects. Can list them and test connectivity of one host or all of them at once.',
+        actions: ['alma host list', 'alma host test all', 'alma host test <id|name>'],
+        settingsSection: 'workspace',
+        objectKind: 'host',
+    },
+    {
+        id: 'projects',
+        title: 'Projects',
+        keywords: '项目 工作区 workspace project 目录 folder 置顶 pins',
+        description: 'Project workspaces (local folders and remote directories). Can list them and read their pinned references.',
+        actions: ['alma workspace list', 'alma workspace pins <id>'],
+        settingsSection: 'workspace',
+        objectKind: 'project',
+    },
+    {
+        id: 'agents',
+        title: 'Agents',
+        keywords: '智能体 代理 分身 agent 创建 管理 crew',
+        description: 'Managed agents (specialists the user configured). Can list, create and delete them; a specific agent is its own @.',
+        actions: ['alma agents list', 'alma agents create --name <n> --prompt <p>', 'alma agents delete <id>'],
+        settingsSection: 'agents',
+        objectKind: 'agent',
+    },
+    {
+        id: 'skills',
+        title: 'Skills',
+        keywords: '技能 skill 能力 创建技能 搜索技能',
+        description: 'Installed skills (self-contained how-to packages). Can list, search, and create new skills.',
+        actions: ['alma skill list', 'alma skill search <keyword>', 'alma skill create <name> --file -'],
+        settingsSection: 'skills',
+        objectKind: 'skill',
+    },
+    {
+        id: 'prompts',
+        title: 'Quick Prompts',
+        keywords: '快捷提示 提示词 prompt 保存流程 复用',
+        description: 'Reusable quick prompts. Search them as objects; save a recurring flow as a new prompt from the composer.',
+        actions: ['alma ref search "<query>" --kind prompt'],
+        settingsSection: 'prompts',
+        objectKind: 'prompt',
+    },
+    {
+        id: 'providers',
+        title: 'AI Providers',
+        keywords: '服务商 模型提供商 provider API 模型源',
+        description: 'Configured AI providers and their models. Can list providers and models.',
+        actions: ['alma provider list', 'alma models'],
+        settingsSection: 'providers',
+        objectKind: 'provider',
+    },
+    {
+        id: 'models',
+        title: 'Models',
+        keywords: '模型 model 切换模型 列表',
+        description: 'All available models across providers. A specific model is its own @ and can be applied to the conversation.',
+        actions: ['alma models'],
+        settingsSection: 'providers',
+        objectKind: 'model',
+    },
+    {
+        id: 'memory',
+        title: 'Memory',
+        keywords: '记忆 memory 长期记忆 回忆 保存 记下 记录 笔记',
+        description: "Alma's long-term memory. Can search, add and manage memories.",
+        actions: ['alma memory search <query>', 'alma memory list', 'alma memory add <text>'],
+        settingsSection: 'memory',
+        objectKind: 'memory',
+    },
+    {
+        id: 'mcp',
+        title: 'MCP Servers',
+        keywords: 'MCP 外部服务 工具服务器 集成 integration Spotify 高德 external service',
+        description: 'Connected MCP servers — external services (maps, music, APIs) Alma can call as tools. A specific server is its own @.',
+        actions: ['alma ref search "<query>" --kind mcp', 'alma tool list'],
+        settingsSection: 'mcp',
+        objectKind: 'mcp',
+    },
+    {
+        id: 'crons',
+        title: 'Scheduled Tasks',
+        keywords: '定时任务 计划任务 cron schedule routine 提醒',
+        description: 'Scheduled/recurring jobs. Can list, create, run and delete them.',
+        actions: ['alma cron list', 'alma cron run <id>'],
+        settingsSection: 'general',
+        objectKind: 'cron',
+    },
+    {
+        id: 'plans',
+        title: 'Plans',
+        keywords: '计划 plan 任务图 sprint 规划',
+        description: 'File-backed task plans (.alma/plan). Can list plans and drive plan runs.',
+        actions: ['alma plan list', 'alma plan show <id>'],
+        objectKind: 'plan',
+    },
+    {
+        id: 'channels',
+        title: 'Channels',
+        keywords: '渠道 频道 channel Telegram Discord 飞书 微信 机器人 bot',
+        description: 'Connected chat channels (Telegram, Discord, Feishu, WeChat…) that bridge outside conversations into Alma.',
+        actions: ['alma discord channels', 'alma feishu groups'],
+        settingsSection: 'channels',
+    },
+    {
+        id: 'tts',
+        title: 'Speech',
+        keywords: '朗读 语音 说话 voice speech tts 合成',
+        description: 'Text-to-speech. Can synthesize speech to a .wav file for voice replies.',
+        actions: ['alma tts "<text>"', 'alma voices'],
+        settingsSection: 'tts',
+    },
+    {
+        id: 'images',
+        title: 'Image Generation',
+        keywords: '生图 画图 图像生成 image generation 编辑图片 draw',
+        description: 'Image generation and editing via the configured image model.',
+        actions: ['alma image gen "<prompt>"', 'alma image edit <path> "<prompt>"'],
+        settingsSection: 'imageGen',
+    },
+    {
+        id: 'usage',
+        title: 'Usage',
+        keywords: '用量 消耗 token 花费 统计 usage stats',
+        description: 'Token/usage statistics across providers and threads.',
+        actions: ['alma usage'],
+        settingsSection: 'usage',
+    },
+];
+
+const moduleProvider: ReferenceProvider = {
+    kind: 'module',
+    async search({ query, limit = 8 }) {
+        const cand = MODULE_CATALOG.map(m => ({
+            uri: formatReferenceUri('module', m.id),
+            kind: 'module' as const,
+            id: m.id,
+            title: m.title,
+            subtitle: m.actions[0],
+            score: query ? fuzzyScore(query, m.title, m.keywords, m.description) : 1,
+        }));
+        if (!query) return cand.slice(0, limit);
+        return rankCandidates(cand, limit);
+    },
+    async resolve(ref) {
+        const m = MODULE_CATALOG.find(x => x.id === ref.id);
+        if (!m) return null;
+        return {
+            uri: ref.uri,
+            kind: 'module',
+            id: m.id,
+            exists: true,
+            title: m.title,
+            subtitle: m.objectKind ? `manages ${m.objectKind} objects` : undefined,
+            summary: `${m.description}${m.objectKind ? ` Individual ${m.objectKind} objects are @-able themselves (\`alma ref search --kind ${m.objectKind}\`).` : ''}`,
+            payload: { id: m.id, objectKind: m.objectKind ?? null, actions: m.actions },
+            actions: m.actions,
+            nav: m.settingsSection ? { settingsSection: m.settingsSection } : undefined,
+        };
+    },
+};
+
+// ---------------------------------------------------------------------------
 
 let registered = false;
 export function registerBuiltinReferenceProviders(): void {
@@ -1466,6 +1665,7 @@ export function registerBuiltinReferenceProviders(): void {
         taskProvider,
         providerProvider,
         cronProvider,
+        moduleProvider,
     ]) {
         registerReferenceProvider(p);
     }

@@ -13,6 +13,7 @@
 
 import * as esbuild from 'esbuild';
 import path from 'node:path';
+import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -92,6 +93,21 @@ const result = await esbuild.build({
                 }));
                 build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
                     contents: 'export default {};',
+                    loader: 'js',
+                }));
+            },
+        },
+        {
+            // Vite-style `?raw` imports (file contents as a string) —
+            // electron-vite handles these in the app build; mirror for headless.
+            name: 'raw-loader',
+            setup(build) {
+                build.onResolve({ filter: /\?raw$/ }, args => ({
+                    path: path.resolve(args.resolveDir, args.path.replace(/\?raw$/, '')),
+                    namespace: 'raw-file',
+                }));
+                build.onLoad({ filter: /.*/, namespace: 'raw-file' }, async args => ({
+                    contents: `export default ${JSON.stringify(await fs.readFile(args.path, 'utf8'))};`,
                     loader: 'js',
                 }));
             },

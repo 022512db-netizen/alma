@@ -1597,6 +1597,11 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN remote_host_id TEXT');
         } catch {}
+
+        // Migration: Add pinned_references to workspaces (双链 project scope)
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN pinned_references TEXT');
+        } catch {}
     }
 
     private migrateProvidersTableRemoveTypeConstraint(): void {
@@ -6062,6 +6067,41 @@ export class DatabaseService {
             .from(workspaces)
             .where(and(eq(workspaces.path, workspacePath), hostCondition))
             .get();
+    }
+
+    /**
+     * Parsed pinned references for a workspace (双链 project scope), walking up
+     * the worktree parent chain so auto-worktrees inherit the project's pins.
+     * Parent pins come first; duplicates (by uri) collapse to the first seen.
+     */
+    getWorkspacePinnedReferences(workspaceId: string): Array<{ uri: string; label: string }> {
+        const chain: Workspace[] = [];
+        let id: string | null | undefined = workspaceId;
+        let hops = 0;
+        while (id && hops++ < 5) {
+            const ws = this.getWorkspaceById(id);
+            if (!ws) break;
+            chain.push(ws);
+            id = ws.parentWorkspaceId;
+        }
+        const out: Array<{ uri: string; label: string }> = [];
+        const seen = new Set<string>();
+        for (const ws of chain.reverse()) {
+            if (!ws.pinnedReferences) continue;
+            try {
+                const parsed = JSON.parse(ws.pinnedReferences) as Array<{ uri?: unknown; label?: unknown }>;
+                if (!Array.isArray(parsed)) continue;
+                for (const p of parsed) {
+                    const uri = typeof p?.uri === 'string' ? p.uri : null;
+                    if (!uri || seen.has(uri)) continue;
+                    seen.add(uri);
+                    out.push({ uri, label: typeof p?.label === 'string' && p.label ? p.label : uri });
+                }
+            } catch {
+                /* malformed JSON — ignore that workspace's pins */
+            }
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------

@@ -2994,6 +2994,14 @@
             "description": "在独立的 git 工作树中进行此对话",
             "needsProject": "选择项目后可开启",
             "badge": "工作树"
+        },
+        "pins": {
+            "buttonTitle": "置顶引用",
+            "title": "置顶引用 — {{name}}",
+            "description": "本项目所有对话始终携带的对象（Plan、规则、Agent、目录……）。只能在这里或 `alma workspace pin` 设置——对话只能继承，不能修改。",
+            "empty": "还没有置顶对象，在下方搜索并添加。",
+            "searchPlaceholder": "搜索要置顶的对象（技能、Agent、文件、主机……）",
+            "saving": "保存中…"
         }
     },
     "github": {
@@ -3618,7 +3626,8 @@
             "tool": "工具调用",
             "task": "子任务",
             "provider": "服务商",
-            "cron": "定时任务"
+            "cron": "定时任务",
+            "module": "模块"
         },
         "picker": {
             "title": "引用任意对象",

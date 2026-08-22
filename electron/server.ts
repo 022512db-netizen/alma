@@ -81,12 +81,7 @@ import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginTo
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
 import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/toolCallRepair';
 import { ptcSessionManager } from './tools/ptcSession';
-import {
-    injectPtcExecutor as injectPtcExecutorShared,
-    isPtcDenylisted,
-    isPtcEnabled as isPtcEnabledShared,
-    setPtcApiBaseUrl,
-} from './tools/ptcExecutorTool';
+import { injectPtcExecutor as injectPtcExecutorShared, isPtcDenylisted, isPtcEnabled as isPtcEnabledShared, setPtcApiBaseUrl } from './tools/ptcExecutorTool';
 import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/ptcResultShaping';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos } from './tools/todoState';
 import * as planWeave from './plan-weave';
@@ -94,6 +89,7 @@ import { registerReferenceRoutes } from './references/api';
 import { buildReferencedObjectsContext } from './references/context';
 import { backfillReferenceLinks, reindexAgentBodies, reindexObjectBodies, reindexSkillBodies } from './references/links';
 import { formatReferenceUri } from '../src/lib/references/core';
+import base46Themes from '../src/themes/base46/themes.json';
 import { scheduleRecipeEvaluation } from './references/recipes';
 import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState';
 import { setCreateThreadBroadcastCallback } from './tools/createThread';
@@ -3185,6 +3181,17 @@ export class APIServer {
 
         // Search routes
         this.app.get('/api/search/threads', this.searchThreads.bind(this));
+
+        // Theme catalog (base46 bundled themes) — read-only; applying a theme
+        // goes through the normal settings PUT (themeConfig.darkTheme/lightTheme).
+        this.app.get('/api/themes', (_req, res) => {
+            const list = Object.entries(base46Themes as Record<string, { name?: string; type?: string }>).map(([id, t]) => ({
+                id,
+                name: t?.name || id,
+                type: t?.type === 'light' ? 'light' : 'dark',
+            }));
+            res.json({ themes: list });
+        });
 
         // Settings routes
         this.app.get('/api/settings', this.getSettings.bind(this));
@@ -18086,10 +18093,20 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 }
 
                 // References (双链): compact cards for every @-mentioned object on the
-                // active path. Empty string when the thread has none, so the prompt
-                // (and its cache prefix) is untouched in the common case.
+                // active path, plus the project's pinned references (workspace-level
+                // scope every thread inherits). Empty string when the thread has
+                // neither, so the prompt (and its cache prefix) is untouched.
                 try {
-                    const referencedObjects = await buildReferencedObjectsContext(messages, { threadId });
+                    let pinnedRefs: Array<{ uri: string; label: string }> = [];
+                    try {
+                        const refThread = databaseService.getThreadById(threadId);
+                        if (refThread?.workspaceId) {
+                            pinnedRefs = databaseService.getWorkspacePinnedReferences(refThread.workspaceId);
+                        }
+                    } catch {
+                        /* pins are best-effort */
+                    }
+                    const referencedObjects = await buildReferencedObjectsContext(messages, { threadId }, pinnedRefs);
                     if (referencedObjects) {
                         systemPrompt = `${systemPrompt}\n\n${referencedObjects}`;
                     }
@@ -24999,7 +25016,10 @@ Never:
     private async updateWorkspace(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const updates = req.body;
+            const updates = { ...req.body };
+            // Pinned references have a dedicated, validated endpoint
+            // (PUT /api/workspaces/:id/pinned-references) — never via generic update.
+            delete updates.pinnedReferences;
 
             const workspace = databaseService.updateWorkspace(id, updates);
 
