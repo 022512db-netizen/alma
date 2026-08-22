@@ -40,9 +40,17 @@ function getMessageText(message: ChatMessage): string {
         .trim();
 }
 
+/**
+ * The card shows at most ~3 clamped lines, but a turn's body is the FULL text
+ * of every assistant message in it (hundreds of KB on long agent runs) — cap
+ * the input before the regex passes or the first hover pays for all of it
+ * synchronously, which read as a visible stutter before the card appeared.
+ */
+const PREVIEW_INPUT_CAP = 2000;
+
 /** Flatten a chunk of message text into a clean single-flow preview (drops markdown scaffolding). */
 function toPreview(text: string): string {
-    return text
+    return (text.length > PREVIEW_INPUT_CAP ? text.slice(0, PREVIEW_INPUT_CAP) : text)
         .replace(/```[\s\S]*?```/g, ' ') // fenced code blocks
         .replace(/`([^`]+)`/g, '$1') // inline code
         .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1') // links / images → their label
@@ -51,6 +59,7 @@ function toPreview(text: string): string {
         .replace(/^\s*[-*+]\s+/gm, '') // bullet lists
         .replace(/^\s*\d+\.\s+/gm, '') // numbered lists
         .replace(/[*_~]{1,3}/g, '') // emphasis markers
+        .replace(/```+\w*/g, ' ') // fence left open by the input cap
         .replace(/\s+/g, ' ')
         .trim();
 }
@@ -354,19 +363,26 @@ export function ConversationTimeline({
         }
     }, [isHovered, activeIndex, activeTurn]);
 
+    // Card text, computed only while the card shows and only when the ACTIVE
+    // turn changes. Without the memo every render while hovered re-ran the
+    // regex passes — and the instant pointer highlight renders on every marker
+    // crossing, so scanning a rail of long turns stuttered visibly.
+    const preview = useMemo(() => {
+        if (!isHovered || !activeTurn) return { title: '', body: '' };
+        const previewBody = toPreview(activeTurn.body);
+        const hasTitle = !!activeTurn.title.trim();
+        return {
+            title: (hasTitle ? toPreview(activeTurn.title) : previewBody) || 'Message',
+            body: hasTitle ? previewBody : '',
+        };
+    }, [isHovered, activeTurn]);
+
     if (turns.length === 0 || !activeTurn) {
         return null;
     }
 
-    // The preview card only renders on hover (see `isHovered &&` below), but
-    // `activeTurn` follows the scroll position (activeIndex = hoveredIndex ??
-    // currentIndex) — so running these regex-heavy previews on every scroll tick
-    // was wasted work (it was the top scroll cost once Chat stopped re-rendering).
-    // Only compute them when the card is actually shown.
-    const previewBody = isHovered ? toPreview(activeTurn.body) : '';
-    const rawTitle = activeTurn.title.trim() || previewBody;
-    const cardTitle = isHovered ? toPreview(rawTitle) || 'Message' : '';
-    const cardBody = activeTurn.title.trim() ? previewBody : '';
+    const cardTitle = preview.title;
+    const cardBody = preview.body;
     const cardFiles = activeTurn.files;
 
     // Vertically anchor the card to the active marker, like Codex — but clamp
