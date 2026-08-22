@@ -21,6 +21,7 @@ import {
     ListChecks,
     LayoutGrid,
     Mail,
+    Milestone,
     type LucideProps,
 } from 'lucide-react';
 import type { ReferenceKind } from '@/lib/references/core';
@@ -48,6 +49,7 @@ export const REFERENCE_KIND_ICONS: Record<ReferenceKind, ComponentType<LucidePro
     cron: Clock,
     module: LayoutGrid,
     mail: Mail,
+    rearview: Milestone,
 };
 
 export function ReferenceKindIcon({ kind, className, size = 14 }: { kind: ReferenceKind; className?: string; size?: number }) {

@@ -109,6 +109,25 @@ send**: drafts wait in Settings → Channels → Email for the user's confirm
 (`alma mail send` refuses in a tool shell). Uncertain or sensitive mail: leave
 it pending and say why.
 
+## 倒后镜 (Rearview)
+
+The local ledger of SYSTEM WAYPOINTS each run passed through — closed
+vocabulary only, zero content. Marks: ✓ = real completion receipt,
+! = explicit failure, ? = no reliable receipt (NEVER coerce ? into success
+or failure). `@倒后镜` lines resolve to the trail + a pointer to its thread.
+
+```bash
+alma rearview show            # recent trails ("物流轨迹" for the user's runs)
+alma rearview stats           # usage portrait: waypoint heat, mark ratios, chain length
+alma rearview diff <a> <b>    # last common waypoint + first divergence (bug triage)
+alma rearview filter --only '?!' --out f   # save only abnormal trails for review
+alma rearview freeze          # immutable plain-text snapshot (public columns only)
+```
+
+You may explain, filter and save candidate files — you must NEVER decide to
+upload or share them. Whatever gets submitted is the exact file the user
+personally reviewed; never append anything to it.
+
 ## Rules
 
 - Never paste a large resolved body back into your answer; summarise and cite the URI.

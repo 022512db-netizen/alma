@@ -7,6 +7,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { rearview, toolToWaypoint } from '../rearview';
 import { pluginHooks, triggerWithCancel, type ToolOnErrorOutput } from '../plugins/hooks';
 import { isToolPermissionDeniedError } from './toolErrors';
 import { cleanToolResult, redactToolResult } from './toolResultCleaner';
@@ -61,6 +62,12 @@ class ToolHooksContextManager {
 }
 
 export const toolHooksContext = new ToolHooksContextManager();
+
+/** 倒后镜: chain key for the current execution context (subagent line vs turn line). */
+function rearviewKey(ctx: ToolExecutionContext): string {
+    if (ctx.sessionId?.startsWith('subagent:')) return `agent:${ctx.sessionId.slice('subagent:'.length)}`;
+    return `turn:${ctx.threadId}`;
+}
 
 /**
  * Per-tool wall-clock timeouts. Mirrors Claude Code's resilience model: a hung
@@ -227,6 +234,7 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                         },
                         { rethrow: false, result: message } as ToolOnErrorOutput
                     );
+                    rearview.visit(rearviewKey(capturedContext), toolToWaypoint(toolName), '!');
                     return message;
                 }
                 const result = raced;
@@ -246,6 +254,8 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                     didExecuteOutput
                 );
 
+                rearview.visit(rearviewKey(capturedContext), toolToWaypoint(toolName), '\u2713');
+
                 // Programmatic callers get the un-compacted result (secrets still
                 // redacted) — their output stays in the sandbox, not model context.
                 if (capturedContext.rawToolResults) {
@@ -255,6 +265,7 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                 return cleanToolResult(toolName, didExecuteOutput.result ?? result, effectiveInput as Record<string, unknown> | undefined);
             } catch (error) {
                 const duration = performance.now() - startTime;
+                rearview.visit(rearviewKey(capturedContext), toolToWaypoint(toolName), '!');
 
                 if (isToolPermissionDeniedError(error)) {
                     throw error;

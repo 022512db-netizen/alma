@@ -7,6 +7,7 @@ import { Loader2, Settings, Bot, MessageSquare, Sparkles, FileText, FolderOpen, 
 import JSZip from 'jszip';
 import { cn } from '@/lib/utils';
 import { disableCloudSync, enableCloudSync, getCloudSyncState, pushCloudSyncSnapshot } from '@/services/cloudSyncApiClient';
+import { RearviewCard } from '@/components/settings/RearviewCard';
 
 const API_BASE_URL = `http://localhost:${import.meta.env.VITE_API_PORT || 23001}`;
 
@@ -435,6 +436,8 @@ export function DataSettings() {
                     </Button>
                 </div>
             </Card>
+
+            <RearviewCard />
         </div>
     );
 }

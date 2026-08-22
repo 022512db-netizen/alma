@@ -3502,6 +3502,107 @@ Environment:
         process.exit(1);
     }
 
+    // ── 倒后镜 (Rearview system-waypoint ledger) ─────────────
+    if (cmd === 'rearview' || cmd === 'rv' || cmd === '倒后镜') {
+        const subcmd = args[1] || 'show';
+        const wantsJson = args.includes('--json');
+        const flagValue = name => {
+            const idx = args.indexOf(name);
+            return idx !== -1 ? args[idx + 1] : undefined;
+        };
+        const fmt = e => `${e.t}  ${e.i}  ${e.c} ${e.m}`;
+
+        if (subcmd === 'show' || subcmd === 'list') {
+            const limit = Number(flagValue('--limit') || flagValue('-n') || 20);
+            const { entries } = await api('GET', `/api/rearview/entries?limit=${limit}`);
+            if (wantsJson) return prettyPrint(entries);
+            if (!entries.length) {
+                console.log('倒后镜为空 — 足迹会随每次运行自动累积。');
+                return;
+            }
+            for (const e of entries) console.log(fmt(e));
+            return;
+        }
+
+        if (subcmd === 'last') {
+            const { entries } = await api('GET', '/api/rearview/entries?limit=1');
+            if (!entries.length) {
+                console.log('(empty)');
+                return;
+            }
+            if (wantsJson) return prettyPrint(entries[0]);
+            console.log(fmt(entries[0]));
+            return;
+        }
+
+        if (subcmd === 'stats') {
+            const st = await api('GET', '/api/rearview/stats');
+            if (wantsJson) return prettyPrint(st);
+            console.log(`足迹总数: ${st.total}  平均链长: ${st.avgChainLength}`);
+            console.log(`回执分布: ✓ ${st.byMark['✓'] || 0}   ! ${st.byMark['!'] || 0}   ? ${st.byMark['?'] || 0}`);
+            const sorted = Object.entries(st.byWaypoint).sort((a, b) => b[1] - a[1]);
+            console.log('地点热度:');
+            for (const [w, n] of sorted) console.log(`  ${String(n).padStart(6)}  ${w}`);
+            return;
+        }
+
+        if (subcmd === 'filter') {
+            const only = flagValue('--only') || '?!';
+            const marks = [...only].filter(c => '✓!?'.includes(c));
+            const { entries } = await api('GET', '/api/rearview/entries?limit=100000');
+            const hit = entries.filter(e => marks.includes(e.m)).reverse();
+            const out = flagValue('--out');
+            const text = hit.map(fmt).join('\n') + '\n';
+            if (out) {
+                const fs = await import('fs');
+                fs.writeFileSync(out, text);
+                console.log(`✅ ${hit.length} 条足迹已另存到 ${out}（仅公开列，可直接检查）`);
+            } else {
+                process.stdout.write(text);
+            }
+            return;
+        }
+
+        if (subcmd === 'diff') {
+            const a = args[2];
+            const b = args[3];
+            if (!a || !b) {
+                console.error('Usage: alma rearview diff <idA> <idB>   (find last common waypoint + first divergence)');
+                process.exit(1);
+            }
+            const ea = await api('GET', `/api/rearview/entry/${a}`);
+            const eb = await api('GET', `/api/rearview/entry/${b}`);
+            const ca = ea.c.split('>');
+            const cb = eb.c.split('>');
+            let i = 0;
+            while (i < ca.length && i < cb.length && ca[i] === cb[i]) i++;
+            console.log(`A: ${ea.c} ${ea.m}`);
+            console.log(`B: ${eb.c} ${eb.m}`);
+            if (i === 0) console.log('无共同前缀。');
+            else console.log(`最后共同地点: ${ca[i - 1]}`);
+            console.log(`第一个分叉点: A→${ca[i] ?? '(结束)'}  B→${cb[i] ?? '(结束)'}`);
+            return;
+        }
+
+        if (subcmd === 'freeze') {
+            const only = flagValue('--only');
+            const body = only ? { onlyMarks: [...only].filter(c => '✓!?'.includes(c)) } : {};
+            const r = await api('POST', '/api/rearview/freeze', body);
+            console.log(`✅ 快照已冻结: ${r.path} (${r.lines} 行，仅公开列)`);
+            console.log('   这份文件就是你可以检查、也可以选择分享的全部内容 — Alma 不会替你上传它。');
+            return;
+        }
+
+        console.error('Usage: alma rearview <show|last|stats|filter|diff|freeze> [--json]');
+        console.error('  show [-n 20]           最近足迹');
+        console.error('  last                   最近一条（可直接复制进 Bug 反馈，无任何内容信息）');
+        console.error('  stats                  回执分布 / 地点热度 / 平均链长');
+        console.error("  filter --only '?!' [--out f]   只留异常足迹，另存待检查");
+        console.error('  diff <idA> <idB>       最后共同地点 + 第一个分叉点');
+        console.error("  freeze [--only '?!']   冻结不可变纯文本快照（仅公开列）");
+        process.exit(1);
+    }
+
     // ── Themes (base46 color schemes) ───────────────────────
     if (cmd === 'theme' || cmd === 'themes') {
         const subcmd = args[1] || 'list';

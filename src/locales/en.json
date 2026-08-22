@@ -1286,7 +1286,14 @@
             "clearDataNotImplemented": "Data clearing feature is pending implementation",
             "exportFailed": "Failed to export data",
             "importSuccess": "Data imported successfully",
-            "importFailed": "Failed to import data"
+            "importFailed": "Failed to import data",
+            "rearview": {
+                "title": "Rearview",
+                "count": "{{count}} trails",
+                "description": "A local ledger of the system waypoints each run passed through — predefined locations only, never prompts, names, arguments, outputs or identity. ✓ = completion receipt, ! = explicit failure, ? = no reliable receipt. It stays on this machine; ask @Rearview in chat to explore it.",
+                "freeze": "Freeze snapshot",
+                "freezeHint": "Immutable plain text, public columns only — exactly what you could choose to share."
+            }
         },
         "usage": {
             "title": "Usage",
@@ -3636,7 +3643,8 @@
             "provider": "Provider",
             "cron": "Scheduled Task",
             "module": "Module",
-            "mail": "Email"
+            "mail": "Email",
+            "rearview": "Rearview"
         },
         "picker": {
             "title": "Reference anything",

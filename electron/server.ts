@@ -87,6 +87,7 @@ import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, 
 import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
 import { registerEmailRoutes } from './channels/email-api';
+import { rearview } from './rearview';
 import { emailChannelManager } from './channels/email-manager';
 import { buildReferencedObjectsContext } from './references/context';
 import { backfillReferenceLinks, reindexAgentBodies, reindexObjectBodies, reindexSkillBodies } from './references/links';
@@ -2726,6 +2727,7 @@ export class APIServer {
                 appendToActivePath: true,
                 metadata: { turnEndReason: 'error' } as any,
             });
+            rearview.end(`turn:${threadId}`, '!');
             this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
         } catch (err) {
             console.warn('[Generation] failed to persist failure notice:', err);
@@ -3193,6 +3195,30 @@ export class APIServer {
                 type: t?.type === 'light' ? 'light' : 'dark',
             }));
             res.json({ themes: list });
+        });
+
+        // 倒后镜 (rearview): the local system-waypoint ledger. Read-only plus
+        // freeze; there is deliberately NO upload path — sharing a snapshot is
+        // a manual act on a file the user has personally reviewed.
+        this.app.get('/api/rearview/status', (_req, res) => res.json(rearview.status()));
+        this.app.get('/api/rearview/entries', (req, res) => res.json({ entries: rearview.readEntries(Number(req.query.limit) || 100) }));
+        this.app.get('/api/rearview/stats', (_req, res) => res.json(rearview.stats()));
+        this.app.get('/api/rearview/entry/:id', (req, res) => {
+            const entry = rearview.getEntryById(req.params.id);
+            if (!entry) return res.status(404).json({ error: 'entry not found' });
+            res.json(entry);
+        });
+        this.app.post('/api/rearview/freeze', (req, res) => {
+            try {
+                const only = Array.isArray(req.body?.onlyMarks) ? req.body.onlyMarks.filter((m: unknown) => m === '✓' || m === '!' || m === '?') : undefined;
+                res.json(rearview.freeze({ onlyMarks: only }));
+            } catch (err) {
+                res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+            }
+        });
+        this.app.post('/api/rearview/ack', (_req, res) => {
+            rearview.ackMilestone();
+            res.json({ ok: true });
         });
 
         // Settings routes
@@ -16363,6 +16389,8 @@ ${memoryList}`;
         let abortController = new AbortController();
         this.activeGenerations.set(threadId, abortController);
         if (opts?.source === 'background-resume') this.bgResumeControllers.add(abortController);
+        // 倒后镜: one trail line per turn.
+        rearview.begin(`turn:${threadId}`, 'turn', threadId);
 
         // Mark the thread generating NOW, not after pre-stream setup. Workspace/worktree
         // prep, memory retrieval and tool/skill analysis below can take 10-25s, and until
@@ -18119,6 +18147,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     const referencedObjects = await buildReferencedObjectsContext(messages, { threadId }, pinnedRefs);
                     if (referencedObjects) {
                         systemPrompt = `${systemPrompt}\n\n${referencedObjects}`;
+                        rearview.visit(`turn:${threadId}`, 'reference');
                     }
                 } catch (refErr) {
                     console.warn('[References] Failed to build referenced objects context:', refErr instanceof Error ? refErr.message : refErr);
@@ -20669,6 +20698,15 @@ Never:
                         `[Stream] Turn end reason for thread ${threadId}: rawFinishReason=${turnEndReason}` +
                             `${tracedReason ? ' (recovered from trace)' : ''}, finishReason=${lastStep?.finishReason}`
                     );
+                    // 倒后镜: the provider boundary is where receipts go missing.
+                    // A real finish reason = receipt (✓); an error finish = !;
+                    // no reason at all = honest ? — never coerced either way.
+                    {
+                        const normalized = lastStep?.finishReason;
+                        const mark = turnEndReason === undefined ? '?' : normalized === 'error' ? '!' : '\u2713';
+                        if (mark !== '\u2713') rearview.visit(`turn:${threadId}`, 'provider', mark);
+                        rearview.end(`turn:${threadId}`, mark);
+                    }
 
                     // Apply consolidated content + metadata update (single message_updated event).
                     // Combining content (reasoning/tool fixes) and metadata into one DB write

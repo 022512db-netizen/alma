@@ -413,3 +413,19 @@ export default {
     desktopCapturer,
     webContents,
 };
+
+// ---------------------------------------------------------------------------
+// Notification (headless: no desktop notifications)
+// ---------------------------------------------------------------------------
+
+export class Notification {
+    static isSupported(): boolean {
+        return false;
+    }
+    constructor(_options?: unknown) {}
+    show(): void {}
+    close(): void {}
+    on(): this {
+        return this;
+    }
+}

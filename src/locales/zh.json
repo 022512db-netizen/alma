@@ -1285,7 +1285,14 @@
             "clearDataNotImplemented": "数据清除功能待实现",
             "exportFailed": "导出数据失败",
             "importSuccess": "数据导入成功",
-            "importFailed": "导入数据失败"
+            "importFailed": "导入数据失败",
+            "rearview": {
+                "title": "倒后镜",
+                "count": "{{count}} 条足迹",
+                "description": "本机账本，记录每次运行实际经过的系统地点——只含预定义地点，绝不含提示词、名称、参数、输出或身份。✓=完成回执，!=明确失败，?=无可靠回执。它只存在于这台机器上；在对话里 @倒后镜 即可查看分析。",
+                "freeze": "冻结快照",
+                "freezeHint": "不可变纯文本，仅公开列——你看到的就是你可以选择分享的全部。"
+            }
         },
         "usage": {
             "title": "使用量",
@@ -3628,7 +3635,8 @@
             "provider": "服务商",
             "cron": "定时任务",
             "module": "模块",
-            "mail": "邮件"
+            "mail": "邮件",
+            "rearview": "倒后镜"
         },
         "picker": {
             "title": "引用任意对象",

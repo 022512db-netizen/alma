@@ -24,6 +24,7 @@ import type { SubagentExecutionOptions, SubagentStreamContext } from './subagent
 import { createSubagentContext } from './subagentStreaming';
 import type { MessageDelta, UIPart } from '../streaming-delta-types';
 import { toolHooksContext } from './toolHooks';
+import { rearview } from '../rearview';
 import { repairToolCall } from './toolCallRepair';
 import { skillsManager } from '../skills/skillsManager';
 import { databaseService, type MCPServer, type Provider } from '../database-sqlite';
@@ -1559,6 +1560,7 @@ async function executeWithACPProvider(
             completedAt: new Date().toISOString(),
         });
 
+        rearview.end(`agent:${task.id}`, '\u2713');
         return {
             success: true,
             result: finalText,
@@ -1591,6 +1593,7 @@ async function executeWithACPProvider(
             completedAt: new Date().toISOString(),
         });
 
+        rearview.end(`agent:${task.id}`, '!');
         return {
             success: false,
             result: '',
@@ -1618,6 +1621,8 @@ export async function executeAgent(
     error?: string;
 }> {
     const { maxSteps = MAX_AUTONOMOUS_TOOL_STEPS, onStreamProgress, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
+    // 倒后镜: every subagent execution is its own trail line.
+    rearview.begin(`agent:${task.id}`, 'agent', threadId ?? task.parentThreadId ?? null);
 
     // An explicit Task/managed-agent model must win over the global coder backend
     // selection. Otherwise Developer-style managed agents can save a preferred
@@ -1992,6 +1997,7 @@ export async function executeAgent(
             completedAt: new Date().toISOString(),
         });
 
+        rearview.end(`agent:${task.id}`, '\u2713');
         return {
             success: true,
             result: finalText,
@@ -2069,6 +2075,7 @@ export async function executeAgent(
             failure,
         });
 
+        rearview.end(`agent:${task.id}`, '!');
         return {
             success: false,
             result: '',

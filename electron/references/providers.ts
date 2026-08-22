@@ -1613,6 +1613,22 @@ const MODULE_CATALOG: ModuleCatalogEntry[] = [
         settingsSection: 'imageGen',
     },
     {
+        id: 'rearview',
+        title: 'Rearview',
+        keywords: '倒后镜 足迹 轨迹 系统地点 回执 审计 隐私 trail waypoint receipt ledger 哪里中断 卡在哪',
+        description:
+            "The local system-waypoint ledger (倒后镜): one content-free trail per run with ✓/!/? receipts. Inspect usage patterns, find where runs stop, diff normal vs abnormal trails, freeze reviewable snapshots. Never uploaded; sharing is always the user's manual act.",
+        actions: [
+            'alma rearview show',
+            'alma rearview stats',
+            'alma rearview diff <idA> <idB>',
+            "alma rearview filter --only '?!' --out <file>",
+            'alma rearview freeze',
+        ],
+        settingsSection: 'data',
+        objectKind: 'rearview',
+    },
+    {
         id: 'usage',
         title: 'Usage',
         keywords: '用量 消耗 token 花费 统计 usage stats',
@@ -1679,6 +1695,46 @@ const mailProvider: ReferenceProvider = {
     },
 };
 
+// ---------------------------------------------------------------------------
+// Rearview provider — 倒后镜 trail lines as referenceable objects.
+// ---------------------------------------------------------------------------
+
+const rearviewProvider: ReferenceProvider = {
+    kind: 'rearview',
+    async search({ query, limit = 8 }) {
+        const { rearview } = await import('../rearview');
+        const entries = rearview.readEntries(200);
+        const cand = entries.map(e => ({
+            uri: formatReferenceUri('rearview', e.i),
+            kind: 'rearview' as const,
+            id: e.i,
+            title: `${e.c} ${e.m}`,
+            subtitle: e.t,
+            score: query ? fuzzyScore(query, e.c, e.m, e.t) : 1,
+        }));
+        if (!query) return cand.slice(0, limit);
+        return rankCandidates(cand, limit);
+    },
+    async resolve(ref) {
+        const { rearview } = await import('../rearview');
+        const e = rearview.getEntryById(ref.id);
+        if (!e) return { uri: ref.uri, kind: 'rearview', id: ref.id, exists: false, title: ref.id };
+        const stats = rearview.status();
+        return {
+            uri: ref.uri,
+            kind: 'rearview',
+            id: e.i,
+            exists: true,
+            title: `${e.c} ${e.m}`,
+            subtitle: `${e.t} · ledger has ${stats.count} lines`,
+            summary: `倒后镜 trail: system waypoints this run passed through (closed vocabulary; no content). Final receipt ${e.m} (✓ receipt / ! explicit failure / ? no reliable receipt — do not coerce ?). The full ledger is local-only; sharing any snapshot is the user's manual decision.`,
+            payload: { id: e.i, time: e.t, chain: e.c, mark: e.m },
+            actions: [`alma rearview show`, `alma rearview diff ${e.i} <otherId>`, `alma rearview stats`],
+            nav: e.x?.threadId ? { threadId: e.x.threadId } : undefined,
+        };
+    },
+};
+
 const moduleProvider: ReferenceProvider = {
     kind: 'module',
     async search({ query, limit = 8 }) {
@@ -1739,6 +1795,7 @@ export function registerBuiltinReferenceProviders(): void {
         cronProvider,
         moduleProvider,
         mailProvider,
+        rearviewProvider,
     ]) {
         registerReferenceProvider(p);
     }

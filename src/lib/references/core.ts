@@ -40,7 +40,8 @@ export type ReferenceKind =
     | 'provider'
     | 'cron'
     | 'module'
-    | 'mail';
+    | 'mail'
+    | 'rearview';
 
 export const REFERENCE_KINDS: readonly ReferenceKind[] = [
     'thread',
@@ -64,6 +65,7 @@ export const REFERENCE_KINDS: readonly ReferenceKind[] = [
     'cron',
     'module',
     'mail',
+    'rearview',
 ];
 
 export interface ReferenceKindMeta {
@@ -229,6 +231,14 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
         prefixes: ['mail', 'email', '邮件'],
         modelHint:
             'An ingested email (inbox item / 原料仓). Resolve gives headers, body and attachment file paths. Draft a reply/forward with `alma mail draft <id> …`; the USER confirms sending — never send yourself.',
+        scope: 'global',
+    },
+    rearview: {
+        label: 'Rearview',
+        order: 160,
+        prefixes: ['rearview', 'rv', '倒后镜'],
+        modelHint:
+            'A 倒后镜 trail line — the system waypoints one run passed through (closed vocabulary; ✓ receipt, ! explicit failure, ? no reliable receipt — never coerce ? into either). Resolve gives the line and a pointer back to its thread; explore with `alma rearview show|stats|diff|filter|freeze`. Never decide to share/upload it for the user.',
         scope: 'global',
     },
 };
