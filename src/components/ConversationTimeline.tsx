@@ -312,19 +312,26 @@ export function ConversationTimeline({
                 cancelPendingRetarget();
                 return;
             }
-            // True dwell = the pointer at REST: every move event restarts the
-            // countdown (keying on "same marker zone" alone still fired while a
-            // slow diagonal crossed one zone in two 60ms steps). A moving
-            // pointer therefore never retargets; pausing ~90ms over a marker —
-            // the natural "show me this one" gesture — switches immediately.
+            // Directional retarget. Scanning the rail is vertical (or drifting
+            // right); the ONLY gesture that must not switch the card is the
+            // reach TOWARD it — which always travels left. So: moving left
+            // decisively (≤ -2px this event) arms the rest-dwell (~90ms of
+            // stillness switches), anything else retargets INSTANTLY so the
+            // card follows the pointer like the highlight does. The former
+            // always-dwell version protected the reach but made plain scanning
+            // feel laggy — the card only ever caught up when the hand paused.
             cancelPendingRetarget();
-            pendingRetargetRef.current = {
-                idx,
-                timer: setTimeout(() => {
-                    pendingRetargetRef.current = null;
-                    setHoveredIndex(idx);
-                }, 90),
-            };
+            if (e.movementX <= -2) {
+                pendingRetargetRef.current = {
+                    idx,
+                    timer: setTimeout(() => {
+                        pendingRetargetRef.current = null;
+                        setHoveredIndex(idx);
+                    }, 90),
+                };
+            } else {
+                setHoveredIndex(idx);
+            }
         },
         [nearestIndexAt, isHovered, hoveredIndex, open, cancelPendingRetarget, hapticSequence, hapticsEnabled, hapticStyle, hapticStrength, turns.length]
     );
@@ -385,7 +392,11 @@ export function ConversationTimeline({
     // translateY(-50%) centered, so bottom = top + height/2.
     const trackHeight = totalMarkersHeight + 8;
     const rawActiveY = activeIndex * markerSpacing + 4;
-    const activeY = cardHeight > 0 ? Math.min(rawActiveY, trackHeight - cardHeight / 2) : rawActiveY;
+    // Before the first measurement (cardHeight 0), clamp with a conservative
+    // estimate instead of letting the card dangle and then JUMP up a frame
+    // later when the real height lands — that jump read as a laggy open.
+    const clampHeight = cardHeight > 0 ? cardHeight : 96;
+    const activeY = Math.min(rawActiveY, trackHeight - clampHeight / 2);
 
     return (
         <div className={cn('relative flex flex-col items-end', className)} style={style}>
