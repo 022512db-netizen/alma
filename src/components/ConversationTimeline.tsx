@@ -5,15 +5,8 @@ import { cn } from '@/lib/utils';
 import { composeHapticSequence, composeEdcCrossing, fireHaptic, HAPTIC_DEFAULTS } from '@/lib/haptics';
 import type { ChatMessage } from '@/types/chat';
 import type { TextUIPart } from 'ai';
-import twemoji from 'twemoji';
 import { getFileResourceKind, fileBasename } from '@/components/ChatMessageEndResources/fileResourceKind';
 import { FILE_TYPE_ICONS, FileIcon } from '@/components/ChatMessageEndResources/fileTypeIcons';
-
-const TWEMOJI_OPTIONS = {
-    className: 'twemoji',
-    folder: 'svg' as const,
-    ext: '.svg',
-};
 
 interface ConversationTimelineProps {
     messages: ChatMessage[];
@@ -353,11 +346,12 @@ export function ConversationTimeline({
         []
     );
 
-    // Render twemoji inside the card whenever it opens or its content changes,
-    // and measure the card for the bottom-edge clamp below.
+    // Measure the card for the bottom-edge clamp below. (The card renders
+    // NATIVE emoji on purpose: twemoji.parse here swapped text for <img> tags
+    // loading from a remote CDN after every open — the async image loads and
+    // the second layout made the freshly-opened card visibly churn.)
     useEffect(() => {
         if (isHovered && cardRef.current) {
-            twemoji.parse(cardRef.current, TWEMOJI_OPTIONS);
             const h = cardRef.current.getBoundingClientRect().height;
             if (h > 0) setCardHeight(h);
         }
@@ -462,7 +456,7 @@ export function ConversationTimeline({
                         <div
                             ref={cardRef}
                             onClick={() => onMessageClick(activeTurn.id)}
-                            className="w-80 cursor-pointer overflow-hidden rounded-2xl border border-border/70 bg-popover p-3.5 text-left shadow-xl"
+                            className="relative w-80 cursor-pointer overflow-hidden rounded-2xl border border-border/70 bg-popover p-3.5 text-left shadow-xl"
                         >
                             {onCreateSnippet && (
                                 <button
