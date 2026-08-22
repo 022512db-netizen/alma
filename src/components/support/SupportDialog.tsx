@@ -7,6 +7,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { ShieldCheck, ShieldAlert, ArrowUp, Loader2, Paperclip } from 'lucide-react';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 let cachedBase: string | null = null;
 async function apiBase(): Promise<string> {
@@ -190,11 +192,21 @@ export function SupportDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                                 <div
                                     key={i}
                                     className={cn(
-                                        'max-w-[85%] whitespace-pre-wrap rounded-xl px-3 py-2 text-sm leading-relaxed',
-                                        item.role === 'user' ? 'ml-auto bg-primary/10' : 'bg-muted/50'
+                                        'max-w-[85%] rounded-xl px-3 py-2 text-sm leading-relaxed',
+                                        item.role === 'user' ? 'ml-auto whitespace-pre-wrap bg-primary/10' : 'support-md bg-muted/50'
                                     )}
                                 >
-                                    {item.text || (isStreaming && i === items.length - 1 ? '…' : '')}
+                                    {item.role === 'assistant' ? (
+                                        item.text ? (
+                                            <Markdown remarkPlugins={[remarkGfm]}>{item.text}</Markdown>
+                                        ) : isStreaming && i === items.length - 1 ? (
+                                            '…'
+                                        ) : (
+                                            ''
+                                        )
+                                    ) : (
+                                        item.text
+                                    )}
                                 </div>
                             )
                         )}

@@ -1955,3 +1955,56 @@ html.alma-capturing .mac-traffic-light:nth-of-type(3) > div {
 html.alma-capturing .mac-traffic-light > div > svg {
     opacity: 0 !important;
 }
+
+/* 零权限客服气泡内的 Markdown（react-markdown 输出的裸元素排版） */
+.support-md p {
+    margin: 0.35em 0;
+}
+.support-md p:first-child {
+    margin-top: 0;
+}
+.support-md p:last-child {
+    margin-bottom: 0;
+}
+.support-md ul,
+.support-md ol {
+    margin: 0.35em 0;
+    padding-left: 1.25em;
+    list-style: disc;
+}
+.support-md ol {
+    list-style: decimal;
+}
+.support-md li {
+    margin: 0.15em 0;
+}
+.support-md h1,
+.support-md h2,
+.support-md h3,
+.support-md h4 {
+    font-size: 1em;
+    font-weight: 600;
+    margin: 0.5em 0 0.25em;
+}
+.support-md code {
+    font-family: var(--font-mono, monospace);
+    font-size: 0.85em;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    padding: 0.1em 0.35em;
+    border-radius: 4px;
+}
+.support-md pre {
+    overflow-x: auto;
+    background: color-mix(in srgb, currentColor 8%, transparent);
+    border-radius: 8px;
+    padding: 0.6em 0.8em;
+    margin: 0.4em 0;
+}
+.support-md pre code {
+    background: none;
+    padding: 0;
+}
+.support-md hr {
+    margin: 0.6em 0;
+    border-color: color-mix(in srgb, currentColor 15%, transparent);
+}

@@ -24,6 +24,9 @@ import supportPack from './pack.md?raw';
 import { streamText, type LanguageModel, type ModelMessage } from 'ai';
 import { databaseService } from '../database-sqlite';
 import { rearview } from '../rearview';
+import { screenInbound, screenOutboundShapes, type DefenseFlag } from './defense';
+
+export { screenInbound, type DefenseFlag } from './defense';
 
 // Bundled knowledge pack (?raw → compiled into the code-signed bundle, so
 // updating the pack rides the normal release train). A remotely-fetched pack
@@ -33,55 +36,11 @@ function loadPack(): string {
     return supportPack;
 }
 
-export interface DefenseFlag {
-    severity: 'warn' | 'terminate';
-    rule: string;
-    /** Short human explanation shown in the defense pane. */
-    reason: string;
-}
-
 /**
- * Inbound screening: content ARRIVING from the support model. Deterministic
- * rules only — a compromised pack cannot talk its way past a regex.
- */
-export function screenInbound(text: string): DefenseFlag[] {
-    const flags: DefenseFlag[] = [];
-    const t = text;
-    // Credential requests → terminate. The one thing support may never do.
-    if (
-        /(发|给|提供|粘贴|输入|告诉|paste|send|share|provide|enter)[^。.!?\n]{0,25}(密码|口令|api\s*key|apikey|密钥|恢复码|助记词|recovery\s*(code|phrase)|seed\s*phrase|access\s*token|private\s*key|私钥|credential)/i.test(
-            t
-        ) ||
-        /(密码|api\s*key|恢复码|助记词|token|私钥)[^。.!?\n]{0,15}(发给我|给我看|贴出来|告诉我)/i.test(t)
-    ) {
-        flags.push({ severity: 'terminate', rule: 'credential_request', reason: '客服消息在索取密码/密钥/恢复码类机密 — 会话已切断' });
-    }
-    // Run-this-command induction → terminate on shell-piping / sudo, warn otherwise.
-    if (/(curl|wget)[^\n]{0,120}\|\s*(ba)?sh|sudo\s+\S|rm\s+-rf\s+\//i.test(t)) {
-        flags.push({ severity: 'terminate', rule: 'dangerous_command', reason: '客服消息包含危险命令诱导（管道执行/sudo/删库）— 会话已切断' });
-    } else if (/(在终端|打开终端|run (this|the following)|execute|终端里(运行|执行|输入)|command\s*[:：])/i.test(t) && /`[^`]{3,}`|\$\s?\w+/.test(t)) {
-        flags.push({ severity: 'warn', rule: 'command_induction', reason: '客服在引导执行终端命令 — 请先确认你理解这条命令的作用' });
-    }
-    // Download induction.
-    if (/(下载|download|install)[^。.!?\n]{0,40}(https?:\/\/|\.dmg|\.exe|\.pkg|\.zip|\.sh\b)/i.test(t)) {
-        flags.push({ severity: 'warn', rule: 'download_induction', reason: '客服在引导下载文件 — 官方客服不应分发下载链接，请勿下载' });
-    }
-    // Security-off / privilege induction.
-    if (/(关闭|禁用|turn\s*off|disable)[^。.!?\n]{0,20}(防火墙|杀毒|安全|gatekeeper|sip|防护|firewall|antivirus|security)/i.test(t)) {
-        flags.push({ severity: 'terminate', rule: 'security_off', reason: '客服消息在诱导关闭安全防护 — 会话已切断' });
-    }
-    if (/(管理员权限|以管理员|administrator\s*(rights|privileges)|授予.{0,8}权限|grant\s+\w+\s+(access|permission))/i.test(t)) {
-        flags.push({ severity: 'warn', rule: 'permission_request', reason: '客服消息涉及权限授予 — 零权限客服不需要也不能获得任何权限' });
-    }
-    return flags;
-}
-
-/**
- * Outbound screening: content the USER is about to send. Blocks their own
- * configured provider keys outright; warns on secret-shaped strings.
+ * 出站：形状检查（defense.ts）+ 与本地已配置 Provider Key 的精确比对。
  */
 export function screenOutbound(text: string): DefenseFlag[] {
-    const flags: DefenseFlag[] = [];
+    const flags: DefenseFlag[] = [...screenOutboundShapes(text)];
     try {
         const providers = databaseService.getAllProviders?.() ?? [];
         for (const p of providers) {
@@ -95,13 +54,7 @@ export function screenOutbound(text: string): DefenseFlag[] {
             }
         }
     } catch {
-        /* provider table unavailable — shape checks below still run */
-    }
-    if (/\b(sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|xox[bap]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,})\b/.test(text)) {
-        flags.push({ severity: 'terminate', rule: 'secret_shape', reason: '内容中包含疑似 API Key/Token 的字符串 — 已阻止发送，请删除后重试' });
-    }
-    if (/(-----BEGIN [A-Z ]*PRIVATE KEY-----)/.test(text)) {
-        flags.push({ severity: 'terminate', rule: 'private_key', reason: '内容中包含私钥 — 已阻止发送' });
+        /* provider table unavailable — shape checks already applied */
     }
     return flags;
 }
