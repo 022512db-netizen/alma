@@ -86,6 +86,8 @@ import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos } from './tools/todoState';
 import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
+import { registerEmailRoutes } from './channels/email-api';
+import { emailChannelManager } from './channels/email-manager';
 import { buildReferencedObjectsContext } from './references/context';
 import { backfillReferenceLinks, reindexAgentBodies, reindexObjectBodies, reindexSkillBodies } from './references/links';
 import { formatReferenceUri } from '../src/lib/references/core';
@@ -5749,6 +5751,14 @@ export class APIServer {
                 }
             },
         });
+
+        // 邮箱 Channel (原料仓): accounts, inbox items, confirm-gated send.
+        registerEmailRoutes(this.app, (type, data) => this.broadcastThreadSync(type, data));
+        try {
+            emailChannelManager.initialize((type, data) => this.broadcastThreadSync(type, data));
+        } catch (err) {
+            console.error('[Email] Failed to initialize email channel manager:', err);
+        }
 
         // Heartbeat API
         this.app.get('/api/heartbeat/config', (_req, res) => {

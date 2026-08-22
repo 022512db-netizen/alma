@@ -433,6 +433,22 @@ Usage:
   alma ref graph <uri> [--depth n]     Neighbourhood graph (nodes + edges)
   alma ref snippet <text|-> [--title]  Capture text as a snippet object in this thread → URI
   alma ref open <uri>                  Navigate the app to an object
+
+  alma workspace pins <id>             List a project's pinned references (置顶)
+  alma workspace pin <id> <uri> [label]   Pin an object to a project (user only)
+  alma workspace unpin <id> <uri>      Remove a project pin (user only)
+  alma theme list|current              Color schemes (74 bundled base46 themes)
+  alma theme set <id> [--light]        Apply a theme (dark slot by default)
+  alma theme random [--light]          Switch to a random theme
+  alma host list                       Registered SSH remote hosts
+  alma host test <id|name|all>         Test connectivity (one host or all)
+  alma mail accounts                   Connected email accounts + pending counts
+  alma mail list [--status pending]    Inbox items (原料仓)
+  alma mail show <id>                  Full email: headers, body, attachment paths
+  alma mail draft <id> --to <a> --subject <s> --body-file -   Save a reply/forward draft
+  alma mail send <id>                  Send the stored draft (user only — the model drafts, you confirm)
+  alma mail dismiss|done|reopen <id>   Move an inbox item between states
+  alma mail check <account-id>         Fetch new mail now
   alma ref context [--thread <id>]     Show the <referenced_objects> block the model receives for a thread
   alma ref token <uri> [label]         Print the inline mention token @[label](uri)
 
@@ -3345,6 +3361,144 @@ Environment:
         }
 
         console.error('Usage: alma workspace <list|set|pins|pin|unpin>');
+        process.exit(1);
+    }
+
+    // ── Email Channel (原料仓) ───────────────────────────────
+    if (cmd === 'mail' || cmd === 'email') {
+        const subcmd = args[1] || 'list';
+        const wantsJson = args.includes('--json');
+        const flagValue = name => {
+            const idx = args.indexOf(name);
+            return idx !== -1 ? args[idx + 1] : undefined;
+        };
+
+        if (subcmd === 'accounts') {
+            const accounts = await api('GET', '/api/email/accounts');
+            if (wantsJson) return prettyPrint(accounts);
+            if (!accounts.length) {
+                console.log('No email accounts. Connect one in Settings → Channels → Email.');
+                return;
+            }
+            for (const a of accounts) console.log(`${a.id}  ${a.name}  ${a.email}  [${a.status}]  pending:${a.pendingCount}`);
+            return;
+        }
+
+        if (subcmd === 'list') {
+            const qs = new URLSearchParams();
+            const status = flagValue('--status');
+            if (status) qs.set('status', status);
+            const account = flagValue('--account');
+            if (account) qs.set('accountId', account);
+            qs.set('limit', flagValue('--limit') || '30');
+            const items = await api('GET', `/api/email/inbox?${qs.toString()}`);
+            if (wantsJson) return prettyPrint(items);
+            if (!items.length) {
+                console.log('Inbox empty.');
+                return;
+            }
+            for (const m of items) {
+                console.log(`${m.id}  [${m.status}${m.hasDraft ? '+draft' : ''}]  ${m.from || '?'}  ${m.subject || '(no subject)'}${m.attachmentCount ? `  📎${m.attachmentCount}` : ''}`);
+            }
+            return;
+        }
+
+        if (subcmd === 'show') {
+            const id = args[2];
+            if (!id) {
+                console.error('Usage: alma mail show <id>');
+                process.exit(1);
+            }
+            const m = await api('GET', `/api/email/inbox/${id}`);
+            if (wantsJson) return prettyPrint(m);
+            console.log(`Subject: ${m.subject || '(no subject)'}`);
+            console.log(`From:    ${m.fromAddr || '?'}`);
+            console.log(`To:      ${(m.toAddrs || []).join(', ')}`);
+            if (m.ccAddrs?.length) console.log(`Cc:      ${m.ccAddrs.join(', ')}`);
+            console.log(`Date:    ${m.date || '?'}`);
+            console.log(`Status:  ${m.status}${m.sentAt ? ` (sent ${m.sentAt})` : ''}`);
+            if (m.attachments?.length) {
+                console.log('Attachments:');
+                for (const a of m.attachments) console.log(`  ${a.filename}  ${a.path}  (${a.size} bytes)`);
+            }
+            if (m.draft) {
+                console.log(`Draft:   to ${m.draft.to.join(', ')} — "${m.draft.subject}" (awaiting user confirmation)`);
+            }
+            console.log('---');
+            console.log(m.bodyText || '(empty body)');
+            return;
+        }
+
+        if (subcmd === 'draft') {
+            const id = args[2];
+            const to = flagValue('--to');
+            const subject = flagValue('--subject');
+            if (!id || !to || !subject) {
+                console.error('Usage: alma mail draft <id> --to <a,b> --subject <s> [--cc <c>] (--body <text> | --body-file <path|->)');
+                process.exit(1);
+            }
+            let body = flagValue('--body');
+            const bodyFile = flagValue('--body-file');
+            if (!body && bodyFile) {
+                const fs = await import('fs');
+                body = bodyFile === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(bodyFile, 'utf8');
+            }
+            if (!body || !body.trim()) {
+                console.error('Draft body is empty (use --body or --body-file).');
+                process.exit(1);
+            }
+            const r = await api('PUT', `/api/email/inbox/${id}/draft`, {
+                to,
+                cc: flagValue('--cc') || [],
+                subject,
+                body,
+            });
+            console.log(`✅ Draft saved on ${r.id} → to ${r.draft.to.join(', ')}.`);
+            console.log('   The user confirms sending in Settings → Channels → Email inbox (or: alma mail send).');
+            return;
+        }
+
+        if (subcmd === 'dismiss' || subcmd === 'done' || subcmd === 'reopen') {
+            const id = args[2];
+            if (!id) {
+                console.error(`Usage: alma mail ${subcmd} <id>`);
+                process.exit(1);
+            }
+            const status = subcmd === 'dismiss' ? 'dismissed' : subcmd === 'done' ? 'done' : 'pending';
+            await api('PUT', `/api/email/inbox/${id}/status`, { status });
+            console.log(`✅ ${id} → ${status}`);
+            return;
+        }
+
+        if (subcmd === 'send') {
+            // Outward side effect: sending mail is the USER's call. A model
+            // shell (ALMA_TOOL_CALL_ID) may draft, never send.
+            if (process.env.ALMA_TOOL_CALL_ID) {
+                console.error('Refused: sending email requires the user to confirm — the draft is saved; ask the user to review and send it (Settings → Channels → Email, or `alma mail send <id>` in their own terminal).');
+                process.exit(1);
+            }
+            const id = args[2];
+            if (!id) {
+                console.error('Usage: alma mail send <id>   (sends the stored draft)');
+                process.exit(1);
+            }
+            const r = await api('POST', `/api/email/inbox/${id}/send`);
+            console.log(`✅ Sent (${r.messageId}).`);
+            return;
+        }
+
+        if (subcmd === 'check') {
+            const accountId = args[2];
+            if (!accountId) {
+                console.error('Usage: alma mail check <account-id>');
+                process.exit(1);
+            }
+            const r = await api('POST', `/api/email/accounts/${accountId}/check`);
+            console.log(`✅ Checked — ${r.ingested} new item(s).`);
+            return;
+        }
+
+        console.error('Usage: alma mail <accounts|list|show|draft|dismiss|done|reopen|send|check> [--json]');
         process.exit(1);
     }
 

@@ -3627,7 +3627,8 @@
             "task": "子任务",
             "provider": "服务商",
             "cron": "定时任务",
-            "module": "模块"
+            "module": "模块",
+            "mail": "邮件"
         },
         "picker": {
             "title": "引用任意对象",
@@ -3696,6 +3697,39 @@
             "extract": "提取",
             "dismiss": "忽略",
             "prefilled": "提取指令已填入输入框 — 确认后发送"
+        }
+    },
+    "channels": {
+        "email": {
+            "title": "邮箱账户",
+            "description": "连接你有权管理的邮箱（IMAP 收、SMTP 发）。新邮件进入收件箱成为原料，用 @ 引用按需处理，不会自动生成对话。",
+            "addAccount": "添加账户",
+            "accountName": "显示名（如 教研室邮箱）",
+            "username": "用户名（默认同地址）",
+            "password": "密码 / 应用专用密码",
+            "passwordHint": "建议使用应用专用密码（Gmail/QQ/163 均支持），仅保存在本地。",
+            "test": "测试连接",
+            "save": "连接",
+            "testOk": "IMAP + SMTP 正常",
+            "testFailed": "连接失败",
+            "noAccounts": "还没有连接邮箱账户。",
+            "checkNow": "立即收信",
+            "pendingBadge": "{{count}} 封待处理",
+            "inboxTitle": "收件箱（原料仓）",
+            "inboxHint": "新邮件在这里成为原料条目。在对话里用 @邮件 引用它即可处理（分类、提取附件、生成回复草稿）——草稿会回到这里，经你确认后才会发出。",
+            "inboxEmpty": "空空如也。",
+            "noSubject": "（无主题）",
+            "status_pending": "待处理",
+            "status_done": "已完成",
+            "status_dismissed": "已忽略",
+            "draftBadge": "草稿待确认",
+            "draftTo": "草稿 → {{to}}",
+            "confirmSend": "确认发送",
+            "discardDraft": "丢弃草稿",
+            "sentAt": "已发送 {{at}}",
+            "markDone": "标记完成",
+            "dismiss": "忽略",
+            "reopen": "恢复"
         }
     }
 }

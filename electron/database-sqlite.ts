@@ -54,6 +54,8 @@ import {
     mcpServers,
     workspaces,
     remoteHosts,
+    emailAccounts,
+    inboxItems,
     prompts,
     type ChatThread,
     type NewChatThread,
@@ -90,6 +92,10 @@ import {
     type Workspace,
     type NewWorkspace,
     type RemoteHost,
+    type EmailAccount,
+    type NewEmailAccount,
+    type InboxItem,
+    type NewInboxItem,
     type NewRemoteHost,
     type Prompt,
     type NewPrompt,
@@ -169,6 +175,8 @@ interface GalleryImageRecord {
 // Re-export types for backward compatibility
 export type {
     ChatThread,
+    EmailAccount,
+    InboxItem,
     ChatMessage,
     ChatThreadWithMessages,
     Provider,
@@ -575,6 +583,55 @@ export class DatabaseService {
                 port INTEGER,
                 identity_file TEXT,
                 source TEXT NOT NULL DEFAULT 'manual',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
+        // Email accounts (mailboxes connected as a Channel)
+        const createEmailAccountsTable = `
+            CREATE TABLE IF NOT EXISTS email_accounts (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL,
+                imap_host TEXT NOT NULL,
+                imap_port INTEGER NOT NULL DEFAULT 993,
+                imap_secure INTEGER NOT NULL DEFAULT 1,
+                smtp_host TEXT NOT NULL,
+                smtp_port INTEGER NOT NULL DEFAULT 465,
+                smtp_secure INTEGER NOT NULL DEFAULT 1,
+                username TEXT NOT NULL,
+                password TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                last_uid INTEGER NOT NULL DEFAULT 0,
+                uid_validity TEXT,
+                last_checked_at TEXT,
+                status TEXT NOT NULL DEFAULT 'unknown',
+                status_error TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
+        // Inbox items (原料仓) — ingested emails, processed via @-references
+        const createInboxItemsTable = `
+            CREATE TABLE IF NOT EXISTS inbox_items (
+                id TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL,
+                uid INTEGER,
+                message_id TEXT,
+                subject TEXT,
+                from_addr TEXT,
+                to_addrs TEXT,
+                cc_addrs TEXT,
+                date TEXT,
+                snippet TEXT,
+                body_text TEXT,
+                body_html TEXT,
+                attachments TEXT,
+                status TEXT NOT NULL DEFAULT 'pending',
+                draft TEXT,
+                sent_at TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )
@@ -1001,6 +1058,10 @@ export class DatabaseService {
         this.sqlite.exec(createMCPServersTable);
         this.sqlite.exec(createWorkspacesTable);
         this.sqlite.exec(createRemoteHostsTable);
+        this.sqlite.exec(createEmailAccountsTable);
+        this.sqlite.exec(createInboxItemsTable);
+        this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_inbox_items_account_status ON inbox_items(account_id, status)');
+        this.sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_inbox_items_message ON inbox_items(account_id, message_id)');
         this.sqlite.exec(createPromptsTable);
         this.sqlite.exec(createSkillsTable);
         this.sqlite.exec(createPluginsTable);
@@ -6116,6 +6177,107 @@ export class DatabaseService {
     getRemoteHostById(id: string): RemoteHost | undefined {
         if (!this.db) throw new Error('Database not initialized');
         return this.db.select().from(remoteHosts).where(eq(remoteHosts.id, id)).get();
+    }
+
+    // ------------------------------------------------------------------
+    // Email accounts + inbox items (邮箱 Channel / 原料仓)
+    // ------------------------------------------------------------------
+
+    getAllEmailAccounts(): EmailAccount[] {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db.select().from(emailAccounts).orderBy(desc(emailAccounts.createdAt)).all();
+    }
+
+    getEmailAccountById(id: string): EmailAccount | undefined {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db.select().from(emailAccounts).where(eq(emailAccounts.id, id)).get();
+    }
+
+    createEmailAccount(input: Omit<NewEmailAccount, 'id' | 'createdAt' | 'updatedAt'>): EmailAccount {
+        if (!this.db) throw new Error('Database not initialized');
+        const now = new Date().toISOString();
+        return this.db
+            .insert(emailAccounts)
+            .values({ ...input, id: `em_${Math.random().toString(36).slice(2, 10)}`, createdAt: now, updatedAt: now })
+            .returning()
+            .get();
+    }
+
+    updateEmailAccount(id: string, updates: Partial<Omit<EmailAccount, 'id' | 'createdAt'>>): EmailAccount | undefined {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db
+            .update(emailAccounts)
+            .set({ ...updates, updatedAt: new Date().toISOString() })
+            .where(eq(emailAccounts.id, id))
+            .returning()
+            .get();
+    }
+
+    deleteEmailAccount(id: string): boolean {
+        if (!this.db) throw new Error('Database not initialized');
+        this.db.delete(inboxItems).where(eq(inboxItems.accountId, id)).run();
+        return this.db.delete(emailAccounts).where(eq(emailAccounts.id, id)).run().changes > 0;
+    }
+
+    createInboxItem(input: Omit<NewInboxItem, 'id' | 'createdAt' | 'updatedAt'>): InboxItem {
+        if (!this.db) throw new Error('Database not initialized');
+        const now = new Date().toISOString();
+        return this.db
+            .insert(inboxItems)
+            .values({ ...input, id: `mail_${Math.random().toString(36).slice(2, 12)}`, createdAt: now, updatedAt: now })
+            .returning()
+            .get();
+    }
+
+    hasInboxItemByMessageId(accountId: string, messageId: string): boolean {
+        if (!this.db) throw new Error('Database not initialized');
+        return !!this.db
+            .select({ id: inboxItems.id })
+            .from(inboxItems)
+            .where(and(eq(inboxItems.accountId, accountId), eq(inboxItems.messageId, messageId)))
+            .get();
+    }
+
+    getInboxItems(options: { accountId?: string; status?: 'pending' | 'dismissed' | 'done'; limit?: number } = {}): InboxItem[] {
+        if (!this.db) throw new Error('Database not initialized');
+        const conds = [];
+        if (options.accountId) conds.push(eq(inboxItems.accountId, options.accountId));
+        if (options.status) conds.push(eq(inboxItems.status, options.status));
+        const base = this.db.select().from(inboxItems);
+        const filtered = conds.length ? base.where(conds.length === 1 ? conds[0] : and(...conds)) : base;
+        return filtered
+            .orderBy(desc(inboxItems.createdAt))
+            .limit(options.limit ?? 50)
+            .all();
+    }
+
+    getInboxItemById(id: string): InboxItem | undefined {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db.select().from(inboxItems).where(eq(inboxItems.id, id)).get();
+    }
+
+    updateInboxItem(id: string, updates: Partial<Omit<InboxItem, 'id' | 'createdAt'>>): InboxItem | undefined {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db
+            .update(inboxItems)
+            .set({ ...updates, updatedAt: new Date().toISOString() })
+            .where(eq(inboxItems.id, id))
+            .returning()
+            .get();
+    }
+
+    /** Count of pending inbox items per account (for badges). */
+    getInboxPendingCounts(): Record<string, number> {
+        if (!this.db) throw new Error('Database not initialized');
+        const rows = this.db
+            .select({ accountId: inboxItems.accountId, n: sql<number>`count(*)` })
+            .from(inboxItems)
+            .where(eq(inboxItems.status, 'pending'))
+            .groupBy(inboxItems.accountId)
+            .all();
+        const out: Record<string, number> = {};
+        for (const r of rows) out[r.accountId] = r.n;
+        return out;
     }
 
     getRemoteHostByTarget(sshTarget: string): RemoteHost | undefined {

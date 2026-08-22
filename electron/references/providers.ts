@@ -1582,6 +1582,21 @@ const MODULE_CATALOG: ModuleCatalogEntry[] = [
         settingsSection: 'channels',
     },
     {
+        id: 'mail',
+        title: 'Email Inbox',
+        keywords: '邮箱 邮件 收件箱 原料仓 分拨 转发 草稿 mail email inbox dispatch forward draft attachment 附件',
+        description:
+            'Connected mailboxes (IMAP in, SMTP out). New mail becomes inbox items (原料仓) — list them, read one, draft replies/forwards; the user confirms every send.',
+        actions: [
+            'alma mail list --status pending',
+            'alma mail show <id>',
+            'alma mail draft <id> --to <addr> --subject <s> --body-file -',
+            'alma mail accounts',
+        ],
+        settingsSection: 'channels',
+        objectKind: 'mail',
+    },
+    {
         id: 'tts',
         title: 'Speech',
         keywords: '朗读 语音 说话 voice speech tts 合成',
@@ -1606,6 +1621,63 @@ const MODULE_CATALOG: ModuleCatalogEntry[] = [
         settingsSection: 'usage',
     },
 ];
+
+// ---------------------------------------------------------------------------
+// Mail provider — inbox items (原料仓) as referenceable objects.
+// ---------------------------------------------------------------------------
+
+const mailProvider: ReferenceProvider = {
+    kind: 'mail',
+    async search({ query, limit = 8 }) {
+        const items = databaseService.getInboxItems({ limit: 200 });
+        const accounts = new Map(databaseService.getAllEmailAccounts().map(a => [a.id, a.name]));
+        const cand = items.map(item => ({
+            uri: formatReferenceUri('mail', item.id),
+            kind: 'mail' as const,
+            id: item.id,
+            title: item.subject || '(no subject)',
+            subtitle: `${item.fromAddr || '?'} · ${accounts.get(item.accountId) || item.accountId}${item.status !== 'pending' ? ` · ${item.status}` : ''}`,
+            score: query ? fuzzyScore(query, item.subject, item.fromAddr, item.snippet) : 1,
+        }));
+        if (!query) return cand.slice(0, limit);
+        return rankCandidates(cand, limit);
+    },
+    async resolve(ref, options) {
+        const item = databaseService.getInboxItemById(ref.id);
+        if (!item) {
+            return { uri: ref.uri, kind: 'mail', id: ref.id, exists: false, title: ref.id };
+        }
+        const account = databaseService.getEmailAccountById(item.accountId);
+        let attachments: Array<{ filename: string; path: string; size: number; mime: string }> = [];
+        try {
+            const parsed = item.attachments ? JSON.parse(item.attachments) : [];
+            if (Array.isArray(parsed)) attachments = parsed;
+        } catch {
+            /* ignore */
+        }
+        const attLine = attachments.length ? ` Attachments: ${attachments.map(a => `${a.filename} (${a.path})`).join(', ')}.` : '';
+        return {
+            uri: ref.uri,
+            kind: 'mail',
+            id: item.id,
+            exists: true,
+            title: item.subject || '(no subject)',
+            subtitle: `from ${item.fromAddr || '?'} · ${account?.name || item.accountId} · ${item.status}`,
+            summary: `Email received ${item.date || item.createdAt}. From: ${item.fromAddr || '?'}. To: ${item.toAddrs || '[]'}.${attLine} ${clip(item.snippet, 220)}`,
+            body: options?.full ? item.bodyText || undefined : undefined,
+            payload: {
+                id: item.id,
+                accountId: item.accountId,
+                messageId: item.messageId,
+                status: item.status,
+                date: item.date,
+                attachments,
+            },
+            actions: [`alma mail show ${item.id}`, `alma mail draft ${item.id} --to <addr> --subject <s> --body-file -`, `alma mail dismiss ${item.id}`],
+            nav: { settingsSection: 'channels' },
+        };
+    },
+};
 
 const moduleProvider: ReferenceProvider = {
     kind: 'module',
@@ -1666,6 +1738,7 @@ export function registerBuiltinReferenceProviders(): void {
         providerProvider,
         cronProvider,
         moduleProvider,
+        mailProvider,
     ]) {
         registerReferenceProvider(p);
     }

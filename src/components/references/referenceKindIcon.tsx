@@ -20,6 +20,7 @@ import {
     Boxes,
     ListChecks,
     LayoutGrid,
+    Mail,
     type LucideProps,
 } from 'lucide-react';
 import type { ReferenceKind } from '@/lib/references/core';
@@ -46,6 +47,7 @@ export const REFERENCE_KIND_ICONS: Record<ReferenceKind, ComponentType<LucidePro
     provider: Boxes,
     cron: Clock,
     module: LayoutGrid,
+    mail: Mail,
 };
 
 export function ReferenceKindIcon({ kind, className, size = 14 }: { kind: ReferenceKind; className?: string; size?: number }) {

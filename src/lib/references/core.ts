@@ -39,7 +39,8 @@ export type ReferenceKind =
     | 'task'
     | 'provider'
     | 'cron'
-    | 'module';
+    | 'module'
+    | 'mail';
 
 export const REFERENCE_KINDS: readonly ReferenceKind[] = [
     'thread',
@@ -62,6 +63,7 @@ export const REFERENCE_KINDS: readonly ReferenceKind[] = [
     'provider',
     'cron',
     'module',
+    'mail',
 ];
 
 export interface ReferenceKindMeta {
@@ -219,6 +221,14 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
         prefixes: ['module', 'mod', 'settings'],
         modelHint:
             "An Alma capability module — the COLLECTION of one kind of object plus its management verbs (e.g. @Themes can switch/randomize, @Remote Hosts can test all). Resolve gives the module's CLI cheatsheet; a specific object of that kind is its own @.",
+        scope: 'global',
+    },
+    mail: {
+        label: 'Email',
+        order: 155,
+        prefixes: ['mail', 'email', '邮件'],
+        modelHint:
+            'An ingested email (inbox item / 原料仓). Resolve gives headers, body and attachment file paths. Draft a reply/forward with `alma mail draft <id> …`; the USER confirms sending — never send yourself.',
         scope: 'global',
     },
 };

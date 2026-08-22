@@ -305,6 +305,61 @@ export const remoteHosts = sqliteTable('remote_hosts', {
     updatedAt: text('updated_at').notNull(),
 });
 
+// Email accounts — mailboxes connected as a Channel (IMAP in, SMTP out).
+// Alma is the single operator: one user connects, configures and confirms;
+// recipients stay on plain email. Passwords are app-specific passwords stored
+// like provider API keys (local sqlite).
+export const emailAccounts = sqliteTable('email_accounts', {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(), // Display name, e.g. 教研室邮箱
+    email: text('email').notNull(), // The address itself (also the SMTP From)
+    imapHost: text('imap_host').notNull(),
+    imapPort: integer('imap_port').default(993).notNull(),
+    imapSecure: integer('imap_secure', { mode: 'boolean' }).default(true).notNull(),
+    smtpHost: text('smtp_host').notNull(),
+    smtpPort: integer('smtp_port').default(465).notNull(),
+    smtpSecure: integer('smtp_secure', { mode: 'boolean' }).default(true).notNull(),
+    username: text('username').notNull(),
+    password: text('password').notNull(),
+    enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
+    // Highest IMAP UID already ingested (per-account cursor; UIDVALIDITY resets it)
+    lastUid: integer('last_uid').default(0).notNull(),
+    uidValidity: text('uid_validity'),
+    lastCheckedAt: text('last_checked_at'),
+    status: text('status').$type<'unknown' | 'connected' | 'error'>().default('unknown').notNull(),
+    statusError: text('status_error'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+// Inbox items (原料仓) — one row per ingested email. Deliberately NOT a
+// thread: mail lands here as raw material and is processed on demand via
+// @-references. No assignee, no state machine beyond pending/dismissed/done —
+// this must never grow into a ticketing system.
+export const inboxItems = sqliteTable('inbox_items', {
+    id: text('id').primaryKey(),
+    accountId: text('account_id').notNull(),
+    uid: integer('uid'), // IMAP UID within the account's mailbox
+    messageId: text('message_id'), // RFC 5322 Message-ID (dedupe + reply threading)
+    subject: text('subject'),
+    fromAddr: text('from_addr'),
+    toAddrs: text('to_addrs'), // JSON array of addresses
+    ccAddrs: text('cc_addrs'), // JSON array of addresses
+    date: text('date'),
+    snippet: text('snippet'), // First ~300 chars of text body for cards/lists
+    bodyText: text('body_text'),
+    bodyHtml: text('body_html'),
+    attachments: text('attachments'), // JSON [{filename,path,size,mime}] saved to disk
+    status: text('status').$type<'pending' | 'dismissed' | 'done'>().default('pending').notNull(),
+    // Reply/forward draft awaiting the user's confirmation: JSON
+    // {to,cc,subject,body,inReplyTo} — written by `alma mail draft`, sent only
+    // from the UI confirm (or the user's own non-tool CLI).
+    draft: text('draft'),
+    sentAt: text('sent_at'), // When the draft was actually sent via SMTP
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
 // Workspaces - directories for tool execution context
 export const workspaces = sqliteTable('workspaces', {
     id: text('id').primaryKey(),
@@ -712,6 +767,10 @@ export type Workspace = InferSelectModel<typeof workspaces>;
 export type NewWorkspace = InferInsertModel<typeof workspaces>;
 export type RemoteHost = InferSelectModel<typeof remoteHosts>;
 export type NewRemoteHost = InferInsertModel<typeof remoteHosts>;
+export type EmailAccount = InferSelectModel<typeof emailAccounts>;
+export type NewEmailAccount = InferInsertModel<typeof emailAccounts>;
+export type InboxItem = InferSelectModel<typeof inboxItems>;
+export type NewInboxItem = InferInsertModel<typeof inboxItems>;
 export type Prompt = InferSelectModel<typeof prompts>;
 export type NewPrompt = InferInsertModel<typeof prompts>;
 

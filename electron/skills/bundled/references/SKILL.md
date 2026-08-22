@@ -98,6 +98,17 @@ project level only; if the user asks to change them mid-conversation, point
 them to Settings → Projects → 置顶引用 (or `alma workspace pin` in their own
 terminal) — do not try to alter or ignore them yourself.
 
+## Email (原料仓)
+
+Connected mailboxes turn new mail into inbox items — raw material, never
+auto-threads. `@邮件` references (kind `mail`) resolve to headers, body and
+attachment file paths; process them with the user's own @Skill/@名单/@项目.
+`alma mail list --status pending` shows what's waiting; `alma mail draft <id>
+--to … --subject … --body-file -` saves a reply/forward draft. **You never
+send**: drafts wait in Settings → Channels → Email for the user's confirm
+(`alma mail send` refuses in a tool shell). Uncertain or sensitive mail: leave
+it pending and say why.
+
 ## Rules
 
 - Never paste a large resolved body back into your answer; summarise and cite the URI.

@@ -3635,7 +3635,8 @@
             "task": "Task",
             "provider": "Provider",
             "cron": "Scheduled Task",
-            "module": "Module"
+            "module": "Module",
+            "mail": "Email"
         },
         "picker": {
             "title": "Reference anything",
@@ -3704,6 +3705,39 @@
             "extract": "Extract",
             "dismiss": "Dismiss",
             "prefilled": "Extraction prompt prefilled — review and send"
+        }
+    },
+    "channels": {
+        "email": {
+            "title": "Email Accounts",
+            "description": "Connect mailboxes you manage (IMAP in, SMTP out). New mail becomes inbox items — raw material processed via @-references, never auto-threads.",
+            "addAccount": "Add account",
+            "accountName": "Display name (e.g. Office inbox)",
+            "username": "Username (defaults to address)",
+            "password": "Password / app password",
+            "passwordHint": "Use an app-specific password (Gmail/QQ/163 all support them). Stored locally only.",
+            "test": "Test connection",
+            "save": "Connect",
+            "testOk": "IMAP + SMTP OK",
+            "testFailed": "Connection failed",
+            "noAccounts": "No email accounts connected yet.",
+            "checkNow": "Check for new mail now",
+            "pendingBadge": "{{count}} pending",
+            "inboxTitle": "Inbox (raw material)",
+            "inboxHint": "New mail lands here as inbox items. Reference one in chat with @mail to process it (classify, extract attachments, draft replies) — drafts come back here for your confirmation before anything is sent.",
+            "inboxEmpty": "Nothing here.",
+            "noSubject": "(no subject)",
+            "status_pending": "Pending",
+            "status_done": "Done",
+            "status_dismissed": "Dismissed",
+            "draftBadge": "Draft awaiting confirmation",
+            "draftTo": "Draft to {{to}}",
+            "confirmSend": "Confirm & send",
+            "discardDraft": "Discard draft",
+            "sentAt": "Sent {{at}}",
+            "markDone": "Mark done",
+            "dismiss": "Dismiss",
+            "reopen": "Reopen"
         }
     }
 }

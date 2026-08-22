@@ -3492,7 +3492,8 @@
             "task": "タスク",
             "provider": "プロバイダー",
             "cron": "予約タスク",
-            "module": "モジュール"
+            "module": "モジュール",
+            "mail": "メール"
         },
         "picker": {
             "title": "何でも参照",
@@ -3561,6 +3562,39 @@
             "extract": "抽出",
             "dismiss": "無視",
             "prefilled": "抽出プロンプトを入力欄に設定しました"
+        }
+    },
+    "channels": {
+        "email": {
+            "title": "メールアカウント",
+            "description": "管理するメールボックスを接続（IMAP 受信、SMTP 送信）。新着メールは受信トレイの素材となり、@ 参照で必要に応じて処理します。自動でスレッド化はされません。",
+            "addAccount": "アカウント追加",
+            "accountName": "表示名（例：研究室メール）",
+            "username": "ユーザー名（既定はアドレス）",
+            "password": "パスワード / アプリパスワード",
+            "passwordHint": "アプリ専用パスワードを推奨します（Gmail/QQ/163 対応）。ローカルにのみ保存されます。",
+            "test": "接続テスト",
+            "save": "接続",
+            "testOk": "IMAP + SMTP OK",
+            "testFailed": "接続に失敗しました",
+            "noAccounts": "メールアカウントはまだ接続されていません。",
+            "checkNow": "今すぐ受信",
+            "pendingBadge": "未処理 {{count}} 件",
+            "inboxTitle": "受信トレイ（素材庫）",
+            "inboxHint": "新着メールはここに素材として届きます。チャットで @メール として参照して処理（分類・添付抽出・返信草稿）。草稿はここに戻り、確認後にのみ送信されます。",
+            "inboxEmpty": "何もありません。",
+            "noSubject": "（件名なし）",
+            "status_pending": "未処理",
+            "status_done": "完了",
+            "status_dismissed": "無視",
+            "draftBadge": "草稿確認待ち",
+            "draftTo": "草稿 → {{to}}",
+            "confirmSend": "確認して送信",
+            "discardDraft": "草稿を破棄",
+            "sentAt": "送信済み {{at}}",
+            "markDone": "完了にする",
+            "dismiss": "無視",
+            "reopen": "再開"
         }
     }
 }
