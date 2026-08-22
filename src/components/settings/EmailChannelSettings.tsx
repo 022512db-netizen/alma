@@ -28,6 +28,7 @@ export function EmailChannelSettings() {
 
     const [showAddForm, setShowAddForm] = useState(false);
     const [form, setForm] = useState({ name: '', email: '', imapHost: '', imapPort: '993', smtpHost: '', smtpPort: '465', username: '', password: '' });
+    const [formSecure, setFormSecure] = useState({ imap: true, smtp: true });
     const [formBusy, setFormBusy] = useState<'test' | 'save' | null>(null);
     const [formError, setFormError] = useState<string | null>(null);
     const [formTestResult, setFormTestResult] = useState<string | null>(null);
@@ -78,8 +79,10 @@ export function EmailChannelSettings() {
         email: form.email,
         imapHost: form.imapHost,
         imapPort: Number(form.imapPort) || 993,
+        imapSecure: formSecure.imap,
         smtpHost: form.smtpHost,
         smtpPort: Number(form.smtpPort) || 465,
+        smtpSecure: formSecure.smtp,
         username: form.username || form.email,
         password: form.password,
     });
@@ -174,7 +177,7 @@ export function EmailChannelSettings() {
                         <div className="grid grid-cols-2 gap-3">
                             <Input placeholder={t('channels.email.accountName')} value={form.name} onChange={handleField('name')} />
                             <Input placeholder="you@example.com" value={form.email} onChange={handleField('email')} spellCheck={false} />
-                            <div className="flex gap-2">
+                            <div className="flex items-center gap-2">
                                 <Input
                                     placeholder="imap.example.com"
                                     value={form.imapHost}
@@ -183,8 +186,12 @@ export function EmailChannelSettings() {
                                     className="flex-1"
                                 />
                                 <Input placeholder="993" value={form.imapPort} onChange={handleField('imapPort')} className="w-20" />
+                                <label className="flex items-center gap-1 text-xs text-muted-foreground">
+                                    <Switch checked={formSecure.imap} onCheckedChange={v => setFormSecure(prev => ({ ...prev, imap: v }))} />
+                                    TLS
+                                </label>
                             </div>
-                            <div className="flex gap-2">
+                            <div className="flex items-center gap-2">
                                 <Input
                                     placeholder="smtp.example.com"
                                     value={form.smtpHost}
@@ -193,6 +200,10 @@ export function EmailChannelSettings() {
                                     className="flex-1"
                                 />
                                 <Input placeholder="465" value={form.smtpPort} onChange={handleField('smtpPort')} className="w-20" />
+                                <label className="flex items-center gap-1 text-xs text-muted-foreground">
+                                    <Switch checked={formSecure.smtp} onCheckedChange={v => setFormSecure(prev => ({ ...prev, smtp: v }))} />
+                                    TLS
+                                </label>
                             </div>
                             <Input placeholder={t('channels.email.username')} value={form.username} onChange={handleField('username')} spellCheck={false} />
                             <Input placeholder={t('channels.email.password')} type="password" value={form.password} onChange={handleField('password')} />
@@ -390,7 +401,7 @@ export function EmailChannelSettings() {
                                                 {detail.sentAt && (
                                                     <p className="text-xs text-emerald-600">{t('channels.email.sentAt', { at: detail.sentAt })}</p>
                                                 )}
-                                                <div className="flex gap-2">
+                                                <div className="flex items-center gap-2">
                                                     {detail.status !== 'done' && (
                                                         <Button
                                                             size="sm"
