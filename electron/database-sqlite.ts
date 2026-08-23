@@ -36,6 +36,53 @@ export interface ReferenceSnippetRow {
     title: string | null;
     created_at: string;
 }
+
+export interface CrystalTermRow {
+    id: string;
+    term: string;
+    status: string; // latent | contour | nucleus
+    count: number;
+    turn_ids: string; // JSON string[]
+    thread_ids: string; // JSON string[]
+    days: string; // JSON string[]
+    occurrences: string; // JSON {threadId, anchorId, day}[]
+    crystal_id: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface CrystalRow {
+    id: string;
+    origin: string; // nucleus | seed
+    stage: string; // candidate | formal
+    name: string;
+    type: string | null;
+    dormant: number;
+    slot: number | null;
+    term_id: string | null;
+    checklist: string; // JSON {field: {value, sources[], conflict?}}
+    notified: number;
+    created_at: string;
+    updated_at: string;
+    formal_at: string | null;
+}
+
+export interface CrystalBundleRow {
+    id: string;
+    name: string | null;
+    thread_id: string;
+    anchor_ids: string; // JSON string[]
+    created_at: string;
+}
+
+export interface CrystalMaterialRow {
+    id: number;
+    crystal_id: string;
+    kind: string; // turn | bundle | note
+    ref: string; // JSON payload
+    source: string; // auto | user
+    created_at: string;
+}
 import {
     chatThreads,
     chatMessages,
@@ -1142,6 +1189,81 @@ export class DatabaseService {
         try {
             this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_reference_snippets_thread ON reference_snippets (thread_id, created_at)');
         } catch {}
+
+        // 结晶 (crystallization): the pre-object stage of @-objects.
+        // crystal_terms is the PASSIVE ledger — appellations the user keeps
+        // using, counted with dispersion, NO object identity until nucleus.
+        // crystals holds nuclei/seeds → candidates → formal objects (same id
+        // through the whole lifecycle so trails survive the upgrade).
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS crystal_terms (
+                id TEXT PRIMARY KEY,
+                term TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'latent',
+                count INTEGER NOT NULL DEFAULT 0,
+                turn_ids TEXT NOT NULL DEFAULT '[]',
+                thread_ids TEXT NOT NULL DEFAULT '[]',
+                days TEXT NOT NULL DEFAULT '[]',
+                occurrences TEXT NOT NULL DEFAULT '[]',
+                crystal_id TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `);
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_crystal_terms_status ON crystal_terms (status, updated_at)');
+        } catch {}
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS crystals (
+                id TEXT PRIMARY KEY,
+                origin TEXT NOT NULL,
+                stage TEXT NOT NULL DEFAULT 'candidate',
+                name TEXT NOT NULL,
+                type TEXT,
+                dormant INTEGER NOT NULL DEFAULT 0,
+                slot INTEGER,
+                term_id TEXT,
+                checklist TEXT NOT NULL DEFAULT '{}',
+                notified INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                formal_at TEXT
+            )
+        `);
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_crystals_stage ON crystals (stage, dormant, updated_at)');
+        } catch {}
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS crystal_bundles (
+                id TEXT PRIMARY KEY,
+                name TEXT,
+                thread_id TEXT NOT NULL,
+                anchor_ids TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        `);
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS crystal_materials (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                crystal_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                ref TEXT NOT NULL,
+                source TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        `);
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_crystal_materials_crystal ON crystal_materials (crystal_id, created_at)');
+        } catch {}
+        try {
+            this.sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_crystal_materials_unique ON crystal_materials (crystal_id, kind, ref)');
+        } catch {}
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS crystal_processed_anchors (
+                anchor_id TEXT PRIMARY KEY,
+                processed_at TEXT NOT NULL
+            )
+        `);
 
         // Computer Use: per-app approval gate. Matches Codex's
         // computer_use_mcp_app_approval_requested flow — the first time
@@ -4725,6 +4847,91 @@ export class DatabaseService {
         const changed = this.sqlite.prepare('DELETE FROM reference_snippets WHERE id = ?').run(id).changes > 0;
         if (changed) this.deleteReferenceLinksForUri(formatReferenceUri('snippet', id));
         return changed;
+    }
+
+    // --- 结晶 (crystallization) ---
+    // Thin typed rows only; all lifecycle logic (dispersion, thresholds,
+    // nucleation, slots, validation) lives in electron/crystal/service.ts.
+
+    private crystalDb(): NonNullable<typeof this.sqlite> {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        return this.sqlite;
+    }
+
+    crystalGetTerm(id: string): CrystalTermRow | undefined {
+        return this.crystalDb().prepare('SELECT * FROM crystal_terms WHERE id = ?').get(id) as CrystalTermRow | undefined;
+    }
+
+    crystalPutTerm(row: CrystalTermRow): void {
+        this.crystalDb()
+            .prepare(
+                `INSERT INTO crystal_terms (id, term, status, count, turn_ids, thread_ids, days, occurrences, crystal_id, created_at, updated_at)
+                 VALUES (@id, @term, @status, @count, @turn_ids, @thread_ids, @days, @occurrences, @crystal_id, @created_at, @updated_at)
+                 ON CONFLICT(id) DO UPDATE SET term=@term, status=@status, count=@count, turn_ids=@turn_ids, thread_ids=@thread_ids,
+                 days=@days, occurrences=@occurrences, crystal_id=@crystal_id, updated_at=@updated_at`
+            )
+            .run(row as unknown as Record<string, unknown>);
+    }
+
+    crystalListTerms(status?: string): CrystalTermRow[] {
+        if (status) return this.crystalDb().prepare('SELECT * FROM crystal_terms WHERE status = ? ORDER BY updated_at DESC').all(status) as CrystalTermRow[];
+        return this.crystalDb().prepare('SELECT * FROM crystal_terms ORDER BY updated_at DESC').all() as CrystalTermRow[];
+    }
+
+    crystalGet(id: string): CrystalRow | undefined {
+        return this.crystalDb().prepare('SELECT * FROM crystals WHERE id = ?').get(id) as CrystalRow | undefined;
+    }
+
+    crystalPut(row: CrystalRow): void {
+        this.crystalDb()
+            .prepare(
+                `INSERT INTO crystals (id, origin, stage, name, type, dormant, slot, term_id, checklist, notified, created_at, updated_at, formal_at)
+                 VALUES (@id, @origin, @stage, @name, @type, @dormant, @slot, @term_id, @checklist, @notified, @created_at, @updated_at, @formal_at)
+                 ON CONFLICT(id) DO UPDATE SET origin=@origin, stage=@stage, name=@name, type=@type, dormant=@dormant, slot=@slot,
+                 term_id=@term_id, checklist=@checklist, notified=@notified, updated_at=@updated_at, formal_at=@formal_at`
+            )
+            .run(row as unknown as Record<string, unknown>);
+    }
+
+    crystalList(): CrystalRow[] {
+        return this.crystalDb().prepare('SELECT * FROM crystals ORDER BY updated_at DESC').all() as CrystalRow[];
+    }
+
+    crystalInsertBundle(row: CrystalBundleRow): void {
+        this.crystalDb()
+            .prepare('INSERT INTO crystal_bundles (id, name, thread_id, anchor_ids, created_at) VALUES (@id, @name, @thread_id, @anchor_ids, @created_at)')
+            .run(row as unknown as Record<string, unknown>);
+    }
+
+    crystalGetBundle(id: string): CrystalBundleRow | undefined {
+        return this.crystalDb().prepare('SELECT * FROM crystal_bundles WHERE id = ?').get(id) as CrystalBundleRow | undefined;
+    }
+
+    crystalListBundles(threadId?: string): CrystalBundleRow[] {
+        if (threadId)
+            return this.crystalDb().prepare('SELECT * FROM crystal_bundles WHERE thread_id = ? ORDER BY created_at DESC').all(threadId) as CrystalBundleRow[];
+        return this.crystalDb().prepare('SELECT * FROM crystal_bundles ORDER BY created_at DESC LIMIT 200').all() as CrystalBundleRow[];
+    }
+
+    crystalAddMaterial(input: { crystalId: string; kind: string; ref: string; source: string }): boolean {
+        const res = this.crystalDb()
+            .prepare('INSERT OR IGNORE INTO crystal_materials (crystal_id, kind, ref, source, created_at) VALUES (?, ?, ?, ?, ?)')
+            .run(input.crystalId, input.kind, input.ref, input.source, new Date().toISOString());
+        return res.changes > 0;
+    }
+
+    crystalListMaterials(crystalId: string): CrystalMaterialRow[] {
+        return this.crystalDb().prepare('SELECT * FROM crystal_materials WHERE crystal_id = ? ORDER BY created_at ASC').all(crystalId) as CrystalMaterialRow[];
+    }
+
+    crystalAnchorProcessed(anchorId: string): boolean {
+        return !!this.crystalDb().prepare('SELECT 1 FROM crystal_processed_anchors WHERE anchor_id = ?').get(anchorId);
+    }
+
+    crystalMarkAnchorProcessed(anchorId: string): void {
+        this.crystalDb()
+            .prepare('INSERT OR IGNORE INTO crystal_processed_anchors (anchor_id, processed_at) VALUES (?, ?)')
+            .run(anchorId, new Date().toISOString());
     }
 
     // --- Conversation branching helpers ---

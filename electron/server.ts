@@ -95,6 +95,8 @@ import { backfillReferenceLinks, reindexAgentBodies, reindexObjectBodies, reinde
 import { formatReferenceUri } from '../src/lib/references/core';
 import base46Themes from '../src/themes/base46/themes.json';
 import { scheduleRecipeEvaluation } from './references/recipes';
+import { registerCrystalRoutes } from './crystal/api';
+import { initCrystalExtractor, scheduleCrystalExtraction } from './crystal/extractor';
 import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState';
 import { setCreateThreadBroadcastCallback } from './tools/createThread';
 import { setDeleteThreadBroadcastCallback } from './tools/deleteThread';
@@ -5778,6 +5780,31 @@ export class APIServer {
                 }
             },
         });
+
+        // 结晶 (crystallization): 称呼 → 轮廓 → 晶核/晶种 → 用户批准的正式 @对象.
+        // Shares the references' small-model helper as its LLM clerk.
+        {
+            const crystalSmallText = async (system: string, prompt: string): Promise<string | null> => {
+                try {
+                    const toolModelResult = await getEffectiveToolModel();
+                    if (!toolModelResult.model) return null;
+                    const parsed = parseModelString(toolModelResult.model);
+                    if (!parsed) return null;
+                    const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+                    if (!aiModel) return null;
+                    const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(30000) });
+                    return result.text?.trim() || null;
+                } catch (err) {
+                    console.warn('[Crystal] small-model call failed:', err instanceof Error ? err.message : err);
+                    return null;
+                }
+            };
+            initCrystalExtractor(crystalSmallText);
+            registerCrystalRoutes(this.app, {
+                broadcast: (type, data) => this.broadcastThreadSync(type, data),
+                generateSmallText: crystalSmallText,
+            });
+        }
 
         // 零权限官方客服: tool-less ephemeral sessions on the user's own model.
         registerSupportRoutes(this.app, async () => {
@@ -13333,6 +13360,10 @@ export class APIServer {
                 // 合成配方表: same turn-end signal, same reset exclusion. Fully
                 // event-driven — nothing runs between turns, no LLM involved.
                 scheduleRecipeEvaluation(goalThreadId, (t, d) => this.broadcastThreadSync(t, d));
+                // 结晶: extract appellations from the just-finished user turn
+                // (LLM clerk) and run slotted-seed scans (lexical). Same
+                // turn-end signal and reset exclusion.
+                scheduleCrystalExtraction(goalThreadId, (t, d) => this.broadcastThreadSync(t, d));
             }
         }
 

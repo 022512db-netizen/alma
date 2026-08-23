@@ -14,6 +14,8 @@ interface ConversationTimelineProps {
     onMessageClick: (messageId: string) => void;
     /** Multi-select turns → create a Snippet. Receives the anchor (turn-start) message ids. */
     onCreateSnippet?: (anchorIds: string[]) => void;
+    /** Multi-select turns → 记录束 (pointer-only bundle, optionally founding a 晶种). */
+    onCreateBundle?: (anchorIds: string[]) => void;
     /** Bump to clear the selection from outside (after a successful creation). */
     selectionResetNonce?: number;
     className?: string;
@@ -96,6 +98,7 @@ export function ConversationTimeline({
     currentMessageId,
     onMessageClick,
     onCreateSnippet,
+    onCreateBundle,
     selectionResetNonce,
     className,
     style,
@@ -532,6 +535,18 @@ export function ConversationTimeline({
                     >
                         {t('references.timeline.createSnippet', { count: selectedIds.size })}
                     </button>
+                    {onCreateBundle && (
+                        <>
+                            <span className="h-3 w-px bg-border" aria-hidden />
+                            <button
+                                type="button"
+                                onClick={() => onCreateBundle(turns.filter(tn => selectedIds.has(tn.id)).map(tn => tn.id))}
+                                className="whitespace-nowrap text-xs font-medium text-foreground transition-colors hover:text-primary"
+                            >
+                                {t('references.timeline.createBundle')}
+                            </button>
+                        </>
+                    )}
                     <button
                         type="button"
                         aria-label={t('references.timeline.clear')}

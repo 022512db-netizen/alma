@@ -1,0 +1,456 @@
+/**
+ * 结晶 (crystallization) lifecycle service.
+ *
+ * The pre-object stage of @-objects: repeated appellations (LLM-extracted,
+ * deterministically counted) condense through fixed, non-negotiable gates —
+ *
+ *   被动:  重复计数 → 轮廓(contour, 前台只有数字) → 晶核(nucleus, 候选ID+回溯)
+ *   主动:  Timeline 记录束 → 晶种(seed, 建立即候选@, 占用 3 个硬槽位之一)
+ *   汇合:  材料积累 → 固定清单齐备 → 验证器提醒 → 【只有用户】确认 → 正式@对象
+ *
+ * Hard rules encoded structurally, not by prompt:
+ * - Before nucleus there is NO object: no id, no @, no reference_links rows.
+ *   Occurrence positions are kept only for later retro-traceability.
+ * - The LLM is a clerk: it extracts appellations and prefills checklists with
+ *   sources. There is no code path by which it approves crystallization —
+ *   confirmFormal() is only reachable from the user-facing HTTP route and
+ *   re-validates server-side.
+ * - Only the 3 slotted seeds get per-turn association scans. Everything in
+ *   the backpack is dormant and costs nothing. Nuclei accumulate mechanically
+ *   (same-term counting only) and auto-sleep after idle.
+ * - A formal crystal resolves to CONTENT only. It is not executable and the
+ *   crystal kind has no execution path; promotion to Skill/rule stays a
+ *   separate, higher gate that this module does not provide.
+ */
+import { databaseService, type CrystalRow, type CrystalTermRow } from '../database-sqlite';
+import { CHECKLIST_SPECS, validateChecklist, type Checklist, type CrystalType } from './checklists';
+
+// ---------------------------------------------------------------------------
+// Thresholds — dispersion-first, not raw counts (same message repeating ten
+// times counts once; what matters is spread across turns/threads/days).
+// ---------------------------------------------------------------------------
+
+export const THRESHOLDS = {
+    contour: { count: 4, turns: 3, spread: 2 }, // spread = max(threads, days)
+    nucleus: { count: 8, turns: 5, spread: 2 },
+    /** Nucleus with no new material for this long goes back to the backpack. */
+    dormantAfterMs: 14 * 24 * 3600_000,
+    /** Cap stored occurrence positions (retro-traceability, not analytics). */
+    maxOccurrences: 500,
+    seedSlots: 3,
+} as const;
+
+export interface TermOccurrence {
+    threadId: string;
+    anchorId: string;
+    day: string; // YYYY-MM-DD
+}
+
+const now = () => new Date().toISOString();
+
+function newId(prefix: string): string {
+    return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** Stable term id — djb2 over the normalized term (no object identity implied). */
+export function termId(normalized: string): string {
+    let h = 5381;
+    for (let i = 0; i < normalized.length; i++) h = (h * 33) ^ normalized.charCodeAt(i);
+    return `t${(h >>> 0).toString(36)}`;
+}
+
+/** Normalize an LLM-extracted appellation; null = rejected. */
+export function normalizeTerm(raw: string): string | null {
+    let t = raw
+        .trim()
+        .replace(/^["'“”‘’`《〈【[(]+|["'“”‘’`》〉】\])(]+$/g, '')
+        .replace(/\s+/g, ' ');
+    if (/^[a-zA-Z0-9 ._-]+$/.test(t)) t = t.toLowerCase();
+    if (t.length < 2 || t.length > 24) return null;
+    if (/^\d+$/.test(t)) return null;
+    if (GENERIC_TERMS.has(t)) return null;
+    return t;
+}
+
+// Deterministic backstop for LLM slips — generic referring words that are
+// never appellations no matter how often they recur.
+const GENERIC_TERMS = new Set([
+    '这个',
+    '那个',
+    '这些',
+    '那些',
+    '东西',
+    '问题',
+    '事情',
+    '功能',
+    '需求',
+    '方案',
+    '项目',
+    '代码',
+    '文件',
+    '错误',
+    '用户',
+    '大佬',
+    '你好',
+    'this',
+    'that',
+    'thing',
+    'things',
+    'issue',
+    'problem',
+    'feature',
+    'project',
+    'code',
+    'file',
+    'error',
+    'user',
+    'stuff',
+    'it',
+]);
+
+interface DispersionSets {
+    turns: string[];
+    threads: string[];
+    days: string[];
+}
+
+function meets(sets: DispersionSets, count: number, gate: { count: number; turns: number; spread: number }): boolean {
+    return count >= gate.count && sets.turns.length >= gate.turns && Math.max(sets.threads.length, sets.days.length) >= gate.spread;
+}
+
+export type Broadcast = (type: string, data: unknown) => void;
+
+// ---------------------------------------------------------------------------
+// Passive path: record extracted appellations for one user turn.
+// ---------------------------------------------------------------------------
+
+export interface TurnRecordResult {
+    nucleated: CrystalRow[];
+    contoured: number;
+    woken: CrystalRow[];
+}
+
+export function recordTermOccurrences(terms: string[], occ: TermOccurrence, broadcast: Broadcast): TurnRecordResult {
+    const result: TurnRecordResult = { nucleated: [], contoured: 0, woken: [] };
+    const unique = [...new Set(terms.map(normalizeTerm).filter((t): t is string => !!t))];
+    for (const term of unique) {
+        const id = termId(term);
+        const existing = databaseService.crystalGetTerm(id);
+        const row: CrystalTermRow = existing ?? {
+            id,
+            term,
+            status: 'latent',
+            count: 0,
+            turn_ids: '[]',
+            thread_ids: '[]',
+            days: '[]',
+            occurrences: '[]',
+            crystal_id: null,
+            created_at: now(),
+            updated_at: now(),
+        };
+        const sets: DispersionSets = { turns: JSON.parse(row.turn_ids), threads: JSON.parse(row.thread_ids), days: JSON.parse(row.days) };
+        if (sets.turns.includes(occ.anchorId)) continue; // same-turn repeats count once
+        sets.turns.push(occ.anchorId);
+        if (!sets.threads.includes(occ.threadId)) sets.threads.push(occ.threadId);
+        if (!sets.days.includes(occ.day)) sets.days.push(occ.day);
+        const occurrences: TermOccurrence[] = JSON.parse(row.occurrences);
+        if (occurrences.length < THRESHOLDS.maxOccurrences) occurrences.push(occ);
+        row.count += 1;
+        row.turn_ids = JSON.stringify(sets.turns);
+        row.thread_ids = JSON.stringify(sets.threads);
+        row.days = JSON.stringify(sets.days);
+        row.occurrences = JSON.stringify(occurrences);
+        row.updated_at = now();
+
+        if (row.status === 'nucleus' && row.crystal_id) {
+            // Mechanical accumulation onto the nucleus; a dormant one wakes on
+            // its own term reappearing (the user's wake rule).
+            const crystal = databaseService.crystalGet(row.crystal_id);
+            if (crystal) {
+                const added = databaseService.crystalAddMaterial({
+                    crystalId: crystal.id,
+                    kind: 'turn',
+                    ref: JSON.stringify({ threadId: occ.threadId, anchorId: occ.anchorId }),
+                    source: 'auto',
+                });
+                if (added) crystal.notified = 0; // 实质新增材料 → 允许再次提醒
+                if (crystal.dormant) {
+                    crystal.dormant = 0;
+                    result.woken.push(crystal);
+                    broadcast('crystal_woken', { id: crystal.id, name: crystal.name });
+                }
+                crystal.updated_at = now();
+                databaseService.crystalPut(crystal);
+            }
+        } else if (row.status === 'latent' && meets(sets, row.count, THRESHOLDS.contour)) {
+            row.status = 'contour';
+            result.contoured += 1;
+            // Deliberately anonymous: the front-end may show "待产生晶核: N"
+            // but never the term itself at this stage.
+            broadcast('crystal_contour_changed', { contourCount: countContours() + 1 });
+        }
+
+        if (row.status === 'contour' && meets(sets, row.count, THRESHOLDS.nucleus)) {
+            row.status = 'nucleus';
+            const crystal = nucleate(row, occurrences);
+            row.crystal_id = crystal.id;
+            result.nucleated.push(crystal);
+            broadcast('crystal_nucleus_formed', { id: crystal.id, name: crystal.name });
+        }
+
+        databaseService.crystalPutTerm(row);
+    }
+    return result;
+}
+
+/** Nucleus formation: candidate id assigned, sources back-filled retroactively. */
+function nucleate(row: CrystalTermRow, occurrences: TermOccurrence[]): CrystalRow {
+    const crystal: CrystalRow = {
+        id: newId('cry'),
+        origin: 'nucleus',
+        stage: 'candidate',
+        name: row.term,
+        type: null,
+        dormant: 0,
+        slot: null,
+        term_id: row.id,
+        checklist: '{}',
+        notified: 0,
+        created_at: now(),
+        updated_at: now(),
+        formal_at: null,
+    };
+    databaseService.crystalPut(crystal);
+    for (const occ of occurrences) {
+        databaseService.crystalAddMaterial({
+            crystalId: crystal.id,
+            kind: 'turn',
+            ref: JSON.stringify({ threadId: occ.threadId, anchorId: occ.anchorId }),
+            source: 'auto',
+        });
+    }
+    return crystal;
+}
+
+export function countContours(): number {
+    return databaseService.crystalListTerms('contour').length;
+}
+
+// ---------------------------------------------------------------------------
+// Active path: bundles and seeds.
+// ---------------------------------------------------------------------------
+
+export function createBundle(threadId: string, anchorIds: string[], name?: string): { id: string } {
+    const id = newId('bun');
+    databaseService.crystalInsertBundle({
+        id,
+        name: name?.trim() || null,
+        thread_id: threadId,
+        anchor_ids: JSON.stringify(anchorIds),
+        created_at: now(),
+    });
+    return { id };
+}
+
+export function createSeed(name: string, opts: { threadId?: string; bundleIds?: string[]; anchorIds?: string[] }): CrystalRow {
+    const used = activeSeeds();
+    if (used.length >= THRESHOLDS.seedSlots) {
+        throw Object.assign(new Error('slots_full'), { code: 'slots_full' });
+    }
+    const slots = new Set(used.map(s => s.slot));
+    let slot = 1;
+    while (slots.has(slot)) slot += 1;
+    const crystal: CrystalRow = {
+        id: newId('cry'),
+        origin: 'seed',
+        stage: 'candidate',
+        name: name.trim(),
+        type: null,
+        dormant: 0,
+        slot,
+        term_id: null,
+        checklist: '{}',
+        notified: 0,
+        created_at: now(),
+        updated_at: now(),
+        formal_at: null,
+    };
+    databaseService.crystalPut(crystal);
+    for (const bundleId of opts.bundleIds ?? []) {
+        databaseService.crystalAddMaterial({ crystalId: crystal.id, kind: 'bundle', ref: JSON.stringify({ bundleId }), source: 'user' });
+    }
+    for (const anchorId of opts.anchorIds ?? []) {
+        databaseService.crystalAddMaterial({
+            crystalId: crystal.id,
+            kind: 'turn',
+            ref: JSON.stringify({ threadId: opts.threadId ?? null, anchorId }),
+            source: 'user',
+        });
+    }
+    return crystal;
+}
+
+export function activeSeeds(): CrystalRow[] {
+    return databaseService
+        .crystalList()
+        .filter(c => c.origin === 'seed' && c.stage === 'candidate' && !c.dormant && c.slot !== null)
+        .sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
+}
+
+/** Slotted-seed association scan for one user turn — lexical, zero-LLM. */
+export function scanSeedsForTurn(rawText: string, occ: TermOccurrence, broadcast: Broadcast): void {
+    const lower = rawText.toLowerCase();
+    for (const seed of activeSeeds()) {
+        const name = seed.name.toLowerCase();
+        if (!name || !lower.includes(name)) continue;
+        const added = databaseService.crystalAddMaterial({
+            crystalId: seed.id,
+            kind: 'turn',
+            ref: JSON.stringify({ threadId: occ.threadId, anchorId: occ.anchorId }),
+            source: 'auto',
+        });
+        if (added) {
+            seed.notified = 0; // 实质新增材料 → 允许再次提醒
+            seed.updated_at = now();
+            databaseService.crystalPut(seed);
+            broadcast('crystal_material_added', { id: seed.id });
+        }
+    }
+}
+
+/** Move a seed in/out of a slot; nucleus rows never occupy slots. */
+export function setSlot(id: string, slot: number | null): CrystalRow {
+    const crystal = databaseService.crystalGet(id);
+    if (!crystal) throw new Error('crystal not found');
+    if (crystal.origin !== 'seed' && slot !== null) throw new Error('only seeds occupy slots');
+    if (slot !== null) {
+        if (slot < 1 || slot > THRESHOLDS.seedSlots) throw new Error('invalid slot');
+        const clash = activeSeeds().find(s => s.slot === slot && s.id !== id);
+        if (clash) throw Object.assign(new Error('slots_full'), { code: 'slots_full' });
+        crystal.dormant = 0;
+    }
+    crystal.slot = slot;
+    if (slot === null && crystal.origin === 'seed') crystal.dormant = 1; // 收回背包
+    crystal.updated_at = now();
+    databaseService.crystalPut(crystal);
+    return crystal;
+}
+
+export function setDormant(id: string, dormant: boolean): CrystalRow {
+    const crystal = databaseService.crystalGet(id);
+    if (!crystal) throw new Error('crystal not found');
+    crystal.dormant = dormant ? 1 : 0;
+    if (dormant) crystal.slot = null;
+    crystal.updated_at = now();
+    databaseService.crystalPut(crystal);
+    return crystal;
+}
+
+/** Lazy idle sweep: nuclei with no new material for the window go dormant. */
+export function sweepIdleNuclei(): void {
+    const cutoff = Date.now() - THRESHOLDS.dormantAfterMs;
+    for (const c of databaseService.crystalList()) {
+        if (c.origin === 'nucleus' && c.stage === 'candidate' && !c.dormant && Date.parse(c.updated_at) < cutoff) {
+            c.dormant = 1;
+            databaseService.crystalPut(c);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Maturation: checklist, validator, and the USER-ONLY upgrade.
+// ---------------------------------------------------------------------------
+
+export function setType(id: string, type: CrystalType): CrystalRow {
+    if (!CHECKLIST_SPECS[type]) throw new Error('unknown crystal type');
+    const crystal = databaseService.crystalGet(id);
+    if (!crystal) throw new Error('crystal not found');
+    crystal.type = type;
+    // Re-typing keeps overlapping field values, drops the rest.
+    const old: Checklist = JSON.parse(crystal.checklist || '{}');
+    const next: Checklist = {};
+    for (const field of CHECKLIST_SPECS[type]) {
+        if (old[field]) next[field] = old[field];
+    }
+    crystal.checklist = JSON.stringify(next);
+    crystal.notified = 0;
+    crystal.updated_at = now();
+    databaseService.crystalPut(crystal);
+    return crystal;
+}
+
+export function editChecklistField(id: string, field: string, patch: { value?: string; sources?: string[]; conflict?: boolean }): CrystalRow {
+    const crystal = databaseService.crystalGet(id);
+    if (!crystal) throw new Error('crystal not found');
+    const type = crystal.type as CrystalType | null;
+    if (!type || !CHECKLIST_SPECS[type]?.includes(field)) throw new Error('field not in this type checklist');
+    const checklist: Checklist = JSON.parse(crystal.checklist || '{}');
+    const entry = checklist[field] ?? { value: '', sources: [] };
+    if (patch.value !== undefined) entry.value = patch.value;
+    if (patch.sources !== undefined) entry.sources = patch.sources;
+    if (patch.conflict !== undefined) entry.conflict = patch.conflict;
+    checklist[field] = entry;
+    crystal.checklist = JSON.stringify(checklist);
+    crystal.updated_at = now();
+    databaseService.crystalPut(crystal);
+    return crystal;
+}
+
+export function validateCrystal(id: string): ReturnType<typeof validateChecklist> {
+    const crystal = databaseService.crystalGet(id);
+    if (!crystal) throw new Error('crystal not found');
+    return validateChecklist(crystal.type as CrystalType | null, JSON.parse(crystal.checklist || '{}'));
+}
+
+/** After material/checklist changes: announce readiness ONCE (recipe-banner style). */
+export function maybeNotifyReady(id: string, broadcast: Broadcast): void {
+    const crystal = databaseService.crystalGet(id);
+    if (!crystal || crystal.stage !== 'candidate' || crystal.notified) return;
+    const v = validateCrystal(id);
+    if (v.ready) {
+        crystal.notified = 1;
+        crystal.updated_at = now();
+        databaseService.crystalPut(crystal);
+        broadcast('crystal_ready', { id: crystal.id, name: crystal.name, type: crystal.type });
+    }
+}
+
+/**
+ * THE gate. Only the HTTP route (user click) reaches this, and it re-validates
+ * regardless of what any prefill claimed. In-place upgrade: same id, so every
+ * trail, material and backlink written against the candidate survives.
+ */
+export function confirmFormal(id: string, edits?: { name?: string; checklist?: Checklist }): CrystalRow {
+    const crystal = databaseService.crystalGet(id);
+    if (!crystal) throw new Error('crystal not found');
+    if (crystal.stage === 'formal') return crystal;
+    if (edits?.name?.trim()) crystal.name = edits.name.trim();
+    if (edits?.checklist) crystal.checklist = JSON.stringify(edits.checklist);
+    databaseService.crystalPut(crystal);
+    const v = validateCrystal(id);
+    if (!v.ready) {
+        throw Object.assign(new Error('checklist incomplete'), { code: 'not_ready', validation: v });
+    }
+    crystal.stage = 'formal';
+    crystal.formal_at = now();
+    crystal.slot = null; // 晶种占用的槽位自动释放
+    crystal.dormant = 0;
+    crystal.updated_at = now();
+    databaseService.crystalPut(crystal);
+    return crystal;
+}
+
+/** Cancel from preview: nucleus → backpack; seed stays observing unless told to sleep. */
+export function cancelCrystallization(id: string, keepObserving?: boolean): CrystalRow {
+    const crystal = databaseService.crystalGet(id);
+    if (!crystal) throw new Error('crystal not found');
+    crystal.notified = 1; // no re-nagging until material actually grows
+    if (crystal.origin === 'nucleus' || keepObserving === false) {
+        crystal.dormant = 1;
+        crystal.slot = null;
+    }
+    crystal.updated_at = now();
+    databaseService.crystalPut(crystal);
+    return crystal;
+}

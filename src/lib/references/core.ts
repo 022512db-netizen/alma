@@ -41,7 +41,8 @@ export type ReferenceKind =
     | 'cron'
     | 'module'
     | 'mail'
-    | 'rearview';
+    | 'rearview'
+    | 'crystal';
 
 export const REFERENCE_KINDS: readonly ReferenceKind[] = [
     'thread',
@@ -66,6 +67,7 @@ export const REFERENCE_KINDS: readonly ReferenceKind[] = [
     'module',
     'mail',
     'rearview',
+    'crystal',
 ];
 
 export interface ReferenceKindMeta {
@@ -239,6 +241,14 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
         prefixes: ['rearview', 'rv', '倒后镜'],
         modelHint:
             'A 倒后镜 trail line — the system waypoints one run passed through (closed vocabulary; ✓ receipt, ! explicit failure, ? no reliable receipt — never coerce ? into either). Resolve gives the line and a pointer back to its thread; explore with `alma rearview show|stats|diff|filter|freeze`. Never decide to share/upload it for the user.',
+        scope: 'global',
+    },
+    crystal: {
+        label: 'Crystal',
+        order: 165,
+        prefixes: ['crystal', 'cry', '结晶', '晶'],
+        modelHint:
+            'A 结晶 (crystallization) object — something the user kept naming (nucleus) or chose to observe (seed), condensing toward a formal @-object. Candidates can be referenced and fed materials but NEVER executed; only the user can approve crystallization, and a formal crystal still resolves to content only (promotion to Skill/rule is a separate, higher gate).',
         scope: 'global',
     },
 };

@@ -66,6 +66,7 @@ import { materializeDraft, tokensInDraft, type ComposerReferenceToken } from '@/
 import type { ReferencePickerConfig } from '@/components/ChatComposer';
 import { SelectionReferenceToolbar } from '@/components/references/SelectionReferenceToolbar';
 import { CreateSnippetDialog } from '@/components/references/CreateSnippetDialog';
+import { CreateBundleDialog } from '@/components/crystal/CreateBundleDialog';
 import { RecipeReadyBanner } from '@/components/references/RecipeReadyBanner';
 import { useOpenReference } from '@/components/references/useOpenReference';
 import { useACPCommands } from '@/hooks';
@@ -501,6 +502,7 @@ export function Chat({
     const [referenceTokens, setReferenceTokens] = useState<ComposerReferenceToken[]>([]);
     // Timeline multi-select → snippet creation
     const [snippetDialogAnchors, setSnippetDialogAnchors] = useState<string[] | null>(null);
+    const [bundleDialogAnchors, setBundleDialogAnchors] = useState<string[] | null>(null);
     const [timelineResetNonce, setTimelineResetNonce] = useState(0);
 
     // Christmas easter egg
@@ -3224,6 +3226,19 @@ export function Chat({
                 />
             )}
 
+            {/* Timeline multi-select → 记录束 / 晶种 (结晶 active path) */}
+            {threadId && (
+                <CreateBundleDialog
+                    open={bundleDialogAnchors !== null}
+                    onOpenChange={open => {
+                        if (!open) setBundleDialogAnchors(null);
+                    }}
+                    threadId={threadId}
+                    anchorIds={bundleDialogAnchors ?? []}
+                    onCreated={() => setTimelineResetNonce(n => n + 1)}
+                />
+            )}
+
             {/* Conversation Timeline - pinned to viewport right, vertically
                 centered in the space between the floating artifact bar's
                 actual rendered bottom and the composer's top. The bar
@@ -3240,6 +3255,7 @@ export function Chat({
                     messages={visibleMessages}
                     onMessageClick={scrollToMessage}
                     onCreateSnippet={setSnippetDialogAnchors}
+                    onCreateBundle={setBundleDialogAnchors}
                     selectionResetNonce={timelineResetNonce}
                     className="fixed -translate-y-1/2 z-30 transition-[right] duration-300 ease-out"
                     style={{

@@ -23,6 +23,7 @@ import {
     Mail,
     Milestone,
     type LucideProps,
+    Gem,
 } from 'lucide-react';
 import type { ReferenceKind } from '@/lib/references/core';
 
@@ -50,6 +51,7 @@ export const REFERENCE_KIND_ICONS: Record<ReferenceKind, ComponentType<LucidePro
     module: LayoutGrid,
     mail: Mail,
     rearview: Milestone,
+    crystal: Gem,
 };
 
 export function ReferenceKindIcon({ kind, className, size = 14 }: { kind: ReferenceKind; className?: string; size?: number }) {

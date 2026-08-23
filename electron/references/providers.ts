@@ -1735,6 +1735,58 @@ const rearviewProvider: ReferenceProvider = {
     },
 };
 
+// ---------------------------------------------------------------------------
+// Crystal provider — 结晶 candidates & formal objects. Content-only resolve:
+// this provider exposes NO execution path by design (the user's rule that a
+// formal crystal never auto-gains run/publish rights).
+// ---------------------------------------------------------------------------
+
+const crystalProvider: ReferenceProvider = {
+    kind: 'crystal',
+    async search({ query, limit = 8 }) {
+        const rows = databaseService.crystalList().filter(c => c.stage === 'formal' || c.stage === 'candidate');
+        const stageLabel = (c: (typeof rows)[number]) => (c.stage === 'formal' ? '正式' : c.origin === 'seed' ? '晶种' : '晶核');
+        const cand = rows.map(c => ({
+            uri: formatReferenceUri('crystal', c.id),
+            kind: 'crystal' as const,
+            id: c.id,
+            title: c.name,
+            subtitle: `${stageLabel(c)}${c.type ? ` · ${c.type}` : ''}${c.dormant ? ' · 休眠' : ''}`,
+            score: query ? fuzzyScore(query, c.name, c.type ?? '', c.stage) : c.stage === 'formal' ? 1 : 0.8,
+        }));
+        if (!query) return cand.slice(0, limit);
+        return rankCandidates(cand, limit);
+    },
+    async resolve(ref) {
+        const c = databaseService.crystalGet(ref.id);
+        if (!c) return { uri: ref.uri, kind: 'crystal', id: ref.id, exists: false, title: ref.id };
+        const materials = databaseService.crystalListMaterials(c.id);
+        const checklist = JSON.parse(c.checklist || '{}') as Record<string, { value?: string }>;
+        const filled = Object.entries(checklist)
+            .filter(([, v]) => v?.value)
+            .map(([k, v]) => `${k}: ${v.value}`)
+            .join('\n');
+        const stageLabel =
+            c.stage === 'formal' ? 'formal @-object' : c.origin === 'seed' ? 'seed (user-planted candidate)' : 'nucleus (passively condensed candidate)';
+        return {
+            uri: ref.uri,
+            kind: 'crystal',
+            id: c.id,
+            exists: true,
+            title: c.name,
+            subtitle: `${stageLabel}${c.type ? ` · ${c.type}` : ''} · ${materials.length} materials`,
+            summary: [
+                `结晶 ${c.stage === 'formal' ? '(正式)' : '(候选)'}: "${c.name}"${c.type ? ` — type ${c.type}` : ''}.`,
+                filled ? `Checklist:\n${clip(filled, 900)}` : 'Checklist not filled yet.',
+                'Content-only object: it can be referenced and given materials, but it is NOT executable and cannot act as a rule/Skill. Only the user can approve its crystallization or any later promotion.',
+            ].join('\n'),
+            payload: { origin: c.origin, stage: c.stage, type: c.type, dormant: !!c.dormant, materials: materials.length },
+            actions: [],
+            nav: undefined,
+        };
+    },
+};
+
 const moduleProvider: ReferenceProvider = {
     kind: 'module',
     async search({ query, limit = 8 }) {
@@ -1796,6 +1848,7 @@ export function registerBuiltinReferenceProviders(): void {
         moduleProvider,
         mailProvider,
         rearviewProvider,
+        crystalProvider,
     ]) {
         registerReferenceProvider(p);
     }
