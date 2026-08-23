@@ -1,12 +1,13 @@
 'use client';
 
-import { memo, useState, useEffect, useRef, useContext, useCallback } from 'react';
+import { memo, useState, useEffect, useLayoutEffect, useRef, useContext, useCallback } from 'react';
 import i18n from '@/lib/i18n';
 import { Maximize2, ZoomIn, ZoomOut, RotateCcw, Copy, Check, Wand2, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useZoomPan, useI18n } from '@/hooks';
 import { writeTextToClipboard } from '@/lib/clipboard';
-import { renderBeautifulMermaid, rasterizeMermaidSvg } from '@/lib/mermaidRender';
+import { renderBeautifulMermaid, renderStreamingMermaid, rasterizeMermaidSvg } from '@/lib/mermaidRender';
+import { morphMermaidSvg } from '@/lib/mermaidMorph';
 import { ArtifactPanelContext } from '@/contexts/artifactPanelContextDef';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import type { Artifact } from '@/types/artifact';
@@ -18,9 +19,11 @@ interface MermaidBlockProps {
     isStreaming?: boolean;
 }
 
-// Re-render ELK layout at most this often while the message is still streaming, so a
-// long diagram being typed out doesn't run a full sync layout on every token delta.
-const STREAMING_RENDER_DEBOUNCE_MS = 220;
+// Re-render ELK layout at most this often while the message is still streaming.
+// THROTTLE, not debounce: the smooth-stream typewriter updates `code` every few
+// frames, so a trailing debounce would reset forever and never fire until the
+// stream ends (the old behavior — the diagram popped in complete at the end).
+const STREAMING_RENDER_INTERVAL_MS = 260;
 
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 4;
@@ -42,8 +45,10 @@ function hashCode(str: string): string {
  * - Renders synchronously via beautiful-mermaid (themed with Alma's CSS vars).
  * - Pan + zoom right in the chat (drag to pan, Ctrl/Cmd + wheel to zoom); the shared
  *   useZoomPan hook keeps this identical to the artifact panel.
- * - While streaming, the diagram source is usually incomplete → render throws → we
- *   show the raw code block until it parses, gating out mid-stream flicker.
+ * - While streaming, the diagram renders progressively: each completed line morphs
+ *   the live SVG (nodes glide, edges stretch, the frame grows — mermaidMorph.ts)
+ *   instead of teleporting. Once anything has rendered, a failed partial parse keeps
+ *   the last good diagram — it never falls back to the code block mid-stream.
  * - Unsupported diagram types (pie/gantt/mindmap/…) also render as null here; the code
  *   block stays, and "expand" opens the panel where classic mermaid can render.
  * - Click-to-expand opens the artifact panel when a panel context exists; it degrades
@@ -79,24 +84,48 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
         [containerRef]
     );
 
+    const lastStreamRenderAtRef = useRef(0);
     useEffect(() => {
-        const render = () => setSvg(renderBeautifulMermaid(code));
-
         if (isStreaming) {
+            // Progressive render: partial parses keep the last good SVG (never
+            // regress diagram → code block once something has rendered).
+            const render = () => {
+                lastStreamRenderAtRef.current = performance.now();
+                setSvg(prev => renderStreamingMermaid(code) ?? prev);
+            };
+            const elapsed = performance.now() - lastStreamRenderAtRef.current;
             if (debounceRef.current) clearTimeout(debounceRef.current);
-            debounceRef.current = setTimeout(render, STREAMING_RENDER_DEBOUNCE_MS);
+            debounceRef.current = setTimeout(render, Math.max(0, STREAMING_RENDER_INTERVAL_MS - elapsed));
             return () => {
                 if (debounceRef.current) clearTimeout(debounceRef.current);
             };
         }
 
-        // Not streaming: render immediately (also fires when streaming just ended).
+        // Not streaming: render immediately (also fires when streaming just ended —
+        // the final source is authoritative, even if it no longer parses).
         if (debounceRef.current) {
             clearTimeout(debounceRef.current);
             debounceRef.current = null;
         }
-        render();
+        setSvg(renderBeautifulMermaid(code));
     }, [code, isStreaming]);
+
+    // Imperative SVG host: the first SVG is injected directly; every later one
+    // MORPHS the live DOM (mermaidMorph.ts) so streaming re-layouts glide instead
+    // of teleporting. React never re-renders this subtree (no dangerouslySetInnerHTML).
+    const svgHostRef = useRef<HTMLDivElement | null>(null);
+    const appliedSvgRef = useRef<string | null>(null);
+    useLayoutEffect(() => {
+        const hostEl = svgHostRef.current;
+        if (!hostEl || !svg) return;
+        if (appliedSvgRef.current === svg && hostEl.firstChild) return;
+        if (appliedSvgRef.current === null || !hostEl.firstChild) {
+            hostEl.innerHTML = svg;
+        } else {
+            morphMermaidSvg(hostEl, svg);
+        }
+        appliedSvgRef.current = svg;
+    }, [svg]);
 
     const [copied, setCopied] = useState(false);
     const handleCopy = useCallback(async () => {
@@ -168,6 +197,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
             data-mermaid-inline
         >
             <div
+                ref={svgHostRef}
                 className={cn(
                     // The SVG's own max-height fits the whole diagram into view at rest (no
                     // measuring): tall diagrams scale down to ~68vh, small ones stay natural.
@@ -176,7 +206,6 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
                     !isDragging && 'transition-transform duration-75'
                 )}
                 style={{ transform }}
-                dangerouslySetInnerHTML={{ __html: svg }}
             />
 
             {/* Zoom / pan controls — surfaced on hover, ignored by the drag handler. */}

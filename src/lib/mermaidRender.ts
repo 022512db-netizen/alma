@@ -107,3 +107,19 @@ export function renderBeautifulMermaid(code: string): string | null {
         return null;
     }
 }
+
+/**
+ * Render a STILL-STREAMING mermaid source. Prefers dropping the trailing
+ * partial line: a label mid-token ("B{Che") re-layouts the node on every delta,
+ * so waiting for the newline yields exactly one clean morph per completed
+ * statement instead of a churn of width changes. Falls back to the raw partial
+ * source (the parser is lenient), and to null when nothing parses yet.
+ */
+export function renderStreamingMermaid(code: string): string | null {
+    const nl = code.lastIndexOf('\n');
+    if (nl > 0 && code.slice(nl + 1).trim() !== '') {
+        const trimmed = renderBeautifulMermaid(code.slice(0, nl));
+        if (trimmed) return trimmed;
+    }
+    return renderBeautifulMermaid(code);
+}
