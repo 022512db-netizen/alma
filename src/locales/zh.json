@@ -2553,7 +2553,8 @@
         "dismiss": "关闭",
         "clear": "清除",
         "submit": "提交",
-        "input": "输入"
+        "input": "输入",
+        "saving": "保存中…"
     },
     "sidebar": {
         "expand": "展开侧边栏",
@@ -3837,6 +3838,25 @@
         "field_goal": "目标",
         "field_deliverables": "交付物",
         "field_version": "版本",
-        "field_rights_status": "权利状态"
+        "field_rights_status": "权利状态",
+        "related": "相关结晶（共享形成材料）",
+        "sharedMaterials": "共享 {{count}}",
+        "settings": {
+            "title": "结晶",
+            "description": "重复出现的称呼如何凝结成候选对象。被动路径每轮会花一次小模型调用；门槛与开关都由你定。",
+            "passive": "被动观察（LLM 抽取称呼）",
+            "passiveHint": "关闭后不再消耗小模型；关闭期间的对话不会被回溯挖掘，晶种的词面/语义扫描不受影响。",
+            "semantic": "晶种语义扫描",
+            "semanticHint": "仅在本地嵌入模型已加载时生效，绝不会因此下载模型或联网。",
+            "gatesHint": "门槛看的是分散度：同一条消息重复只计一次。",
+            "contour": "轮廓",
+            "nucleus": "晶核",
+            "count": "次数",
+            "turns": "轮次",
+            "spread": "散布",
+            "dormant": "休眠",
+            "days": "天无新材料后收回背包",
+            "reset": "恢复默认"
+        }
     }
 }

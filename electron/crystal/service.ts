@@ -40,6 +40,67 @@ export const THRESHOLDS = {
     seedSlots: 3,
 } as const;
 
+/**
+ * User-facing budget dials. The passive path spends a small-model call per
+ * turn, so it is switchable — and the gates are the user's, not ours. Slot
+ * count stays fixed at 3: it is the attention budget the design is built on.
+ */
+export interface CrystalConfig {
+    passiveEnabled: boolean;
+    semanticScanEnabled: boolean;
+    contour: { count: number; turns: number; spread: number };
+    nucleus: { count: number; turns: number; spread: number };
+    dormantDays: number;
+}
+
+export const DEFAULT_CONFIG: CrystalConfig = {
+    passiveEnabled: true,
+    semanticScanEnabled: true,
+    contour: { ...THRESHOLDS.contour },
+    nucleus: { ...THRESHOLDS.nucleus },
+    dormantDays: 14,
+};
+
+const clampInt = (v: unknown, lo: number, hi: number, fallback: number): number => {
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+};
+
+export function getCrystalConfig(): CrystalConfig {
+    try {
+        const raw = databaseService.getSettings();
+        const parsed = raw ? (JSON.parse(raw.settingsData)?.crystal ?? {}) : {};
+        return normalizeConfig(parsed);
+    } catch {
+        return { ...DEFAULT_CONFIG };
+    }
+}
+
+export function normalizeConfig(input: Record<string, unknown>): CrystalConfig {
+    const gate = (v: unknown, d: { count: number; turns: number; spread: number }) => {
+        const o = (v ?? {}) as Record<string, unknown>;
+        return {
+            count: clampInt(o.count, 2, 200, d.count),
+            turns: clampInt(o.turns, 2, 200, d.turns),
+            spread: clampInt(o.spread, 1, 50, d.spread),
+        };
+    };
+    const contour = gate(input.contour, DEFAULT_CONFIG.contour);
+    const nucleus = gate(input.nucleus, DEFAULT_CONFIG.nucleus);
+    // A nucleus can never be easier to reach than a contour — the stages
+    // would collapse into each other and "轮廓" would stop meaning anything.
+    nucleus.count = Math.max(nucleus.count, contour.count);
+    nucleus.turns = Math.max(nucleus.turns, contour.turns);
+    nucleus.spread = Math.max(nucleus.spread, contour.spread);
+    return {
+        passiveEnabled: input.passiveEnabled !== false,
+        semanticScanEnabled: input.semanticScanEnabled !== false,
+        contour,
+        nucleus,
+        dormantDays: clampInt(input.dormantDays, 1, 3650, DEFAULT_CONFIG.dormantDays),
+    };
+}
+
 export interface TermOccurrence {
     threadId: string;
     anchorId: string;
@@ -132,6 +193,7 @@ export interface TurnRecordResult {
 
 export function recordTermOccurrences(terms: string[], occ: TermOccurrence, broadcast: Broadcast): TurnRecordResult {
     const result: TurnRecordResult = { nucleated: [], contoured: 0, woken: [] };
+    const config = getCrystalConfig();
     const unique = [...new Set(terms.map(normalizeTerm).filter((t): t is string => !!t))];
     for (const term of unique) {
         const id = termId(term);
@@ -183,7 +245,7 @@ export function recordTermOccurrences(terms: string[], occ: TermOccurrence, broa
                 crystal.updated_at = now();
                 databaseService.crystalPut(crystal);
             }
-        } else if (row.status === 'latent' && meets(sets, row.count, THRESHOLDS.contour)) {
+        } else if (row.status === 'latent' && meets(sets, row.count, config.contour)) {
             row.status = 'contour';
             result.contoured += 1;
             // Deliberately anonymous: the front-end may show "待产生晶核: N"
@@ -191,7 +253,7 @@ export function recordTermOccurrences(terms: string[], occ: TermOccurrence, broa
             broadcast('crystal_contour_changed', { contourCount: countContours() + 1 });
         }
 
-        if (row.status === 'contour' && meets(sets, row.count, THRESHOLDS.nucleus)) {
+        if (row.status === 'contour' && meets(sets, row.count, config.nucleus)) {
             row.status = 'nucleus';
             const crystal = nucleate(row, occurrences);
             row.crystal_id = crystal.id;
@@ -413,13 +475,49 @@ export function setDormant(id: string, dormant: boolean): CrystalRow {
 
 /** Lazy idle sweep: nuclei with no new material for the window go dormant. */
 export function sweepIdleNuclei(): void {
-    const cutoff = Date.now() - THRESHOLDS.dormantAfterMs;
+    const cutoff = Date.now() - getCrystalConfig().dormantDays * 24 * 3600_000;
     for (const c of databaseService.crystalList()) {
         if (c.origin === 'nucleus' && c.stage === 'candidate' && !c.dormant && Date.parse(c.updated_at) < cutoff) {
             c.dormant = 1;
             databaseService.crystalPut(c);
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Relations — derived, never asserted.
+// ---------------------------------------------------------------------------
+
+export interface CrystalRelation {
+    id: string;
+    name: string;
+    stage: string;
+    origin: string;
+    /** How many formation materials the two crystals literally share. */
+    shared: number;
+}
+
+/**
+ * Crystals that were formed out of overlapping conversations. This is a
+ * COMPUTED overlap of material pointers — not an AI judgement about meaning,
+ * so every relation is checkable by opening the shared turns. Crystals
+ * condensing from the same turns are usually facets of one thing (or the
+ * evidence that two of them should be merged), which is exactly the kind of
+ * call only the user should make.
+ */
+export function relatedCrystals(id: string, limit = 8): CrystalRelation[] {
+    const mine = new Set(databaseService.crystalListMaterials(id).map(m => `${m.kind}:${m.ref}`));
+    if (!mine.size) return [];
+    const out: CrystalRelation[] = [];
+    for (const other of databaseService.crystalList()) {
+        if (other.id === id) continue;
+        let shared = 0;
+        for (const m of databaseService.crystalListMaterials(other.id)) {
+            if (mine.has(`${m.kind}:${m.ref}`)) shared += 1;
+        }
+        if (shared > 0) out.push({ id: other.id, name: other.name, stage: other.stage, origin: other.origin, shared });
+    }
+    return out.sort((a, b) => b.shared - a.shared).slice(0, limit);
 }
 
 // ---------------------------------------------------------------------------

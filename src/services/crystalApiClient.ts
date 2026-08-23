@@ -32,7 +32,24 @@ export interface ChecklistEntry {
     conflict?: boolean;
 }
 
+export interface CrystalConfig {
+    passiveEnabled: boolean;
+    semanticScanEnabled: boolean;
+    contour: { count: number; turns: number; spread: number };
+    nucleus: { count: number; turns: number; spread: number };
+    dormantDays: number;
+}
+
+export interface CrystalRelation {
+    id: string;
+    name: string;
+    stage: string;
+    origin: string;
+    shared: number;
+}
+
 export interface CrystalDetail extends CrystalSummary {
+    related: CrystalRelation[];
     checklist: Record<string, ChecklistEntry>;
     checklistSpec: string[] | null;
     materials: Array<{ id: number; kind: string; ref: Record<string, unknown>; source: string; created_at: string }>;
@@ -59,6 +76,14 @@ class CrystalApiClient {
             throw error;
         }
         return response.json();
+    }
+
+    getConfig(): Promise<{ config: CrystalConfig; defaults: CrystalConfig; seedSlots: number }> {
+        return this.request('/api/crystal/config');
+    }
+
+    setConfig(config: CrystalConfig): Promise<{ config: CrystalConfig }> {
+        return this.request('/api/crystal/config', { method: 'PUT', body: JSON.stringify(config) });
     }
 
     getOverview(): Promise<CrystalOverview> {

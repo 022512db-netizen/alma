@@ -2554,7 +2554,8 @@
         "dismiss": "Dismiss",
         "clear": "Clear",
         "submit": "Submit",
-        "input": "Input"
+        "input": "Input",
+        "saving": "Saving…"
     },
     "sidebar": {
         "expand": "Expand Sidebar",
@@ -3845,6 +3846,25 @@
         "field_goal": "Goal",
         "field_deliverables": "Deliverables",
         "field_version": "Version",
-        "field_rights_status": "Rights status"
+        "field_rights_status": "Rights status",
+        "related": "Related crystals (shared materials)",
+        "sharedMaterials": "{{count}} shared",
+        "settings": {
+            "title": "Crystallization",
+            "description": "How repeated appellations condense into candidate objects. The passive path spends one small-model call per turn; the switch and the gates are yours.",
+            "passive": "Passive observation (LLM appellation extraction)",
+            "passiveHint": "Off means no small-model spend. Turns that pass while it is off are not mined retroactively; seed scans are unaffected.",
+            "semantic": "Semantic seed scan",
+            "semanticHint": "Only runs when a local embedding model is already loaded — it never downloads one or goes online.",
+            "gatesHint": "Gates measure dispersion: repeats inside one message count once.",
+            "contour": "Contour",
+            "nucleus": "Nucleus",
+            "count": "count",
+            "turns": "turns",
+            "spread": "spread",
+            "dormant": "Dormant",
+            "days": "days without new material → backpack",
+            "reset": "Reset"
+        }
     }
 }

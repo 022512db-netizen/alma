@@ -22,6 +22,31 @@ import {
     THRESHOLDS,
 } from './service';
 import { validateChecklist } from './checklists';
+import { normalizeConfig, relatedCrystals, DEFAULT_CONFIG } from './service';
+
+describe('crystal config', () => {
+    it('clamps junk and keeps defaults', () => {
+        const c = normalizeConfig({ contour: { count: 'x', turns: -5, spread: 999 }, dormantDays: 0 });
+        expect(c.contour.count).toBe(DEFAULT_CONFIG.contour.count);
+        expect(c.contour.turns).toBe(2);
+        expect(c.contour.spread).toBe(50);
+        expect(c.dormantDays).toBe(1);
+        expect(c.passiveEnabled).toBe(true);
+    });
+
+    it('a nucleus can never be easier to reach than a contour', () => {
+        const c = normalizeConfig({ contour: { count: 20, turns: 10, spread: 4 }, nucleus: { count: 3, turns: 3, spread: 1 } });
+        expect(c.nucleus.count).toBe(20);
+        expect(c.nucleus.turns).toBe(10);
+        expect(c.nucleus.spread).toBe(4);
+    });
+
+    it('switches are explicit-off only', () => {
+        expect(normalizeConfig({}).passiveEnabled).toBe(true);
+        expect(normalizeConfig({ passiveEnabled: false }).passiveEnabled).toBe(false);
+        expect(normalizeConfig({ semanticScanEnabled: false }).semanticScanEnabled).toBe(false);
+    });
+});
 
 /**
  * 结晶 lifecycle invariants, against the real DB:
@@ -188,6 +213,16 @@ describe('maturation gate', () => {
         expect(woken.dormant).toBe(0);
         expect(woken.notified).toBe(0);
         expect(events).toContain('crystal_woken');
+    });
+
+    it('related crystals are a computed material overlap, not a claim', () => {
+        const a = createSeed('甲', { threadId: 't1', anchorIds: ['x1', 'x2'] });
+        const b = createSeed('乙', { threadId: 't1', anchorIds: ['x2', 'x3'] });
+        const c = createSeed('丙', { threadId: 't1', anchorIds: ['z9'] });
+        const relA = relatedCrystals(a.id);
+        expect(relA.map(r => r.id)).toEqual([b.id]);
+        expect(relA[0].shared).toBe(1);
+        expect(relatedCrystals(c.id)).toEqual([]);
     });
 
     it('validateChecklist rejects missing type outright', () => {

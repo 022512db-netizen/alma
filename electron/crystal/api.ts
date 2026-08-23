@@ -17,11 +17,15 @@ import {
     createBundle,
     createSeed,
     editChecklistField,
+    getCrystalConfig,
     maybeNotifyReady,
+    normalizeConfig,
+    relatedCrystals,
     setDormant,
     setSlot,
     setType,
     validateCrystal,
+    DEFAULT_CONFIG,
     THRESHOLDS,
     type Broadcast,
 } from './service';
@@ -45,6 +49,26 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
             formal: all.filter(c => c.stage === 'formal'),
             types: CRYSTAL_TYPES,
         });
+    });
+
+    // Budget dials. The passive path spends a small-model call per turn, so
+    // the user owns the switch and the gates.
+    app.get('/api/crystal/config', (_req: Request, res: Response) => {
+        res.json({ config: getCrystalConfig(), defaults: DEFAULT_CONFIG, seedSlots: THRESHOLDS.seedSlots });
+    });
+
+    app.put('/api/crystal/config', (req: Request, res: Response) => {
+        try {
+            const next = normalizeConfig((req.body ?? {}) as Record<string, unknown>);
+            const raw = databaseService.getSettings();
+            const parsed = raw ? JSON.parse(raw.settingsData) : {};
+            parsed.crystal = next;
+            databaseService.saveSettings(JSON.stringify(parsed));
+            deps.broadcast('crystal_config_changed', next);
+            res.json({ config: next });
+        } catch (err) {
+            fail(res, err);
+        }
     });
 
     app.get('/api/crystal/bundles', (req: Request, res: Response) => {
@@ -92,6 +116,7 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
             materials,
             validation,
             checklistSpec: crystal.type ? CHECKLIST_SPECS[crystal.type as CrystalType] : null,
+            related: relatedCrystals(crystal.id),
             termStats: term
                 ? {
                       count: term.count,

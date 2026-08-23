@@ -2453,7 +2453,8 @@
         "dismiss": "閉じる",
         "clear": "クリア",
         "submit": "送信",
-        "input": "入力"
+        "input": "入力",
+        "saving": "保存中…"
     },
     "sidebar": {
         "expand": "サイドバーを展開",
@@ -3702,6 +3703,25 @@
         "field_goal": "目標",
         "field_deliverables": "成果物",
         "field_version": "バージョン",
-        "field_rights_status": "権利状態"
+        "field_rights_status": "権利状態",
+        "related": "関連する結晶（共有材料）",
+        "sharedMaterials": "共有 {{count}}",
+        "settings": {
+            "title": "結晶化",
+            "description": "繰り返される呼称が候補オブジェクトへ凝結する仕組み。受動経路は1ターンごとに小型モデルを1回使います。スイッチとしきい値はあなたのものです。",
+            "passive": "受動観察（LLM による呼称抽出）",
+            "passiveHint": "オフにすると小型モデルを消費しません。オフの間のターンは遡って解析されません。晶種のスキャンには影響しません。",
+            "semantic": "晶種の意味スキャン",
+            "semanticHint": "ローカル埋め込みモデルが既に読み込まれている場合のみ動作し、ダウンロードや通信は行いません。",
+            "gatesHint": "しきい値は分散度で判定します（同一メッセージ内の繰り返しは1回）。",
+            "contour": "輪郭",
+            "nucleus": "晶核",
+            "count": "回数",
+            "turns": "ターン",
+            "spread": "分散",
+            "dormant": "休眠",
+            "days": "日間新材料がなければバックパックへ",
+            "reset": " 既定に戻す"
+        }
     }
 }

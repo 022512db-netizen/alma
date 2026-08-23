@@ -160,6 +160,7 @@ export function CrystalDock() {
                     if (!openState) setActiveCrystalId(null);
                     mutate();
                 }}
+                onOpenRelated={setActiveCrystalId}
             />
         </>
     );

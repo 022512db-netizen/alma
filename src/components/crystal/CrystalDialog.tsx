@@ -15,7 +15,16 @@ import { crystalApiClient, type CrystalDetail } from '@/services/crystalApiClien
  * whose confirm button is the ONLY path to a formal @-object. The server
  * re-validates on confirm regardless of what this UI shows.
  */
-export function CrystalDialog({ crystalId, onOpenChange }: { crystalId: string | null; onOpenChange: (open: boolean) => void }) {
+export function CrystalDialog({
+    crystalId,
+    onOpenChange,
+    onOpenRelated,
+}: {
+    crystalId: string | null;
+    onOpenChange: (open: boolean) => void;
+    /** Jump to a related crystal without closing the dock. */
+    onOpenRelated?: (id: string) => void;
+}) {
     const { t } = useI18n();
     const [isPrefilling, setIsPrefilling] = useState(false);
     const [isConfirming, setIsConfirming] = useState(false);
@@ -66,6 +75,29 @@ export function CrystalDialog({ crystalId, onOpenChange }: { crystalId: string |
                                         [{m.kind}
                                         {m.source === 'auto' ? '·auto' : ''}] {String(m.ref.anchorId ?? m.ref.bundleId ?? m.ref.text ?? '')}
                                     </p>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Related crystals — a COMPUTED overlap of formation
+                        materials, never an AI claim about meaning. Every
+                        relation is checkable by opening the shared turns. */}
+                    {detail && detail.related?.length > 0 && (
+                        <div>
+                            <p className="mb-1 text-xs font-medium text-muted-foreground">{t('crystal.related')}</p>
+                            <div className="flex flex-wrap gap-1">
+                                {detail.related.map(rel => (
+                                    <button
+                                        key={rel.id}
+                                        type="button"
+                                        onClick={() => onOpenRelated?.(rel.id)}
+                                        className="flex items-center gap-1 rounded-full border border-border/60 px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                    >
+                                        <Gem size={10} className={cn(rel.stage === 'formal' ? 'text-primary' : '')} />
+                                        {rel.name}
+                                        <span className="text-[10px] text-muted-foreground/70">{t('crystal.sharedMaterials', { count: rel.shared })}</span>
+                                    </button>
                                 ))}
                             </div>
                         </div>

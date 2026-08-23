@@ -10,7 +10,7 @@
  */
 import { databaseService } from '../database-sqlite';
 import { uiMessageText } from '../references/messageText';
-import { recordTermOccurrences, scanSeedsForTurn, scanSeedsSemantically, sweepIdleNuclei, type Broadcast } from './service';
+import { getCrystalConfig, recordTermOccurrences, scanSeedsForTurn, scanSeedsSemantically, sweepIdleNuclei, type Broadcast } from './service';
 
 export type GenerateSmallText = (system: string, prompt: string) => Promise<string | null>;
 
@@ -78,6 +78,7 @@ export function scheduleCrystalExtraction(threadId: string, broadcast: Broadcast
 async function extractForThread(threadId: string, broadcast: Broadcast): Promise<void> {
     const thread = databaseService.getThreadWithMessages(threadId);
     if (!thread) return;
+    const config = getCrystalConfig();
     for (const row of thread.messages) {
         if (row.message.role !== 'user') continue;
         const anchorId = row.id;
@@ -93,10 +94,11 @@ async function extractForThread(threadId: string, broadcast: Broadcast): Promise
         // seeds it missed get a semantic pass IF a local embedding model is
         // already loaded (never downloads one).
         const missed = scanSeedsForTurn(rawText, occ, broadcast);
-        await scanSeedsSemantically(missed, rawText, occ, broadcast);
+        if (config.semanticScanEnabled) await scanSeedsSemantically(missed, rawText, occ, broadcast);
 
-        // Passive path — needs the clerk.
-        if (!generateSmallText) continue;
+        // Passive path — needs the clerk, and the user may have switched off
+        // its per-turn small-model spend entirely.
+        if (!config.passiveEnabled || !generateSmallText) continue;
         const prose = stripToUserProse(rawText);
         if (prose.trim().length < 4) continue;
         const raw = await generateSmallText(SYSTEM_PROMPT, prose);
