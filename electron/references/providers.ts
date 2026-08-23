@@ -1787,6 +1787,54 @@ const crystalProvider: ReferenceProvider = {
     },
 };
 
+// 记录束 — pointer-only sets of turn cards. Lightweight on purpose: resolving
+// one walks its anchors and previews them, but the bundle stores no content.
+const bundleProvider: ReferenceProvider = {
+    kind: 'bundle',
+    async search({ query, limit = 8 }, ctx) {
+        const rows = databaseService.crystalListBundles(ctx.threadId ?? undefined);
+        const all = rows.length ? rows : databaseService.crystalListBundles();
+        const cand = all.map(b => {
+            const anchors = JSON.parse(b.anchor_ids) as string[];
+            return {
+                uri: formatReferenceUri('bundle', b.id),
+                kind: 'bundle' as const,
+                id: b.id,
+                title: b.name || `${anchors.length} turns`,
+                subtitle: `${anchors.length} turns · ${b.created_at.slice(0, 10)}`,
+                score: query ? fuzzyScore(query, b.name ?? '', b.id) : 1,
+            };
+        });
+        if (!query) return cand.slice(0, limit);
+        return rankCandidates(cand, limit);
+    },
+    async resolve(ref) {
+        const b = databaseService.crystalGetBundle(ref.id);
+        if (!b) return { uri: ref.uri, kind: 'bundle', id: ref.id, exists: false, title: ref.id };
+        const anchors = JSON.parse(b.anchor_ids) as string[];
+        const previews: string[] = [];
+        for (const anchorId of anchors.slice(0, 20)) {
+            const msg = databaseService.getMessageById(anchorId);
+            if (msg) previews.push(`- ${clip(stripInlineReferences(uiMessageText(msg.message)), 120)}`);
+        }
+        return {
+            uri: ref.uri,
+            kind: 'bundle',
+            id: b.id,
+            exists: true,
+            title: b.name || `记录束 (${anchors.length} turns)`,
+            subtitle: `${anchors.length} turns · thread ${b.thread_id.slice(0, 8)}`,
+            summary: [
+                `记录束: pointers to ${anchors.length} turn cards the user picked${b.name ? ` as "${b.name}"` : ''}. Nothing is copied — these are references to the live turns.`,
+                previews.length ? previews.join('\n') : '(turns unavailable)',
+            ].join('\n'),
+            payload: { threadId: b.thread_id, anchorIds: anchors },
+            actions: [],
+            nav: { threadId: b.thread_id },
+        };
+    },
+};
+
 const moduleProvider: ReferenceProvider = {
     kind: 'module',
     async search({ query, limit = 8 }) {
@@ -1849,6 +1897,7 @@ export function registerBuiltinReferenceProviders(): void {
         mailProvider,
         rearviewProvider,
         crystalProvider,
+        bundleProvider,
     ]) {
         registerReferenceProvider(p);
     }

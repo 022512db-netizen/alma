@@ -24,6 +24,7 @@ import {
     Milestone,
     type LucideProps,
     Gem,
+    Layers,
 } from 'lucide-react';
 import type { ReferenceKind } from '@/lib/references/core';
 
@@ -52,6 +53,7 @@ export const REFERENCE_KIND_ICONS: Record<ReferenceKind, ComponentType<LucidePro
     mail: Mail,
     rearview: Milestone,
     crystal: Gem,
+    bundle: Layers,
 };
 
 export function ReferenceKindIcon({ kind, className, size = 14 }: { kind: ReferenceKind; className?: string; size?: number }) {

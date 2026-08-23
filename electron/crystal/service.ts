@@ -298,23 +298,87 @@ export function activeSeeds(): CrystalRow[] {
         .sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
 }
 
-/** Slotted-seed association scan for one user turn — lexical, zero-LLM. */
-export function scanSeedsForTurn(rawText: string, occ: TermOccurrence, broadcast: Broadcast): void {
+function attachSeedMaterial(seed: CrystalRow, occ: TermOccurrence, source: string, broadcast: Broadcast): boolean {
+    const added = databaseService.crystalAddMaterial({
+        crystalId: seed.id,
+        kind: 'turn',
+        ref: JSON.stringify({ threadId: occ.threadId, anchorId: occ.anchorId }),
+        source,
+    });
+    if (added) {
+        seed.notified = 0; // 实质新增材料 → 允许再次提醒
+        seed.updated_at = now();
+        databaseService.crystalPut(seed);
+        broadcast('crystal_material_added', { id: seed.id, source });
+    }
+    return added;
+}
+
+/**
+ * Slotted-seed association scan for one user turn — lexical, zero-LLM.
+ * Only the 3 slotted seeds are scanned; the backpack costs nothing.
+ */
+export function scanSeedsForTurn(rawText: string, occ: TermOccurrence, broadcast: Broadcast): CrystalRow[] {
     const lower = rawText.toLowerCase();
+    const unmatched: CrystalRow[] = [];
     for (const seed of activeSeeds()) {
         const name = seed.name.toLowerCase();
-        if (!name || !lower.includes(name)) continue;
-        const added = databaseService.crystalAddMaterial({
-            crystalId: seed.id,
-            kind: 'turn',
-            ref: JSON.stringify({ threadId: occ.threadId, anchorId: occ.anchorId }),
-            source: 'auto',
-        });
-        if (added) {
-            seed.notified = 0; // 实质新增材料 → 允许再次提醒
-            seed.updated_at = now();
-            databaseService.crystalPut(seed);
-            broadcast('crystal_material_added', { id: seed.id });
+        if (name && lower.includes(name)) {
+            attachSeedMaterial(seed, occ, 'auto', broadcast);
+            continue;
+        }
+        unmatched.push(seed); // candidate for the semantic pass
+    }
+    return unmatched;
+}
+
+/**
+ * Semantic pass for the seeds a literal match missed — a seed is an
+ * "观察方向", not a keyword, so "那个飞行器的进度" should reach the 小飞机 seed.
+ *
+ * Budget discipline: runs ONLY for slotted seeds a lexical pass already
+ * rejected, ONLY when the local embedding model is already loaded (never
+ * triggers a download or a network call), and caches the seed-side vector.
+ * If anything is unavailable the turn simply stays lexical-only.
+ */
+const SEMANTIC_THRESHOLD = 0.62;
+const seedVectorCache = new Map<string, { key: string; vec: number[] }>();
+
+function cosine(a: number[], b: number[]): number {
+    let dot = 0;
+    for (let i = 0; i < a.length && i < b.length; i++) dot += a[i] * b[i];
+    return dot; // generateEmbedding returns L2-normalized vectors
+}
+
+export async function scanSeedsSemantically(seeds: CrystalRow[], rawText: string, occ: TermOccurrence, broadcast: Broadcast): Promise<void> {
+    if (!seeds.length) return;
+    const text = rawText.trim().slice(0, 800);
+    if (text.length < 8) return;
+    const { localEmbeddingService } = await import('../local-embedding-service');
+    if (!localEmbeddingService.isReady()) return; // never force a model load here
+    let turnVec: number[];
+    try {
+        turnVec = await localEmbeddingService.generateEmbedding(text);
+    } catch {
+        return;
+    }
+    for (const seed of seeds) {
+        // The seed's own description of its direction: its name plus whatever
+        // checklist values it already carries.
+        const checklist = JSON.parse(seed.checklist || '{}') as Record<string, { value?: string }>;
+        const parts = [seed.name, ...Object.values(checklist).map(v => v?.value ?? '')].filter(Boolean);
+        const key = parts.join(' | ').slice(0, 400);
+        try {
+            let cached = seedVectorCache.get(seed.id);
+            if (!cached || cached.key !== key) {
+                cached = { key, vec: await localEmbeddingService.generateEmbedding(key) };
+                seedVectorCache.set(seed.id, cached);
+            }
+            if (cosine(cached.vec, turnVec) >= SEMANTIC_THRESHOLD) {
+                attachSeedMaterial(seed, occ, 'auto-semantic', broadcast);
+            }
+        } catch {
+            /* one seed failing must not stop the others */
         }
     }
 }

@@ -14,6 +14,7 @@ import {
     normalizeTerm,
     recordTermOccurrences,
     scanSeedsForTurn,
+    scanSeedsSemantically,
     setSlot,
     setType,
     termId,
@@ -116,6 +117,29 @@ describe('seeds and slots', () => {
         scanSeedsForTurn('今天又聊到了小飞机的进展', { threadId: 't1', anchorId: 'a1', day: '2026-08-20' }, noop);
         scanSeedsForTurn('这条不相关', { threadId: 't1', anchorId: 'a2', day: '2026-08-20' }, noop);
         expect(db.crystalListMaterials(seed.id)).toHaveLength(1);
+    });
+
+    it('lexical scan returns the seeds it missed (semantic pass candidates)', () => {
+        const hit = createSeed('小飞机', { threadId: 't1' });
+        const miss = createSeed('别的方向', { threadId: 't1' });
+        const missed = scanSeedsForTurn('小飞机今天怎么样', { threadId: 't1', anchorId: 'a1', day: '2026-08-20' }, noop);
+        expect(missed.map(s => s.id)).toEqual([miss.id]);
+        expect(db.crystalListMaterials(hit.id)).toHaveLength(1);
+        expect(db.crystalListMaterials(miss.id)).toHaveLength(0);
+    });
+
+    it('semantic pass is a no-op when no embedding model is loaded (never downloads)', async () => {
+        const seed = createSeed('观察方向', { threadId: 't1' });
+        await scanSeedsSemantically([seed], '一段完全不含关键词的正常句子内容', { threadId: 't1', anchorId: 'a9', day: '2026-08-20' }, noop);
+        expect(db.crystalListMaterials(seed.id)).toHaveLength(0);
+    });
+
+    it('dormant seeds are never scanned', () => {
+        const seed = createSeed('休眠方向', { threadId: 't1' });
+        setSlot(seed.id, null); // → backpack
+        const missed = scanSeedsForTurn('休眠方向又被提到了', { threadId: 't1', anchorId: 'a1', day: '2026-08-20' }, noop);
+        expect(missed).toHaveLength(0);
+        expect(db.crystalListMaterials(seed.id)).toHaveLength(0);
     });
 
     it('bundle keeps pointers only and can found a seed', () => {

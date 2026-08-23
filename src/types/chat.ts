@@ -142,7 +142,14 @@ export interface BroadcastMessage {
         | 'reference_open'
         | 'reference_snippet_created'
         | 'reference_link_changed'
-        | 'recipe_ready';
+        | 'recipe_ready'
+        | 'crystal_contour_changed'
+        | 'crystal_nucleus_formed'
+        | 'crystal_seed_created'
+        | 'crystal_material_added'
+        | 'crystal_woken'
+        | 'crystal_ready'
+        | 'crystal_formalized';
 
     data:
         | ChatThread

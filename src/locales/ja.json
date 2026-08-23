@@ -3502,7 +3502,8 @@
             "module": "モジュール",
             "mail": "メール",
             "rearview": "リアビュー",
-            "crystal": "結晶"
+            "crystal": "結晶",
+            "bundle": "記録バンドル"
         },
         "picker": {
             "title": "何でも参照",

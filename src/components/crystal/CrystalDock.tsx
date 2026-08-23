@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { Gem, Moon, ArrowUpFromDot } from 'lucide-react';
+import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
+import type { BroadcastMessage } from '@/types/chat';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
@@ -18,10 +20,30 @@ export function CrystalDock() {
     const { t } = useI18n();
     const [open, setOpen] = useState(false);
     const [activeCrystalId, setActiveCrystalId] = useState<string | null>(null);
+    // A quiet unread dot on the dock button: something condensed while the
+    // popover was closed. Cleared by opening it — the dock never nags.
+    const [hasNews, setHasNews] = useState(false);
+    const openRef = useRef(open);
+    openRef.current = open;
     const { data, mutate } = useSWR(open ? ['crystal-overview'] : null, () => crystalApiClient.getOverview(), {
         revalidateOnFocus: false,
         dedupingInterval: 3000,
     });
+
+    // Live: 结晶 broadcasts. Open dock → refetch; closed dock → just the dot.
+    useEffect(() => {
+        return chatThreadManager.addListener((message: BroadcastMessage) => {
+            if (typeof message.type !== 'string' || !message.type.startsWith('crystal_')) return;
+            if (openRef.current) mutate();
+            // A contour change is deliberately NOT news: at that stage the user
+            // is not supposed to be nudged toward anything (no name, no click).
+            else if (message.type !== 'crystal_contour_changed') setHasNews(true);
+        });
+    }, [mutate]);
+
+    useEffect(() => {
+        if (open) setHasNews(false);
+    }, [open]);
 
     const slots: Array<CrystalSummary | null> = [];
     const capacity = data?.slotCapacity ?? 3;
@@ -45,8 +67,9 @@ export function CrystalDock() {
         <>
             <Popover open={open} onOpenChange={setOpen}>
                 <PopoverTrigger asChild>
-                    <Button size="icon-xs" variant="ghost" className="text-muted-foreground" title={t('crystal.dockTitle')}>
+                    <Button size="icon-xs" variant="ghost" className="relative text-muted-foreground" title={t('crystal.dockTitle')}>
                         <Gem size={13} />
+                        {hasNews && <span className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-primary" />}
                     </Button>
                 </PopoverTrigger>
                 <PopoverContent side="top" align="start" className="w-64 p-2">

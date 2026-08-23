@@ -3637,7 +3637,8 @@
             "module": "模块",
             "mail": "邮件",
             "rearview": "倒后镜",
-            "crystal": "结晶"
+            "crystal": "结晶",
+            "bundle": "记录束"
         },
         "picker": {
             "title": "引用任意对象",

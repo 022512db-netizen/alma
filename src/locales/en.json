@@ -3645,7 +3645,8 @@
             "module": "Module",
             "mail": "Email",
             "rearview": "Rearview",
-            "crystal": "Crystal"
+            "crystal": "Crystal",
+            "bundle": "Record Bundle"
         },
         "picker": {
             "title": "Reference anything",

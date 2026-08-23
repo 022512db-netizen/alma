@@ -10,7 +10,7 @@
  */
 import { databaseService } from '../database-sqlite';
 import { uiMessageText } from '../references/messageText';
-import { recordTermOccurrences, scanSeedsForTurn, sweepIdleNuclei, type Broadcast } from './service';
+import { recordTermOccurrences, scanSeedsForTurn, scanSeedsSemantically, sweepIdleNuclei, type Broadcast } from './service';
 
 export type GenerateSmallText = (system: string, prompt: string) => Promise<string | null>;
 
@@ -89,8 +89,11 @@ async function extractForThread(threadId: string, broadcast: Broadcast): Promise
         const day = String(row.timestamp ?? new Date().toISOString()).slice(0, 10);
         const occ = { threadId, anchorId, day };
 
-        // Active path first — lexical, works with or without a model.
-        scanSeedsForTurn(rawText, occ, broadcast);
+        // Active path first — lexical, works with or without a model; the
+        // seeds it missed get a semantic pass IF a local embedding model is
+        // already loaded (never downloads one).
+        const missed = scanSeedsForTurn(rawText, occ, broadcast);
+        await scanSeedsSemantically(missed, rawText, occ, broadcast);
 
         // Passive path — needs the clerk.
         if (!generateSmallText) continue;
