@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { ShieldCheck, ShieldAlert, ArrowUp, Loader2, Paperclip } from 'lucide-react';
+import { ShieldCheck, ShieldAlert, ArrowUp, Loader2, Paperclip, WifiOff } from 'lucide-react';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 import Markdown from 'react-markdown';
@@ -30,7 +30,7 @@ interface DefenseFlag {
 }
 
 interface ChatItem {
-    role: 'user' | 'assistant' | 'defense';
+    role: 'user' | 'assistant' | 'defense' | 'notice';
     text: string;
     severity?: 'warn' | 'terminate';
 }
@@ -115,13 +115,26 @@ export function SupportDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                 for (const raw of events) {
                     const line = raw.split('\n').find(l => l.startsWith('data: '));
                     if (!line) continue;
-                    let event: { type: string; text?: string; flags?: DefenseFlag[]; terminated?: string | null; message?: string };
+                    let event: { type: string; text?: string; flags?: DefenseFlag[]; terminated?: string | null; message?: string; reason?: string };
                     try {
                         event = JSON.parse(line.slice(6));
                     } catch {
                         continue;
                     }
-                    if (event.type === 'delta' && event.text) {
+                    if (event.type === 'mode') {
+                        // Offline triage took over this turn (no model / model died
+                        // before speaking). One quiet notice per session is enough.
+                        const noticeText = t(event.reason === 'model_failed' ? 'support.offlineModelFailed' : 'support.offlineNoModel');
+                        setItems(prev => {
+                            if (prev.some(it => it.role === 'notice' && it.text === noticeText)) return prev;
+                            // The empty assistant bubble is already appended; slot the
+                            // notice in front of it so it reads as a preface.
+                            const next = [...prev];
+                            const at = next.length && next[next.length - 1].role === 'assistant' && !next[next.length - 1].text ? next.length - 1 : next.length;
+                            next.splice(at, 0, { role: 'notice', text: noticeText });
+                            return next;
+                        });
+                    } else if (event.type === 'delta' && event.text) {
                         setItems(prev => {
                             const next = [...prev];
                             const last = next[next.length - 1];
@@ -142,7 +155,7 @@ export function SupportDialog({ open, onOpenChange }: { open: boolean; onOpenCha
         } finally {
             setIsStreaming(false);
         }
-    }, [input, sessionId, isStreaming, terminated]);
+    }, [input, sessionId, isStreaming, terminated, t]);
 
     const loadExport = async (kind: (typeof EXPORT_KINDS)[number]) => {
         try {
@@ -177,7 +190,12 @@ export function SupportDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                     <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto py-1">
                         {items.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">{t('support.greeting')}</p>}
                         {items.map((item, i) =>
-                            item.role === 'defense' ? (
+                            item.role === 'notice' ? (
+                                <div key={i} className="flex items-start gap-1.5 px-2.5 py-1 text-xs text-muted-foreground">
+                                    <WifiOff size={12} className="mt-0.5 shrink-0" />
+                                    <span>{item.text}</span>
+                                </div>
+                            ) : item.role === 'defense' ? (
                                 <div
                                     key={i}
                                     className={cn(

@@ -41,16 +41,16 @@ export function registerSupportRoutes(app: Application, resolveModel: ModelResol
             return res.status(422).json({ error: 'blocked_by_defense', flags: blocked });
         }
 
-        const resolved = await resolveModel();
-        if (!resolved) {
-            return res.status(409).json({ error: '没有可用的模型 — 请先在设置 → Providers 配置一个默认模型。客服使用你自己的模型与算力。' });
-        }
+        // No model is NOT an error: the support bot's audience is exactly the
+        // users whose model setup is broken. chat() falls back to the local
+        // offline triage engine and announces the mode.
+        const resolved = await resolveModel().catch(() => null);
 
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
         const send = (obj: unknown) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
         try {
             if (outFlags.length) send({ type: 'outbound_flags', flags: outFlags });
-            for await (const event of supportService.chat(req.params.id, text, resolved.model as never)) {
+            for await (const event of supportService.chat(req.params.id, text, (resolved?.model ?? null) as never)) {
                 send(event);
             }
         } catch (err) {

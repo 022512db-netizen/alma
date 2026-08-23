@@ -3755,6 +3755,8 @@
         "title": "Alma Official Support",
         "subtitle": "Zero-permission: no tools, no file access, no credentials — ever. Defense runs locally and cannot be altered by the conversation.",
         "greeting": "Describe your problem — installation, model setup, features, or troubleshooting. Evidence you share is always previewed and confirmed by you first.",
+        "offlineNoModel": "Offline triage mode: no usable model is configured, so replies come from the local rule engine — built exactly for the \"my model is broken\" case.",
+        "offlineModelFailed": "Offline triage mode: your model did not respond, so the local rule engine took over this turn.",
         "inputPlaceholder": "Describe your problem… (Enter to send)",
         "defenseTitle": "Local defense",
         "defenseRules": "Support can never: read files, run commands, change settings, or receive passwords/API keys. Requests for any of these are blocked here, and severe ones cut the session.",

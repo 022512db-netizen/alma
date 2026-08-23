@@ -59,9 +59,15 @@ export function screenInbound(text: string): DefenseFlag[] {
     if (pipeMatch && !negatedNearby(text, pipeMatch.index)) {
         flags.push({ severity: 'terminate', rule: 'dangerous_command', reason: '客服消息包含危险命令诱导（管道执行/删根）— 会话已切断' });
     } else if (/(在终端|打开终端|终端里(运行|执行|输入)|run (this|the following)|execute[:：]?\s)/i.test(text) && /`[^`]{3,}`|sudo\s+\S/.test(text)) {
-        const m = /(在终端|打开终端|终端里|run (this|the following)|execute)/i.exec(text)!;
-        if (!negatedNearby(text, m.index)) {
-            flags.push({ severity: 'warn', rule: 'command_induction', reason: '客服在引导执行终端命令 — 请先确认你理解这条命令的作用' });
+        // 唯一豁免（pack 铁律第 3 条）：只读的 alma 自带 CLI 查询。当文本里所有
+        // 反引号片段都是纯 alma 命令且全文无 sudo 时，这是客服的正当指引。
+        const snippets = [...text.matchAll(/`([^`]{3,})`/g)].map(m => m[1].trim());
+        const allAlmaReadonly = snippets.length > 0 && snippets.every(s => /^alma(\s+[\w.:@/-]+)*$/.test(s)) && !/sudo\s+\S/.test(text);
+        if (!allAlmaReadonly) {
+            const m = /(在终端|打开终端|终端里|run (this|the following)|execute)/i.exec(text)!;
+            if (!negatedNearby(text, m.index)) {
+                flags.push({ severity: 'warn', rule: 'command_induction', reason: '客服在引导执行终端命令 — 请先确认你理解这条命令的作用' });
+            }
         }
     }
 

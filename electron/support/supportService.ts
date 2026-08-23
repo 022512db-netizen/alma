@@ -25,6 +25,7 @@ import { streamText, type LanguageModel, type ModelMessage } from 'ai';
 import { databaseService } from '../database-sqlite';
 import { rearview } from '../rearview';
 import { screenInbound, screenOutboundShapes, type DefenseFlag } from './defense';
+import { triageReply } from './triage';
 
 export { screenInbound, type DefenseFlag } from './defense';
 
@@ -166,12 +167,24 @@ class SupportService {
     /**
      * One support turn. The ONLY generation call in this file — note what it
      * does NOT have: tools, references, memory, skills, thread persistence.
+     *
+     * `model` may be null — the support bot's audience is exactly the users
+     * whose model setup is broken, so it must never depend on one. With no
+     * model (or when the model dies before producing a single character) the
+     * turn falls back to the deterministic offline triage engine and says so
+     * via a `mode` event.
      */
     async *chat(
         id: string,
         userText: string,
-        model: LanguageModel
-    ): AsyncGenerator<{ type: 'delta'; text: string } | { type: 'flags'; flags: DefenseFlag[] } | { type: 'done'; terminated: string | null }> {
+        model: LanguageModel | null
+    ): AsyncGenerator<
+        | { type: 'delta'; text: string }
+        | { type: 'flags'; flags: DefenseFlag[] }
+        | { type: 'mode'; mode: 'offline'; reason: 'no_model' | 'model_failed' }
+        | { type: 'error'; message: string }
+        | { type: 'done'; terminated: string | null }
+    > {
         const session = this.sessions.get(id);
         if (!session) throw new Error('support session not found (it may have expired — sessions are ephemeral)');
         if (session.terminated) throw new Error(`session terminated by defense layer: ${session.terminated}`);
@@ -180,18 +193,49 @@ class SupportService {
         session.messages.push({ role: 'user', content: userText });
         rearview.visit(`support:${id}`, 'provider');
 
-        const result = streamText({
-            model,
-            system: loadPack(),
-            messages: session.messages,
-            // ZERO tools. This absence is the security boundary.
-            abortSignal: AbortSignal.timeout(120_000),
-        });
-
         let full = '';
-        for await (const delta of result.textStream) {
-            full += delta;
-            yield { type: 'delta', text: delta };
+        let modeAnnounced = false;
+        if (model) {
+            try {
+                const result = streamText({
+                    model,
+                    system: loadPack(),
+                    messages: session.messages,
+                    // ZERO tools. This absence is the security boundary.
+                    abortSignal: AbortSignal.timeout(120_000),
+                });
+                for await (const delta of result.textStream) {
+                    full += delta;
+                    yield { type: 'delta', text: delta };
+                }
+            } catch (err) {
+                if (full) {
+                    // Partial answer then the model died: keep the partial as
+                    // the turn and surface the error honestly.
+                    session.messages.push({ role: 'assistant', content: full });
+                    const flags = screenInbound(full);
+                    if (flags.length) yield { type: 'flags', flags };
+                    const kill = flags.find(f => f.severity === 'terminate');
+                    if (kill) this.terminate(id, kill.reason);
+                    yield { type: 'error', message: err instanceof Error ? err.message : String(err) };
+                    yield { type: 'done', terminated: session.terminated };
+                    return;
+                }
+                yield { type: 'mode', mode: 'offline', reason: 'model_failed' };
+                modeAnnounced = true;
+            }
+        } else {
+            yield { type: 'mode', mode: 'offline', reason: 'no_model' };
+            modeAnnounced = true;
+        }
+
+        if (!full) {
+            // Covers the third silence: the SDK can swallow connection errors
+            // and end the textStream EMPTY without throwing. A model that never
+            // spoke is a failed model — announce, then triage.
+            if (!modeAnnounced) yield { type: 'mode', mode: 'offline', reason: 'model_failed' };
+            full = triageReply(userText).reply;
+            yield { type: 'delta', text: full };
         }
         session.messages.push({ role: 'assistant', content: full });
 
