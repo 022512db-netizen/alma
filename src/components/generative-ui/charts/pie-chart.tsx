@@ -5,6 +5,7 @@
  */
 
 import { memo } from 'react';
+import { usePlottable } from './plottable';
 import i18n from '@/lib/i18n';
 import { CHART_COLORS } from './config';
 
@@ -39,8 +40,12 @@ function describeArc(cx: number, cy: number, r: number, startAngle: number, endA
     return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArcFlag} 0 ${end.x} ${end.y} L ${cx} ${cy} Z`;
 }
 
-export const PieChart = memo(function PieChart({ title, description, data }: PieChartProps) {
-    if (!data || !Array.isArray(data) || data.length === 0) {
+export const PieChart = memo(function PieChart({ title, description, data: rawData }: PieChartProps) {
+    // Same partial-args discipline as BarChart: entries still being streamed in
+    // are skipped rather than drawn as NaN geometry.
+    const data = usePlottable(rawData);
+
+    if (data.length === 0) {
         return (
             <div className="my-3 max-w-lg rounded-xl border border-border/60 bg-background p-6 shadow-sm" data-testid="generative-pie-chart">
                 <div className="mb-4">
@@ -52,7 +57,7 @@ export const PieChart = memo(function PieChart({ title, description, data }: Pie
         );
     }
 
-    const total = data.reduce((sum, item) => sum + item.value, 0);
+    const total = data.reduce((sum, item) => sum + item.value, 0) || 1;
     const cx = 120;
     const cy = 120;
     const r = 100;

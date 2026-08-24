@@ -282,6 +282,58 @@ const MAX_AUTONOMOUS_TOOL_STEPS = 100;
  * little behind loses re-derivable updates; one that is hopelessly behind is
  * closed. Neither is as bad as an unbounded buffer, which ends the process.
  */
+/**
+ * Non-string tool input (a chart's `data` array, a structured config) ships
+ * whole on change rather than as a tail append. These two keep that honest:
+ * a stable fingerprint so an unchanged value doesn't re-broadcast every frame,
+ * and a ceiling so a pathological input can't flood the socket — anything
+ * bigger simply waits for the persisted message.
+ */
+const MAX_NON_STRING_INPUT_BROADCAST = 64 * 1024;
+
+/** JSON.stringify that yields null instead of throwing on cycles/BigInt. */
+function safeStableStringify(value: unknown): string | null {
+    try {
+        return JSON.stringify(value) ?? null;
+    } catch {
+        return null;
+    }
+}
+
+/** djb2 over the serialized value. Strings keep their LENGTH in the same map
+ *  (that is what the append path diffs against), so the two never mix: a key's
+ *  slot is only ever read by the branch that matches its current type. */
+function hashInputValue(serialized: string): number {
+    let h = 5381;
+    for (let i = 0; i < serialized.length; i++) h = (h * 33) ^ serialized.charCodeAt(i);
+    return h >>> 0;
+}
+
+/**
+ * The non-string half of a tool's input, for the completion delta. Strings are
+ * left out (already streamed as appends) and oversized values are dropped —
+ * the persisted message remains the source of truth for those.
+ */
+function terminalNonStringInput(input: unknown): Record<string, unknown> | null {
+    if (!input || typeof input !== 'object') return null;
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+        if (typeof value === 'string' || value === undefined) continue;
+        const serialized = safeStableStringify(value);
+        if (serialized === null || serialized.length > MAX_NON_STRING_INPUT_BROADCAST) continue;
+        out[key] = value;
+    }
+    return Object.keys(out).length ? out : null;
+}
+
+/** A key's slot in the tracker's per-part map: string length, or a hash. */
+function inputFingerprint(value: unknown): number {
+    if (typeof value === 'string') return value.length;
+    if (value === undefined) return 0;
+    const serialized = safeStableStringify(value);
+    return serialized === null ? 0 : hashInputValue(serialized);
+}
+
 /** How long the database must say "idle" before a registered generation counts as dead. */
 const STALE_GENERATION_GRACE_MS = 60_000;
 
@@ -1767,6 +1819,7 @@ import type {
     TextAppendDelta,
     TextDoneDelta,
     PartAddDelta,
+    PartUpdateDelta,
     ToolInputAppendDelta,
     ToolOutputSetDelta,
 } from './streaming-delta-types';
@@ -1947,22 +2000,53 @@ class StreamingDeltaTracker {
                 const prevInputLens = p.inputLens;
                 const currInput = c.input || {};
 
+                // Strings stream as appends (Write's `content` and friends can be
+                // huge, so only the new tail goes on the wire). Everything else —
+                // arrays, objects, numbers, booleans — has no meaningful "tail",
+                // so it ships whole whenever it changes. Before this, non-string
+                // input NEVER reached the renderer mid-turn: a chart's `data`
+                // array stayed empty until the post-turn DB refetch, so the widget
+                // sat on "no data" while its own tool row already showed ✓.
+                const nonStringInput: Record<string, unknown> = {};
                 for (const key of Object.keys(currInput)) {
-                    const prevLen: number = prevInputLens[key] ?? 0;
-                    const currVal: string = typeof currInput[key] === 'string' ? currInput[key] : '';
-
-                    if (currVal.length > prevLen) {
-                        state.lastSeq++;
-                        deltas.push({
-                            type: 'tool_input_append',
-                            messageId: deltaMessageId,
-                            threadId,
-                            seq: state.lastSeq,
-                            partIndex: i,
-                            inputKey: key,
-                            text: currVal.slice(prevLen),
-                        } as ToolInputAppendDelta);
+                    const value = currInput[key];
+                    if (typeof value === 'string') {
+                        const prevLen: number = prevInputLens[key] ?? 0;
+                        if (value.length > prevLen) {
+                            state.lastSeq++;
+                            deltas.push({
+                                type: 'tool_input_append',
+                                messageId: deltaMessageId,
+                                threadId,
+                                seq: state.lastSeq,
+                                partIndex: i,
+                                inputKey: key,
+                                text: value.slice(prevLen),
+                            } as ToolInputAppendDelta);
+                        }
+                        continue;
                     }
+                    if (value === undefined) continue;
+                    // Fingerprint by serialized form so an unchanged array doesn't
+                    // re-broadcast every frame; oversized values are left to the
+                    // final persisted message rather than flooding the socket.
+                    const serialized = safeStableStringify(value);
+                    if (serialized === null || serialized.length > MAX_NON_STRING_INPUT_BROADCAST) continue;
+                    if (prevInputLens[key] !== hashInputValue(serialized)) {
+                        nonStringInput[key] = value;
+                    }
+                }
+                if (Object.keys(nonStringInput).length > 0) {
+                    state.lastSeq++;
+                    deltas.push({
+                        type: 'part_update',
+                        messageId: deltaMessageId,
+                        threadId,
+                        seq: state.lastSeq,
+                        partIndex: i,
+                        toolCallId: c.toolCallId,
+                        updates: { input: { ...(c.input || {}) } },
+                    } as PartUpdateDelta);
                 }
 
                 // Tool output/state: compare by identity (outputId) instead of reference
@@ -1978,6 +2062,16 @@ class StreamingDeltaTracker {
                         output: c.output,
                         state: c.state,
                         errorText: c.errorText,
+                        // Final NON-STRING args ride the terminal transition, so a
+                        // widget whose input never fit the incremental path still
+                        // paints the moment its tool row turns ✓. Strings are
+                        // deliberately excluded: the append path already delivered
+                        // them in full, and re-sending would double the bytes for
+                        // a large Write's `content`.
+                        ...(() => {
+                            const finalInput = terminalNonStringInput(c.input);
+                            return finalInput ? { input: finalInput } : {};
+                        })(),
                         // ACP fields backfilled onto existing parts after creation — a
                         // part_add already carried them for parts created with them, but
                         // late arrivals only ride along on this state-change delta.
@@ -2106,12 +2200,12 @@ class StreamingDeltaTracker {
         }
     }
 
-    /** Capture input field lengths without retaining the actual string values */
+    /** Capture input field fingerprints without retaining the actual values */
     private captureInputLens(input: any): Record<string, number> {
         if (!input) return {};
         const lens: Record<string, number> = {};
         for (const key of Object.keys(input)) {
-            lens[key] = typeof input[key] === 'string' ? input[key].length : 0;
+            lens[key] = inputFingerprint(input[key]);
         }
         return lens;
     }
@@ -2127,7 +2221,7 @@ class StreamingDeltaTracker {
         }
         // Update/add keys
         for (const key of Object.keys(input)) {
-            lens[key] = typeof input[key] === 'string' ? input[key].length : 0;
+            lens[key] = inputFingerprint(input[key]);
         }
         // Remove stale keys
         for (const key of Object.keys(lens)) {

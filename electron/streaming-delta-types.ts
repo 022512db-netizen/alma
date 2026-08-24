@@ -84,6 +84,13 @@ export interface ToolOutputSetDelta extends BaseDelta {
     output: unknown; // Tool result
     state: string; // 'complete' | 'error' | etc.
     errorText?: string;
+    /**
+     * The tool's final input, sent once on the terminal transition. Belt to the
+     * append path's braces: whatever the incremental deltas could not carry
+     * (or dropped for size) is correct here at the moment the tool completes,
+     * so a widget never sits on stale/empty args while its row shows done.
+     */
+    input?: unknown;
     /** ACP: parent Task tool call id, backfilled after part creation (subagent nesting). */
     parentToolCallId?: string;
     /** ACP: the Task launched a background agent — UI shows Running while the turn streams. */

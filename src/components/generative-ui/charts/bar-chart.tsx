@@ -5,6 +5,7 @@
  */
 
 import { memo, useState } from 'react';
+import { usePlottable } from './plottable';
 import i18n from '@/lib/i18n';
 import { CHART_COLORS } from './config';
 
@@ -17,10 +18,13 @@ export interface BarChartProps {
     data: Array<{ label: string; value: number }>;
 }
 
-export const BarChart = memo(function BarChart({ title, description, data }: BarChartProps) {
+export const BarChart = memo(function BarChart({ title, description, data: rawData }: BarChartProps) {
     const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
-    if (!data || !Array.isArray(data) || data.length === 0) {
+    // Streaming args: only complete points are drawn (see usePlottable).
+    const data = usePlottable(rawData);
+
+    if (data.length === 0) {
         return (
             <div className="my-3 rounded-xl border border-border/60 bg-background p-6 shadow-sm" data-testid="generative-bar-chart">
                 <div className="mb-4">
@@ -32,7 +36,7 @@ export const BarChart = memo(function BarChart({ title, description, data }: Bar
         );
     }
 
-    const maxValue = Math.max(...data.map(d => d.value));
+    const maxValue = data.reduce((m, d) => Math.max(m, d.value), 0);
     const chartWidth = 500;
     const chartHeight = 250;
     const padding = { top: 20, right: 20, bottom: 50, left: 60 };

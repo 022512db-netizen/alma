@@ -151,3 +151,115 @@ describe('deltaAccumulator hydrateMessages', () => {
         expect(deltaAccumulator.getMessage(second.id)).toBeNull();
     });
 });
+
+/**
+ * Regression: a chart widget sat on "no data" for the whole turn because the
+ * delta stream could only carry STRING tool input. `data` is an array, so it
+ * never reached the renderer until the post-turn DB refetch — even though the
+ * tool's own row already showed as completed.
+ */
+describe('deltaAccumulator tool input (non-string args)', () => {
+    test('part_update carries a whole non-string input value mid-stream', () => {
+        const message = createMessage('chart-part-update');
+        deltaAccumulator.hydrateMessages([message]);
+        const applied = deltaAccumulator.applyDeltas({
+            messageId: message.id,
+            threadId: message.threadId,
+            deltas: [
+                {
+                    type: 'part_add',
+                    messageId: message.id,
+                    threadId: message.threadId,
+                    seq: 1,
+                    part: { type: 'tool-barChart', toolCallId: 'call-1', state: 'input-streaming', input: {} },
+                },
+                {
+                    type: 'tool_input_append',
+                    messageId: message.id,
+                    threadId: message.threadId,
+                    seq: 2,
+                    partIndex: 1,
+                    inputKey: 'title',
+                    text: 'Tool timings',
+                },
+                {
+                    type: 'part_update',
+                    messageId: message.id,
+                    threadId: message.threadId,
+                    seq: 3,
+                    partIndex: 1,
+                    toolCallId: 'call-1',
+                    updates: { input: { title: 'Tool timings', data: [{ label: 'Bash', value: 12 }] } },
+                },
+            ],
+        } as unknown as MessageDeltaPayload);
+        const part = applied?.message.parts?.[1] as { input?: { title?: string; data?: unknown[] } };
+        expect(part.input?.data).toEqual([{ label: 'Bash', value: 12 }]);
+        expect(part.input?.title).toBe('Tool timings');
+    });
+
+    test('tool_output_set backfills the final input when the tool completes', () => {
+        const message = createMessage('chart-output-backfill');
+        deltaAccumulator.hydrateMessages([message]);
+        const applied = deltaAccumulator.applyDeltas({
+            messageId: message.id,
+            threadId: message.threadId,
+            deltas: [
+                {
+                    type: 'part_add',
+                    messageId: message.id,
+                    threadId: message.threadId,
+                    seq: 1,
+                    part: { type: 'tool-pieChart', toolCallId: 'call-2', state: 'input-streaming', input: {} },
+                },
+                {
+                    type: 'tool_output_set',
+                    messageId: message.id,
+                    threadId: message.threadId,
+                    seq: 2,
+                    partIndex: 1,
+                    state: 'output-available',
+                    output: { ok: true },
+                    input: { title: 'Tool mix', data: [{ label: 'Bash', value: 9 }] },
+                },
+            ],
+        } as unknown as MessageDeltaPayload);
+        const part = applied?.message.parts?.[1] as { state?: string; input?: { data?: unknown[] } };
+        expect(part.state).toBe('output-available');
+        expect(part.input?.data).toEqual([{ label: 'Bash', value: 9 }]);
+    });
+
+    test('a stored snapshot repairs input the delta stream never carried', () => {
+        const message = createMessage('chart-sync-repair');
+        deltaAccumulator.hydrateMessages([message]);
+        deltaAccumulator.applyDeltas({
+            messageId: message.id,
+            threadId: message.threadId,
+            deltas: [
+                {
+                    type: 'part_add',
+                    messageId: message.id,
+                    threadId: message.threadId,
+                    seq: 1,
+                    part: { type: 'tool-barChart', toolCallId: 'call-3', state: 'input-streaming', input: { title: 'T' } },
+                },
+            ],
+        } as unknown as MessageDeltaPayload);
+
+        const stored: ChatMessage = JSON.parse(JSON.stringify(message));
+        stored.message.parts = [
+            { type: 'text', text: 'Hello' },
+            {
+                type: 'tool-barChart',
+                toolCallId: 'call-3',
+                state: 'output-available',
+                input: { title: 'T', data: [{ label: 'Skill', value: 3 }] },
+                output: { ok: true },
+            },
+        ] as ChatMessage['message']['parts'];
+        deltaAccumulator.syncMessage(stored);
+
+        const part = deltaAccumulator.getMessage(message.id)?.message.parts?.[1] as { input?: { data?: unknown[] } };
+        expect(part.input?.data).toEqual([{ label: 'Skill', value: 3 }]);
+    });
+});

@@ -209,15 +209,25 @@ class DeltaAccumulatorClass {
 
                 // Update tool part states from sync message (output-available, output-error, etc.)
                 for (const syncPart of syncParts) {
-                    const sp = syncPart as { toolCallId?: string; state?: string; output?: unknown; errorText?: string };
+                    const sp = syncPart as { toolCallId?: string; state?: string; input?: unknown; output?: unknown; errorText?: string };
                     if (!sp.toolCallId) continue;
                     const accPart = accParts.find((p: UIPart) => (p as { toolCallId?: string }).toolCallId === sp.toolCallId) as
-                        | { state?: string; output?: unknown; errorText?: string }
+                        | { state?: string; input?: unknown; output?: unknown; errorText?: string }
                         | undefined;
-                    if (accPart && sp.state && sp.state !== accPart.state) {
+                    if (!accPart) continue;
+                    if (sp.state && sp.state !== accPart.state) {
                         accPart.state = sp.state;
                         if (sp.output !== undefined) accPart.output = sp.output;
                         if (sp.errorText !== undefined) accPart.errorText = sp.errorText;
+                    }
+                    // The stored message is authoritative about ARGS: the delta
+                    // stream reconstructs input incrementally and can fall behind
+                    // (oversized values are deliberately left out of it), while
+                    // this snapshot always carries the whole thing. Merging it
+                    // here is the repair path that used to be missing — without
+                    // it a widget stayed empty even though the DB knew its args.
+                    if (sp.input && typeof sp.input === 'object') {
+                        accPart.input = { ...(accPart.input as Record<string, unknown>), ...(sp.input as Record<string, unknown>) };
                     }
                 }
             } else {
@@ -340,6 +350,7 @@ class DeltaAccumulatorClass {
             case 'tool_output_set': {
                 const part = parts[delta.partIndex] as {
                     type: string;
+                    input?: unknown;
                     output?: unknown;
                     state?: string;
                     errorText?: string;
@@ -349,6 +360,10 @@ class DeltaAccumulatorClass {
                 if (part && part.type?.startsWith('tool-')) {
                     part.output = delta.output;
                     part.state = delta.state;
+                    // Authoritative final args (see ToolOutputSetDelta.input).
+                    if (delta.input && typeof delta.input === 'object') {
+                        part.input = { ...(part.input as Record<string, unknown>), ...(delta.input as Record<string, unknown>) };
+                    }
                     if (delta.errorText) {
                         part.errorText = delta.errorText;
                     }
