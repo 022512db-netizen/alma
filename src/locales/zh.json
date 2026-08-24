@@ -3400,7 +3400,11 @@
     "goalLoop": {
         "repeatSchedule": "按计划重复",
         "untilCondition": "持续工作直到满足条件",
-        "keepWorking": "让此会话持续工作"
+        "keepWorking": "让此会话持续工作",
+        "appliesToNextChat": "这里还没有会话——设定的目标会在你发出第一条消息、会话建立时自动生效。",
+        "pendingGoal": "待生效目标：{{text}}",
+        "pendingLoop": "待生效循环：{{text}}",
+        "pendingTitle": "已设定，将在新会话建立时生效：{{text}}"
     },
     "webPreview": {
         "noConsoleOutput": "无控制台输出",

@@ -3408,7 +3408,11 @@
     "goalLoop": {
         "repeatSchedule": "Repeat on a schedule",
         "untilCondition": "Work until a condition holds",
-        "keepWorking": "Keep this thread working"
+        "keepWorking": "Keep this thread working",
+        "appliesToNextChat": "No chat here yet — what you set is applied automatically when your first message creates one.",
+        "pendingGoal": "Goal pending: {{text}}",
+        "pendingLoop": "Loop pending: {{text}}",
+        "pendingTitle": "Set, applies when the new chat is created: {{text}}"
     },
     "webPreview": {
         "noConsoleOutput": "No console output",

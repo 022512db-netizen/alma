@@ -8,6 +8,7 @@ import type { TextUIPart, FileUIPart } from 'ai';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { ChatComposer } from '@/components/ChatComposer';
+import { takePendingGoal } from '@/lib/pendingGoal';
 import type { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
 import { AUTO_SKILL_SELECTION, type SkillSelectionMode } from '@/components/SkillSelectorAction';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
@@ -20,7 +21,7 @@ import { ReferenceOpenListener } from '@/components/references/ReferenceOpenList
 import { segmentUserText } from '@/lib/references/userText';
 import { ReferenceChip } from '@/components/references/ReferenceChip';
 import { ALL_TOOL_KEYS, AUTO_TOOL_SELECTION, type ExtendedToolSelectionMode } from '@/constants/tools';
-import { apiClient } from '@/services';
+import { apiClient, chatApiClient } from '@/services';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
 import { appshotHiddenContextsAtom, pendingAppshotAtom } from '@/atoms/appshot';
 import almaLogo from '@/../public/AppIcons/alma.png';
@@ -442,6 +443,24 @@ export function Main() {
                     updatePayload.metadata = { useWorktree };
                 }
                 const updated = await chatThreadManager.updateThread(newThread.id, updatePayload);
+
+                // A goal/loop set from this page has no thread to live on yet,
+                // so the control parked it (see lib/pendingGoal). Attach it here,
+                // while the first message is still on its way, so the very first
+                // turn is already governed by it. Consumed on read, and a failure
+                // must never block the send — the message matters more.
+                const pendingGoal = takePendingGoal();
+                if (pendingGoal) {
+                    try {
+                        if (pendingGoal.kind === 'loop') {
+                            await chatApiClient.setThreadLoop(newThread.id, pendingGoal.text, pendingGoal.model ?? selectedModel ?? undefined);
+                        } else {
+                            await chatApiClient.setThreadGoal(newThread.id, pendingGoal.text, pendingGoal.model ?? selectedModel ?? undefined);
+                        }
+                    } catch (err) {
+                        console.error('Failed to apply the goal set before this chat existed:', err);
+                    }
+                }
                 return updated ?? newThread;
             })();
 

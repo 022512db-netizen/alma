@@ -3265,7 +3265,11 @@
     "goalLoop": {
         "repeatSchedule": "スケジュールで繰り返す",
         "untilCondition": "条件を満たすまで実行",
-        "keepWorking": "このスレッドを動かし続ける"
+        "keepWorking": "このスレッドを動かし続ける",
+        "appliesToNextChat": "ここにはまだチャットがありません。設定した内容は、最初のメッセージでチャットが作成された時点で自動的に適用されます。",
+        "pendingGoal": "適用待ちのゴール：{{text}}",
+        "pendingLoop": "適用待ちのループ：{{text}}",
+        "pendingTitle": "設定済み。新しいチャット作成時に適用されます：{{text}}"
     },
     "webPreview": {
         "noConsoleOutput": "コンソール出力なし",
