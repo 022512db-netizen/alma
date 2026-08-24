@@ -1,6 +1,5 @@
 import { ThinkingOrb, type OrbState } from 'thinking-orbs';
 import { cn } from '@/lib/utils';
-import { LiquidOrb } from '@/components/ui/liquid-orb';
 
 /**
  * What Alma is doing while the user waits. One kind per distinct meaning —
@@ -69,23 +68,31 @@ export interface LoadingOrbProps {
  * already sets, so it needs no colour wiring; the opacity here is what settles
  * it to the muted weight of the label it sits next to.
  */
-export const LoadingOrb = ({ kind, label, size = 20, cssSize, className }: LoadingOrbProps) => {
-    const particleOrb = (
-        <ThinkingOrb
-            state={ORB_BY_KIND[kind]}
-            size={size}
-            className={cn('shrink-0 opacity-80', className)}
-            aria-label={label}
-            style={cssSize ? { width: cssSize, height: cssSize } : undefined}
-        />
-    );
-    // `followingThread` is the one kind that renders as the liquid-glass
-    // orb (WebGPU). It marks "still going, between phases" — the state a user
-    // stares at longest — so it gets the heavier, more physical animation. The
-    // particle orb remains its fallback on machines without WebGPU and under
-    // reduced motion, which is why the choice still lives in this file.
-    if (kind === 'followingThread') {
-        return <LiquidOrb size={cssSize ?? size} className={className} label={label} fallback={particleOrb} />;
-    }
-    return particleOrb;
-};
+export const LoadingOrb = ({ kind, label, size = 20, cssSize, className }: LoadingOrbProps) => (
+    <ThinkingOrb
+        state={ORB_BY_KIND[kind]}
+        size={size}
+        className={cn('shrink-0 opacity-80', className)}
+        aria-label={label}
+        style={cssSize ? { width: cssSize, height: cssSize } : undefined}
+    />
+);
+
+/*
+ * NOT CURRENTLY USED — kept on purpose.
+ *
+ * `followingThread` briefly rendered as the WebGPU liquid-glass orb
+ * (components/ui/liquid-orb.tsx + lib/orb/). It was reverted because the
+ * material did not sit with the rest of Alma, not because anything about it
+ * was broken: it works, it falls back to the particle orb without WebGPU and
+ * under reduced motion, and it stays around for a future use.
+ *
+ * To put it back on a kind, wrap that kind's particle orb as its fallback:
+ *
+ *   if (kind === 'followingThread') {
+ *       return <LiquidOrb size={cssSize ?? size} className={className} label={label} fallback={particleOrb} />;
+ *   }
+ *
+ * Whatever it is used for, make the choice HERE — that is this file's whole
+ * job, so two corners of the UI can never disagree about one wait state.
+ */

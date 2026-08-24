@@ -5,6 +5,11 @@ import { attachLiquidOrb, LIQUID_ORB_PARAMS, type AttachResult } from '@/lib/orb
 /**
  * The liquid-glass orb, rendered on WebGPU.
  *
+ * NOT WIRED TO ANY LOADING STATE RIGHT NOW — kept deliberately. It shipped
+ * briefly on `followingThread` and was reverted for fit, not for faults; it
+ * works, and it is here for a future use. Do not delete it as dead code.
+ * `loading-orb.tsx` carries the one-liner that puts it back on a kind.
+ *
  * `fallback` is not optional in spirit: this is a loading indicator, so a
  * machine without WebGPU (or one whose device is lost, or a user who asked for
  * reduced motion) must still see *something* moving. The component renders the

@@ -1,6 +1,9 @@
 /**
  * Liquid-glass orb — a WebGPU loading indicator.
  *
+ * NOT WIRED TO ANY LOADING STATE RIGHT NOW — kept deliberately (see
+ * components/ui/liquid-orb.tsx). Reverted for visual fit, not for faults.
+ *
  * The shader is vendored from the MIT-licensed Liquid Orb Editor
  * (https://github.com/lersent001/orb); see liquidOrb.effect.wgsl for the
  * notice. The entry points below mirror upstream's own src/shader-source.ts,
