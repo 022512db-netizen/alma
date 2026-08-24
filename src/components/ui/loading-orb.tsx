@@ -1,5 +1,6 @@
 import { ThinkingOrb, type OrbState } from 'thinking-orbs';
 import { cn } from '@/lib/utils';
+import { LiquidOrb } from '@/components/ui/liquid-orb';
 
 /**
  * What Alma is doing while the user waits. One kind per distinct meaning —
@@ -68,12 +69,23 @@ export interface LoadingOrbProps {
  * already sets, so it needs no colour wiring; the opacity here is what settles
  * it to the muted weight of the label it sits next to.
  */
-export const LoadingOrb = ({ kind, label, size = 20, cssSize, className }: LoadingOrbProps) => (
-    <ThinkingOrb
-        state={ORB_BY_KIND[kind]}
-        size={size}
-        className={cn('shrink-0 opacity-80', className)}
-        aria-label={label}
-        style={cssSize ? { width: cssSize, height: cssSize } : undefined}
-    />
-);
+export const LoadingOrb = ({ kind, label, size = 20, cssSize, className }: LoadingOrbProps) => {
+    const particleOrb = (
+        <ThinkingOrb
+            state={ORB_BY_KIND[kind]}
+            size={size}
+            className={cn('shrink-0 opacity-80', className)}
+            aria-label={label}
+            style={cssSize ? { width: cssSize, height: cssSize } : undefined}
+        />
+    );
+    // `followingThread` is the one kind that renders as the liquid-glass chrome
+    // orb (WebGPU). It marks "still going, between phases" — the state a user
+    // stares at longest — so it gets the heavier, more physical animation. The
+    // particle orb remains its fallback on machines without WebGPU and under
+    // reduced motion, which is why the choice still lives in this file.
+    if (kind === 'followingThread') {
+        return <LiquidOrb size={cssSize ?? size} className={className} label={label} fallback={particleOrb} />;
+    }
+    return particleOrb;
+};
