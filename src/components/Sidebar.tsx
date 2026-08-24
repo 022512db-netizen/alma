@@ -1038,7 +1038,7 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                     )}
 
                     {/* 结晶区 dock */}
-                    <CrystalDock />
+                    <CrystalDock className="ml-auto mr-1" />
 
                     {/* Plugin Updates Badge */}
                     <PluginUpdatesBadge compact={hasUpdate && actualWidth < 300} />

@@ -11,6 +11,7 @@ import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useUnreadThreads } from '@/contexts/useUnreadThreads';
 import { UpdaterDialog } from '@/components/UpdaterDialog';
 import { PluginUpdatesBadge } from '@/components/PluginUpdatesBadge';
+import { CrystalDock } from '@/components/crystal/CrystalDock';
 import type { AutoUpdateStatusPayload } from '@/types';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
@@ -1974,6 +1975,9 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                 <span>{t('updater.badge')}</span>
                             </button>
                         )}
+
+                        {/* 结晶区 dock */}
+                        <CrystalDock className="ml-auto mr-1" />
 
                         {/* Plugin Updates Badge */}
                         <PluginUpdatesBadge

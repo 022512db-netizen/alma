@@ -28,6 +28,7 @@ import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useUnreadThreads } from '@/contexts/useUnreadThreads';
 import { UpdaterDialog } from '@/components/UpdaterDialog';
 import { PluginUpdatesBadge } from '@/components/PluginUpdatesBadge';
+import { CrystalDock } from '@/components/crystal/CrystalDock';
 import type { AutoUpdateStatusPayload } from '@/types';
 import type { ChatThread } from '@/lib/newChatThreads';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
@@ -1589,6 +1590,9 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
                             <span>{t('updater.badge')}</span>
                         </button>
                     )}
+
+                    {/* 结晶区 dock */}
+                    <CrystalDock className="ml-auto mr-1" />
 
                     {/* Plugin Updates Badge */}
                     <PluginUpdatesBadge compact={hasUpdate && actualWidth < 300} />

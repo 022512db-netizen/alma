@@ -16,7 +16,7 @@ import { CrystalDialog } from './CrystalDialog';
  * unclickable), the dormant backpack, and formal crystals. Everything deeper
  * (materials, checklist, crystallization preview) lives in CrystalDialog.
  */
-export function CrystalDock() {
+export function CrystalDock({ className }: { className?: string }) {
     const { t } = useI18n();
     const [open, setOpen] = useState(false);
     const [activeCrystalId, setActiveCrystalId] = useState<string | null>(null);
@@ -67,7 +67,7 @@ export function CrystalDock() {
         <>
             <Popover open={open} onOpenChange={setOpen}>
                 <PopoverTrigger asChild>
-                    <Button size="icon-xs" variant="ghost" className="relative text-muted-foreground" title={t('crystal.dockTitle')}>
+                    <Button size="icon-xs" variant="ghost" className={cn('relative shrink-0 text-muted-foreground', className)} title={t('crystal.dockTitle')}>
                         <Gem size={13} />
                         {hasNews && <span className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-primary" />}
                     </Button>
