@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { attachLiquidOrb, CHROME_GLASS_PARAMS, type AttachResult } from '@/lib/orb/liquidOrbRenderer';
+import { attachLiquidOrb, LIQUID_ORB_PARAMS, type AttachResult } from '@/lib/orb/liquidOrbRenderer';
 
 /**
- * The liquid-glass chrome orb, rendered on WebGPU.
+ * The liquid-glass orb, rendered on WebGPU.
  *
  * `fallback` is not optional in spirit: this is a loading indicator, so a
  * machine without WebGPU (or one whose device is lost, or a user who asked for
@@ -37,7 +37,7 @@ export function LiquidOrb({
         let cancelled = false;
         let observer: IntersectionObserver | null = null;
 
-        void attachLiquidOrb(canvas, CHROME_GLASS_PARAMS).then(result => {
+        void attachLiquidOrb(canvas, LIQUID_ORB_PARAMS).then(result => {
             if (cancelled) {
                 result?.dispose();
                 return;

@@ -79,7 +79,7 @@ export const LoadingOrb = ({ kind, label, size = 20, cssSize, className }: Loadi
             style={cssSize ? { width: cssSize, height: cssSize } : undefined}
         />
     );
-    // `followingThread` is the one kind that renders as the liquid-glass chrome
+    // `followingThread` is the one kind that renders as the liquid-glass
     // orb (WebGPU). It marks "still going, between phases" — the state a user
     // stares at longest — so it gets the heavier, more physical animation. The
     // particle orb remains its fallback on machines without WebGPU and under

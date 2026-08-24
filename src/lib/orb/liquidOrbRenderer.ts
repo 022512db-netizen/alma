@@ -1,5 +1,5 @@
 /**
- * Liquid-glass chrome orb — a WebGPU loading indicator.
+ * Liquid-glass orb — a WebGPU loading indicator.
  *
  * The shader is vendored from the MIT-licensed Liquid Orb Editor
  * (https://github.com/lersent001/orb); see liquidOrb.effect.wgsl for the
@@ -85,7 +85,7 @@ export interface LiquidOrbParams {
     shellMidAlpha: number;
     shellEdgeAlpha: number;
     exposure: number;
-    /** Upstream's flow-field index: chrome = 12. */
+    /** Upstream's flow-field index (chrome = 12, chromaticMetal = 22). */
     styleFlowIndex: number;
     edgeSoftness: number;
     edgeGlow: number;
@@ -117,31 +117,31 @@ export interface LiquidOrbParams {
 }
 
 /**
- * The exact look picked in the editor: chrome / glass, monochrome shell
- * (white → #B9C0CA → #343A43 → near-black), edge glow off.
+ * The look picked in the editor: chromatic metal / glass — a near-white body
+ * with an iridescent shell (cyan mid, coral edge) and a cool glow.
  */
-export const CHROME_GLASS_PARAMS: LiquidOrbParams = {
-    speed: 2,
+export const LIQUID_ORB_PARAMS: LiquidOrbParams = {
+    speed: 1.12,
     // Framing, not material: the editor's 0.72 leaves a wide margin, which at
     // a 20px inline size shrinks the ball to an illegible dot. 0.95 fills the
-    // canvas so the chrome reads at indicator scale; every other value below
+    // canvas so the material reads at indicator scale; every other value below
     // is exactly as picked in the editor.
     radius: 0.95,
-    zoom: 0.36,
-    warp: 3.8,
-    ridgeAmt: 0.44,
-    sharp: 5.2,
-    shade: 0.58,
-    sheen: 0.36,
-    gloss: 0.28,
+    zoom: 0.3,
+    warp: 3,
+    ridgeAmt: 0.5,
+    sharp: 2.2,
+    shade: 0.1,
+    sheen: 0.14,
+    gloss: 0.46,
     shellMidAlpha: 0.2,
-    shellEdgeAlpha: 0.22,
+    shellEdgeAlpha: 0.16,
     exposure: 1.08,
-    styleFlowIndex: 12, // chrome
+    styleFlowIndex: 22, // chromaticMetal
     edgeSoftness: 0.005,
     edgeGlow: 0,
     glassEnabled: true,
-    glassOpacity: 0.42,
+    glassOpacity: 0.54,
     contourDeform: 0,
     bandDensity: 2,
     chromaticShift: 0.42,
@@ -151,23 +151,23 @@ export const CHROME_GLASS_PARAMS: LiquidOrbParams = {
     metalOffset: 0,
     metalPhase: 0,
     metalEvolution: 1,
-    metalRoughness: 0.22,
-    metalDepth: 0.25,
-    colorA: '#FFFFFF',
-    colorB: '#B9C0CA',
-    colorC: '#343A43',
-    colorD: '#030405',
+    metalRoughness: 0.16,
+    metalDepth: 0.38,
+    colorA: '#FBFCFB',
+    colorB: '#7F8683',
+    colorC: '#D6DAD8',
+    colorD: '#33373A',
     highlightColor: '#FFFFFF',
-    shellInner: '#FFFFFF',
-    shellMid: '#B9C0CA',
-    shellEdge: '#FFFFFF',
-    sheenColor: '#EAF4FF',
-    specColor: '#DCEAFF',
-    canvasColor: '#050608',
-    glowColor: '#FFFFFF',
+    shellInner: '#F7FCFF',
+    shellMid: '#6EDCFF',
+    shellEdge: '#FF806D',
+    sheenColor: '#F7FCFF',
+    specColor: '#D9F3FF',
+    canvasColor: '#050606',
+    glowColor: '#BDEFFF',
 };
 
-// Upstream's palette stops. Unused by the chrome style, but the buffer layout
+// Upstream's palette stops. Unused by this style, but the buffer layout
 // is fixed, so they are written to keep every slot at its documented offset.
 const PALETTE_STOPS = ['#F7FBFF', '#EFF6FD', '#E0EEF9', '#D4E6F7', '#BBD5F3', '#A6C7F0', '#87B0EB', '#6F9EE8', '#6F9EE8', '#6F9EE8', '#6F9EE8', '#6F9EE8'];
 
@@ -307,33 +307,52 @@ function tick(now: number): void {
     if (!gpu || instances.size === 0) return;
     const drawable = [...instances].filter(i => i.visible && !i.dead && i.canvas.isConnected);
     if (drawable.length) {
+        // One encoder for the whole frame, but each instance is isolated: a
+        // single bad canvas (a context that failed to reconfigure, a texture
+        // that can't be acquired) must not take every other orb down with it.
+        // Without this, one throw here silently freezes every indicator in the
+        // app — the loop stops rescheduling and nothing ever paints again.
         const encoder = gpu.device.createCommandEncoder();
+        let encoded = 0;
         for (const inst of drawable) {
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-            const w = Math.max(1, Math.floor(inst.canvas.clientWidth * dpr));
-            const h = Math.max(1, Math.floor(inst.canvas.clientHeight * dpr));
-            if (inst.canvas.width !== w || inst.canvas.height !== h) {
-                inst.canvas.width = w;
-                inst.canvas.height = h;
+            try {
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const w = Math.max(1, Math.floor(inst.canvas.clientWidth * dpr));
+                const h = Math.max(1, Math.floor(inst.canvas.clientHeight * dpr));
+                if (inst.canvas.width !== w || inst.canvas.height !== h) {
+                    inst.canvas.width = w;
+                    inst.canvas.height = h;
+                    // Resizing drops the swap chain, so the context has to be
+                    // configured again before the next getCurrentTexture().
+                    inst.context.configure({ device: gpu.device, format: gpu.format, alphaMode: 'premultiplied' });
+                }
+                writeUniforms(inst.uniforms, inst.canvas.width, inst.canvas.height, (now - inst.startedAt) / 1000, inst.params);
+                gpu.device.queue.writeBuffer(inst.buffer, 0, inst.uniforms.buffer, inst.uniforms.byteOffset, inst.uniforms.byteLength);
+                const pass = encoder.beginRenderPass({
+                    colorAttachments: [
+                        {
+                            view: inst.context.getCurrentTexture().createView(),
+                            clearValue: { r: 0, g: 0, b: 0, a: 0 },
+                            loadOp: 'clear',
+                            storeOp: 'store',
+                        },
+                    ],
+                });
+                pass.setPipeline(gpu.pipeline);
+                pass.setBindGroup(0, inst.bindGroup);
+                pass.draw(3, 1, 0, 0);
+                pass.end();
+                encoded += 1;
+            } catch (err) {
+                inst.dead = true; // its React host falls back on the next mount
+                console.warn('[LiquidOrb] instance dropped:', err instanceof Error ? err.message : err);
             }
-            writeUniforms(inst.uniforms, inst.canvas.width, inst.canvas.height, (now - inst.startedAt) / 1000, inst.params);
-            gpu.device.queue.writeBuffer(inst.buffer, 0, inst.uniforms.buffer, inst.uniforms.byteOffset, inst.uniforms.byteLength);
-            const pass = encoder.beginRenderPass({
-                colorAttachments: [
-                    {
-                        view: inst.context.getCurrentTexture().createView(),
-                        clearValue: { r: 0, g: 0, b: 0, a: 0 },
-                        loadOp: 'clear',
-                        storeOp: 'store',
-                    },
-                ],
-            });
-            pass.setPipeline(gpu.pipeline);
-            pass.setBindGroup(0, inst.bindGroup);
-            pass.draw(3, 1, 0, 0);
-            pass.end();
         }
-        gpu.device.queue.submit([encoder.finish()]);
+        try {
+            if (encoded) gpu.device.queue.submit([encoder.finish()]);
+        } catch (err) {
+            console.warn('[LiquidOrb] frame submit failed:', err instanceof Error ? err.message : err);
+        }
     }
     schedule();
 }
