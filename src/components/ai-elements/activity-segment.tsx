@@ -304,6 +304,33 @@ function phaseLabel(phase: ActivityPhase, live: boolean, thinkingSeconds?: numbe
     }
 }
 
+/**
+ * The terse phase lines, for surfaces that show what a live turn is doing but
+ * cannot render the segment itself (the focus-mode composer floating over a
+ * preview). It reads through the SAME phase grouping and the SAME labels as
+ * the timeline, so a second surface can never drift into a second vocabulary.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function activityPulse(parts: readonly UIPart[], isLive: boolean): { current: string; recent: string[] } {
+    const items: ActivityItem[] = [];
+    parts.forEach((part, index) => {
+        if (isReasoning(part) || isToolish(part)) items.push({ part, index });
+    });
+    const phases = buildActivityPhases(items);
+    if (!phases.length) return { current: '', recent: [] };
+    const line = (phase: ActivityPhase, live: boolean) => {
+        const { verb, rest } = phaseLabel(phase, live, phaseThinkingSeconds(phase));
+        return rest ? `${verb} ${rest}` : verb;
+    };
+    const lastIndex = phases.length - 1;
+    return {
+        // Only the newest phase can still be running; earlier ones are history
+        // even mid-turn, and labelling them "live" would claim two live things.
+        current: line(phases[lastIndex], isLive && !phaseSettled(phases[lastIndex])),
+        recent: phases.slice(0, lastIndex).map(p => line(p, false)),
+    };
+}
+
 /** True when every item in the phase has reached a terminal state. */
 function phaseSettled(phase: ActivityPhase): boolean {
     return phase.items.every(({ part }) => {

@@ -3228,7 +3228,13 @@
         "timelineView": "タイムライン表示",
         "collapse": "アクティビティを折りたたむ",
         "expand": "アクティビティを展開",
-        "taskFallback": "タスク"
+        "taskFallback": "タスク",
+        "focus": {
+            "workingFor": "{{seconds}}秒 作業中",
+            "working": "作業中",
+            "showSteps": "ステップを表示",
+            "hideSteps": "ステップを隠す"
+        }
     },
     "infographic": {
         "zoomIn": "拡大",

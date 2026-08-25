@@ -3363,7 +3363,13 @@
         "timelineView": "时间线视图",
         "collapse": "收起活动",
         "expand": "展开活动",
-        "taskFallback": "任务"
+        "taskFallback": "任务",
+        "focus": {
+            "workingFor": "已工作 {{seconds}} 秒",
+            "working": "工作中",
+            "showSteps": "展开步骤",
+            "hideSteps": "收起步骤"
+        }
     },
     "infographic": {
         "zoomIn": "放大",

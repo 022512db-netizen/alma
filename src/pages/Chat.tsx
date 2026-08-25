@@ -63,6 +63,8 @@ import { useChristmas } from '@/contexts/ChristmasContext';
 import { CHRISTMAS_MARKER, SnowAccumulation } from '@/components/ChristmasEffects';
 import { threadStates } from '@/lib/threadState';
 import { createPortal } from 'react-dom';
+import { FocusActivityCard } from '@/components/FocusActivityCard';
+import { activityPulse } from '@/components/ai-elements/activity-segment';
 import { cn } from '@/lib/utils';
 import type { BuiltInCommand } from '@/components/PromptsPicker';
 import { materializeDraft, tokensInDraft, type ComposerReferenceToken } from '@/lib/references/core';
@@ -347,6 +349,25 @@ export function Chat({
         if (retryingMessageIndex === -1) return currentThread.messages;
         return currentThread.messages.slice(0, retryingMessageIndex);
     }, [currentThread?.id, currentThread?.messages, retryingMessageIndex, threadId]);
+
+    // When this turn started, for the focus-mode "Working for Ns" clock. Taken
+    // at the transition into loading, not from message timestamps — a resumed
+    // or reconciled message can carry a createdAt from another turn entirely.
+    const [turnStartedAt, setTurnStartedAt] = useState<number | null>(null);
+    useEffect(() => {
+        setTurnStartedAt(prev => (localIsLoading ? (prev ?? Date.now()) : null));
+    }, [localIsLoading]);
+
+    // Focus mode hides the transcript, so the live turn has nowhere to show
+    // itself. Read the SAME phases the timeline reads rather than inventing a
+    // second description of the same work.
+    const focusPulse = useMemo(() => {
+        if (!artifactFocusMode || !localIsLoading) return { current: '', recent: [] };
+        const live = [...visibleMessages].reverse().find(m => m.message.role === 'assistant');
+        const parts = live?.message?.parts;
+        if (!Array.isArray(parts)) return { current: '', recent: [] };
+        return activityPulse(parts as Parameters<typeof activityPulse>[0], true);
+    }, [artifactFocusMode, localIsLoading, visibleMessages]);
 
     const [inputHeight, setInputHeight] = useState(0);
     useEffect(() => {
@@ -2820,7 +2841,10 @@ export function Chat({
     // sidebar is docked-closed; once the sidebar is open it's hidden, so the right-side
     // clearance reserved for it can be reclaimed.
     const artifactSidebarVisiblyOpen = isArtifactSidebarOpen && !!workspaceId;
-    const focusBox = focusComposerBox(focusWindowWidth, mainSidebarCollapsed, mainSidebarWidth, focusComposerCollapsed);
+    // A live turn widens the floating box even while the composer is a pill:
+    // the activity line above it is the thing being read, and a 220px pill
+    // would truncate it to nothing.
+    const focusBox = focusComposerBox(focusWindowWidth, mainSidebarCollapsed, mainSidebarWidth, focusComposerCollapsed && !focusPulse.current);
 
     return (
         <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative">
@@ -3012,6 +3036,11 @@ export function Chat({
                             : null),
                     }}
                 >
+                    {/* The live turn, where the turn was submitted — focus mode puts
+                    the transcript off-screen, and work with no visible trace
+                    reads as work that never started. */}
+                    {artifactFocusMode && <FocusActivityCard current={focusPulse.current} recent={focusPulse.recent} startedAt={turnStartedAt} />}
+
                     {/* Focus mode, idle: a pill rather than the whole composer. The
                     toolbar (model, tokens, attachments) is not what you need
                     while looking at a page; one tap brings it all back. */}

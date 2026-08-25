@@ -3371,7 +3371,13 @@
         "timelineView": "Timeline view",
         "collapse": "Collapse activity",
         "expand": "Expand activity",
-        "taskFallback": "Task"
+        "taskFallback": "Task",
+        "focus": {
+            "workingFor": "Working for {{seconds}}s",
+            "working": "Working",
+            "showSteps": "Show steps",
+            "hideSteps": "Hide steps"
+        }
     },
     "infographic": {
         "zoomIn": "Zoom in",
