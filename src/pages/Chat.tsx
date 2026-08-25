@@ -31,7 +31,7 @@ import { ImageGenerationPlaceholder } from '@/components/ImageGenerationPlacehol
 import { TodoListIndicator } from '@/components/TodoListIndicator';
 import { PlanWeaveIndicator } from '@/components/PlanWeaveIndicator';
 import type { PlanUpdateBroadcast } from '@/services/planApiClient';
-import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpIcon, GripVertical, CornerDownRight } from 'lucide-react';
+import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpIcon, GripVertical, CornerDownRight, MessageSquare } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { QuoteDisplay } from '@/components/QuoteDisplay';
 import { fileQuoteAtom, formatQuoteForSubmission } from '@/atoms/quote';
@@ -42,7 +42,7 @@ import { pendingElementPickAtom, elementPickHiddenContextsAtom, buildElementPick
 import { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
 import { ChatComposer, type SlashPickerConfig } from '@/components/ChatComposer';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
-import { focusComposerLeftEdge } from '@/components/artifacts/dockGeometry';
+import { focusComposerBox } from '@/components/artifacts/dockGeometry';
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
 import { PendingApprovalCards } from '@/components/PendingApprovalCards';
@@ -62,6 +62,7 @@ import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceCont
 import { useChristmas } from '@/contexts/ChristmasContext';
 import { CHRISTMAS_MARKER, SnowAccumulation } from '@/components/ChristmasEffects';
 import { threadStates } from '@/lib/threadState';
+import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 import type { BuiltInCommand } from '@/components/PromptsPicker';
 import { materializeDraft, tokensInDraft, type ComposerReferenceToken } from '@/lib/references/core';
@@ -126,6 +127,17 @@ function DebugPanelWrapper() {
  * subscribing here means only the timeline re-renders on scroll, not all of Chat
  * (which would otherwise cascade into the composer, prompt picker, etc.).
  */
+/**
+ * The focus-mode composer floats ON the preview, but the chat column and the
+ * artifact dock are SIBLING stacking contexts at the same z-index — the dock
+ * comes later in the DOM, so it wins no matter how high the composer's own
+ * z-index goes. A portal to <body> is the only way out of that box.
+ */
+function withFocusPortal(active: boolean, node: React.ReactNode): React.ReactNode {
+    if (!active || typeof document === 'undefined') return node;
+    return createPortal(node, document.body);
+}
+
 function ChatTimeline(props: Omit<Parameters<typeof ConversationTimeline>[0], 'currentMessageId'>) {
     const currentMessageId = useVisibleMessageId();
     return <ConversationTimeline {...props} currentMessageId={currentMessageId ?? undefined} />;
@@ -209,6 +221,38 @@ export function Chat({
     } = useArtifactWorkspaceContext();
 
     const { collapsed: mainSidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
+    // Focus-mode composer: floats CENTRED over the preview with two states —
+    // a compact pill when idle, the real composer when you engage with it.
+    // It deliberately never spans the preview; a full-width bar reads as the
+    // page's own footer rather than something laid on top of it.
+    const [focusComposerCollapsed, setFocusComposerCollapsed] = useState(true);
+    const [focusWindowWidth, setFocusWindowWidth] = useState(() => (typeof window === 'undefined' ? 1600 : window.innerWidth));
+    useEffect(() => {
+        if (!artifactFocusMode) return;
+        const onResize = () => setFocusWindowWidth(window.innerWidth);
+        window.addEventListener('resize', onResize);
+        onResize();
+        return () => window.removeEventListener('resize', onResize);
+    }, [artifactFocusMode]);
+    // Focus is what sizes the composer, so blur is what shrinks it — but only
+    // once focus has really left (menus and popovers live in portals outside
+    // this container) and only if there is nothing typed to lose sight of.
+    const draftRef = useRef('');
+    const handleFocusComposerBlur = useCallback(() => {
+        window.setTimeout(() => {
+            const host = inputContainerRef.current;
+            const active = document.activeElement as HTMLElement | null;
+            if (host && active && host.contains(active)) return;
+            if (active?.closest?.('[data-radix-popper-content-wrapper],[role="dialog"],[role="menu"],[role="listbox"]')) return;
+            if (draftRef.current.trim().length > 0) return;
+            setFocusComposerCollapsed(true);
+        }, 120);
+    }, []);
+
+    // Leaving focus mode resets the pill, so re-entering always starts calm.
+    useEffect(() => {
+        if (!artifactFocusMode) setFocusComposerCollapsed(true);
+    }, [artifactFocusMode]);
 
     const { threadId } = useParams<{ threadId: string }>();
     const navigate = useNavigate();
@@ -305,6 +349,9 @@ export function Chat({
     }, [currentThread?.id, currentThread?.messages, retryingMessageIndex, threadId]);
 
     const [inputHeight, setInputHeight] = useState(0);
+    useEffect(() => {
+        draftRef.current = input;
+    }, [input]);
     const [toolAnalysisStage, setToolAnalysisStage] = useState<ToolAnalysisStage | null>(null);
     const [toolAnalysisMessage, setToolAnalysisMessage] = useState<string | null>(null);
     const [toolAnalysisSelectedTools, setToolAnalysisSelectedTools] = useState<string[]>([]);
@@ -2773,7 +2820,7 @@ export function Chat({
     // sidebar is docked-closed; once the sidebar is open it's hidden, so the right-side
     // clearance reserved for it can be reclaimed.
     const artifactSidebarVisiblyOpen = isArtifactSidebarOpen && !!workspaceId;
-    const focusComposerLeft = focusComposerLeftEdge(mainSidebarCollapsed, mainSidebarWidth);
+    const focusBox = focusComposerBox(focusWindowWidth, mainSidebarCollapsed, mainSidebarWidth, focusComposerCollapsed);
 
     return (
         <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative">
@@ -2930,310 +2977,353 @@ export function Chat({
                 </Tooltip>
             )} */}
 
-            <div
-                ref={inputContainerRef}
-                className={cn(
-                    'relative w-full transition-opacity ease-out pr-2.5',
-                    // Focus mode: the preview owns the content area, so the
-                    // composer stops being a column footer and floats over the
-                    // page's bottom edge — reachable without giving the preview
-                    // back any width.
-                    // The wrapper itself lets clicks through to the page; the
-                    // composer card inside re-enables them, so the floating bar
-                    // never becomes an invisible shield over the preview.
-                    artifactFocusMode && 'pointer-events-none fixed bottom-4 z-50 mx-auto max-w-[760px] px-0 pr-0 [&>*]:pointer-events-auto'
-                )}
-                style={{
-                    opacity: inputVisible ? 1 : 0,
-                    transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
-                    ...(artifactFocusMode
-                        ? {
-                              // Centred over the preview area, which starts after
-                              // the main sidebar and runs to the window edge.
-                              left: `${focusComposerLeft}px`,
-                              right: '16px',
-                              width: 'auto',
-                          }
-                        : null),
-                }}
-            >
-                {sanitizedGenerationError && (
-                    <div className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                        <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
-                        <div className="flex-1">
-                            <p className="font-medium">{t('errors.generationError')}</p>
-                            <p className="text-xs text-destructive/90 whitespace-pre-wrap break-words">{sanitizedGenerationError}</p>
-                        </div>
+            {withFocusPortal(
+                artifactFocusMode,
+                <div
+                    ref={inputContainerRef}
+                    onBlur={artifactFocusMode && !focusComposerCollapsed ? handleFocusComposerBlur : undefined}
+                    className={cn(
+                        'relative w-full transition-opacity ease-out pr-2.5',
+                        // Focus mode: the preview owns the content area, so the
+                        // composer stops being a column footer and floats over the
+                        // page's bottom edge — reachable without giving the preview
+                        // back any width.
+                        // The wrapper itself lets clicks through to the page; the
+                        // composer card inside re-enables them, so the floating bar
+                        // never becomes an invisible shield over the preview.
+                        artifactFocusMode &&
+                            // Above the dock (z-40) — the whole point is to float
+                            // ON the preview, and at z-50 it sat underneath it.
+                            'pointer-events-none fixed bottom-4 z-[60] px-0 pr-0 drop-shadow-2xl transition-[width] duration-200 ease-out [&>*]:pointer-events-auto'
+                    )}
+                    style={{
+                        opacity: inputVisible ? 1 : 0,
+                        transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
+                        ...(artifactFocusMode
+                            ? {
+                                  left: `${focusBox.centerX}px`,
+                                  transform: 'translateX(-50%)',
+                                  width: `${focusBox.width}px`,
+                              }
+                            : null),
+                    }}
+                >
+                    {/* Focus mode, idle: a pill rather than the whole composer. The
+                    toolbar (model, tokens, attachments) is not what you need
+                    while looking at a page; one tap brings it all back. */}
+                    {artifactFocusMode && focusComposerCollapsed ? (
                         <button
                             type="button"
-                            aria-label={t('common.close')}
-                            className="rounded-full p-1 text-destructive transition-colors hover:bg-destructive/10"
-                            onClick={() => setGenerationError(null)}
-                        >
-                            <XIcon className="h-3.5 w-3.5" />
-                        </button>
-                    </div>
-                )}
-
-                {/* Plan Weave indicator (workspace task-graph plan) */}
-                {planSnapshot?.exists && <PlanWeaveIndicator snapshot={planSnapshot} className="mb-2" isGenerating={localIsLoading} />}
-
-                {/* Todo list indicator */}
-                {todos.length > 0 && <TodoListIndicator todos={todos} className="mb-2" isGenerating={localIsLoading} onClear={clearTodos} />}
-
-                {/* Edit mode indicator */}
-                {editingTargetId && (
-                    <div className="mb-2 flex items-center justify-between rounded-lg border border-border/50 bg-muted/30 px-3 py-2">
-                        <div className="flex items-center gap-2 text-sm text-foreground">
-                            <Pencil className="h-4 w-4" />
-                            <span>{t('chat.editMode')}</span>
-                        </div>
-                        <button
-                            type="button"
-                            aria-label={t('common.cancel')}
-                            className="rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                             onClick={() => {
-                                setEditingTargetId(null);
-                                handleInputChange('');
-                                setAttachedFiles([]);
-                                textAreaRef.current?.resetHeight?.();
-                                if (threadId) {
-                                    saveThreadState(threadId, { input: '', attachedFiles: [] });
-                                }
+                                setFocusComposerCollapsed(false);
+                                // The pill and the composer are one control in
+                                // two sizes: opening it means the caret is
+                                // already in it, so focus drives the size.
+                                requestAnimationFrame(() => textAreaRef.current?.focus());
                             }}
+                            className="flex h-12 w-full items-center gap-2.5 rounded-full border border-border/60 bg-background/85 px-4 text-left text-sm text-muted-foreground shadow-lg backdrop-blur-xl transition-colors hover:text-foreground supports-[backdrop-filter]:bg-background/70"
                         >
-                            <XIcon className="h-4 w-4" />
+                            <MessageSquare className="size-4 shrink-0 opacity-70" />
+                            <span className="flex-1 truncate">{localIsLoading ? t('chat.aiThinking') : t('chat.typing')}</span>
+                            {localIsLoading && <LoadingOrb kind="thinking" label={t('chat.aiThinking')} cssSize={16} />}
                         </button>
-                    </div>
-                )}
+                    ) : null}
 
-                {/* Queued messages indicator */}
-                {queuedMessages.length > 0 && (
-                    <div className="mb-2 rounded-lg border border-border/50 bg-muted/30 overflow-hidden">
-                        {/* Header */}
-                        <div className="flex items-center justify-between px-3 py-2 border-b border-border/30">
-                            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                                <Clock className="h-4 w-4" />
-                                <span>{t('chat.queuedMessages.count', { count: queuedMessages.length })}</span>
+                    {/* Everything the pill stands in for. Kept mounted (draft
+                    text, attachments and the streaming state all live here) but
+                    out of sight until the composer is focused. */}
+                    <div
+                        className={cn(
+                            artifactFocusMode && focusComposerCollapsed && 'hidden',
+                            // Floating over a live page, the composer needs its
+                            // own ground: without it the toolbar row reads as
+                            // loose controls scattered on the site.
+                            artifactFocusMode &&
+                                !focusComposerCollapsed &&
+                                'rounded-2xl border border-border/60 bg-background/90 p-2 shadow-2xl backdrop-blur-xl supports-[backdrop-filter]:bg-background/75'
+                        )}
+                    >
+                        {sanitizedGenerationError && (
+                            <div className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                                <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                                <div className="flex-1">
+                                    <p className="font-medium">{t('errors.generationError')}</p>
+                                    <p className="text-xs text-destructive/90 whitespace-pre-wrap break-words">{sanitizedGenerationError}</p>
+                                </div>
+                                <button
+                                    type="button"
+                                    aria-label={t('common.close')}
+                                    className="rounded-full p-1 text-destructive transition-colors hover:bg-destructive/10"
+                                    onClick={() => setGenerationError(null)}
+                                >
+                                    <XIcon className="h-3.5 w-3.5" />
+                                </button>
                             </div>
-                            <Button
-                                type="button"
-                                size="icon"
-                                variant="ghost"
-                                className="h-7 w-7 rounded-full hover:bg-muted/50"
-                                onClick={() => {
-                                    // Stop current generation and send queued messages
-                                    stopCurrentGeneration().then(() => {
-                                        sendQueuedMessages();
-                                    });
-                                }}
-                                title={t('chat.queuedMessages.sendNow')}
-                            >
-                                <ArrowUpIcon className="h-4 w-4" />
-                            </Button>
-                        </div>
-                        {/* Queued message list — inline-editable + drag-to-reorder */}
-                        <div className="max-h-40 overflow-y-auto">
-                            {queuedMessages.map((msg, index) => {
-                                const isEditing = editingQueuedId === msg.id;
-                                const commitEdit = () => {
-                                    updateQueuedMessageContent(msg.id, editingQueuedContent.trim());
-                                    setEditingQueuedId(null);
-                                    setEditingQueuedContent('');
-                                };
-                                const cancelEdit = () => {
-                                    setEditingQueuedId(null);
-                                    setEditingQueuedContent('');
-                                };
-                                return (
-                                    <div
-                                        key={msg.id}
-                                        // Whole row is draggable (disabled while editing so text selection works)
-                                        draggable={!isEditing}
-                                        onDragStart={e => {
-                                            e.dataTransfer.effectAllowed = 'move';
-                                            // Firefox requires data to be set for drag to start
-                                            e.dataTransfer.setData('text/plain', msg.id);
-                                            // The row itself has no background, so the browser's default drag
-                                            // snapshot would be transparent. Style the source as an opaque "lifted
-                                            // card" synchronously so the snapshot captures it, then revert on the
-                                            // next frame (after capture) so the left-behind placeholder looks faded.
-                                            const el = e.currentTarget;
-                                            el.style.backgroundColor = 'var(--popover)';
-                                            el.style.borderRadius = '0.5rem';
-                                            el.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.18)';
-                                            requestAnimationFrame(() => {
-                                                el.style.backgroundColor = '';
-                                                el.style.borderRadius = '';
-                                                el.style.boxShadow = '';
-                                                setDragQueuedId(msg.id);
+                        )}
+
+                        {/* Plan Weave indicator (workspace task-graph plan) */}
+                        {planSnapshot?.exists && <PlanWeaveIndicator snapshot={planSnapshot} className="mb-2" isGenerating={localIsLoading} />}
+
+                        {/* Todo list indicator */}
+                        {todos.length > 0 && <TodoListIndicator todos={todos} className="mb-2" isGenerating={localIsLoading} onClear={clearTodos} />}
+
+                        {/* Edit mode indicator */}
+                        {editingTargetId && (
+                            <div className="mb-2 flex items-center justify-between rounded-lg border border-border/50 bg-muted/30 px-3 py-2">
+                                <div className="flex items-center gap-2 text-sm text-foreground">
+                                    <Pencil className="h-4 w-4" />
+                                    <span>{t('chat.editMode')}</span>
+                                </div>
+                                <button
+                                    type="button"
+                                    aria-label={t('common.cancel')}
+                                    className="rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                    onClick={() => {
+                                        setEditingTargetId(null);
+                                        handleInputChange('');
+                                        setAttachedFiles([]);
+                                        textAreaRef.current?.resetHeight?.();
+                                        if (threadId) {
+                                            saveThreadState(threadId, { input: '', attachedFiles: [] });
+                                        }
+                                    }}
+                                >
+                                    <XIcon className="h-4 w-4" />
+                                </button>
+                            </div>
+                        )}
+
+                        {/* Queued messages indicator */}
+                        {queuedMessages.length > 0 && (
+                            <div className="mb-2 rounded-lg border border-border/50 bg-muted/30 overflow-hidden">
+                                {/* Header */}
+                                <div className="flex items-center justify-between px-3 py-2 border-b border-border/30">
+                                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                                        <Clock className="h-4 w-4" />
+                                        <span>{t('chat.queuedMessages.count', { count: queuedMessages.length })}</span>
+                                    </div>
+                                    <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="ghost"
+                                        className="h-7 w-7 rounded-full hover:bg-muted/50"
+                                        onClick={() => {
+                                            // Stop current generation and send queued messages
+                                            stopCurrentGeneration().then(() => {
+                                                sendQueuedMessages();
                                             });
                                         }}
-                                        onDragEnd={() => {
-                                            setDragQueuedId(null);
-                                        }}
-                                        onDragOver={e => {
-                                            if (dragQueuedId === null) return;
-                                            // Always mark this as a valid drop target — otherwise releasing over the
-                                            // dragged row's own slot rejects the drop and the browser plays the
-                                            // "snap back to origin" animation.
-                                            e.preventDefault();
-                                            e.dataTransfer.dropEffect = 'move';
-                                            if (dragQueuedId === msg.id) return;
-                                            // Live-reorder: land before/after this row depending on which half of
-                                            // it the cursor is over, so the placeholder tracks the real drop slot.
-                                            const rect = e.currentTarget.getBoundingClientRect();
-                                            const placeAfter = e.clientY > rect.top + rect.height / 2;
-                                            moveQueuedMessage(dragQueuedId, msg.id, placeAfter);
-                                        }}
-                                        onDrop={e => {
-                                            e.preventDefault();
-                                            setDragQueuedId(null);
-                                        }}
-                                        className={cn(
-                                            'group flex items-start gap-2 px-3 py-2 transition-colors',
-                                            !isEditing && 'cursor-grab active:cursor-grabbing',
-                                            index !== queuedMessages.length - 1 && 'border-b border-border/20',
-                                            dragQueuedId === msg.id && 'rounded-md border border-dashed border-primary/40 bg-primary/5 opacity-50'
-                                        )}
+                                        title={t('chat.queuedMessages.sendNow')}
                                     >
-                                        {/* Drag handle (visual affordance — whole row is draggable) */}
-                                        <span
-                                            aria-hidden
-                                            title={t('common.dragToReorder')}
-                                            className="mt-0.5 shrink-0 rounded p-0.5 text-muted-foreground/50 opacity-0 transition-opacity group-hover:opacity-100"
-                                        >
-                                            <GripVertical className="h-3.5 w-3.5" />
-                                        </span>
-
-                                        {/* Content — click to edit */}
-                                        {isEditing ? (
-                                            <textarea
-                                                autoFocus
-                                                rows={1}
-                                                value={editingQueuedContent}
-                                                onChange={e => setEditingQueuedContent(e.target.value)}
-                                                onBlur={commitEdit}
-                                                onKeyDown={e => {
-                                                    if (e.key === 'Enter' && !e.shiftKey) {
-                                                        e.preventDefault();
-                                                        commitEdit();
-                                                    } else if (e.key === 'Escape') {
-                                                        e.preventDefault();
-                                                        cancelEdit();
-                                                    }
+                                        <ArrowUpIcon className="h-4 w-4" />
+                                    </Button>
+                                </div>
+                                {/* Queued message list — inline-editable + drag-to-reorder */}
+                                <div className="max-h-40 overflow-y-auto">
+                                    {queuedMessages.map((msg, index) => {
+                                        const isEditing = editingQueuedId === msg.id;
+                                        const commitEdit = () => {
+                                            updateQueuedMessageContent(msg.id, editingQueuedContent.trim());
+                                            setEditingQueuedId(null);
+                                            setEditingQueuedContent('');
+                                        };
+                                        const cancelEdit = () => {
+                                            setEditingQueuedId(null);
+                                            setEditingQueuedContent('');
+                                        };
+                                        return (
+                                            <div
+                                                key={msg.id}
+                                                // Whole row is draggable (disabled while editing so text selection works)
+                                                draggable={!isEditing}
+                                                onDragStart={e => {
+                                                    e.dataTransfer.effectAllowed = 'move';
+                                                    // Firefox requires data to be set for drag to start
+                                                    e.dataTransfer.setData('text/plain', msg.id);
+                                                    // The row itself has no background, so the browser's default drag
+                                                    // snapshot would be transparent. Style the source as an opaque "lifted
+                                                    // card" synchronously so the snapshot captures it, then revert on the
+                                                    // next frame (after capture) so the left-behind placeholder looks faded.
+                                                    const el = e.currentTarget;
+                                                    el.style.backgroundColor = 'var(--popover)';
+                                                    el.style.borderRadius = '0.5rem';
+                                                    el.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.18)';
+                                                    requestAnimationFrame(() => {
+                                                        el.style.backgroundColor = '';
+                                                        el.style.borderRadius = '';
+                                                        el.style.boxShadow = '';
+                                                        setDragQueuedId(msg.id);
+                                                    });
                                                 }}
-                                                className="flex-1 resize-none rounded border border-border/50 bg-background px-2 py-1 text-sm text-foreground outline-none focus:border-primary/50"
-                                            />
-                                        ) : (
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setEditingQueuedId(msg.id);
-                                                    setEditingQueuedContent(msg.content);
+                                                onDragEnd={() => {
+                                                    setDragQueuedId(null);
                                                 }}
-                                                title={t('chat.queuedMessages.clickToEdit')}
-                                                className="flex-1 cursor-text text-left text-sm text-foreground line-clamp-2 break-words hover:text-foreground"
+                                                onDragOver={e => {
+                                                    if (dragQueuedId === null) return;
+                                                    // Always mark this as a valid drop target — otherwise releasing over the
+                                                    // dragged row's own slot rejects the drop and the browser plays the
+                                                    // "snap back to origin" animation.
+                                                    e.preventDefault();
+                                                    e.dataTransfer.dropEffect = 'move';
+                                                    if (dragQueuedId === msg.id) return;
+                                                    // Live-reorder: land before/after this row depending on which half of
+                                                    // it the cursor is over, so the placeholder tracks the real drop slot.
+                                                    const rect = e.currentTarget.getBoundingClientRect();
+                                                    const placeAfter = e.clientY > rect.top + rect.height / 2;
+                                                    moveQueuedMessage(dragQueuedId, msg.id, placeAfter);
+                                                }}
+                                                onDrop={e => {
+                                                    e.preventDefault();
+                                                    setDragQueuedId(null);
+                                                }}
+                                                className={cn(
+                                                    'group flex items-start gap-2 px-3 py-2 transition-colors',
+                                                    !isEditing && 'cursor-grab active:cursor-grabbing',
+                                                    index !== queuedMessages.length - 1 && 'border-b border-border/20',
+                                                    dragQueuedId === msg.id && 'rounded-md border border-dashed border-primary/40 bg-primary/5 opacity-50'
+                                                )}
                                             >
-                                                {msg.content ||
-                                                    (msg.attachedFiles.length > 0 ? `[${msg.attachedFiles.length} ${t('chat.queuedMessages.files')}]` : '')}
-                                            </button>
-                                        )}
-                                        {/* Steer — hand this one message to the running turn instead
+                                                {/* Drag handle (visual affordance — whole row is draggable) */}
+                                                <span
+                                                    aria-hidden
+                                                    title={t('common.dragToReorder')}
+                                                    className="mt-0.5 shrink-0 rounded p-0.5 text-muted-foreground/50 opacity-0 transition-opacity group-hover:opacity-100"
+                                                >
+                                                    <GripVertical className="h-3.5 w-3.5" />
+                                                </span>
+
+                                                {/* Content — click to edit */}
+                                                {isEditing ? (
+                                                    <textarea
+                                                        autoFocus
+                                                        rows={1}
+                                                        value={editingQueuedContent}
+                                                        onChange={e => setEditingQueuedContent(e.target.value)}
+                                                        onBlur={commitEdit}
+                                                        onKeyDown={e => {
+                                                            if (e.key === 'Enter' && !e.shiftKey) {
+                                                                e.preventDefault();
+                                                                commitEdit();
+                                                            } else if (e.key === 'Escape') {
+                                                                e.preventDefault();
+                                                                cancelEdit();
+                                                            }
+                                                        }}
+                                                        className="flex-1 resize-none rounded border border-border/50 bg-background px-2 py-1 text-sm text-foreground outline-none focus:border-primary/50"
+                                                    />
+                                                ) : (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setEditingQueuedId(msg.id);
+                                                            setEditingQueuedContent(msg.content);
+                                                        }}
+                                                        title={t('chat.queuedMessages.clickToEdit')}
+                                                        className="flex-1 cursor-text text-left text-sm text-foreground line-clamp-2 break-words hover:text-foreground"
+                                                    >
+                                                        {msg.content ||
+                                                            (msg.attachedFiles.length > 0
+                                                                ? `[${msg.attachedFiles.length} ${t('chat.queuedMessages.files')}]`
+                                                                : '')}
+                                                    </button>
+                                                )}
+                                                {/* Steer — hand this one message to the running turn instead
                                             of waiting for the queue to flush. Only meaningful while
                                             something is actually generating. */}
-                                        {localIsLoading && !isEditing && (
-                                            <button
-                                                type="button"
-                                                title={t('chat.queuedMessages.steerHint')}
-                                                className="shrink-0 flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                                                onClick={() => void steerQueuedMessage(msg.id)}
-                                            >
-                                                <CornerDownRight className="h-3.5 w-3.5" />
-                                                <span>{t('chat.steer')}</span>
-                                            </button>
-                                        )}
-                                        <button
-                                            type="button"
-                                            aria-label={t('common.delete')}
-                                            className="shrink-0 rounded-full p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                                            onClick={() => removeQueuedMessage(msg.id)}
-                                        >
-                                            <Trash2 className="h-3.5 w-3.5" />
-                                        </button>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
-                )}
+                                                {localIsLoading && !isEditing && (
+                                                    <button
+                                                        type="button"
+                                                        title={t('chat.queuedMessages.steerHint')}
+                                                        className="shrink-0 flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                                                        onClick={() => void steerQueuedMessage(msg.id)}
+                                                    >
+                                                        <CornerDownRight className="h-3.5 w-3.5" />
+                                                        <span>{t('chat.steer')}</span>
+                                                    </button>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    aria-label={t('common.delete')}
+                                                    className="shrink-0 rounded-full p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                                                    onClick={() => removeQueuedMessage(msg.id)}
+                                                >
+                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                </button>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
 
-                {/* Quick reply suggestions */}
-                {quickReplySuggestions.length > 0 && !editingTargetId && (settings?.chat?.autoSuggestions?.enabled ?? true) && (
-                    <div className="mb-2">
-                        <Suggestions className="py-1">
-                            {quickReplySuggestions.map((suggestion, index) => (
-                                <Suggestion key={index} suggestion={suggestion} onClick={handleSuggestionClick} disabled={localIsLoading} />
-                            ))}
-                        </Suggestions>
-                    </div>
-                )}
+                        {/* Quick reply suggestions */}
+                        {quickReplySuggestions.length > 0 && !editingTargetId && (settings?.chat?.autoSuggestions?.enabled ?? true) && (
+                            <div className="mb-2">
+                                <Suggestions className="py-1">
+                                    {quickReplySuggestions.map((suggestion, index) => (
+                                        <Suggestion key={index} suggestion={suggestion} onClick={handleSuggestionClick} disabled={localIsLoading} />
+                                    ))}
+                                </Suggestions>
+                            </div>
+                        )}
 
-                {/* 合成配方表: quiet extract-ready hint above the composer */}
-                <RecipeReadyBanner threadId={threadId} />
+                        {/* 合成配方表: quiet extract-ready hint above the composer */}
+                        <RecipeReadyBanner threadId={threadId} />
 
-                {/* Quote display above input */}
-                <QuoteDisplay />
+                        {/* Quote display above input */}
+                        <QuoteDisplay />
 
-                {/* Interactive AskUserQuestion form — pinned directly above the composer so it
+                        {/* Interactive AskUserQuestion form — pinned directly above the composer so it
                     stays tucked against the input in every thread state (empty, short, scrolled).
                     Once answered, the read-only summary renders in the thread at the tool-call. */}
-                <PendingUserQuestionCards threadId={threadId} messages={visibleMessages} />
+                        <PendingUserQuestionCards threadId={threadId} messages={visibleMessages} />
 
-                <ChatComposer
-                    input={input}
-                    onInputChange={handleInputChange}
-                    referenceTokens={referenceTokens}
-                    onReferenceTokensChange={handleReferenceTokensChange}
-                    referencePicker={referencePicker}
-                    slashPicker={slashPicker}
-                    attachments={attachedFiles}
-                    onFileSelect={handleFileSelect}
-                    onImagePaste={handleImagePaste}
-                    onRemoveAttachment={handleRemoveFile}
-                    selectedModel={selectedModel}
-                    onModelChange={handleModelChange}
-                    selectedTools={selectedTools}
-                    onToolsChange={handleSelectedToolsChange}
-                    selectedMCPServers={selectedMCPServers}
-                    onMCPServersChange={handleSelectedMCPServersChange}
-                    toolsCompactView={toolsCompactView}
-                    onToolsCompactViewChange={handleToolsCompactViewChange}
-                    selectedSkillIds={composerSkillIds}
-                    onSkillsChange={handleSkillsChange}
-                    reasoningEffort={reasoningEffort}
-                    onReasoningEffortChange={handleReasoningEffortChange}
-                    workspaceId={currentThread?.workspaceId}
-                    onWorkspaceChange={handleWorkspaceChange}
-                    enableArtifacts={currentThread?.enableArtifacts ?? false}
-                    onArtifactsChange={handleArtifactsChange}
-                    useWorktree={currentThread?.metadata?.useWorktree ?? null}
-                    onUseWorktreeChange={handleUseWorktreeChange}
-                    isIncognito={currentThread?.isIncognito ?? false}
-                    onIncognitoChange={handleIncognitoChange}
-                    models={models}
-                    threadHasMessages={(currentThread?.messages?.length ?? 0) > 0}
-                    onSubmit={handleComposerSubmit}
-                    isStreaming={localIsLoading}
-                    onStop={handleComposerStop}
-                    errorMode={!!generationError}
-                    textareaRef={textAreaRef}
-                    onTextareaHeightChange={handleTextareaHeightChange}
-                    overlay={composerOverlay}
-                    toolsExtras={composerToolsExtras}
-                    rightExtras={composerRightExtras}
-                />
-            </div>
+                        <ChatComposer
+                            input={input}
+                            onInputChange={handleInputChange}
+                            referenceTokens={referenceTokens}
+                            onReferenceTokensChange={handleReferenceTokensChange}
+                            referencePicker={referencePicker}
+                            slashPicker={slashPicker}
+                            attachments={attachedFiles}
+                            onFileSelect={handleFileSelect}
+                            onImagePaste={handleImagePaste}
+                            onRemoveAttachment={handleRemoveFile}
+                            selectedModel={selectedModel}
+                            onModelChange={handleModelChange}
+                            selectedTools={selectedTools}
+                            onToolsChange={handleSelectedToolsChange}
+                            selectedMCPServers={selectedMCPServers}
+                            onMCPServersChange={handleSelectedMCPServersChange}
+                            toolsCompactView={toolsCompactView}
+                            onToolsCompactViewChange={handleToolsCompactViewChange}
+                            selectedSkillIds={composerSkillIds}
+                            onSkillsChange={handleSkillsChange}
+                            reasoningEffort={reasoningEffort}
+                            onReasoningEffortChange={handleReasoningEffortChange}
+                            workspaceId={currentThread?.workspaceId}
+                            onWorkspaceChange={handleWorkspaceChange}
+                            enableArtifacts={currentThread?.enableArtifacts ?? false}
+                            onArtifactsChange={handleArtifactsChange}
+                            useWorktree={currentThread?.metadata?.useWorktree ?? null}
+                            onUseWorktreeChange={handleUseWorktreeChange}
+                            isIncognito={currentThread?.isIncognito ?? false}
+                            onIncognitoChange={handleIncognitoChange}
+                            models={models}
+                            threadHasMessages={(currentThread?.messages?.length ?? 0) > 0}
+                            onSubmit={handleComposerSubmit}
+                            isStreaming={localIsLoading}
+                            onStop={handleComposerStop}
+                            errorMode={!!generationError}
+                            textareaRef={textAreaRef}
+                            onTextareaHeightChange={handleTextareaHeightChange}
+                            overlay={composerOverlay}
+                            toolsExtras={composerToolsExtras}
+                            rightExtras={composerRightExtras}
+                        />
+                    </div>
+                </div>
+            )}
 
             {/* "Reference this selection" floating affordance (snippet objects) */}
             <SelectionReferenceToolbar threadId={threadId} />
