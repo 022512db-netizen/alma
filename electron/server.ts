@@ -229,6 +229,7 @@ import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager'
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
 import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../src/lib/managedAgents';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, writeTextFile, type FileChangeEvent } from './fileWatcher';
+import { relativeInsideWorkspace } from './workspaceShadow';
 import { terminalManager, stripTerminalAnsi } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
 import { iabManager } from './tools/iabManager';
@@ -20226,13 +20227,17 @@ Never:
                                         tracker.stableCount++;
                                         if (tracker.stableCount >= REQUIRED_STABLE_COUNT && !touchedFilesThisGeneration.has(filePath)) {
                                             touchedFilesThisGeneration.add(filePath);
-                                            let relativePath = filePath;
-                                            if (filePath.startsWith(workspacePath)) {
-                                                relativePath = filePath.slice(workspacePath.length).replace(/^\//, '');
+                                            // Only files that will actually land in this workspace get a
+                                            // placeholder. An external absolute path has no position in the
+                                            // tree — the old `startsWith` + `slice` left it absolute and
+                                            // handed it to touchFile, where path.join folded it back under
+                                            // the root and grew a shadow of the machine's filesystem here.
+                                            const relativePath = relativeInsideWorkspace(workspacePath, filePath);
+                                            if (relativePath) {
+                                                touchFile(workspacePath, relativePath).catch(err => {
+                                                    console.error('[Streaming] Failed to touch file:', err);
+                                                });
                                             }
-                                            touchFile(workspacePath, relativePath).catch(err => {
-                                                console.error('[Streaming] Failed to touch file:', err);
-                                            });
                                         }
                                     }
                                 }

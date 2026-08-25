@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isShadowRootName, resolveInsideWorkspace } from './workspaceShadow';
 import fs from 'node:fs/promises';
 import { watch as fsWatch, type FSWatcher } from 'node:fs';
 import { resolveHostIdForPath } from './remote/remoteHostService';
@@ -235,6 +236,17 @@ export async function buildFileTree(workspacePath: string, relativePath: string 
             continue;
         }
 
+        // Shadow trees left by the join() bug above: a mirror of the machine's
+        // filesystem root sitting at the workspace root. Skipped rather than
+        // deleted — they are on the user's disk, and removing files nobody
+        // asked us to remove is a worse failure than showing none.
+        if (entry.isDirectory() && isShadowRootName(entry.name, relativePath === '' ? 0 : 1)) {
+            console.warn(
+                `[FileTree] Skipping shadow directory ${path.join(workspacePath, entry.name)} — an absolute path was folded into this workspace. Safe to delete.`
+            );
+            continue;
+        }
+
         const entryRelativePath = path.join(relativePath, entry.name);
         const entryFullPath = path.join(fullPath, entry.name);
 
@@ -426,22 +438,25 @@ export async function writeTextFile(workspacePath: string, relativePath: string,
     const remoteHostId = resolveHostIdForPath(workspacePath);
     if (remoteHostId) {
         const daemon = getRemoteDaemon(remoteHostId);
-        const remotePath = path.posix.join(workspacePath, relativePath);
-        if (!path.posix.resolve(remotePath).startsWith(path.posix.resolve(workspacePath))) {
+        // Same rule as local: absolute stays absolute, so an external path is
+        // rejected rather than mirrored under the remote workspace root.
+        const remoteRoot = path.posix.resolve(workspacePath);
+        const remotePath = path.posix.isAbsolute(relativePath) ? path.posix.resolve(relativePath) : path.posix.resolve(remoteRoot, relativePath);
+        if (remotePath !== remoteRoot && !remotePath.startsWith(remoteRoot + '/')) {
             throw new Error('Path traversal detected');
         }
         await daemon.call('writeFile', { path: remotePath, b64: Buffer.from(content, 'utf-8').toString('base64'), mkdirp: true });
         return { bytes: Buffer.byteLength(content, 'utf-8') };
     }
 
-    const fullPath = path.join(workspacePath, relativePath);
-    const resolvedPath = path.resolve(fullPath);
-    const resolvedWorkspace = path.resolve(workspacePath);
-    if (!resolvedPath.startsWith(resolvedWorkspace)) {
+    // Same rule as touchFile: an absolute argument stays absolute, so it fails
+    // containment rather than being folded under the root by path.join().
+    const fullPath = resolveInsideWorkspace(workspacePath, relativePath);
+    if (fullPath === null) {
         throw new Error('Path traversal detected');
     }
-    await fs.mkdir(path.dirname(resolvedPath), { recursive: true });
-    await fs.writeFile(resolvedPath, content, 'utf-8');
+    await fs.mkdir(path.dirname(fullPath), { recursive: true });
+    await fs.writeFile(fullPath, content, 'utf-8');
     return { bytes: Buffer.byteLength(content, 'utf-8') };
 }
 
@@ -451,8 +466,11 @@ export async function touchFile(workspacePath: string, relativePath: string): Pr
     const remoteHostId = resolveHostIdForPath(workspacePath);
     if (remoteHostId) {
         const daemon = getRemoteDaemon(remoteHostId);
-        const remotePath = path.posix.join(workspacePath, relativePath);
-        if (!path.posix.resolve(remotePath).startsWith(path.posix.resolve(workspacePath))) {
+        // Absolute stays absolute here too, or an external path is mirrored
+        // under the remote workspace root exactly as it was locally.
+        const remoteRoot = path.posix.resolve(workspacePath);
+        const remotePath = path.posix.isAbsolute(relativePath) ? path.posix.resolve(relativePath) : path.posix.resolve(remoteRoot, relativePath);
+        if (remotePath !== remoteRoot && !remotePath.startsWith(remoteRoot + '/')) {
             throw new Error('Path traversal detected');
         }
         const check = await daemon.call<{ exists: boolean }>('exists', { path: remotePath });
@@ -461,12 +479,13 @@ export async function touchFile(workspacePath: string, relativePath: string): Pr
         return { created: true };
     }
 
-    const fullPath = path.join(workspacePath, relativePath);
-
-    // Security check: ensure path is within workspace
-    const resolvedPath = path.resolve(fullPath);
-    const resolvedWorkspace = path.resolve(workspacePath);
-    if (!resolvedPath.startsWith(resolvedWorkspace)) {
+    // An absolute argument is its own location. path.join() would have folded
+    // it into the workspace instead — and the containment check below would
+    // then have passed, because the folded path really is inside. That is the
+    // shadow-tree bug: one Write to an external path grew a mirror of the
+    // machine's directory tree here, full of zero-byte files.
+    const fullPath = resolveInsideWorkspace(workspacePath, relativePath);
+    if (fullPath === null) {
         throw new Error('Path traversal detected');
     }
 
