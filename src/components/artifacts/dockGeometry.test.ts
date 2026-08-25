@@ -7,6 +7,7 @@ import {
     focusComposerRevealed,
     focusComposerHiddenOffset,
     FOCUS_COMPOSER_PEEK_PX,
+    focusHandleRevealed,
 } from './dockGeometry';
 
 describe('resolveDockWidth', () => {
@@ -66,26 +67,31 @@ describe('focusComposerBox', () => {
 });
 
 describe('focusComposerRevealed', () => {
-    const base = { pointerNearBottom: false, composerFocused: false, turnLive: false, userHidden: false };
+    const base = { pointerNearBottom: false, composerFocused: false, userHidden: false };
 
-    it('stays out of the way until the pointer comes near', () => {
-        expect(focusComposerRevealed(base)).toBe(false);
+    it('is simply there — proximity is not a condition of existing', () => {
+        expect(focusComposerRevealed(base)).toBe(true);
         expect(focusComposerRevealed({ ...base, pointerNearBottom: true })).toBe(true);
     });
 
-    it('never retracts while the composer holds focus', () => {
-        expect(focusComposerRevealed({ ...base, composerFocused: true })).toBe(true);
-        // even tucked away and with the pointer elsewhere
-        expect(focusComposerRevealed({ ...base, composerFocused: true, userHidden: true })).toBe(true);
+    it('goes away only when the user tucks it', () => {
+        expect(focusComposerRevealed({ ...base, userHidden: true })).toBe(false);
     });
 
-    it('shows itself while a turn runs, so progress is visible without hunting', () => {
-        expect(focusComposerRevealed({ ...base, turnLive: true })).toBe(true);
+    it('lifts a tucked composer when reached for, so the tuck is never a trap', () => {
+        expect(focusComposerRevealed({ ...base, userHidden: true, pointerNearBottom: true })).toBe(true);
+        expect(focusComposerRevealed({ ...base, userHidden: true, composerFocused: true })).toBe(true);
+    });
+});
+
+describe('focusHandleRevealed', () => {
+    it('stays behind the composer until someone comes near', () => {
+        expect(focusHandleRevealed({ pointerNearBottom: false, composerFocused: false })).toBe(false);
+        expect(focusHandleRevealed({ pointerNearBottom: true, composerFocused: false })).toBe(true);
     });
 
-    it('honours a deliberate hide over a running turn', () => {
-        expect(focusComposerRevealed({ ...base, turnLive: true, userHidden: true })).toBe(false);
-        expect(focusComposerRevealed({ ...base, turnLive: true, userHidden: true, pointerNearBottom: true })).toBe(true);
+    it('stays out while the composer is engaged', () => {
+        expect(focusHandleRevealed({ pointerNearBottom: false, composerFocused: true })).toBe(true);
     });
 });
 

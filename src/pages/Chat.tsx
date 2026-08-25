@@ -55,7 +55,14 @@ import { pendingElementPickAtom, elementPickHiddenContextsAtom, buildElementPick
 import { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
 import { ChatComposer, type SlashPickerConfig } from '@/components/ChatComposer';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
-import { focusComposerBox, focusComposerHiddenOffset, focusComposerRevealed, FOCUS_REVEAL_BAND_PX } from '@/components/artifacts/dockGeometry';
+import {
+    focusComposerBox,
+    focusComposerHiddenOffset,
+    focusComposerRevealed,
+    focusHandleRevealed,
+    FOCUS_HANDLE_TUCK_PX,
+    FOCUS_REVEAL_BAND_PX,
+} from '@/components/artifacts/dockGeometry';
 import { useBottomProximity } from '@/hooks/useBottomProximity';
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
@@ -395,12 +402,14 @@ export function Chat({
     const [focusComposerHidden, setFocusComposerHidden] = useState(false);
     const [focusComposerHeight, setFocusComposerHeight] = useState(0);
     const pointerNearBottom = useBottomProximity(artifactFocusMode, FOCUS_REVEAL_BAND_PX, workspaceId, inputContainerRef);
-    const focusRevealed = focusComposerRevealed({
+    // Two different questions. The composer is simply there unless tucked; the
+    // handle is the thing that answers to proximity.
+    const focusComposerUp = focusComposerRevealed({
         pointerNearBottom,
         composerFocused: !focusComposerCollapsed,
-        turnLive: !!focusPulse.current,
         userHidden: focusComposerHidden,
     });
+    const focusHandleOut = focusHandleRevealed({ pointerNearBottom, composerFocused: !focusComposerCollapsed });
 
     // Measured, not assumed: the composer's height changes with the activity
     // card, attachments and a growing draft, and the tuck distance derives
@@ -3079,7 +3088,7 @@ export function Chat({
                                   left: `${focusBox.centerX}px`,
                                   // Unrevealed, it slides down to leave only a
                                   // tab: gone from the page, still findable.
-                                  transform: `translateX(-50%) translateY(${focusRevealed ? 0 : focusComposerHiddenOffset(focusComposerHeight)}px)`,
+                                  transform: `translateX(-50%) translateY(${focusComposerUp ? 0 : focusComposerHiddenOffset(focusComposerHeight)}px)`,
                                   width: `${focusBox.width}px`,
                               }
                             : null),
@@ -3417,11 +3426,18 @@ export function Chat({
                             onClick={() => setFocusComposerHidden(v => !v)}
                             aria-label={focusComposerHidden ? t('activity.focus.showComposer') : t('activity.focus.hideComposer')}
                             className={cn(
-                                'absolute -bottom-7 left-1/2 flex h-5 w-10 -translate-x-1/2 items-center justify-center rounded-full',
+                                'absolute -bottom-6 left-1/2 z-[-1] flex h-5 w-10 items-center justify-center rounded-full',
                                 'border border-border/60 bg-background/85 text-muted-foreground shadow-lg backdrop-blur-xl',
-                                'transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] hover:text-foreground',
-                                focusRevealed ? 'pointer-events-auto opacity-100' : 'pointer-events-none translate-y-1 opacity-0'
+                                'transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] hover:text-foreground',
+                                focusHandleOut ? 'pointer-events-auto' : 'pointer-events-none'
                             )}
+                            style={{
+                                // Behind the composer at rest (z-[-1] + tucked
+                                // up under its bottom edge), sliding down into
+                                // the open on approach. Never a fade: it comes
+                                // out of somewhere, so it can go back there.
+                                transform: `translateX(-50%) translateY(${focusHandleOut ? 0 : -FOCUS_HANDLE_TUCK_PX}px)`,
+                            }}
                         >
                             <ChevronDown className={cn('size-3.5 transition-transform duration-300', focusComposerHidden && 'rotate-180')} />
                         </button>

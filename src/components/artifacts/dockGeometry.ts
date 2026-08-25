@@ -66,26 +66,39 @@ export const FOCUS_REVEAL_BAND_PX = 48;
 /** How much of a hidden composer stays on screen to grab. */
 export const FOCUS_COMPOSER_PEEK_PX = 18;
 
+/** How far the handle sits behind the composer when nobody is reaching for it. */
+export const FOCUS_HANDLE_TUCK_PX = 22;
+
 export interface FocusRevealInput {
     /** The pointer is inside the bottom band (page or chrome). */
     pointerNearBottom: boolean;
     /** The composer holds focus — the user is mid-thought, never take it away. */
     composerFocused: boolean;
-    /** A turn is running; its progress is the reason to keep the composer up. */
-    turnLive: boolean;
     /** The user tucked the composer away with the handle. */
     userHidden: boolean;
 }
 
 /**
- * Whether the floating composer shows itself. Hiding is the user's decision
- * first: a tucked composer stays tucked even while a turn runs, and only
- * proximity or focus brings it back up.
+ * Whether the floating composer sits at its resting place.
+ *
+ * The composer is NOT a proximity-revealed thing: it is simply there, the way
+ * a composer is. Only an explicit tuck takes it away, and even then coming
+ * near lifts it back so the gesture is never a trap.
  */
-export function focusComposerRevealed({ pointerNearBottom, composerFocused, turnLive, userHidden }: FocusRevealInput): boolean {
-    if (composerFocused) return true;
-    if (userHidden) return pointerNearBottom;
-    return pointerNearBottom || turnLive;
+export function focusComposerRevealed({ pointerNearBottom, composerFocused, userHidden }: FocusRevealInput): boolean {
+    if (!userHidden) return true;
+    return pointerNearBottom || composerFocused;
+}
+
+/**
+ * Whether the handle has slid out from behind the composer.
+ *
+ * At rest it hides behind the composer's own bottom edge, showing a sliver —
+ * enough to be discoverable, not enough to be a second control parked over
+ * someone's page. Coming near slides it out; leaving slides it back.
+ */
+export function focusHandleRevealed({ pointerNearBottom, composerFocused }: Pick<FocusRevealInput, 'pointerNearBottom' | 'composerFocused'>): boolean {
+    return pointerNearBottom || composerFocused;
 }
 
 /**
