@@ -2994,7 +2994,11 @@ export function Chat({
                         artifactFocusMode &&
                             // Above the dock (z-40) — the whole point is to float
                             // ON the preview, and at z-50 it sat underneath it.
-                            'pointer-events-none fixed bottom-4 z-[60] px-0 pr-0 drop-shadow-2xl transition-[width] duration-200 ease-out [&>*]:pointer-events-auto'
+                            // Above the dock and its rail (z-10 / z-40), but
+                            // BELOW popovers (z-50) — the model picker and the
+                            // rest open out of this very composer, so they must
+                            // never be the thing it covers.
+                            'pointer-events-none fixed bottom-4 z-[45] px-0 pr-0 drop-shadow-2xl transition-[width] duration-200 ease-out [&>*]:pointer-events-auto'
                     )}
                     style={{
                         opacity: inputVisible ? 1 : 0,

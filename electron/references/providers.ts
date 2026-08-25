@@ -16,6 +16,7 @@ import { mcpClientManager } from '../mcp-client';
 import { buildFileTree } from '../fileWatcher';
 import type { FileTreeNode } from '../fileWatcher';
 import { wfsReadTextFile, wfsStat } from '../remote/workspaceFs';
+import { messageBlocks, renderMessage, renderTranscript } from './transcript';
 import { resolveHostIdForPath } from '../remote/remoteHostService';
 import * as planWeave from '../plan-weave';
 import os from 'os';
@@ -68,14 +69,28 @@ function hostLabel(ws: Workspace | undefined): string {
     return host ? host.name || host.sshTarget : ws.remoteHostId;
 }
 
+/**
+ * An excerpt quotes ONE block. Excerpting the fused text of a turn would splice
+ * a reply onto a subagent's report inside the quotation marks, which is the
+ * same defect the block renderer exists to remove — just at card size.
+ */
+function excerptBlockText(message: ChatMessage): string {
+    const blocks = messageBlocks(message.message);
+    if (!blocks.length) return '';
+    const reply = [...blocks].reverse().find(b => b.label === 'reply');
+    return stripInlineReferences((reply ?? blocks[0]).text);
+}
+
 function messageExcerpt(message: ChatMessage, max = 160): string {
-    return clip(stripInlineReferences(uiMessageText(message.message)), max);
+    return clip(excerptBlockText(message), max);
 }
 
 function messageTitle(message: ChatMessage): string {
-    const text = stripInlineReferences(uiMessageText(message.message)).trim();
-    const firstLine = text.split('\n').find(l => l.trim()) || '';
-    return clip(firstLine, 60) || `${message.message.role} message`;
+    const firstLine = excerptBlockText(message)
+        .trim()
+        .split('\n')
+        .find(l => l.trim());
+    return clip(firstLine || '', 60) || `${message.message.role} message`;
 }
 
 export function sha1(text: string): string {
@@ -134,9 +149,10 @@ const threadProvider: ReferenceProvider = {
             last ? `Latest assistant reply: "${messageExcerpt(last, 200)}"` : '',
             ws ? `Workspace: ${ws.path} (${hostLabel(ws)})` : '',
         ].filter(Boolean);
-        const body = full
-            ? messages.map(m => `### ${m.message.role} — ${m.createdAt}\n${stripInlineReferences(uiMessageText(m.message))}`).join('\n\n')
-            : undefined;
+        // Block by block, with each block's origin named. Fusing a turn's reply,
+        // tool output and subagent report into one paragraph is what lets a
+        // reader bind a subject from one source to a fact from another.
+        const body = full ? renderTranscript(messages, stripInlineReferences) : undefined;
         return {
             uri: ref.uri,
             kind: 'thread',
@@ -207,7 +223,7 @@ const messageProvider: ReferenceProvider = {
         const message = databaseService.resolveMessageBySlot(parts.threadId, parts.slotId);
         if (!message) return null;
         const thread = databaseService.getThreadById(parts.threadId);
-        const text = stripInlineReferences(uiMessageText(message.message));
+        const text = excerptBlockText(message);
         const drifted = message.id !== parts.slotId && message.slotId === parts.slotId;
         return {
             uri: ref.uri,
@@ -217,7 +233,7 @@ const messageProvider: ReferenceProvider = {
             title: messageTitle(message),
             subtitle: `${message.message.role} in "${thread?.title ?? parts.threadId}"`,
             summary: clip(text, 600),
-            body: full ? text : undefined,
+            body: full ? renderMessage(message.message.role, message.createdAt, messageBlocks(message.message), stripInlineReferences) : undefined,
             payload: {
                 threadId: parts.threadId,
                 slotId: parts.slotId,
@@ -1815,7 +1831,9 @@ const bundleProvider: ReferenceProvider = {
         const previews: string[] = [];
         for (const anchorId of anchors.slice(0, 20)) {
             const msg = databaseService.getMessageById(anchorId);
-            if (msg) previews.push(`- ${clip(stripInlineReferences(uiMessageText(msg.message)), 120)}`);
+            // One block per preview line: a bundle is evidence for crystallization,
+            // and a preview that splices two blocks is a fact nobody stated.
+            if (msg) previews.push(`- ${clip(excerptBlockText(msg), 120)}`);
         }
         return {
             uri: ref.uri,
