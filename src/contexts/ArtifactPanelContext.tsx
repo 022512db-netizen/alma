@@ -97,11 +97,21 @@ export function ArtifactPanelProvider({ children }: { children: ReactNode }) {
         setActiveArtifactId(prevActive => (prevActive === id ? null : prevActive));
     }, []);
 
+    // Focus mode is deliberately NOT persisted: it is a temporary way to look
+    // at something closely, and coming back to a chat whose messages are hidden
+    // would read as the app having lost them.
+    const [isFocusMode, setFocusModeState] = useState(false);
+    const setFocusMode = useCallback((focus: boolean) => {
+        setFocusModeState(focus);
+        if (focus) setIsOpenState(true);
+    }, []);
+
     const clearArtifacts = useCallback(() => {
         setArtifacts([]);
         setActiveArtifactId(null);
         setIsOpenState(false);
         setUserDismissed(false);
+        setFocusModeState(false);
     }, []);
 
     const openArtifact = useCallback((artifact: Artifact) => {
@@ -123,6 +133,8 @@ export function ArtifactPanelProvider({ children }: { children: ReactNode }) {
             value={{
                 isOpen,
                 setIsOpen,
+                isFocusMode,
+                setFocusMode,
                 width,
                 setWidth,
                 isResizing,

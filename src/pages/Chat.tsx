@@ -41,6 +41,9 @@ import { appshotHiddenContextsAtom, pendingAppshotAtom, serialiseAppshotContexts
 import { pendingElementPickAtom, elementPickHiddenContextsAtom, buildElementPickMessage, serialiseElementPickContexts } from '@/atoms/elementPick';
 import { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
 import { ChatComposer, type SlashPickerConfig } from '@/components/ChatComposer';
+import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
+import { useSidebarContext } from '@/contexts/useSidebarContext';
+import { focusComposerLeftEdge } from '@/components/artifacts/dockGeometry';
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
 import { PendingApprovalCards } from '@/components/PendingApprovalCards';
@@ -204,6 +207,11 @@ export function Chat({
         setSendMessage,
         setIsGenerating,
     } = useArtifactWorkspaceContext();
+
+    // Focus mode (preview owns the content area): the composer floats over the
+    // preview instead of sitting under a chat column that is no longer there.
+    const { isFocusMode: artifactFocusMode } = useArtifactPanelContext();
+    const { collapsed: mainSidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
 
     const { threadId } = useParams<{ threadId: string }>();
     const navigate = useNavigate();
@@ -2768,6 +2776,7 @@ export function Chat({
     // sidebar is docked-closed; once the sidebar is open it's hidden, so the right-side
     // clearance reserved for it can be reclaimed.
     const artifactSidebarVisiblyOpen = isArtifactSidebarOpen && !!workspaceId;
+    const focusComposerLeft = focusComposerLeftEdge(mainSidebarCollapsed, mainSidebarWidth);
 
     return (
         <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative">
@@ -2926,10 +2935,29 @@ export function Chat({
 
             <div
                 ref={inputContainerRef}
-                className="relative w-full transition-opacity ease-out pr-2.5"
+                className={cn(
+                    'relative w-full transition-opacity ease-out pr-2.5',
+                    // Focus mode: the preview owns the content area, so the
+                    // composer stops being a column footer and floats over the
+                    // page's bottom edge — reachable without giving the preview
+                    // back any width.
+                    // The wrapper itself lets clicks through to the page; the
+                    // composer card inside re-enables them, so the floating bar
+                    // never becomes an invisible shield over the preview.
+                    artifactFocusMode && 'pointer-events-none fixed bottom-4 z-50 mx-auto max-w-[760px] px-0 pr-0 [&>*]:pointer-events-auto'
+                )}
                 style={{
                     opacity: inputVisible ? 1 : 0,
                     transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
+                    ...(artifactFocusMode
+                        ? {
+                              // Centred over the preview area, which starts after
+                              // the main sidebar and runs to the window edge.
+                              left: `${focusComposerLeft}px`,
+                              right: '16px',
+                              width: 'auto',
+                          }
+                        : null),
                 }}
             >
                 {sanitizedGenerationError && (

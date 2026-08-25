@@ -10,6 +10,7 @@ import { browserTabsAtom, makeBlankTab } from '@/atoms/browserTabs';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
+import { resolveDockWidth } from './dockGeometry';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { chatApiClient } from '@/services/chatApiClient';
@@ -64,7 +65,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         setExplorerCollapsed,
         initWorkspace,
     } = useArtifactWorkspaceContext();
-    const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts } = useArtifactPanelContext();
+    const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts, isFocusMode } = useArtifactPanelContext();
     const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
     const tabs = allTabs;
 
@@ -461,12 +462,12 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // subtract it too; otherwise the two panels can still overflow together.
     const leftSidebarSpace = sidebarCollapsed ? 0 : mainSidebarWidth;
     const availableWidth = Math.max(0, windowWidth - leftSidebarSpace - artifactPanelOccupiedWidth);
-    const effectiveWidth = Math.min(width, availableWidth);
+    const effectiveWidth = resolveDockWidth({ isFocusMode, width, availableWidth });
     const effectiveMinWidth = Math.min(ARTIFACT_PANEL_DEFAULTS.minWidth, effectiveWidth);
     // Flush against the main sidebar (maximized): Layout drops its content
     // gutter, and the dock drops its own left border — two dividers touching
     // read as a double line.
-    const isFlushMax = !sidebarCollapsed && effectiveWidth >= windowWidth - mainSidebarWidth - artifactPanelOccupiedWidth - 12;
+    const isFlushMax = isFocusMode || (!sidebarCollapsed && effectiveWidth >= windowWidth - mainSidebarWidth - artifactPanelOccupiedWidth - 12);
 
     return (
         <>

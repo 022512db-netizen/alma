@@ -1,4 +1,4 @@
-import { memo, useState, useCallback, useRef, useEffect } from 'react';
+import { memo, useState, useCallback, useContext, useRef, useEffect } from 'react';
 import i18n from '@/lib/i18n';
 import {
     Play,
@@ -20,8 +20,11 @@ import {
     UserRound,
     PictureInPicture2,
     Bot,
+    Maximize2,
+    Minimize2,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { ArtifactPanelContext } from '@/contexts/artifactPanelContextDef';
 import { useSetAtom, useAtomValue, useAtom } from 'jotai';
 import { cn } from '@/lib/utils';
 import { stripAnsi } from '@/lib/stripAnsi';
@@ -91,6 +94,20 @@ function getBrowserProfileBridge(): AlmaBrowserProfileBridge | undefined {
 }
 
 export const PreviewContainer = memo(function PreviewContainer({ isVisible = true }: { isVisible?: boolean }) {
+    // Optional: previews also render outside an ArtifactPanelProvider.
+    const panel = useContext(ArtifactPanelContext);
+
+    // Escape leaves focus mode — the standard way out of anything that took
+    // over the screen, and the only one available once the chat is hidden.
+    useEffect(() => {
+        if (!panel?.isFocusMode) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') panel.setFocusMode(false);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [panel]);
+
     const { previewServer, startPreview, stopPreview, workspaceId, getHtmlFiles, fileTree, isResizing } = useArtifactWorkspaceContext();
     const logEndRef = useRef<HTMLDivElement>(null);
     const [htmlFiles, setHtmlFiles] = useState<string[]>([]);
@@ -825,6 +842,22 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                         />
                     </div>
                 </form>
+
+                {/* Focus mode: a side panel forces responsive layouts to their
+                    narrow breakpoints, which hides exactly what you opened the
+                    preview to look at. This hands the page the whole content
+                    area and floats the composer over it. */}
+                {panel && (
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-6"
+                        onClick={() => panel.setFocusMode(!panel.isFocusMode)}
+                        title={i18n.t(panel.isFocusMode ? 'artifactsUi.exitFocusMode' : 'artifactsUi.focusMode')}
+                    >
+                        {panel.isFocusMode ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+                    </Button>
+                )}
 
                 {/* External Link */}
                 <Button
