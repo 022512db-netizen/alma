@@ -57,7 +57,7 @@ import { ChatComposer, type SlashPickerConfig } from '@/components/ChatComposer'
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import {
     focusComposerBox,
-    focusComposerHiddenOffset,
+    focusComposerTuckTranslate,
     focusComposerRevealed,
     focusHandleRevealed,
     FOCUS_COMPOSER_BOTTOM_PX,
@@ -3092,7 +3092,7 @@ export function Chat({
                                   bottom: `${FOCUS_COMPOSER_BOTTOM_PX}px`,
                                   // Unrevealed, it slides down to leave only a
                                   // tab: gone from the page, still findable.
-                                  transform: `translateX(-50%) translateY(${focusComposerUp ? 0 : focusComposerHiddenOffset(focusComposerHeight)}px)`,
+                                  transform: `translateX(-50%) translateY(${focusComposerUp ? 0 : focusComposerTuckTranslate(focusComposerHeight)}px)`,
                                   width: `${focusComposerUp ? focusBox.width : FOCUS_COMPOSER_TUCKED_WIDTH}px`,
                               }
                             : null),
@@ -3440,11 +3440,11 @@ export function Chat({
                     top edge, not with its handle. It fades in only on approach:
                     a control permanently parked over someone's page is chrome,
                     and the point of focus mode is that there is none. */}
-                    {artifactFocusMode && (
+                    {artifactFocusMode && !focusComposerHidden && (
                         <button
                             type="button"
-                            onClick={() => setFocusComposerHidden(v => !v)}
-                            aria-label={focusComposerHidden ? t('activity.focus.showComposer') : t('activity.focus.hideComposer')}
+                            onClick={() => setFocusComposerHidden(true)}
+                            aria-label={t('activity.focus.hideComposer')}
                             className={cn(
                                 'absolute left-1/2 z-[-1] flex h-5 w-10 items-center justify-center rounded-full',
                                 'border border-border/60 bg-background/85 text-muted-foreground shadow-lg backdrop-blur-xl',
@@ -3460,7 +3460,7 @@ export function Chat({
                                 transform: `translateX(-50%) translateY(${focusHandleOut ? 0 : -FOCUS_HANDLE_TUCK_PX}px)`,
                             }}
                         >
-                            <ChevronDown className={cn('size-3.5 transition-transform duration-300', focusComposerHidden && 'rotate-180')} />
+                            <ChevronDown className="size-3.5" />
                         </button>
                     )}
                 </div>

@@ -100,12 +100,13 @@ export interface FocusRevealInput {
  * Whether the floating composer sits at its resting place.
  *
  * The composer is NOT a proximity-revealed thing: it is simply there, the way
- * a composer is. Only an explicit tuck takes it away, and even then coming
- * near lifts it back so the gesture is never a trap.
+ * a composer is. Only an explicit tuck takes it away — and a tuck STAYS. The
+ * tab sits on the window's bottom edge, so lifting on proximity would mean any
+ * trip near the edge undoes the thing the user just asked for. The way back is
+ * the tab itself, which is one click and always there.
  */
-export function focusComposerRevealed({ pointerNearBottom, composerFocused, userHidden }: FocusRevealInput): boolean {
-    if (!userHidden) return true;
-    return pointerNearBottom || composerFocused;
+export function focusComposerRevealed({ composerFocused, userHidden }: FocusRevealInput): boolean {
+    return !userHidden || composerFocused;
 }
 
 /**
@@ -127,4 +128,14 @@ export function focusHandleRevealed({ pointerNearBottom, composerFocused }: Pick
 export function focusComposerHiddenOffset(height: number, peek = FOCUS_COMPOSER_PEEK_PX): number {
     if (!Number.isFinite(height) || height <= 0) return 0;
     return Math.max(0, height - peek);
+}
+
+/**
+ * The full travel of a tuck: past its own height AND past the gap it floats
+ * above, so the tab ends up cut off by the window edge rather than hovering
+ * a few pixels over it. Something parked just above the edge still reads as
+ * floating; something the edge clips reads as put away.
+ */
+export function focusComposerTuckTranslate(height: number, bottomInset = FOCUS_COMPOSER_BOTTOM_PX, peek = FOCUS_COMPOSER_PEEK_PX): number {
+    return bottomInset + focusComposerHiddenOffset(height, peek);
 }

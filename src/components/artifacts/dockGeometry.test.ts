@@ -6,6 +6,7 @@ import {
     resolveDockWidth,
     focusComposerRevealed,
     focusComposerHiddenOffset,
+    focusComposerTuckTranslate,
     FOCUS_COMPOSER_PEEK_PX,
     focusHandleRevealed,
     FOCUS_COMPOSER_BOTTOM_PX,
@@ -80,8 +81,11 @@ describe('focusComposerRevealed', () => {
         expect(focusComposerRevealed({ ...base, userHidden: true })).toBe(false);
     });
 
-    it('lifts a tucked composer when reached for, so the tuck is never a trap', () => {
-        expect(focusComposerRevealed({ ...base, userHidden: true, pointerNearBottom: true })).toBe(true);
+    it('stays tucked when the pointer merely passes by — the tab sits on the edge', () => {
+        expect(focusComposerRevealed({ ...base, userHidden: true, pointerNearBottom: true })).toBe(false);
+    });
+
+    it('comes back for real engagement, not for proximity', () => {
         expect(focusComposerRevealed({ ...base, userHidden: true, composerFocused: true })).toBe(true);
     });
 });
@@ -112,5 +116,18 @@ describe('focusComposerHiddenOffset', () => {
 describe('focus-mode bottom inset', () => {
     it('leaves the handle room to slide out inside the window', () => {
         expect(FOCUS_COMPOSER_BOTTOM_PX).toBeGreaterThan(FOCUS_HANDLE_DROP_PX);
+    });
+});
+
+describe('focusComposerTuckTranslate', () => {
+    it('carries the tab past the floating gap so the window edge clips it', () => {
+        const height = 48;
+        const travel = focusComposerTuckTranslate(height);
+        // What remains visible is exactly the peek, measured from the window edge.
+        expect(FOCUS_COMPOSER_BOTTOM_PX - travel + height).toBe(FOCUS_COMPOSER_PEEK_PX);
+    });
+
+    it('never leaves the tab hovering above the edge', () => {
+        expect(focusComposerTuckTranslate(200)).toBeGreaterThan(FOCUS_COMPOSER_BOTTOM_PX);
     });
 });
