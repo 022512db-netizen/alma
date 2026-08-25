@@ -45,6 +45,15 @@ export interface IabTarget {
     domRefs?: Map<string, { x: number; y: number; w: number; h: number }>;
     // Live CDP screencast feeding the Picture-in-Picture mirror, if any.
     screencast?: IabScreencastSession;
+    // Live bottom-edge pointer tracking for the focus-mode composer, if any.
+    revealSession?: IabRevealSession;
+}
+
+interface IabRevealSession {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    msgHandler: (event: unknown, method: string, params: any) => void;
+    onChange: (nearBottom: boolean) => void;
+    scriptId?: string;
 }
 
 interface IabScreencastSession {
@@ -182,6 +191,14 @@ export class IabManager {
                 // best effort
             }
             t.dialogSession = undefined;
+        }
+        if (t.revealSession) {
+            try {
+                t.dbg.removeListener('message', t.revealSession.msgHandler);
+            } catch {
+                // best effort
+            }
+            t.revealSession = undefined;
         }
         this.stopPipStream(t);
         try {
@@ -574,6 +591,72 @@ export class IabManager {
         } catch (e) {
             return { success: false, error: e instanceof Error ? e.message : String(e) };
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // Bottom-edge pointer reveal (focus-mode floating composer)
+    // ---------------------------------------------------------------------
+
+    /**
+     * Report when the pointer enters or leaves a band along the bottom of the
+     * guest page. Idempotent: re-arming an already-tracked target just updates
+     * the callback and band, so a re-render cannot stack listeners.
+     */
+    async startRevealTracking(workspaceId: string | undefined, bandPx: number, onChange: (nearBottom: boolean) => void): Promise<IabActionResult> {
+        try {
+            const t = this.resolve(workspaceId);
+            if (t.revealSession) {
+                t.revealSession.onChange = onChange;
+                await this.evalInPage(t, revealScript(bandPx), false).catch(() => {});
+                return { success: true };
+            }
+
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const msgHandler = (_event: unknown, method: string, params: any) => {
+                if (method === 'Runtime.bindingCalled' && params?.name === REVEAL_BINDING) {
+                    t.revealSession?.onChange(String(params.payload ?? '') === '1');
+                }
+            };
+            t.dbg.on('message', msgHandler);
+            const session: IabRevealSession = { msgHandler, onChange };
+            t.revealSession = session;
+
+            await t.dbg.sendCommand('Runtime.enable').catch(() => {});
+            await t.dbg.sendCommand('Page.enable').catch(() => {});
+            await t.dbg.sendCommand('Runtime.addBinding', { name: REVEAL_BINDING }).catch(() => {});
+            // Re-installed on every document, so a page the user navigates to
+            // is tracked too — otherwise the composer stops revealing itself
+            // the moment they follow a link, with no sign of why.
+            const res = await t.dbg.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: revealScript(bandPx) }).catch(() => null);
+            if (res && typeof res.identifier === 'string') session.scriptId = res.identifier;
+            await this.evalInPage(t, revealScript(bandPx), false).catch(() => {});
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    /** Stop reporting pointer proximity and remove the in-page listeners. */
+    async stopRevealTracking(workspaceId?: string): Promise<IabActionResult> {
+        let t: IabTarget;
+        try {
+            t = this.resolve(workspaceId);
+        } catch {
+            return { success: true };
+        }
+        const s = t.revealSession;
+        if (!s) return { success: true };
+        t.revealSession = undefined;
+        try {
+            t.dbg.removeListener('message', s.msgHandler);
+        } catch {
+            // best effort
+        }
+        if (s.scriptId) {
+            await t.dbg.sendCommand('Page.removeScriptToEvaluateOnNewDocument', { identifier: s.scriptId }).catch(() => {});
+        }
+        await this.evalInPage(t, `window.__almaIabReveal ? (window.__almaIabReveal.cleanup(), true) : true`, false).catch(() => {});
+        return { success: true };
     }
 
     /** Leave inspect mode (user toggled off, panel unmounted, or pick done). */
@@ -1395,6 +1478,45 @@ function keyInfo(key: string): { key: string; code: string; vk: number; text?: s
 }
 
 const INSPECT_BINDING = '__almaIabInspectReport';
+const REVEAL_BINDING = '__almaIabRevealReport';
+
+/**
+ * Bottom-edge pointer tracking for the focus-mode floating composer.
+ *
+ * The guest page is a separate WebContents: pointer moves over it never reach
+ * the host renderer, so a composer that reveals itself on proximity cannot see
+ * the proximity it reacts to. This runs INSIDE the page and reports only the
+ * crossings — near ⇄ far — never a stream of coordinates.
+ *
+ * Reported in the page's own viewport terms. The composer floats above the
+ * page's bottom edge, so "near the bottom of the page" and "near the composer"
+ * are the same place.
+ */
+function revealScript(bandPx: number): string {
+    return `(() => {
+        const band = ${Math.max(1, Math.round(bandPx))};
+        if (window.__almaIabReveal) { window.__almaIabReveal.band = band; return true; }
+        const state = { band, near: false };
+        const report = next => {
+            if (next === state.near) return;
+            state.near = next;
+            try { window.${REVEAL_BINDING}(next ? '1' : '0'); } catch {}
+        };
+        const onMove = e => report(window.innerHeight - e.clientY <= state.band);
+        const onLeave = () => report(false);
+        window.addEventListener('pointermove', onMove, { capture: true, passive: true });
+        window.addEventListener('pointerleave', onLeave, { capture: true, passive: true });
+        window.addEventListener('blur', onLeave);
+        state.cleanup = () => {
+            window.removeEventListener('pointermove', onMove, { capture: true });
+            window.removeEventListener('pointerleave', onLeave, { capture: true });
+            window.removeEventListener('blur', onLeave);
+            delete window.__almaIabReveal;
+        };
+        window.__almaIabReveal = state;
+        return true;
+    })()`;
+}
 
 function safeUrl(wc: WebContents): string {
     try {

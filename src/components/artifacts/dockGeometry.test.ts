@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { FOCUS_COMPOSER_MAX_WIDTH, focusComposerBox, focusComposerLeftEdge, resolveDockWidth } from './dockGeometry';
+import {
+    FOCUS_COMPOSER_MAX_WIDTH,
+    focusComposerBox,
+    focusComposerLeftEdge,
+    resolveDockWidth,
+    focusComposerRevealed,
+    focusComposerHiddenOffset,
+    FOCUS_COMPOSER_PEEK_PX,
+} from './dockGeometry';
 
 describe('resolveDockWidth', () => {
     it('focus mode claims the entire content area, ignoring the saved width', () => {
@@ -54,5 +62,41 @@ describe('focusComposerBox', () => {
     it('stays usable in a cramped window', () => {
         const tiny = focusComposerBox(700, false, 260, false);
         expect(tiny.width).toBeGreaterThanOrEqual(320);
+    });
+});
+
+describe('focusComposerRevealed', () => {
+    const base = { pointerNearBottom: false, composerFocused: false, turnLive: false, userHidden: false };
+
+    it('stays out of the way until the pointer comes near', () => {
+        expect(focusComposerRevealed(base)).toBe(false);
+        expect(focusComposerRevealed({ ...base, pointerNearBottom: true })).toBe(true);
+    });
+
+    it('never retracts while the composer holds focus', () => {
+        expect(focusComposerRevealed({ ...base, composerFocused: true })).toBe(true);
+        // even tucked away and with the pointer elsewhere
+        expect(focusComposerRevealed({ ...base, composerFocused: true, userHidden: true })).toBe(true);
+    });
+
+    it('shows itself while a turn runs, so progress is visible without hunting', () => {
+        expect(focusComposerRevealed({ ...base, turnLive: true })).toBe(true);
+    });
+
+    it('honours a deliberate hide over a running turn', () => {
+        expect(focusComposerRevealed({ ...base, turnLive: true, userHidden: true })).toBe(false);
+        expect(focusComposerRevealed({ ...base, turnLive: true, userHidden: true, pointerNearBottom: true })).toBe(true);
+    });
+});
+
+describe('focusComposerHiddenOffset', () => {
+    it('leaves a tab behind rather than sliding fully off', () => {
+        expect(focusComposerHiddenOffset(120)).toBe(120 - FOCUS_COMPOSER_PEEK_PX);
+    });
+
+    it('never pushes upward on a composer smaller than the peek', () => {
+        expect(focusComposerHiddenOffset(10)).toBe(0);
+        expect(focusComposerHiddenOffset(0)).toBe(0);
+        expect(focusComposerHiddenOffset(Number.NaN)).toBe(0);
     });
 });

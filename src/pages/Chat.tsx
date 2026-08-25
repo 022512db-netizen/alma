@@ -31,7 +31,20 @@ import { ImageGenerationPlaceholder } from '@/components/ImageGenerationPlacehol
 import { TodoListIndicator } from '@/components/TodoListIndicator';
 import { PlanWeaveIndicator } from '@/components/PlanWeaveIndicator';
 import type { PlanUpdateBroadcast } from '@/services/planApiClient';
-import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpIcon, GripVertical, CornerDownRight, MessageSquare } from 'lucide-react';
+import {
+    AlertTriangle,
+    ArrowDown,
+    Pencil,
+    XIcon,
+    Gauge,
+    Clock,
+    Trash2,
+    ArrowUpIcon,
+    GripVertical,
+    CornerDownRight,
+    MessageSquare,
+    ChevronDown,
+} from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { QuoteDisplay } from '@/components/QuoteDisplay';
 import { fileQuoteAtom, formatQuoteForSubmission } from '@/atoms/quote';
@@ -42,7 +55,8 @@ import { pendingElementPickAtom, elementPickHiddenContextsAtom, buildElementPick
 import { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
 import { ChatComposer, type SlashPickerConfig } from '@/components/ChatComposer';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
-import { focusComposerBox } from '@/components/artifacts/dockGeometry';
+import { focusComposerBox, focusComposerHiddenOffset, focusComposerRevealed, FOCUS_REVEAL_BAND_PX } from '@/components/artifacts/dockGeometry';
+import { useBottomProximity } from '@/hooks/useBottomProximity';
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
 import { PendingApprovalCards } from '@/components/PendingApprovalCards';
@@ -253,7 +267,10 @@ export function Chat({
 
     // Leaving focus mode resets the pill, so re-entering always starts calm.
     useEffect(() => {
-        if (!artifactFocusMode) setFocusComposerCollapsed(true);
+        if (!artifactFocusMode) {
+            setFocusComposerCollapsed(true);
+            setFocusComposerHidden(false);
+        }
     }, [artifactFocusMode]);
 
     const { threadId } = useParams<{ threadId: string }>();
@@ -369,6 +386,37 @@ export function Chat({
         return activityPulse(parts as Parameters<typeof activityPulse>[0], true);
     }, [artifactFocusMode, localIsLoading, visibleMessages]);
 
+    // The floating composer's own element: measured for the tuck distance,
+    // and treated as "near the bottom" whenever the pointer is on it.
+    const inputContainerRef = useRef<HTMLDivElement>(null);
+
+    // Tucked away by the handle. Deliberate, so it survives a running turn —
+    // only proximity or focus brings the composer back up.
+    const [focusComposerHidden, setFocusComposerHidden] = useState(false);
+    const [focusComposerHeight, setFocusComposerHeight] = useState(0);
+    const pointerNearBottom = useBottomProximity(artifactFocusMode, FOCUS_REVEAL_BAND_PX, workspaceId, inputContainerRef);
+    const focusRevealed = focusComposerRevealed({
+        pointerNearBottom,
+        composerFocused: !focusComposerCollapsed,
+        turnLive: !!focusPulse.current,
+        userHidden: focusComposerHidden,
+    });
+
+    // Measured, not assumed: the composer's height changes with the activity
+    // card, attachments and a growing draft, and the tuck distance derives
+    // from it.
+    useEffect(() => {
+        const el = inputContainerRef.current;
+        if (!artifactFocusMode || !el || typeof ResizeObserver === 'undefined') return;
+        const ro = new ResizeObserver(entries => {
+            const h = entries[0]?.contentRect?.height;
+            if (typeof h === 'number' && Number.isFinite(h)) setFocusComposerHeight(h);
+        });
+        ro.observe(el);
+        setFocusComposerHeight(el.getBoundingClientRect().height);
+        return () => ro.disconnect();
+    }, [artifactFocusMode]);
+
     const [inputHeight, setInputHeight] = useState(0);
     useEffect(() => {
         draftRef.current = input;
@@ -419,7 +467,6 @@ export function Chat({
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
     const messagesContainerRef = useRef<HTMLDivElement>(null);
     const virtualizedListRef = useRef<VirtualizedMessageListHandle>(null);
-    const inputContainerRef = useRef<HTMLDivElement>(null);
     const [followBottom, setFollowBottom] = useState(true);
     const followBottomRef = useRef(followBottom);
     followBottomRef.current = followBottom;
@@ -3022,7 +3069,7 @@ export function Chat({
                             // BELOW popovers (z-50) — the model picker and the
                             // rest open out of this very composer, so they must
                             // never be the thing it covers.
-                            'pointer-events-none fixed bottom-4 z-[45] px-0 pr-0 drop-shadow-2xl transition-[width] duration-200 ease-out [&>*]:pointer-events-auto'
+                            'pointer-events-none fixed bottom-4 z-[45] px-0 pr-0 drop-shadow-2xl transition-[width,transform] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] [&>*]:pointer-events-auto'
                     )}
                     style={{
                         opacity: inputVisible ? 1 : 0,
@@ -3030,7 +3077,9 @@ export function Chat({
                         ...(artifactFocusMode
                             ? {
                                   left: `${focusBox.centerX}px`,
-                                  transform: 'translateX(-50%)',
+                                  // Unrevealed, it slides down to leave only a
+                                  // tab: gone from the page, still findable.
+                                  transform: `translateX(-50%) translateY(${focusRevealed ? 0 : focusComposerHiddenOffset(focusComposerHeight)}px)`,
                                   width: `${focusBox.width}px`,
                               }
                             : null),
@@ -3355,6 +3404,28 @@ export function Chat({
                             rightExtras={composerRightExtras}
                         />
                     </div>
+
+                    {/* The handle. A chevron below the composer that tucks it out
+                    of the way. Absolutely positioned so it never adds to the
+                    measured height — a tucked composer must peek with its own
+                    top edge, not with its handle. It fades in only on approach:
+                    a control permanently parked over someone's page is chrome,
+                    and the point of focus mode is that there is none. */}
+                    {artifactFocusMode && (
+                        <button
+                            type="button"
+                            onClick={() => setFocusComposerHidden(v => !v)}
+                            aria-label={focusComposerHidden ? t('activity.focus.showComposer') : t('activity.focus.hideComposer')}
+                            className={cn(
+                                'absolute -bottom-7 left-1/2 flex h-5 w-10 -translate-x-1/2 items-center justify-center rounded-full',
+                                'border border-border/60 bg-background/85 text-muted-foreground shadow-lg backdrop-blur-xl',
+                                'transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] hover:text-foreground',
+                                focusRevealed ? 'pointer-events-auto opacity-100' : 'pointer-events-none translate-y-1 opacity-0'
+                            )}
+                        >
+                            <ChevronDown className={cn('size-3.5 transition-transform duration-300', focusComposerHidden && 'rotate-180')} />
+                        </button>
+                    )}
                 </div>
             )}
 

@@ -3376,7 +3376,9 @@
             "workingFor": "Working for {{seconds}}s",
             "working": "Working",
             "showSteps": "Show steps",
-            "hideSteps": "Hide steps"
+            "hideSteps": "Hide steps",
+            "hideComposer": "Hide composer",
+            "showComposer": "Show composer"
         }
     },
     "infographic": {

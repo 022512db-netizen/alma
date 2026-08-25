@@ -3368,7 +3368,9 @@
             "workingFor": "已工作 {{seconds}} 秒",
             "working": "工作中",
             "showSteps": "展开步骤",
-            "hideSteps": "收起步骤"
+            "hideSteps": "收起步骤",
+            "hideComposer": "隐藏输入框",
+            "showComposer": "显示输入框"
         }
     },
     "infographic": {

@@ -93,6 +93,16 @@ contextBridge.exposeInMainWorld('almaIab', {
         ipcRenderer.on('iab:element-picked', handler);
         return () => ipcRenderer.removeListener('iab:element-picked', handler);
     },
+    // Bottom-edge pointer proximity in the guest page — the focus-mode composer
+    // reveals itself on it, and pointer moves over a webview never reach here
+    // on their own.
+    startRevealTracking: (workspaceId: string, bandPx: number) => ipcRenderer.invoke('iab:start-reveal', workspaceId, bandPx),
+    stopRevealTracking: (workspaceId: string) => ipcRenderer.invoke('iab:stop-reveal', workspaceId),
+    onRevealChange: (callback: (nearBottom: boolean) => void) => {
+        const handler = (_: unknown, nearBottom: boolean) => callback(nearBottom);
+        ipcRenderer.on('iab:reveal-change', handler);
+        return () => ipcRenderer.removeListener('iab:reveal-change', handler);
+    },
     // Hover highlight: draw / clear the inspector overlay over an element by
     // selector (driven by hovering rows in the chat's picked-elements card).
     highlightElement: (workspaceId: string, selector: string) => ipcRenderer.invoke('iab:highlight', workspaceId, selector),

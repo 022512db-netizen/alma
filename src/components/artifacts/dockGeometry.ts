@@ -48,16 +48,52 @@ export interface FocusComposerBox {
  * the page and starts reading as the page's own footer, which is exactly the
  * confusion to avoid when it is floating over someone's UI.
  */
-export function focusComposerBox(
-    windowWidth: number,
-    mainSidebarCollapsed: boolean,
-    mainSidebarWidth: number,
-    collapsed: boolean
-): FocusComposerBox {
+export function focusComposerBox(windowWidth: number, mainSidebarCollapsed: boolean, mainSidebarWidth: number, collapsed: boolean): FocusComposerBox {
     const left = mainSidebarCollapsed ? 0 : mainSidebarWidth;
     const areaWidth = Math.max(0, windowWidth - left);
-    const width = collapsed
-        ? Math.min(360, Math.max(220, areaWidth * 0.26))
-        : Math.min(FOCUS_COMPOSER_MAX_WIDTH, Math.max(320, areaWidth * 0.72));
+    const width = collapsed ? Math.min(360, Math.max(220, areaWidth * 0.26)) : Math.min(FOCUS_COMPOSER_MAX_WIDTH, Math.max(320, areaWidth * 0.72));
     return { centerX: left + areaWidth / 2, width };
+}
+
+/**
+ * How close to the bottom edge the pointer must come before the floating
+ * composer's controls appear. 48px matches the activation band the ChatGPT
+ * desktop app arms for the same interaction — near enough that reaching for
+ * the composer reveals it, far enough that crossing the page does not.
+ */
+export const FOCUS_REVEAL_BAND_PX = 48;
+
+/** How much of a hidden composer stays on screen to grab. */
+export const FOCUS_COMPOSER_PEEK_PX = 18;
+
+export interface FocusRevealInput {
+    /** The pointer is inside the bottom band (page or chrome). */
+    pointerNearBottom: boolean;
+    /** The composer holds focus — the user is mid-thought, never take it away. */
+    composerFocused: boolean;
+    /** A turn is running; its progress is the reason to keep the composer up. */
+    turnLive: boolean;
+    /** The user tucked the composer away with the handle. */
+    userHidden: boolean;
+}
+
+/**
+ * Whether the floating composer shows itself. Hiding is the user's decision
+ * first: a tucked composer stays tucked even while a turn runs, and only
+ * proximity or focus brings it back up.
+ */
+export function focusComposerRevealed({ pointerNearBottom, composerFocused, turnLive, userHidden }: FocusRevealInput): boolean {
+    if (composerFocused) return true;
+    if (userHidden) return pointerNearBottom;
+    return pointerNearBottom || turnLive;
+}
+
+/**
+ * How far down a hidden composer slides. It stops short of its own height so a
+ * tab is left to reach for — a control that leaves nothing behind reads as a
+ * control that removed itself permanently.
+ */
+export function focusComposerHiddenOffset(height: number, peek = FOCUS_COMPOSER_PEEK_PX): number {
+    if (!Number.isFinite(height) || height <= 0) return 0;
+    return Math.max(0, height - peek);
 }

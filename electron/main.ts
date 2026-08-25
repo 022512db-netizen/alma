@@ -1327,6 +1327,21 @@ ipcMain.handle('iab:start-inspect', (event, workspaceId?: string) => {
 ipcMain.handle('iab:stop-inspect', (_event, workspaceId?: string) => {
     return iabManager.stopInspect(workspaceId);
 });
+
+// Pointer proximity to the bottom of the guest page, for the focus-mode
+// floating composer. The page is its own WebContents, so the renderer cannot
+// see these moves itself — this is the only way that reveal can be honest.
+ipcMain.handle('iab:start-reveal', (event, workspaceId: string | undefined, bandPx: number) => {
+    const sender = event.sender;
+    return iabManager.startRevealTracking(workspaceId, bandPx, nearBottom => {
+        if (!sender.isDestroyed()) {
+            sender.send('iab:reveal-change', nearBottom);
+        }
+    });
+});
+ipcMain.handle('iab:stop-reveal', (_event, workspaceId?: string) => {
+    return iabManager.stopRevealTracking(workspaceId);
+});
 // Hover highlight: the chat's picked-elements card asks the preview to draw the
 // inspector overlay over an element when the user hovers its row.
 ipcMain.handle('iab:highlight', (_event, workspaceId: string | undefined, selector: string) => {
