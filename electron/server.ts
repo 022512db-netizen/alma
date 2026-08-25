@@ -228,7 +228,7 @@ import { setBackgroundResumeHandler, setBackgroundConsumedHandler, type Backgrou
 import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
 import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../src/lib/managedAgents';
-import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
+import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, writeTextFile, type FileChangeEvent } from './fileWatcher';
 import { terminalManager, stripTerminalAnsi } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
 import { iabManager } from './tools/iabManager';
@@ -5712,6 +5712,7 @@ export class APIServer {
         // Absolute-path file routes (preview agent outputs that live outside the workspace, e.g. /tmp)
         this.app.get('/api/files-abs', this.getAbsoluteFileContent.bind(this));
         this.app.get('/api/files-abs-binary', this.getAbsoluteFileBinary.bind(this));
+        this.app.put('/api/workspaces/:id/files/{*filePath}', this.saveWorkspaceFileContent.bind(this));
         this.app.post('/api/workspaces/:id/files/touch', this.touchWorkspaceFile.bind(this));
         this.app.post('/api/workspaces/:id/files/mkdir', this.createWorkspaceDirectory.bind(this));
         this.app.post('/api/workspaces/:id/files/rename', this.renameWorkspaceFile.bind(this));
@@ -25504,6 +25505,34 @@ Never:
         } catch (error: any) {
             console.error('Error getting absolute binary file content:', error);
             res.status(500).json({ error: `Failed to get file content: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    /**
+     * Overwrite a workspace text file. Used by the file preview's edit mode —
+     * a document Alma wrote is a document you should be able to correct in
+     * place, without a round-trip through the model or an external editor.
+     */
+    private async saveWorkspaceFileContent(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const raw = (req.params as Record<string, unknown>).filePath;
+            const filePath = Array.isArray(raw) ? raw.join('/') : String(raw ?? '');
+            const content = req.body?.content;
+            if (!filePath) return res.status(400).json({ error: 'File path is required' });
+            if (typeof content !== 'string') return res.status(400).json({ error: 'content must be a string' });
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) return res.status(404).json({ error: 'Workspace not found' });
+
+            const result = await writeTextFile(workspace.path, decodeURIComponent(filePath), content);
+            res.json({ success: true, ...result });
+        } catch (error: any) {
+            if (error?.message === 'Path traversal detected') {
+                return res.status(403).json({ error: 'Access denied' });
+            }
+            console.error('Error saving file:', error);
+            res.status(500).json({ error: `Failed to save file: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 

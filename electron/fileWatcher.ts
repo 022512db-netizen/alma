@@ -415,6 +415,36 @@ function detectLanguage(filePath: string): string {
     return languageMap[ext] || 'plaintext';
 }
 
+/**
+ * Overwrite a text file inside a workspace.
+ *
+ * Same boundary as every other workspace mutation here: the resolved path must
+ * stay inside the workspace root, remote workspaces go through the daemon, and
+ * nothing outside the root is reachable no matter what the caller sends.
+ */
+export async function writeTextFile(workspacePath: string, relativePath: string, content: string): Promise<{ bytes: number }> {
+    const remoteHostId = resolveHostIdForPath(workspacePath);
+    if (remoteHostId) {
+        const daemon = getRemoteDaemon(remoteHostId);
+        const remotePath = path.posix.join(workspacePath, relativePath);
+        if (!path.posix.resolve(remotePath).startsWith(path.posix.resolve(workspacePath))) {
+            throw new Error('Path traversal detected');
+        }
+        await daemon.call('writeFile', { path: remotePath, b64: Buffer.from(content, 'utf-8').toString('base64'), mkdirp: true });
+        return { bytes: Buffer.byteLength(content, 'utf-8') };
+    }
+
+    const fullPath = path.join(workspacePath, relativePath);
+    const resolvedPath = path.resolve(fullPath);
+    const resolvedWorkspace = path.resolve(workspacePath);
+    if (!resolvedPath.startsWith(resolvedWorkspace)) {
+        throw new Error('Path traversal detected');
+    }
+    await fs.mkdir(path.dirname(resolvedPath), { recursive: true });
+    await fs.writeFile(resolvedPath, content, 'utf-8');
+    return { bytes: Buffer.byteLength(content, 'utf-8') };
+}
+
 // Create an empty file (touch) - creates parent directories if needed
 export async function touchFile(workspacePath: string, relativePath: string): Promise<{ created: boolean }> {
     // Remote workspace: same semantics through the daemon (no overwrite).

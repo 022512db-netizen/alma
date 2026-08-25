@@ -1,6 +1,6 @@
 import { memo, useMemo, useState, useEffect, useDeferredValue, useRef, useCallback, Suspense, lazy, type AnchorHTMLAttributes } from 'react';
 import i18n from '@/lib/i18n';
-import { Loader2, FileCode, PenLine, Quote, Code, Eye, PanelLeftOpen, FileWarning } from 'lucide-react';
+import { Loader2, FileCode, PenLine, Quote, Code, Eye, PanelLeftOpen, FileWarning, Pencil, Save } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -161,6 +161,46 @@ export const FilePreview = memo(function FilePreview({
 
     // State for markdown preview mode
     const [showMarkdownPreview, setShowMarkdownPreview] = useState(true);
+    // Edit mode for markdown Alma wrote: a document you are reading is a
+    // document you should be able to correct in place, without going back
+    // through the model or opening another editor.
+    const [isEditing, setIsEditing] = useState(false);
+    const [draft, setDraft] = useState('');
+    const [isSaving, setIsSaving] = useState(false);
+    const [saveError, setSaveError] = useState<string | null>(null);
+    // Leaving the file (or a new write landing) abandons an edit rather than
+    // silently carrying one file's text onto another.
+    useEffect(() => {
+        setIsEditing(false);
+        setDraft('');
+        setSaveError(null);
+    }, [selectedFilePath]);
+
+    const beginEdit = useCallback(() => {
+        setDraft(displayContentRef.current || '');
+        setSaveError(null);
+        setIsEditing(true);
+    }, []);
+
+    const saveDraft = useCallback(async () => {
+        if (!selectedFilePath || isSaving) return;
+        // External files (agent outputs outside the workspace) have no
+        // workspace-scoped write route; say so rather than failing silently.
+        if (isExternalFile || !workspaceId) {
+            setSaveError(i18n.t('artifactsUi.editNotSupportedHere'));
+            return;
+        }
+        setIsSaving(true);
+        setSaveError(null);
+        try {
+            await workspaceApiClient.saveWorkspaceFileContent(workspaceId, selectedFilePath, draft);
+            setIsEditing(false);
+        } catch (err) {
+            setSaveError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setIsSaving(false);
+        }
+    }, [draft, isExternalFile, isSaving, selectedFilePath, workspaceId]);
 
     // Check if current file is markdown
     const isMarkdown = useMemo(() => {
@@ -217,6 +257,9 @@ export const FilePreview = memo(function FilePreview({
     // which leads to flickering between highlighted and plain text states
     const deferredContent = useDeferredValue(rawContent);
     const displayContent = isStreaming ? rawContent : deferredContent;
+    // beginEdit seeds the draft from whatever is on screen right now.
+    const displayContentRef = useRef(displayContent);
+    displayContentRef.current = displayContent;
 
     // No file selected
     if (!selectedFilePath) {
@@ -340,6 +383,49 @@ export const FilePreview = memo(function FilePreview({
                         </button>
                     </div>
                 )}
+
+                {/* Edit / save. Only for markdown that lives in the workspace:
+                    an external file has no workspace-scoped write route, and a
+                    file still being written must not be edited underneath the
+                    writer. */}
+                {isMarkdown &&
+                    !isStreaming &&
+                    !isExternalFile &&
+                    workspaceId &&
+                    (isEditing ? (
+                        <div className="flex items-center gap-1">
+                            {saveError && <span className="max-w-[220px] truncate text-[11px] text-destructive">{saveError}</span>}
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setIsEditing(false);
+                                    setSaveError(null);
+                                }}
+                                className="rounded-md px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                            >
+                                {i18n.t('common.cancel')}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => void saveDraft()}
+                                disabled={isSaving}
+                                className="flex items-center gap-1 rounded-md bg-primary/15 px-2 py-0.5 text-xs text-primary transition-colors hover:bg-primary/25 disabled:opacity-60"
+                            >
+                                {isSaving ? <Loader2 className="size-3 animate-spin" /> : <Save className="size-3" />}
+                                {i18n.t('artifactsUi.save')}
+                            </button>
+                        </div>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={beginEdit}
+                            className="flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                            title={i18n.t('artifactsUi.editFile')}
+                        >
+                            <Pencil className="size-3" />
+                            {i18n.t('artifactsUi.edit')}
+                        </button>
+                    ))}
             </div>
 
             {/* Truncated notice: only the leading slice of a large file was loaded. */}
@@ -364,7 +450,26 @@ export const FilePreview = memo(function FilePreview({
                     </div>
                 ) : (
                     <Suspense fallback={<LoadingFallback />}>
-                        {isMarkdown && showMarkdownPreview && !isStreaming ? (
+                        {isEditing ? (
+                            <textarea
+                                value={draft}
+                                onChange={e => setDraft(e.target.value)}
+                                onKeyDown={e => {
+                                    // Cmd/Ctrl+S saves, Escape abandons — the two
+                                    // reflexes anyone editing text already has.
+                                    if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+                                        e.preventDefault();
+                                        void saveDraft();
+                                    } else if (e.key === 'Escape') {
+                                        e.preventDefault();
+                                        setIsEditing(false);
+                                    }
+                                }}
+                                spellCheck={false}
+                                autoFocus
+                                className="h-full w-full resize-none bg-transparent p-4 font-mono text-[13px] leading-[1.5] text-foreground outline-none"
+                            />
+                        ) : isMarkdown && showMarkdownPreview && !isStreaming ? (
                             <OverflowContainer className="h-full">
                                 <div className="p-4">
                                     <Streamdown className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0" components={{ a: ExternalLink }}>

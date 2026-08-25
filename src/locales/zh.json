@@ -3610,7 +3610,13 @@
         "fix": "修复",
         "reviewLabel": "评审",
         "commitAndPush": "提交并推送",
-        "merge": "合并"
+        "merge": "合并",
+        "focusMode": "专注模式（预览占满，输入框悬浮）",
+        "exitFocusMode": "退出专注模式（Esc）",
+        "edit": "编辑",
+        "editFile": "编辑此文件（Cmd/Ctrl+S 保存）",
+        "save": "保存",
+        "editNotSupportedHere": "该文件不在工作区内，无法在此保存"
     },
     "quickChat": {
         "selectModel": "选择模型...",

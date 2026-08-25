@@ -239,6 +239,18 @@ class WorkspaceAPIClient {
         return this.request(`/api/workspaces/${workspaceId}/files/${encodedPath}${query}`);
     }
 
+    /** Overwrite a workspace text file (file preview's edit mode). */
+    async saveWorkspaceFileContent(workspaceId: string, filePath: string, content: string): Promise<{ success: boolean; bytes: number }> {
+        const encodedPath = filePath
+            .split('/')
+            .map(segment => encodeURIComponent(segment))
+            .join('/');
+        return this.request(`/api/workspaces/${workspaceId}/files/${encodedPath}`, {
+            method: 'PUT',
+            body: JSON.stringify({ content }),
+        });
+    }
+
     async getBinaryFileUrl(workspaceId: string, filePath: string): Promise<string> {
         if (!this.baseURL) {
             await this.initialize();

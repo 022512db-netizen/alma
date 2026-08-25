@@ -3475,7 +3475,13 @@
         "fix": "修正",
         "reviewLabel": "レビュー",
         "commitAndPush": "コミット＆プッシュ",
-        "merge": "マージ"
+        "merge": "マージ",
+        "focusMode": "フォーカスモード（全幅プレビュー）",
+        "exitFocusMode": "フォーカスモードを終了（Esc）",
+        "edit": "編集",
+        "editFile": "このファイルを編集（Cmd/Ctrl+S で保存）",
+        "save": "保存",
+        "editNotSupportedHere": "このファイルはワークスペース外のため、ここでは保存できません"
     },
     "quickChat": {
         "selectModel": "モデルを選択...",
