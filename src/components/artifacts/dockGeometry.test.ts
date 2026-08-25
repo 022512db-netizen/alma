@@ -8,6 +8,8 @@ import {
     focusComposerHiddenOffset,
     FOCUS_COMPOSER_PEEK_PX,
     focusHandleRevealed,
+    FOCUS_COMPOSER_BOTTOM_PX,
+    FOCUS_HANDLE_DROP_PX,
 } from './dockGeometry';
 
 describe('resolveDockWidth', () => {
@@ -104,5 +106,11 @@ describe('focusComposerHiddenOffset', () => {
         expect(focusComposerHiddenOffset(10)).toBe(0);
         expect(focusComposerHiddenOffset(0)).toBe(0);
         expect(focusComposerHiddenOffset(Number.NaN)).toBe(0);
+    });
+});
+
+describe('focus-mode bottom inset', () => {
+    it('leaves the handle room to slide out inside the window', () => {
+        expect(FOCUS_COMPOSER_BOTTOM_PX).toBeGreaterThan(FOCUS_HANDLE_DROP_PX);
     });
 });

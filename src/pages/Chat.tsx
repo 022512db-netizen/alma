@@ -60,6 +60,9 @@ import {
     focusComposerHiddenOffset,
     focusComposerRevealed,
     focusHandleRevealed,
+    FOCUS_COMPOSER_BOTTOM_PX,
+    FOCUS_COMPOSER_TUCKED_WIDTH,
+    FOCUS_HANDLE_DROP_PX,
     FOCUS_HANDLE_TUCK_PX,
     FOCUS_REVEAL_BAND_PX,
 } from '@/components/artifacts/dockGeometry';
@@ -3078,7 +3081,7 @@ export function Chat({
                             // BELOW popovers (z-50) — the model picker and the
                             // rest open out of this very composer, so they must
                             // never be the thing it covers.
-                            'pointer-events-none fixed bottom-4 z-[45] px-0 pr-0 drop-shadow-2xl transition-[width,transform] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] [&>*]:pointer-events-auto'
+                            'pointer-events-none fixed z-[45] px-0 pr-0 drop-shadow-2xl transition-[width,transform] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] [&>*]:pointer-events-auto'
                     )}
                     style={{
                         opacity: inputVisible ? 1 : 0,
@@ -3086,10 +3089,11 @@ export function Chat({
                         ...(artifactFocusMode
                             ? {
                                   left: `${focusBox.centerX}px`,
+                                  bottom: `${FOCUS_COMPOSER_BOTTOM_PX}px`,
                                   // Unrevealed, it slides down to leave only a
                                   // tab: gone from the page, still findable.
                                   transform: `translateX(-50%) translateY(${focusComposerUp ? 0 : focusComposerHiddenOffset(focusComposerHeight)}px)`,
-                                  width: `${focusBox.width}px`,
+                                  width: `${focusComposerUp ? focusBox.width : FOCUS_COMPOSER_TUCKED_WIDTH}px`,
                               }
                             : null),
                     }}
@@ -3102,21 +3106,37 @@ export function Chat({
                     {/* Focus mode, idle: a pill rather than the whole composer. The
                     toolbar (model, tokens, attachments) is not what you need
                     while looking at a page; one tap brings it all back. */}
-                    {artifactFocusMode && focusComposerCollapsed ? (
+                    {artifactFocusMode && (focusComposerCollapsed || focusComposerHidden) ? (
                         <button
                             type="button"
                             onClick={() => {
+                                // Tucked, this IS the tab: the click that brings
+                                // the composer back up, not the one that opens it.
+                                if (focusComposerHidden) {
+                                    setFocusComposerHidden(false);
+                                    return;
+                                }
                                 setFocusComposerCollapsed(false);
                                 // The pill and the composer are one control in
                                 // two sizes: opening it means the caret is
                                 // already in it, so focus drives the size.
                                 requestAnimationFrame(() => textAreaRef.current?.focus());
                             }}
-                            className="flex h-12 w-full items-center gap-2.5 rounded-full border border-border/60 bg-background/85 px-4 text-left text-sm text-muted-foreground shadow-lg backdrop-blur-xl transition-colors hover:text-foreground supports-[backdrop-filter]:bg-background/70"
+                            aria-label={focusComposerHidden ? t('activity.focus.showComposer') : undefined}
+                            className={cn(
+                                'flex h-12 w-full items-center rounded-full border border-border/60 bg-background/85 text-sm text-muted-foreground shadow-lg backdrop-blur-xl transition-colors hover:text-foreground supports-[backdrop-filter]:bg-background/70',
+                                // As a tab there is no room for words, and none
+                                // needed: the shape says what it is.
+                                focusComposerHidden ? 'justify-center px-0' : 'gap-2.5 px-4 text-left'
+                            )}
                         >
                             <MessageSquare className="size-4 shrink-0 opacity-70" />
-                            <span className="flex-1 truncate">{localIsLoading ? t('chat.aiThinking') : t('chat.typing')}</span>
-                            {localIsLoading && <LoadingOrb kind="thinking" label={t('chat.aiThinking')} cssSize={16} />}
+                            {!focusComposerHidden && (
+                                <>
+                                    <span className="flex-1 truncate">{localIsLoading ? t('chat.aiThinking') : t('chat.typing')}</span>
+                                    {localIsLoading && <LoadingOrb kind="thinking" label={t('chat.aiThinking')} cssSize={16} />}
+                                </>
+                            )}
                         </button>
                     ) : null}
 
@@ -3125,7 +3145,7 @@ export function Chat({
                     out of sight until the composer is focused. */}
                     <div
                         className={cn(
-                            artifactFocusMode && focusComposerCollapsed && 'hidden',
+                            artifactFocusMode && (focusComposerCollapsed || focusComposerHidden) && 'hidden',
                             // Floating over a live page, the composer needs its
                             // own ground: without it the toolbar row reads as
                             // loose controls scattered on the site.
@@ -3426,12 +3446,13 @@ export function Chat({
                             onClick={() => setFocusComposerHidden(v => !v)}
                             aria-label={focusComposerHidden ? t('activity.focus.showComposer') : t('activity.focus.hideComposer')}
                             className={cn(
-                                'absolute -bottom-6 left-1/2 z-[-1] flex h-5 w-10 items-center justify-center rounded-full',
+                                'absolute left-1/2 z-[-1] flex h-5 w-10 items-center justify-center rounded-full',
                                 'border border-border/60 bg-background/85 text-muted-foreground shadow-lg backdrop-blur-xl',
                                 'transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] hover:text-foreground',
                                 focusHandleOut ? 'pointer-events-auto' : 'pointer-events-none'
                             )}
                             style={{
+                                bottom: `${-FOCUS_HANDLE_DROP_PX}px`,
                                 // Behind the composer at rest (z-[-1] + tucked
                                 // up under its bottom edge), sliding down into
                                 // the open on approach. Never a fade: it comes

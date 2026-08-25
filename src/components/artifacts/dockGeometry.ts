@@ -66,8 +66,26 @@ export const FOCUS_REVEAL_BAND_PX = 48;
 /** How much of a hidden composer stays on screen to grab. */
 export const FOCUS_COMPOSER_PEEK_PX = 18;
 
+/**
+ * A tucked composer is not just lowered, it is narrowed: what remains is a
+ * small tab, not the top edge of a full-width bar. A bar-width sliver still
+ * reads as a bar someone half-closed; a tab reads as a thing to pull up.
+ */
+export const FOCUS_COMPOSER_TUCKED_WIDTH = 88;
+
 /** How far the handle sits behind the composer when nobody is reaching for it. */
 export const FOCUS_HANDLE_TUCK_PX = 22;
+
+/** How far below the composer the revealed handle reaches. */
+export const FOCUS_HANDLE_DROP_PX = 24;
+
+/**
+ * The floating composer's distance from the window bottom. It has to clear the
+ * handle's full travel, or the control slides out of the window instead of out
+ * from behind the composer — the gap is not decoration, it is the room the
+ * handle needs.
+ */
+export const FOCUS_COMPOSER_BOTTOM_PX = FOCUS_HANDLE_DROP_PX + 12;
 
 export interface FocusRevealInput {
     /** The pointer is inside the bottom band (page or chrome). */
