@@ -3518,7 +3518,8 @@
             "types": "タイプ",
             "unknownType": "「{{name}}」という参照タイプはありません — 下から選択",
             "pickType": "タイプを選択",
-            "viewAll": "すべての{{kind}}を表示 →"
+            "viewAll": "すべての{{kind}}を表示 →",
+            "back": "すべての種類に戻る"
         },
         "chip": {
             "copied": "参照をコピーしました",

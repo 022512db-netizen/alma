@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, ChevronLeft } from 'lucide-react';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
@@ -16,6 +16,8 @@ export interface ReferencePickerProps {
     onSelect: (candidate: ReferenceCandidate) => void;
     /** Autocomplete a kind filter: rewrites the composer's `@…` run to `@<prefix>:`. */
     onKindPick: (prefix: string) => void;
+    /** Leave a kind drill-down and return to the mixed list. */
+    onKindClear?: () => void;
     threadId?: string | null;
     workspaceId?: string | null;
 }
@@ -74,7 +76,7 @@ type Row = { type: 'kind'; info: ReferenceKindInfo } | { type: 'obj'; cand: Refe
  * filters to that kind. Each kind shows its search scope (this thread / project
  * / global).
  */
-export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onKindPick, threadId, workspaceId }: ReferencePickerProps) {
+export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onKindPick, onKindClear, threadId, workspaceId }: ReferencePickerProps) {
     const { t } = useI18n();
     const [selectedIndex, setSelectedIndex] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
@@ -207,16 +209,34 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
             >
                 <div className="overflow-hidden rounded-md border bg-popover text-popover-foreground">
                     <div className="flex items-center justify-between px-2 py-1.5 text-xs font-medium text-muted-foreground">
-                        <span className="flex items-center gap-1.5">
-                            {activeKind ? (
-                                <>
-                                    <ReferenceKindIcon kind={activeKind.kind} size={12} />
-                                    {kindLabel(activeKind.kind)}
-                                </>
-                            ) : (
-                                t('references.picker.title')
-                            )}
-                        </span>
+                        {/* Drilling into a kind rewrites the composer text to
+                            `@kind:`, so the way back is to drop that prefix.
+                            Without this the only exits were picking something or
+                            Escape — i.e. abandoning the whole picker just to look
+                            at a different kind. */}
+                        {activeKind && onKindClear ? (
+                            <button
+                                type="button"
+                                onClick={onKindClear}
+                                className="-ml-1 flex items-center gap-1.5 rounded-sm px-1 py-0.5 transition-colors hover:bg-foreground/5 hover:text-foreground"
+                                title={t('references.picker.back')}
+                            >
+                                <ChevronLeft size={12} className="shrink-0" />
+                                <ReferenceKindIcon kind={activeKind.kind} size={12} />
+                                {kindLabel(activeKind.kind)}
+                            </button>
+                        ) : (
+                            <span className="flex items-center gap-1.5">
+                                {activeKind ? (
+                                    <>
+                                        <ReferenceKindIcon kind={activeKind.kind} size={12} />
+                                        {kindLabel(activeKind.kind)}
+                                    </>
+                                ) : (
+                                    t('references.picker.title')
+                                )}
+                            </span>
+                        )}
                         {activeKind ? (
                             <span className="rounded bg-muted px-1 text-[10px] font-normal normal-case">{scopeLabel(activeKind.scope)}</span>
                         ) : isLoading ? (

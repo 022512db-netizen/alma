@@ -368,6 +368,35 @@ function ChatComposerInner({
     );
 
     // Kind autocomplete: rewrite the active `@<query>` run to `@<prefix>:` so
+    // Leaving a kind drill-down: the inverse of handleReferenceKindPick —
+    // strip the `kind:` that follows the trigger, keeping the picker open on
+    // the mixed list. The caret lands where the prefix was, so typing carries
+    // straight on.
+    const handleReferenceKindClear = useCallback(() => {
+        const textarea = internalTextareaRef.current;
+        const current = inputRef.current;
+        const caret = textarea && document.activeElement === textarea ? textarea.selectionStart : current.length;
+        const before = current.slice(0, caret);
+        const run = findReferenceTriggerRun(before, { allowSpaces: true });
+        if (!run) {
+            setRefSearchValue('');
+            return;
+        }
+        // run.start points at '@'; drop everything from there up to the caret
+        // except the '@' itself.
+        const next = `${current.slice(0, run.start)}@${current.slice(caret)}`;
+        const nextCaret = run.start + 1;
+        onInputChange(next);
+        setRefSearchValue('');
+        setRefPickerOpen(true);
+        setTimeout(() => {
+            const node = internalTextareaRef.current;
+            if (!node) return;
+            node.focus();
+            node.setSelectionRange(nextCaret, nextCaret);
+        }, 0);
+    }, [onInputChange]);
+
     // the picker narrows to that kind. Keeps the picker open (it re-reads the
     // new search value), no token inserted.
     const handleReferenceKindPick = useCallback(
@@ -676,6 +705,7 @@ function ChatComposerInner({
                         onOpenChange={setRefPickerOpen}
                         onSelect={handleReferenceSelect}
                         onKindPick={handleReferenceKindPick}
+                        onKindClear={handleReferenceKindClear}
                         searchValue={refSearchValue}
                         threadId={referencePicker.threadId}
                         workspaceId={referencePicker.workspaceId}

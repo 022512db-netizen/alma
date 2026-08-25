@@ -3661,7 +3661,8 @@
             "types": "Types",
             "unknownType": "No reference type “{{name}}” — pick a type below",
             "pickType": "Pick a type",
-            "viewAll": "View all {{kind}} →"
+            "viewAll": "View all {{kind}} →",
+            "back": "Back to all types"
         },
         "chip": {
             "copied": "Reference copied",
