@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import * as https from 'node:https';
 import { createHash } from 'node:crypto';
 import type { AppUpdater, UpdateInfo } from 'electron-updater';
+import { applyRpmUpdaterPatch } from './rpm-updater-patch';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult } from '../src/types/auto-update';
 import { applyProxyToSession, getNetworkSettings, getProxyNodeAgent, onNetworkSettingsChanged } from './network';
 
@@ -37,6 +38,9 @@ function getAutoUpdater(): AppUpdater {
         // Dynamic import to avoid loading electron-updater in dev mode
         const electronUpdater = require('electron-updater');
         autoUpdater = electronUpdater.autoUpdater;
+        // electron-updater's RPM path is broken on every non-openSUSE distro
+        // (see rpm-updater-patch.ts). Repair it before an install can run.
+        applyRpmUpdaterPatch(AUTO_UPDATE_LOGGER);
         // Configure electron-updater logger
         autoUpdater!.logger = {
             info: AUTO_UPDATE_LOGGER.info,
