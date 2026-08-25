@@ -20,6 +20,16 @@ export interface TerminalSession {
 }
 
 export interface ArtifactWorkspaceContextValue {
+    /**
+     * Focus mode: the preview takes the whole content area and the composer
+     * floats over its bottom edge. It lives HERE, with the dock's own isOpen
+     * and width — putting it in the artifact PANEL context meant any workspace
+     * state change (starting a dev server, for one) re-rendered the dock from
+     * a width that knew nothing about focus, and the preview silently dropped
+     * out of fullscreen.
+     */
+    isFocusMode: boolean;
+    setFocusMode: (focus: boolean) => void;
     // Workspace
     workspaceId: string | null;
     workspacePath: string | null;

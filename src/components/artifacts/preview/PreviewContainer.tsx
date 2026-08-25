@@ -24,7 +24,7 @@ import {
     Minimize2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { ArtifactPanelContext } from '@/contexts/artifactPanelContextDef';
+import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import { useSetAtom, useAtomValue, useAtom } from 'jotai';
 import { cn } from '@/lib/utils';
 import { stripAnsi } from '@/lib/stripAnsi';
@@ -94,8 +94,9 @@ function getBrowserProfileBridge(): AlmaBrowserProfileBridge | undefined {
 }
 
 export const PreviewContainer = memo(function PreviewContainer({ isVisible = true }: { isVisible?: boolean }) {
-    // Optional: previews also render outside an ArtifactPanelProvider.
-    const panel = useContext(ArtifactPanelContext);
+    // Focus mode belongs to the dock's own context (the one that owns its
+    // width), so a workspace state change can't knock the preview out of it.
+    const panel = useContext(ArtifactWorkspaceContext);
 
     // Escape leaves focus mode — the standard way out of anything that took
     // over the screen, and the only one available once the chat is hidden.

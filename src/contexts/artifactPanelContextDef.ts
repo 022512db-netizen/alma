@@ -2,14 +2,6 @@ import { createContext } from 'react';
 import type { Artifact, ArtifactViewMode } from '@/types/artifact';
 
 export interface ArtifactPanelContextValue {
-    /**
-     * Focus mode: the preview takes the whole content area and the composer
-     * floats over its bottom edge. Squeezing a page into a side panel makes
-     * responsive layouts collapse and hides the very thing you are inspecting,
-     * so the preview can claim the full width instead of being a column.
-     */
-    isFocusMode: boolean;
-    setFocusMode: (focus: boolean) => void;
     isOpen: boolean;
     setIsOpen: (open: boolean) => void;
     width: number;

@@ -64,8 +64,9 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         explorerCollapsed,
         setExplorerCollapsed,
         initWorkspace,
+        isFocusMode,
     } = useArtifactWorkspaceContext();
-    const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts, isFocusMode } = useArtifactPanelContext();
+    const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts } = useArtifactPanelContext();
     const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
     const tabs = allTabs;
 

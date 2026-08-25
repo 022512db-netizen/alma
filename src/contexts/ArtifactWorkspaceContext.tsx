@@ -73,6 +73,13 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
 
     // Sidebar state
     const [isOpen, setIsOpenState] = useState(false);
+    // Not persisted: coming back to a chat whose messages were hidden would
+    // read as the app having lost them.
+    const [isFocusMode, setFocusModeState] = useState(false);
+    const setFocusMode = useCallback((focus: boolean) => {
+        setFocusModeState(focus);
+        if (focus) setIsOpenState(true);
+    }, []);
     const [userDismissedSidebar, setUserDismissedSidebar] = useState(false);
     const [width, setWidthState] = useState<number>(settings?.ui?.artifactPanelWidth || ARTIFACT_PANEL_DEFAULTS.defaultWidth);
     const [isResizing, setIsResizing] = useState(false);
@@ -157,6 +164,11 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             setIsOpenState(open);
             if (!open) {
                 setUserDismissedSidebar(true);
+                // Focus mode only means something while the dock is on screen.
+                // Left set after a close, it kept the composer floating over a
+                // chat with no preview behind it — the state outlived the thing
+                // it described.
+                setFocusModeState(false);
             }
             // Persist state for current workspace
             if (workspaceId) {
@@ -798,6 +810,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         setActiveTerminalId(null);
         terminalCounterRef.current = 0;
         setIsOpenState(false);
+        setFocusModeState(false);
         setUserDismissedSidebar(false);
     }, [terminalSessions, workspaceId, previewServer?.status, settings?.terminal?.persistTerminals]);
 
@@ -851,6 +864,11 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 userDismissedSidebar,
                 width,
                 setWidth,
+                // Reported as OFF whenever the dock is closed: consumers lay
+                // themselves out from this, and a stale true is what made the
+                // composer float over a chat with no preview.
+                isFocusMode: isFocusMode && isOpen,
+                setFocusMode,
                 isResizing,
                 setIsResizing: handleSetIsResizing,
                 activeTab,

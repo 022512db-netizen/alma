@@ -41,7 +41,6 @@ import { appshotHiddenContextsAtom, pendingAppshotAtom, serialiseAppshotContexts
 import { pendingElementPickAtom, elementPickHiddenContextsAtom, buildElementPickMessage, serialiseElementPickContexts } from '@/atoms/elementPick';
 import { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
 import { ChatComposer, type SlashPickerConfig } from '@/components/ChatComposer';
-import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { focusComposerLeftEdge } from '@/components/artifacts/dockGeometry';
 import { ModelWithProvider } from '@/services';
@@ -206,11 +205,9 @@ export function Chat({
         workspaceId,
         setSendMessage,
         setIsGenerating,
+        isFocusMode: artifactFocusMode,
     } = useArtifactWorkspaceContext();
 
-    // Focus mode (preview owns the content area): the composer floats over the
-    // preview instead of sitting under a chat column that is no longer there.
-    const { isFocusMode: artifactFocusMode } = useArtifactPanelContext();
     const { collapsed: mainSidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
 
     const { threadId } = useParams<{ threadId: string }>();
