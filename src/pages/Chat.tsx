@@ -3193,9 +3193,14 @@ export function Chat({
                     text, attachments and the streaming state all live here) but
                     out of sight until the composer is focused. */}
                     <div
+                        // Inline, not a class: the floating wrapper carries
+                        // `[&>*]:pointer-events-auto`, whose child combinator
+                        // outranks a plain `.pointer-events-none` on this very
+                        // element. Two rounds of this guard were dead on arrival
+                        // for exactly that reason.
+                        style={artifactFocusMode && !composerPointerArmed ? { pointerEvents: 'none' } : undefined}
                         className={cn(
                             artifactFocusMode && (focusComposerCollapsed || focusComposerHidden) && 'hidden',
-                            artifactFocusMode && !composerPointerArmed && 'pointer-events-none',
                             // Floating over a live page, the composer needs its
                             // own ground: without it the toolbar row reads as
                             // loose controls scattered on the site.
