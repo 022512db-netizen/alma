@@ -19,3 +19,30 @@ export function makeReferenceInsert(token: ComposerReferenceToken): PendingRefer
     nonce += 1;
     return { token, nonce };
 }
+
+/**
+ * The `@` inspector: a rail page that exists only while the composer has
+ * something to inspect.
+ *
+ * The picker's job is FINDING an object; this page's job is showing one that
+ * has actually been attached. So browsing candidates changes nothing here —
+ * a tab appears only when a reference is really inserted into the draft, which
+ * makes the tab itself the proof that the object entered the message.
+ */
+export interface MentionTab {
+    token: ComposerReferenceToken;
+    /** Survives sending, and survives the token being deleted from the draft. */
+    pinned: boolean;
+}
+
+/** A bare `@` opens the (empty) page; it closes again if nothing is chosen. */
+export const mentionArmedAtom = atom(false);
+
+/** Attached objects, in the order they were attached. */
+export const mentionTabsAtom = atom<MentionTab[]>([]);
+
+/** Which tab is showing. Null falls back to the last one. */
+export const activeMentionUriAtom = atom<string | null>(null);
+
+/** The page exists while something armed it or something is attached. */
+export const mentionPageVisibleAtom = atom(get => get(mentionArmedAtom) || get(mentionTabsAtom).length > 0);

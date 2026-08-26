@@ -4,7 +4,9 @@ import { useParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { motion } from 'framer-motion';
 import { atom, useAtomValue, useSetAtom } from 'jotai';
-import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff, Wrench, PanelLeftOpen, Loader2 } from 'lucide-react';
+import { MentionInspector } from './MentionInspector';
+import { mentionPageVisibleAtom } from '@/atoms/references';
+import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff, Wrench, PanelLeftOpen, Loader2, AtSign } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { browserTabsAtom, makeBlankTab } from '@/atoms/browserTabs';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
@@ -36,6 +38,8 @@ const allTabs = [
     { id: 'terminal' as const, labelKey: 'artifactsUi.tabTerminal', icon: Terminal },
     { id: 'preview' as const, labelKey: 'artifactsUi.tabBrowser', icon: Globe },
     { id: 'tools' as const, labelKey: 'artifactsUi.tabTools', icon: Wrench },
+    // Only present while the composer has something attached — see mentionPageVisibleAtom.
+    { id: 'mentions' as const, labelKey: 'mentions.tab', icon: AtSign },
 ];
 
 const ANIMATION_DURATION = 300; // ms
@@ -68,7 +72,11 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     } = useArtifactWorkspaceContext();
     const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts } = useArtifactPanelContext();
     const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
-    const tabs = allTabs;
+    // The `@` page is not a fixture: it exists only while the composer has
+    // something attached, and leaves with it. A permanent tab would claim there
+    // is always something to inspect.
+    const mentionPageVisible = useAtomValue(mentionPageVisibleAtom);
+    const tabs = useMemo(() => (mentionPageVisible ? allTabs : allTabs.filter(t => t.id !== 'mentions')), [mentionPageVisible]);
 
     // Agent-driven "open a new tab": main pushes iab:open-tab when the agent
     // starts browsing with no in-app browser open. We open the sidebar, switch to
@@ -776,6 +784,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                 <div ref={browserSlotRef} className={cn('flex-1 min-h-0', activeTab !== 'preview' && 'hidden')} />
 
                                 {activeTab === 'tools' && <ToolRunsPanel />}
+                                {activeTab === 'mentions' && <MentionInspector threadId={threadId} />}
                             </div>
                         )}
                     </div>

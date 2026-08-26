@@ -21,6 +21,7 @@ import { AUTO_SKILL_SELECTION, type SkillSelectionMode } from '@/components/Skil
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { ImageAspectAction } from '@/components/ImageAspectAction';
 import { IncognitoAction } from '@/components/IncognitoAction';
+import { mentionArmedAtom } from '@/atoms/references';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { AttachmentDraft } from '@/lib/attachmentUtils';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
@@ -30,7 +31,7 @@ import { useI18n, useSettings, usePrompts, useSkills, usePluginCommands } from '
 import { PromptsPicker, type BuiltInCommand, type PickerSelectResult } from '@/components/PromptsPicker';
 import type { ACPAvailableCommand } from '@/types/acp';
 import { cn } from '@/lib/utils';
-import { useAtom } from 'jotai';
+import { useAtom, useSetAtom } from 'jotai';
 import { pendingReferenceInsertAtom } from '@/atoms/references';
 import { ReferencePicker } from '@/components/references/ReferencePicker';
 import { allocateTokenLabel, type ComposerReferenceToken, type ReferenceCandidate } from '@/lib/references/core';
@@ -237,6 +238,13 @@ function ChatComposerInner({
     const [slashPickerOpen, setSlashPickerOpen] = useState(false);
     const [slashSearchValue, setSlashSearchValue] = useState('');
     const [refPickerOpen, setRefPickerOpen] = useState(false);
+    // A bare `@` opens the rail's `@` page so it is already there to receive the
+    // first attachment. It stays empty until one arrives: the picker is for
+    // finding, the page is for what was found AND kept.
+    const setMentionArmed = useSetAtom(mentionArmedAtom);
+    useEffect(() => {
+        if (refPickerOpen) setMentionArmed(true);
+    }, [refPickerOpen, setMentionArmed]);
     const [refSearchValue, setRefSearchValue] = useState('');
     const [pendingReferenceInsert, setPendingReferenceInsert] = useAtom(pendingReferenceInsertAtom);
     const consumedReferenceInsertRef = useRef<number | null>(null);

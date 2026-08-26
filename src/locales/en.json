@@ -3887,5 +3887,13 @@
             "days": "days without new material → backpack",
             "reset": "Reset"
         }
+    },
+    "mentions": {
+        "tab": "Mentions",
+        "emptyHint": "Pick something with @ and it opens here — with its content, or how to use it.",
+        "contentLabel": "Content",
+        "pin": "Keep this open",
+        "unpin": "Stop keeping this open",
+        "pinHint": "Keeps the tab open. It does not attach the object to later messages."
     }
 }
