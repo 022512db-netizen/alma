@@ -3145,6 +3145,22 @@ export function Chat({
                             : null),
                     }}
                 >
+                    {/* Tucked, the only thing on screen is the top edge of
+                    whatever happens to be first in this stack — the activity
+                    card during a live turn, the pill otherwise. Clicking it has
+                    to bring the composer back either way, so the click is taken
+                    here rather than by whichever control the edge belongs to:
+                    the activity card's own chevron cannot restore anything, and
+                    that is exactly what the user hit. */}
+                    {artifactFocusMode && focusComposerHidden && (
+                        <button
+                            type="button"
+                            onClick={() => setFocusComposerHidden(false)}
+                            aria-label={t('activity.focus.showComposer')}
+                            className="absolute inset-0 z-10 cursor-pointer"
+                        />
+                    )}
+
                     {/* The live turn, where the turn was submitted — focus mode puts
                     the transcript off-screen, and work with no visible trace
                     reads as work that never started. */}
