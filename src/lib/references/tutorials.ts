@@ -220,6 +220,179 @@ It cannot ask you a question mid-run. A job that needs a decision records that i
 ## Backing out
 Disable or delete the job — reading it here changes nothing by itself.
 `,
+    module: `
+## What it is
+A capability of Alma itself — themes, remote hosts, projects, settings pages. Attaching one points the conversation at that part of the app.
+
+## When to reach for it
+When you want to *change Alma* rather than work in a project: switch a theme, test whether your hosts are reachable, find the setting you half-remember.
+
+## Before you use it
+Nothing. Modules are built in, and reading one here costs nothing — including before any model is connected.
+
+## How to ask for it
+Plain language: "switch to a dark theme", "are my hosts up?". The commands listed below are what Alma actually runs; you never have to type them.
+
+## What it can touch
+Alma's own settings and state — not your files. The listed commands are the whole surface.
+
+## What will ask first
+Anything that changes a setting you would notice. Listing and testing do not ask.
+
+## Where it stops
+A module cannot reach into a project or into your data; it configures Alma.
+
+## Examples
+- \`@module\` + "pick one at random" — for the ones that support it.
+- \`@module\` + "what can this do?" — the actions are right here.
+
+## Backing out
+Settings changes are visible in the settings page and reversible there.
+`,
+    host: `
+## What it is
+A remote machine reachable over SSH, backing a remote project.
+
+## When to reach for it
+When work belongs on another machine — its files, its shell, its network — rather than this one.
+
+## Before you use it
+Key-based SSH that already works from your terminal. Alma uses the system ssh, so if the terminal cannot get in, neither can Alma.
+
+## How to ask for it
+"@<host> — is it up?", or attach it and describe work to run there.
+
+## What it can touch
+That machine, as the user you log in as. This is a real machine: the same care applies as in your own terminal.
+
+## What will ask first
+Commands run there ask exactly as they do locally.
+
+## Where it stops
+Alma does not install anything to make a host work, and it will not silently fall back to running locally when a host is unreachable — it says so.
+
+## Examples
+- \`@host\` + "test connectivity".
+- \`@host\` + "what is using the disk?"
+
+## Backing out
+Nothing runs until you send. Hosts themselves are managed in settings.
+`,
+    provider: `
+## What it is
+A model provider — an API key or a subscription that makes some models available.
+
+## When to reach for it
+When something is failing at the provider level: a key that expired, a base URL that changed, models that stopped appearing.
+
+## Before you use it
+Nothing to read it. Using its models needs valid credentials.
+
+## How to ask for it
+"@<provider> — why are its models missing?" Alma can list what it exposes and what it refused.
+
+## What it can touch
+Its own configuration. Keys are stored locally and are not shown back to you in full.
+
+## What will ask first
+Anything that changes credentials or endpoints.
+
+## Where it stops
+Alma cannot create an account, buy quota, or fix a provider outage — those it reports rather than works around.
+
+## Examples
+- \`@provider\` + "list the models it offers".
+- \`@provider\` + "test whether the key still works".
+
+## Backing out
+Provider settings are edited in one place and can be reverted there.
+`,
+    memory: `
+## What it is
+Something Alma wrote down to carry across conversations.
+
+## When to reach for it
+When you want to check what is remembered about a topic, correct it, or drop it.
+
+## Before you use it
+Nothing.
+
+## How to ask for it
+"@<memory> — this is out of date now", or attach it and say what changed.
+
+## What it can touch
+Its own file. A memory is a note, not an instruction: it informs Alma, it does not command it.
+
+## What will ask first
+Rewrites and deletions are visible actions and are reported.
+
+## Where it stops
+A memory does not update itself when the world changes — that is why reading and correcting one is a normal thing to do.
+
+## Examples
+- \`@memory\` + "delete this, it was a one-off".
+- \`@memory\` + "the path moved, fix it".
+
+## Backing out
+Memories are plain files; a correction is another edit.
+`,
+    mission: `
+## What it is
+A standing instruction for a thread — what this conversation is for.
+
+## When to reach for it
+When the conversation keeps drifting, or when you want the same framing to hold across many turns without repeating it.
+
+## Before you use it
+Nothing.
+
+## How to ask for it
+Attach it and say what should change, or ask what the current mission actually says.
+
+## What it can touch
+The conversation's framing. It does not grant permissions or run anything.
+
+## What will ask first
+Nothing — it is text that shapes answers.
+
+## Where it stops
+A mission cannot force a model to do what it cannot do, and it does not survive into other threads.
+
+## Examples
+- \`@mission\` + "narrow this to the API only".
+
+## Backing out
+Clear or rewrite it; nothing else is affected.
+`,
+    task: `
+## What it is
+A background job Alma started — usually an agent working while you carry on.
+
+## When to reach for it
+To see where something got to, read its output, or stop it.
+
+## Before you use it
+Nothing.
+
+## How to ask for it
+"@<task> — what did it find?" or "stop this".
+
+## What it can touch
+Whatever the task itself was allowed to touch. Reading it changes nothing.
+
+## What will ask first
+Stopping is immediate; partial output is kept rather than discarded.
+
+## Where it stops
+A finished task cannot be resumed — it can be run again, which is a new task.
+
+## Examples
+- \`@task\` + "summarise what it found".
+- \`@task\` + "stop it, I have what I need".
+
+## Backing out
+Stopping leaves everything it had already produced.
+`,
     plan: `
 ## What it is
 A plan: a task graph Alma keeps in files, with acceptance criteria per task.

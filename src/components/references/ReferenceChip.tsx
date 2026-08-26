@@ -1,4 +1,4 @@
-import { memo, useCallback, useState, type MouseEvent } from 'react';
+import { memo, useCallback, useState, type MouseEvent, useContext } from 'react';
 import useSWR from 'swr';
 import { useSetAtom } from 'jotai';
 import { ArrowUpRight, AtSign, Copy, Link2, Plus, X } from 'lucide-react';
@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { referencesApiClient } from '@/services';
-import { makeReferenceInsert, pendingReferenceInsertAtom } from '@/atoms/references';
+import { makeReferenceInsert, pendingReferenceInsertAtom, ephemeralMentionAtom } from '@/atoms/references';
+import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import { type ReferenceRelated } from '@/services';
 import { REFERENCE_KIND_META, parseReferenceUri, type ReferenceBacklink, type ResolvedReference } from '@/lib/references/core';
 import { ReferenceLinkDialog } from './ReferenceLinkDialog';
@@ -76,13 +77,26 @@ export const ReferenceChip = memo(function ReferenceChip({
     const kind = parsed?.kind ?? 'file';
     const missing = resolved ? !resolved.exists : false;
 
+    // A reference in a SENT message re-opens its page for reading, rather than
+    // navigating away from the conversation it is part of. Nothing is attached:
+    // this is the same object, being read, and referencing it again is a
+    // separate act the user performs in the composer.
+    const setEphemeralMention = useSetAtom(ephemeralMentionAtom);
+    const artifact = useContext(ArtifactWorkspaceContext);
     const handleClick = useCallback(
         (e: MouseEvent) => {
             e.preventDefault();
             e.stopPropagation();
+            if (artifact) {
+                setEphemeralMention({ label: displayLabel, uri, kind });
+                artifact.setActiveTab('mentions');
+                artifact.setIsOpen(true);
+                return;
+            }
+            // No rail to open it in (compact layouts) — fall back to navigating.
             void openReference(resolved ?? uri);
         },
-        [openReference, resolved, uri]
+        [artifact, setEphemeralMention, displayLabel, uri, kind, openReference, resolved]
     );
 
     const handleInsert = useCallback(() => {
@@ -107,6 +121,7 @@ export const ReferenceChip = memo(function ReferenceChip({
         <span
             role="link"
             tabIndex={0}
+            data-reference-chip=""
             onClick={handleClick}
             onKeyDown={e => {
                 if (e.key === 'Enter' || e.key === ' ') {

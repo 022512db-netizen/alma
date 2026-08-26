@@ -3,7 +3,7 @@ import { LoadingOrb } from '@/components/ui/loading-orb';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useAtom } from 'jotai';
+import { useAtom, useSetAtom } from 'jotai';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { ConversationTimeline } from '@/components/ConversationTimeline';
 import { setVisibleMessageId, useVisibleMessageId } from '@/lib/visibleMessageStore';
@@ -91,6 +91,8 @@ import { threadStates } from '@/lib/threadState';
 import { createPortal } from 'react-dom';
 import { FocusActivityCard } from '@/components/FocusActivityCard';
 import { activityPulse } from '@/components/ai-elements/activity-segment';
+import { ephemeralMentionAtom, mentionArmedAtom, mentionTabsAtom } from '@/atoms/references';
+import { reconcileMentionTabs, tabsAfterSend } from '@/lib/mentionInspector';
 import { cn } from '@/lib/utils';
 import type { BuiltInCommand } from '@/components/PromptsPicker';
 import { materializeDraft, tokensInDraft, type ComposerReferenceToken } from '@/lib/references/core';
@@ -673,6 +675,27 @@ export function Chat({
 
     // Workspace files picker state
     const [referenceTokens, setReferenceTokens] = useState<ComposerReferenceToken[]>([]);
+    // Reading a reference from a sent message is a glance, not a mode: the next
+    // click in the conversation puts it away. Clicks inside the rail (reading
+    // it) and on other references (glancing at the next one) are not that.
+    const [ephemeralMention, setEphemeralMention] = useAtom(ephemeralMentionAtom);
+    useEffect(() => {
+        if (!ephemeralMention) return;
+        const host = messagesContainerRef.current;
+        if (!host) return;
+        const onDown = (e: PointerEvent) => {
+            // Another reference is a glance at the next thing, not a dismissal.
+            if ((e.target as HTMLElement | null)?.closest('[data-reference-chip]')) return;
+            setEphemeralMention(null);
+        };
+        host.addEventListener('pointerdown', onDown);
+        return () => host.removeEventListener('pointerdown', onDown);
+    }, [ephemeralMention, setEphemeralMention]);
+
+    // The `@` rail page. Armed by a bare `@` so the page is there to receive the
+    // first attachment; the tabs themselves come only from real attachments.
+    const setMentionTabs = useSetAtom(mentionTabsAtom);
+    const setMentionArmed = useSetAtom(mentionArmedAtom);
     // Timeline multi-select → snippet creation
     const [snippetDialogAnchors, setSnippetDialogAnchors] = useState<string[] | null>(null);
     const [bundleDialogAnchors, setBundleDialogAnchors] = useState<string[] | null>(null);
@@ -1116,11 +1139,16 @@ export function Chat({
     const handleReferenceTokensChange = useCallback(
         (tokens: ComposerReferenceToken[]) => {
             setReferenceTokens(tokens);
+            // The inspector mirrors the draft, and only the draft: attaching a
+            // reference opens its tab, deleting it closes the tab again. The
+            // picker's own browsing never reaches here, which is what keeps a
+            // tab meaning "this really went in".
+            setMentionTabs(prev => reconcileMentionTabs(prev, tokens));
             if (threadId) {
                 saveThreadState(threadId, { referenceTokens: tokens });
             }
         },
-        [threadId, saveThreadState]
+        [threadId, saveThreadState, setMentionTabs]
     );
 
     const handleSkillsChange = useCallback(
@@ -2760,7 +2788,14 @@ export function Chat({
     // the ref pattern (always call the latest fn, never a stale closure), and the
     // inline JSX props are memoized.
     stopGenerationRef.current = stopCurrentGeneration;
-    const handleComposerSubmit = useCallback(() => sendMessageRef.current(), []);
+    const handleComposerSubmit = useCallback(() => {
+        // The page described THIS draft. Sending it means the draft is gone, so
+        // the tabs go with it — except what the user pinned, which is a request
+        // to keep reading and never an attachment to the next turn.
+        setMentionTabs(prev => tabsAfterSend(prev));
+        setMentionArmed(false);
+        sendMessageRef.current();
+    }, [setMentionTabs, setMentionArmed]);
     const handleComposerStop = useCallback(() => stopGenerationRef.current(), []);
     const composerSkillIds = useMemo(() => currentThread?.skillIds ?? getDefaultSkillSelection(), [currentThread?.skillIds, getDefaultSkillSelection]);
     const composerOverlay = useMemo(

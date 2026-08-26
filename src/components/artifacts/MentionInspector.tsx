@@ -16,7 +16,7 @@ import { useAtom } from 'jotai';
 import { Loader2, Pin, PinOff, X } from 'lucide-react';
 import i18n from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { activeMentionUriAtom, mentionTabsAtom } from '@/atoms/references';
+import { activeMentionUriAtom, ephemeralMentionAtom, mentionTabsAtom } from '@/atoms/references';
 import { resolveActiveMention } from '@/lib/mentionInspector';
 import { referencesApiClient } from '@/services';
 import type { ResolvedReference } from '@/lib/references/core';
@@ -28,8 +28,16 @@ interface MentionInspectorProps {
 }
 
 export const MentionInspector = memo(function MentionInspector({ threadId }: MentionInspectorProps) {
-    const [tabs, setTabs] = useAtom(mentionTabsAtom);
+    const [attached, setTabs] = useAtom(mentionTabsAtom);
+    const [ephemeral, setEphemeral] = useAtom(ephemeralMentionAtom);
     const [requested, setRequested] = useAtom(activeMentionUriAtom);
+    // A reference opened from a sent message joins the strip as a reading tab.
+    // It is deliberately NOT in mentionTabsAtom: that list is the draft's, and
+    // reading something must never look like attaching it.
+    const tabs = useMemo(
+        () => (ephemeral && !attached.some(t => t.token.uri === ephemeral.uri) ? [...attached, { token: ephemeral, pinned: false }] : attached),
+        [attached, ephemeral]
+    );
     const activeUri = useMemo(() => resolveActiveMention(tabs, requested), [tabs, requested]);
     const active = tabs.find(t => t.token.uri === activeUri) ?? null;
 
@@ -88,17 +96,30 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setTabs(prev => prev.map(t => (t.token.uri === tab.token.uri ? { ...t, pinned: !t.pinned } : t)))}
+                                onClick={() => {
+                                    // Pinning something you were merely reading is
+                                    // what makes it stay — and still attaches
+                                    // nothing to any message.
+                                    if (ephemeral?.uri === tab.token.uri) {
+                                        setEphemeral(null);
+                                        setTabs(prev => (prev.some(t => t.token.uri === tab.token.uri) ? prev : [...prev, { token: tab.token, pinned: true }]));
+                                        return;
+                                    }
+                                    setTabs(prev => prev.map(t => (t.token.uri === tab.token.uri ? { ...t, pinned: !t.pinned } : t)));
+                                }}
                                 aria-label={tab.pinned ? i18n.t('mentions.unpin') : i18n.t('mentions.pin')}
                                 title={i18n.t('mentions.pinHint')}
                                 className={cn('shrink-0 opacity-0 transition-opacity group-hover:opacity-100', tab.pinned && 'opacity-100')}
                             >
                                 {tab.pinned ? <Pin className="size-3" /> : <PinOff className="size-3" />}
                             </button>
-                            {tab.pinned && (
+                            {(tab.pinned || ephemeral?.uri === tab.token.uri) && (
                                 <button
                                     type="button"
-                                    onClick={() => setTabs(prev => prev.filter(t => t.token.uri !== tab.token.uri))}
+                                    onClick={() => {
+                                        if (ephemeral?.uri === tab.token.uri) setEphemeral(null);
+                                        setTabs(prev => prev.filter(t => t.token.uri !== tab.token.uri));
+                                    }}
                                     aria-label={i18n.t('common.close')}
                                     className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
                                 >

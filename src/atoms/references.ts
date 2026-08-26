@@ -44,5 +44,13 @@ export const mentionTabsAtom = atom<MentionTab[]>([]);
 /** Which tab is showing. Null falls back to the last one. */
 export const activeMentionUriAtom = atom<string | null>(null);
 
-/** The page exists while something armed it or something is attached. */
-export const mentionPageVisibleAtom = atom(get => get(mentionArmedAtom) || get(mentionTabsAtom).length > 0);
+/**
+ * A reference opened from a SENT message: readable, but attached to nothing.
+ * It is not a draft token, so it can never be mistaken for one — clicking the
+ * conversation puts it away again, and only pinning turns it into a tab that
+ * stays.
+ */
+export const ephemeralMentionAtom = atom<ComposerReferenceToken | null>(null);
+
+/** The page exists while something armed it, something is attached, or something is being read. */
+export const mentionPageVisibleAtom = atom(get => get(mentionArmedAtom) || get(mentionTabsAtom).length > 0 || get(ephemeralMentionAtom) !== null);
