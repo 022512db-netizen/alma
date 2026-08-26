@@ -3632,7 +3632,9 @@
         "edit": "Edit",
         "editFile": "Edit this file (Cmd/Ctrl+S to save)",
         "save": "Save",
-        "editNotSupportedHere": "This file lives outside the workspace and can't be saved here"
+        "editNotSupportedHere": "This file lives outside the workspace and can't be saved here",
+        "externalFile": "External",
+        "externalFileHint": "This file lives outside the project. The agent can read and change it, but it is not part of the project: it will not appear under @, and it cannot be edited here."
     },
     "quickChat": {
         "selectModel": "Select model...",

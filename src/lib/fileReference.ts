@@ -7,10 +7,12 @@ import type { FileTreeNode } from '@/contexts/artifactWorkspaceContextDef';
 // inline code (`npm install`, `const x = 1`) from turning into bogus links.
 
 export interface ResolvedFileReference {
-    /** Workspace-relative path of the matched file (what to pass to selectFile). */
+    /** Path to pass to selectFile: workspace-relative, or absolute for an external file. */
     relPath: string;
     /** Optional 1-based line number parsed from a `path:line` / `path:line:col` suffix. */
     line?: number;
+    /** The file lives outside the workspace — openable, but not part of this project. */
+    external?: boolean;
 }
 
 interface FileIndex {
@@ -50,7 +52,9 @@ const LINE_SUFFIX_RE = /:(\d+)(?::\d+)?$/;
 const ABSOLUTE_RE = /^([/]|[A-Za-z]:\/)/;
 
 export function resolveFileReference(raw: string, fileTree: FileTreeNode[], workspacePath: string | null): ResolvedFileReference | null {
-    if (!raw || fileTree.length === 0) return null;
+    // An empty tree only rules out workspace-relative matches; an external
+    // absolute path needs no tree to be openable.
+    if (!raw) return null;
     let text = raw.trim();
     // Bail on obviously-not-a-single-path content (multi-line snippets, huge blobs).
     if (!text || text.length > 512 || text.includes('\n')) return null;
@@ -66,18 +70,26 @@ export function resolveFileReference(raw: string, fileTree: FileTreeNode[], work
 
     let candidate = text.replace(/\\/g, '/').replace(/^\.\//, '');
 
-    // Absolute paths: only resolvable when they live inside the workspace (the
-    // file tree is workspace-relative). Anything absolute-but-outside can't be
-    // validated from the renderer, so we leave it as plain code.
+    // Absolute paths inside the workspace become relative and resolve against the
+    // file tree. Outside the workspace they stay absolute: the tree cannot confirm
+    // them, but selectFile opens external files through the absolute-path route,
+    // and the agent reaches outside the project routinely. Returning null here is
+    // what made those references render as links (looksLikeFilePath says yes) and
+    // then do nothing when clicked — a link that is only a colour.
     if (ABSOLUTE_RE.test(candidate)) {
-        if (!workspacePath) return null;
-        const ws = workspacePath.replace(/\\/g, '/').replace(/\/+$/, '');
-        if (candidate === ws) return null; // the workspace root itself, not a file
-        if (!candidate.startsWith(`${ws}/`)) return null;
-        candidate = candidate.slice(ws.length + 1);
+        const ws = workspacePath ? workspacePath.replace(/\\/g, '/').replace(/\/+$/, '') : null;
+        if (ws && candidate === ws) return null; // the workspace root itself, not a file
+        if (ws && candidate.startsWith(`${ws}/`)) {
+            candidate = candidate.slice(ws.length + 1);
+        } else {
+            // Only path-shaped strings get this far, and an unreadable one surfaces
+            // as a preview error — which still tells the reader more than a dead click.
+            return looksLikeFilePath(candidate) ? { relPath: candidate, line, external: true } : null;
+        }
     }
     if (!candidate) return null;
 
+    if (fileTree.length === 0) return null;
     const index = getFileIndex(fileTree);
 
     // Exact workspace-relative path.

@@ -1,9 +1,10 @@
 import { memo, useMemo, useState, useEffect, useDeferredValue, useRef, useCallback, Suspense, lazy, type AnchorHTMLAttributes } from 'react';
 import i18n from '@/lib/i18n';
-import { Loader2, FileCode, PenLine, Quote, Code, Eye, PanelLeftOpen, FileWarning, Pencil, Save } from 'lucide-react';
+import { Loader2, FileCode, PenLine, Quote, Code, Eye, PanelLeftOpen, FileWarning, Pencil, Save, ExternalLink as ExternalLinkIcon } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useSetAtom } from 'jotai';
@@ -355,6 +356,26 @@ export const FilePreview = memo(function FilePreview({
                         <PenLine className="size-3 animate-pulse" />
                         {i18n.t('artifactsUi.writing')}
                     </span>
+                )}
+                {/* The agent can work on files anywhere on disk, and the result
+                    arrives here looking exactly like a project file — same card,
+                    same preview, same Changes panel. What it is NOT is part of
+                    this project: it will not appear under `@`, and it has no
+                    workspace write route, which is why the Edit button is
+                    missing. Saying so beats leaving the reader to infer it from
+                    a button that isn't there. */}
+                {isExternalFile && (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <span className="flex shrink-0 items-center gap-1 rounded-full border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                <ExternalLinkIcon className="size-2.5" />
+                                {i18n.t('artifactsUi.externalFile')}
+                            </span>
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom" className="max-w-[260px] text-xs">
+                            {i18n.t('artifactsUi.externalFileHint')}
+                        </TooltipContent>
+                    </Tooltip>
                 )}
                 {/* Markdown preview toggle */}
                 {isMarkdown && !isStreaming && (

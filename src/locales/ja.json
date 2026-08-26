@@ -3489,7 +3489,9 @@
         "edit": "編集",
         "editFile": "このファイルを編集（Cmd/Ctrl+S で保存）",
         "save": "保存",
-        "editNotSupportedHere": "このファイルはワークスペース外のため、ここでは保存できません"
+        "editNotSupportedHere": "このファイルはワークスペース外のため、ここでは保存できません",
+        "externalFile": "外部ファイル",
+        "externalFileHint": "このファイルはプロジェクトの外にあります。エージェントは読み書きできますが、プロジェクトの一部ではありません: @ には表示されず、ここでは編集できません。"
     },
     "quickChat": {
         "selectModel": "モデルを選択...",
