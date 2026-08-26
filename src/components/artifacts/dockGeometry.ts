@@ -131,6 +131,18 @@ export function focusComposerHiddenOffset(height: number, peek = FOCUS_COMPOSER_
 }
 
 /**
+ * A tucked composer's travel when nobody is near the bottom edge: all the way
+ * out of the window, peek included. The tab is not a permanent fixture — it is
+ * what proximity brings back, so with no one reaching for it there is nothing
+ * on the page at all.
+ */
+export function focusComposerAwayTranslate(height: number, bottomInset = FOCUS_COMPOSER_BOTTOM_PX): number {
+    if (!Number.isFinite(height) || height <= 0) return bottomInset;
+    // A few extra pixels so a drop shadow does not hang over the edge.
+    return bottomInset + height + 8;
+}
+
+/**
  * The full travel of a tuck: past its own height AND past the gap it floats
  * above, so the tab ends up cut off by the window edge rather than hovering
  * a few pixels over it. Something parked just above the edge still reads as

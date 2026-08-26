@@ -57,6 +57,7 @@ import { ChatComposer, type SlashPickerConfig } from '@/components/ChatComposer'
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import {
     focusComposerBox,
+    focusComposerAwayTranslate,
     focusComposerTuckTranslate,
     focusComposerRevealed,
     focusHandleRevealed,
@@ -399,6 +400,31 @@ export function Chat({
     // The floating composer's own element: measured for the tuck distance,
     // and treated as "near the bottom" whenever the pointer is on it.
     const inputContainerRef = useRef<HTMLDivElement>(null);
+
+    // The click that opens the composer must not also be delivered to whatever
+    // the composer puts under the cursor. Expanding replaces a 48px pill with a
+    // full toolbar in the same place, so the model picker lands under a
+    // stationary pointer, opens from the tail of that same interaction, and is
+    // then closed again by the focus() we owe the textarea — a flicker the user
+    // never asked for and cannot avoid.
+    //
+    // So the composer ignores pointers until the pointer does something of its
+    // own: moves, or presses again. Geometry arriving under a still cursor is
+    // not an interaction.
+    const [composerPointerArmed, setComposerPointerArmed] = useState(true);
+    useEffect(() => {
+        if (composerPointerArmed) return;
+        const arm = () => setComposerPointerArmed(true);
+        window.addEventListener('pointermove', arm, { once: true, capture: true });
+        window.addEventListener('pointerdown', arm, { once: true, capture: true });
+        // A pointer that never moves still gets its controls back shortly.
+        const timer = window.setTimeout(arm, 400);
+        return () => {
+            window.removeEventListener('pointermove', arm, { capture: true });
+            window.removeEventListener('pointerdown', arm, { capture: true });
+            window.clearTimeout(timer);
+        };
+    }, [composerPointerArmed]);
 
     // Tucked away by the handle. Deliberate, so it survives a running turn —
     // only proximity or focus brings the composer back up.
@@ -3092,7 +3118,13 @@ export function Chat({
                                   bottom: `${FOCUS_COMPOSER_BOTTOM_PX}px`,
                                   // Unrevealed, it slides down to leave only a
                                   // tab: gone from the page, still findable.
-                                  transform: `translateX(-50%) translateY(${focusComposerUp ? 0 : focusComposerTuckTranslate(focusComposerHeight)}px)`,
+                                  transform: `translateX(-50%) translateY(${
+                                      focusComposerUp
+                                          ? 0
+                                          : pointerNearBottom
+                                            ? focusComposerTuckTranslate(focusComposerHeight)
+                                            : focusComposerAwayTranslate(focusComposerHeight)
+                                  }px)`,
                                   width: `${focusComposerUp ? focusBox.width : FOCUS_COMPOSER_TUCKED_WIDTH}px`,
                               }
                             : null),
@@ -3117,6 +3149,7 @@ export function Chat({
                                     return;
                                 }
                                 setFocusComposerCollapsed(false);
+                                setComposerPointerArmed(false);
                                 // The pill and the composer are one control in
                                 // two sizes: opening it means the caret is
                                 // already in it, so focus drives the size.
@@ -3146,6 +3179,7 @@ export function Chat({
                     <div
                         className={cn(
                             artifactFocusMode && (focusComposerCollapsed || focusComposerHidden) && 'hidden',
+                            artifactFocusMode && !composerPointerArmed && 'pointer-events-none',
                             // Floating over a live page, the composer needs its
                             // own ground: without it the toolbar row reads as
                             // loose controls scattered on the site.

@@ -7,6 +7,7 @@ import {
     focusComposerRevealed,
     focusComposerHiddenOffset,
     focusComposerTuckTranslate,
+    focusComposerAwayTranslate,
     FOCUS_COMPOSER_PEEK_PX,
     focusHandleRevealed,
     FOCUS_COMPOSER_BOTTOM_PX,
@@ -129,5 +130,18 @@ describe('focusComposerTuckTranslate', () => {
 
     it('never leaves the tab hovering above the edge', () => {
         expect(focusComposerTuckTranslate(200)).toBeGreaterThan(FOCUS_COMPOSER_BOTTOM_PX);
+    });
+});
+
+describe('focusComposerAwayTranslate', () => {
+    it('takes the tab off the page entirely when nobody is reaching for it', () => {
+        const height = 48;
+        const away = focusComposerAwayTranslate(height);
+        // Its top edge ends up below the window's bottom edge.
+        expect(FOCUS_COMPOSER_BOTTOM_PX - away + height).toBeLessThan(0);
+    });
+
+    it('always travels further than the peeking tuck', () => {
+        expect(focusComposerAwayTranslate(48)).toBeGreaterThan(focusComposerTuckTranslate(48));
     });
 });
