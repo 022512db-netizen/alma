@@ -31,6 +31,8 @@ export interface WidgetRendererProps {
 
 // Debounce interval for streaming updates (ms)
 const STREAM_DEBOUNCE_MS = 150;
+/** How long a widget may stay invisible before it is shown at a default size. */
+const FORCE_SHOW_MS = 4000;
 
 function useLoadingPhrase(active: boolean): string {
     const [index, setIndex] = useState(0);
@@ -83,6 +85,12 @@ export const WidgetRenderer = memo(function WidgetRenderer({ title, description,
     const handleMessage = useCallback(
         (e: MessageEvent) => {
             if (!iframeRef.current) return;
+            // Every widget on the page hears every other widget's messages.
+            // Without this check a second widget's `widget-resize` gives THIS
+            // one a height it never measured: `ready` flips true, the loading
+            // state disappears, and what the reader gets is a correctly-sized
+            // blank space where the HTML should be.
+            if (e.source !== iframeRef.current.contentWindow) return;
             const d = e.data;
             if (!d || typeof d !== 'object') return;
 
@@ -183,15 +191,29 @@ export const WidgetRenderer = memo(function WidgetRenderer({ title, description,
         setHeight(0);
     }, [html, isStreaming, isDark, widgetTheme]);
 
-    // ── Fallback: force-show after 4s ──
+    // ── Fallback: force-show if no height ever arrives ──
+    // Armed once, when the first HTML shows up, and NOT re-armed per delta.
+    // With `html` in the dependency array the cleanup cancelled the pending
+    // timer on every streamed chunk, so the one guarantee that the widget
+    // becomes visible could never fire while content was still arriving —
+    // the reader sat on "Sketching pixels…" indefinitely.
+    const forceShowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(() => {
-        if (!html || (loaded && height > 0)) return;
-        const timeout = setTimeout(() => {
+        if (!html || forceShowTimerRef.current) return;
+        forceShowTimerRef.current = setTimeout(() => {
+            forceShowTimerRef.current = null;
+            // Re-checked at fire time: a widget that measured itself in the
+            // meantime keeps its own height.
             setLoaded(true);
             setHeight(h => (h > 0 ? h : 500));
-        }, 4000);
-        return () => clearTimeout(timeout);
-    }, [html, loaded, height]);
+        }, FORCE_SHOW_MS);
+    }, [html]);
+    useEffect(
+        () => () => {
+            if (forceShowTimerRef.current) clearTimeout(forceShowTimerRef.current);
+        },
+        []
+    );
 
     // ── Cleanup debounce timer ──
     useEffect(() => {
