@@ -20,6 +20,9 @@ interface RevealBridge {
     onRevealChange?: (callback: (nearBottom: boolean) => void) => () => void;
 }
 
+/** How long a chrome-side "near" claim stands without a fresh pointer move. */
+const STALE_AFTER_MS = 700;
+
 function bridge(): RevealBridge | undefined {
     return (window as unknown as { almaIab?: RevealBridge }).almaIab;
 }
@@ -52,6 +55,7 @@ export function useBottomProximity(
             return;
         }
         const onMove = (e: PointerEvent) => {
+            lastMove = performance.now();
             const host = hostRef?.current;
             const target = e.target;
             if (host && target instanceof Node && host.contains(target)) {
@@ -70,10 +74,27 @@ export function useBottomProximity(
             );
         };
         const onLeave = () => setNearChrome(false);
+
+        // A "near" claim from this side is only ever refreshed by pointermove,
+        // and moves stop arriving the instant the pointer crosses into anything
+        // that swallows them — a webview, an embedded terminal. The claim then
+        // stands forever with nothing able to contradict it. So it expires,
+        // unless the surface can still see the pointer on itself: :hover is
+        // true without any event needing to arrive, which is exactly the case
+        // a plain timeout would get wrong (a pointer resting ON the tab).
+        let lastMove = 0;
+        const expire = window.setInterval(() => {
+            if (performance.now() - lastMove < STALE_AFTER_MS) return;
+            const host = hostRef?.current;
+            if (host?.matches(':hover')) return;
+            setNearChrome(false);
+        }, STALE_AFTER_MS);
+
         window.addEventListener('pointermove', onMove, { passive: true });
         window.addEventListener('pointerleave', onLeave);
         window.addEventListener('blur', onLeave);
         return () => {
+            window.clearInterval(expire);
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerleave', onLeave);
             window.removeEventListener('blur', onLeave);
@@ -87,7 +108,15 @@ export function useBottomProximity(
             setNearPage(false);
             return;
         }
-        const off = iab.onRevealChange(setNearPage);
+        // Any report at all proves the pointer is IN the page — and the moment
+        // it goes there the renderer stops seeing moves entirely, so whatever
+        // `nearChrome` held becomes a value nothing can ever correct. Left
+        // alone it wins the OR forever and the composer never tucks itself
+        // away again. A page report retires it.
+        const off = iab.onRevealChange(near => {
+            setNearPage(near);
+            setNearChrome(false);
+        });
         // The page's viewport IS the preview area, and the composer is centred
         // over it — so "centred, this wide" carries across without the page
         // needing to know anything about window coordinates.
