@@ -10,6 +10,9 @@ import {
     focusComposerAwayTranslate,
     FOCUS_COMPOSER_PEEK_PX,
     focusHandleRevealed,
+    pointerInRevealZone,
+    FOCUS_REVEAL_BAND_PX,
+    FOCUS_REVEAL_SIDE_PAD_PX,
     FOCUS_COMPOSER_BOTTOM_PX,
     FOCUS_HANDLE_DROP_PX,
 } from './dockGeometry';
@@ -143,5 +146,29 @@ describe('focusComposerAwayTranslate', () => {
 
     it('always travels further than the peeking tuck', () => {
         expect(focusComposerAwayTranslate(48)).toBeGreaterThan(focusComposerTuckTranslate(48));
+    });
+});
+
+describe('pointerInRevealZone', () => {
+    const zone = { viewportHeight: 900, centerX: 700, width: 400 };
+
+    it('ignores the pointer above the band, however well centred', () => {
+        expect(pointerInRevealZone({ ...zone, x: 700, y: 900 - FOCUS_REVEAL_BAND_PX - 1 })).toBe(false);
+        expect(pointerInRevealZone({ ...zone, x: 700, y: 900 - FOCUS_REVEAL_BAND_PX })).toBe(true);
+    });
+
+    it('ignores the far corners — the bottom edge is not one big trigger', () => {
+        expect(pointerInRevealZone({ ...zone, x: 10, y: 899 })).toBe(false);
+        expect(pointerInRevealZone({ ...zone, x: 1400, y: 899 })).toBe(false);
+    });
+
+    it('reaches a little past the composer edges, so approaching counts', () => {
+        const edge = 700 + 200;
+        expect(pointerInRevealZone({ ...zone, x: edge + FOCUS_REVEAL_SIDE_PAD_PX, y: 899 })).toBe(true);
+        expect(pointerInRevealZone({ ...zone, x: edge + FOCUS_REVEAL_SIDE_PAD_PX + 1, y: 899 })).toBe(false);
+    });
+
+    it('is symmetric about the composer', () => {
+        expect(pointerInRevealZone({ ...zone, x: 700 - 250, y: 899 })).toBe(pointerInRevealZone({ ...zone, x: 700 + 250, y: 899 }));
     });
 });

@@ -1331,9 +1331,9 @@ ipcMain.handle('iab:stop-inspect', (_event, workspaceId?: string) => {
 // Pointer proximity to the bottom of the guest page, for the focus-mode
 // floating composer. The page is its own WebContents, so the renderer cannot
 // see these moves itself — this is the only way that reveal can be honest.
-ipcMain.handle('iab:start-reveal', (event, workspaceId: string | undefined, bandPx: number) => {
+ipcMain.handle('iab:start-reveal', (event, workspaceId: string | undefined, bandPx: number, zoneWidthPx: number) => {
     const sender = event.sender;
-    return iabManager.startRevealTracking(workspaceId, bandPx, nearBottom => {
+    return iabManager.startRevealTracking(workspaceId, bandPx, zoneWidthPx ?? 720, nearBottom => {
         if (!sender.isDestroyed()) {
             sender.send('iab:reveal-change', nearBottom);
         }

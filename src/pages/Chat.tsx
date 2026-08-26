@@ -430,7 +430,15 @@ export function Chat({
     // only proximity or focus brings the composer back up.
     const [focusComposerHidden, setFocusComposerHidden] = useState(false);
     const [focusComposerHeight, setFocusComposerHeight] = useState(0);
-    const pointerNearBottom = useBottomProximity(artifactFocusMode, FOCUS_REVEAL_BAND_PX, workspaceId, inputContainerRef);
+    // The reveal zone is the composer's neighbourhood, measured at its RESTING
+    // width: a pill-sized zone would shrink the target every time the composer
+    // relaxed, so approaching it would work or not depending on what it last
+    // did.
+    const focusRevealZone = useMemo(
+        () => focusComposerBox(focusWindowWidth, mainSidebarCollapsed, mainSidebarWidth, false),
+        [focusWindowWidth, mainSidebarCollapsed, mainSidebarWidth]
+    );
+    const pointerNearBottom = useBottomProximity(artifactFocusMode, FOCUS_REVEAL_BAND_PX, focusRevealZone, workspaceId, inputContainerRef);
     // Two different questions. The composer is simply there unless tucked; the
     // handle is the thing that answers to proximity.
     const focusComposerUp = focusComposerRevealed({

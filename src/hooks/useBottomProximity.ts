@@ -12,9 +12,10 @@
  * territory, so a disagreement is two answers about two places, not a conflict.
  */
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { pointerInRevealZone } from '@/components/artifacts/dockGeometry';
 
 interface RevealBridge {
-    startRevealTracking?: (workspaceId: string, bandPx: number) => Promise<{ success: boolean; error?: string }>;
+    startRevealTracking?: (workspaceId: string, bandPx: number, zoneWidthPx?: number) => Promise<{ success: boolean; error?: string }>;
     stopRevealTracking?: (workspaceId: string) => Promise<{ success: boolean }>;
     onRevealChange?: (callback: (nearBottom: boolean) => void) => () => void;
 }
@@ -26,6 +27,8 @@ function bridge(): RevealBridge | undefined {
 export function useBottomProximity(
     enabled: boolean,
     bandPx: number,
+    /** The composer's neighbourhood, in window coordinates. */
+    zone: { centerX: number; width: number },
     workspaceId?: string | null,
     /**
      * The floating surface itself. The pointer standing ON it counts as near
@@ -39,6 +42,8 @@ export function useBottomProximity(
     // Read inside the listener so changing the band never re-attaches it.
     const bandRef = useRef(bandPx);
     bandRef.current = bandPx;
+    const zoneRef = useRef(zone);
+    zoneRef.current = zone;
 
     // Chrome side: ordinary pointer moves in this renderer.
     useEffect(() => {
@@ -53,7 +58,16 @@ export function useBottomProximity(
                 setNearChrome(true);
                 return;
             }
-            setNearChrome(window.innerHeight - e.clientY <= bandRef.current);
+            setNearChrome(
+                pointerInRevealZone({
+                    x: e.clientX,
+                    y: e.clientY,
+                    viewportHeight: window.innerHeight,
+                    centerX: zoneRef.current.centerX,
+                    width: zoneRef.current.width,
+                    band: bandRef.current,
+                })
+            );
         };
         const onLeave = () => setNearChrome(false);
         window.addEventListener('pointermove', onMove, { passive: true });
@@ -74,13 +88,16 @@ export function useBottomProximity(
             return;
         }
         const off = iab.onRevealChange(setNearPage);
-        void iab.startRevealTracking(workspaceId, bandPx);
+        // The page's viewport IS the preview area, and the composer is centred
+        // over it — so "centred, this wide" carries across without the page
+        // needing to know anything about window coordinates.
+        void iab.startRevealTracking(workspaceId, bandPx, zone.width);
         return () => {
             off();
             setNearPage(false);
             void iab.stopRevealTracking?.(workspaceId);
         };
-    }, [enabled, workspaceId, bandPx]);
+    }, [enabled, workspaceId, bandPx, zone.width]);
 
     return enabled && (nearChrome || nearPage);
 }

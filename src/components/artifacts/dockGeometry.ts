@@ -63,6 +63,41 @@ export function focusComposerBox(windowWidth: number, mainSidebarCollapsed: bool
  */
 export const FOCUS_REVEAL_BAND_PX = 48;
 
+/**
+ * How far past the composer's own edges the reveal zone reaches. The zone is
+ * the composer's neighbourhood, not the whole bottom edge: a pointer resting
+ * in the far corner of a page is not reaching for anything.
+ */
+export const FOCUS_REVEAL_SIDE_PAD_PX = 64;
+
+export interface RevealZoneInput {
+    /** Pointer position, in the same coordinate space as `centerX`/`height`. */
+    x: number;
+    y: number;
+    /** Height of that coordinate space (window or page viewport). */
+    viewportHeight: number;
+    /** Horizontal centre of the composer, same space. */
+    centerX: number;
+    /** Composer width — the zone is this, plus padding on each side. */
+    width: number;
+    band?: number;
+    sidePad?: number;
+}
+
+/** Whether a pointer is close enough to the composer to be reaching for it. */
+export function pointerInRevealZone({
+    x,
+    y,
+    viewportHeight,
+    centerX,
+    width,
+    band = FOCUS_REVEAL_BAND_PX,
+    sidePad = FOCUS_REVEAL_SIDE_PAD_PX,
+}: RevealZoneInput): boolean {
+    if (viewportHeight - y > band) return false;
+    return Math.abs(x - centerX) <= width / 2 + sidePad;
+}
+
 /** How much of a hidden composer stays on screen to grab. */
 export const FOCUS_COMPOSER_PEEK_PX = 18;
 

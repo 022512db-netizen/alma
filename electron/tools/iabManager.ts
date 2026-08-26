@@ -602,12 +602,17 @@ export class IabManager {
      * guest page. Idempotent: re-arming an already-tracked target just updates
      * the callback and band, so a re-render cannot stack listeners.
      */
-    async startRevealTracking(workspaceId: string | undefined, bandPx: number, onChange: (nearBottom: boolean) => void): Promise<IabActionResult> {
+    async startRevealTracking(
+        workspaceId: string | undefined,
+        bandPx: number,
+        zoneWidthPx: number,
+        onChange: (nearBottom: boolean) => void
+    ): Promise<IabActionResult> {
         try {
             const t = this.resolve(workspaceId);
             if (t.revealSession) {
                 t.revealSession.onChange = onChange;
-                await this.evalInPage(t, revealScript(bandPx), false).catch(() => {});
+                await this.evalInPage(t, revealScript(bandPx, zoneWidthPx), false).catch(() => {});
                 return { success: true };
             }
 
@@ -627,9 +632,9 @@ export class IabManager {
             // Re-installed on every document, so a page the user navigates to
             // is tracked too — otherwise the composer stops revealing itself
             // the moment they follow a link, with no sign of why.
-            const res = await t.dbg.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: revealScript(bandPx) }).catch(() => null);
+            const res = await t.dbg.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: revealScript(bandPx, zoneWidthPx) }).catch(() => null);
             if (res && typeof res.identifier === 'string') session.scriptId = res.identifier;
-            await this.evalInPage(t, revealScript(bandPx), false).catch(() => {});
+            await this.evalInPage(t, revealScript(bandPx, zoneWidthPx), false).catch(() => {});
             return { success: true };
         } catch (e) {
             return { success: false, error: e instanceof Error ? e.message : String(e) };
@@ -1492,17 +1497,23 @@ const REVEAL_BINDING = '__almaIabRevealReport';
  * page's bottom edge, so "near the bottom of the page" and "near the composer"
  * are the same place.
  */
-function revealScript(bandPx: number): string {
+function revealScript(bandPx: number, zoneWidthPx: number): string {
     return `(() => {
         const band = ${Math.max(1, Math.round(bandPx))};
-        if (window.__almaIabReveal) { window.__almaIabReveal.band = band; return true; }
-        const state = { band, near: false };
+        const zone = ${Math.max(1, Math.round(zoneWidthPx))};
+        if (window.__almaIabReveal) { window.__almaIabReveal.band = band; window.__almaIabReveal.zone = zone; return true; }
+        const state = { band, zone, near: false };
         const report = next => {
             if (next === state.near) return;
             state.near = next;
             try { window.${REVEAL_BINDING}(next ? '1' : '0'); } catch {}
         };
-        const onMove = e => report(window.innerHeight - e.clientY <= state.band);
+        // The composer is centred over this page, so its neighbourhood is
+        // "centred, this wide" — no window coordinates need to cross over.
+        const onMove = e => report(
+            window.innerHeight - e.clientY <= state.band &&
+            Math.abs(e.clientX - window.innerWidth / 2) <= state.zone / 2
+        );
         const onLeave = () => report(false);
         window.addEventListener('pointermove', onMove, { capture: true, passive: true });
         window.addEventListener('pointerleave', onLeave, { capture: true, passive: true });

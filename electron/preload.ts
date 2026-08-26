@@ -96,7 +96,8 @@ contextBridge.exposeInMainWorld('almaIab', {
     // Bottom-edge pointer proximity in the guest page — the focus-mode composer
     // reveals itself on it, and pointer moves over a webview never reach here
     // on their own.
-    startRevealTracking: (workspaceId: string, bandPx: number) => ipcRenderer.invoke('iab:start-reveal', workspaceId, bandPx),
+    startRevealTracking: (workspaceId: string, bandPx: number, zoneWidthPx?: number) =>
+        ipcRenderer.invoke('iab:start-reveal', workspaceId, bandPx, zoneWidthPx),
     stopRevealTracking: (workspaceId: string) => ipcRenderer.invoke('iab:stop-reveal', workspaceId),
     onRevealChange: (callback: (nearBottom: boolean) => void) => {
         const handler = (_: unknown, nearBottom: boolean) => callback(nearBottom);
