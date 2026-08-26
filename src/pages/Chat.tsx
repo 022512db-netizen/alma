@@ -66,6 +66,7 @@ import {
     FOCUS_HANDLE_DROP_PX,
     FOCUS_HANDLE_TUCK_PX,
     FOCUS_REVEAL_BAND_PX,
+    COMPOSER_REARM_DISTANCE_PX,
 } from '@/components/artifacts/dockGeometry';
 import { useBottomProximity } from '@/hooks/useBottomProximity';
 import { ModelWithProvider } from '@/services';
@@ -412,17 +413,23 @@ export function Chat({
     // own: moves, or presses again. Geometry arriving under a still cursor is
     // not an interaction.
     const [composerPointerArmed, setComposerPointerArmed] = useState(true);
+    const disarmOriginRef = useRef<{ x: number; y: number } | null>(null);
     useEffect(() => {
         if (composerPointerArmed) return;
         const arm = () => setComposerPointerArmed(true);
-        window.addEventListener('pointermove', arm, { once: true, capture: true });
+        const onMove = (e: PointerEvent) => {
+            const origin = disarmOriginRef.current;
+            if (!origin) return arm();
+            // A hand resting on a mouse jitters by a pixel or two. Re-arming on
+            // that is the same as not disarming at all — which is why the first
+            // attempt at this still flickered on every single click.
+            if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) >= COMPOSER_REARM_DISTANCE_PX) arm();
+        };
+        window.addEventListener('pointermove', onMove, { capture: true });
         window.addEventListener('pointerdown', arm, { once: true, capture: true });
-        // A pointer that never moves still gets its controls back shortly.
-        const timer = window.setTimeout(arm, 400);
         return () => {
-            window.removeEventListener('pointermove', arm, { capture: true });
+            window.removeEventListener('pointermove', onMove, { capture: true });
             window.removeEventListener('pointerdown', arm, { capture: true });
-            window.clearTimeout(timer);
         };
     }, [composerPointerArmed]);
 
@@ -3149,7 +3156,7 @@ export function Chat({
                     {artifactFocusMode && (focusComposerCollapsed || focusComposerHidden) ? (
                         <button
                             type="button"
-                            onClick={() => {
+                            onClick={e => {
                                 // Tucked, this IS the tab: the click that brings
                                 // the composer back up, not the one that opens it.
                                 if (focusComposerHidden) {
@@ -3157,6 +3164,7 @@ export function Chat({
                                     return;
                                 }
                                 setFocusComposerCollapsed(false);
+                                disarmOriginRef.current = { x: e.clientX, y: e.clientY };
                                 setComposerPointerArmed(false);
                                 // The pill and the composer are one control in
                                 // two sizes: opening it means the caret is

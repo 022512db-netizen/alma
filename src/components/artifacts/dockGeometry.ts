@@ -186,3 +186,10 @@ export function focusComposerAwayTranslate(height: number, bottomInset = FOCUS_C
 export function focusComposerTuckTranslate(height: number, bottomInset = FOCUS_COMPOSER_BOTTOM_PX, peek = FOCUS_COMPOSER_PEEK_PX): number {
     return bottomInset + focusComposerHiddenOffset(height, peek);
 }
+
+/**
+ * How far the pointer must travel before the composer accepts pointers again
+ * after expanding. Big enough to ignore the jitter of a hand resting on a
+ * mouse, small enough that a deliberate move to a button lands immediately.
+ */
+export const COMPOSER_REARM_DISTANCE_PX = 24;
