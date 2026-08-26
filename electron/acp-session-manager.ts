@@ -6,6 +6,7 @@
  */
 
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
+import { disposeAcpProvider } from './acp-dispose';
 import {
     buildElicitationResponseContent,
     buildPermissionOutcomeMeta,
@@ -845,11 +846,7 @@ class ACPSessionManager {
         for (const [key, session] of this.sessions.entries()) {
             if (session.threadId === threadId) {
                 console.log(`[ACP] Cleaning up session for thread ${threadId}, provider ${session.providerId}`);
-                try {
-                    session.provider.cleanup();
-                } catch (error) {
-                    console.error(`[ACP] Error cleaning up session:`, error);
-                }
+                disposeAcpProvider(session.provider, { log: msg => console.log(msg) });
                 keysToDelete.push(key);
             }
         }
@@ -868,11 +865,7 @@ class ACPSessionManager {
 
         if (session) {
             console.log(`[ACP] Cleaning up session for thread ${threadId}, provider ${providerId}`);
-            try {
-                session.provider.cleanup();
-            } catch (error) {
-                console.error(`[ACP] Error cleaning up session:`, error);
-            }
+            disposeAcpProvider(session.provider, { log: msg => console.log(msg) });
             this.sessions.delete(sessionKey);
             // Also remove command update listeners
             this.commandUpdateListeners.delete(sessionKey);
@@ -889,11 +882,7 @@ class ACPSessionManager {
         for (const [key, session] of this.sessions.entries()) {
             if (session.threadId === threadId && session.providerId !== keepProviderId) {
                 console.log(`[ACP] Cleaning up unused session for thread ${threadId}, provider ${session.providerId} (keeping ${keepProviderId})`);
-                try {
-                    session.provider.cleanup();
-                } catch (error) {
-                    console.error(`[ACP] Error cleaning up session:`, error);
-                }
+                disposeAcpProvider(session.provider, { log: msg => console.log(msg) });
                 keysToDelete.push(key);
             }
         }
@@ -916,11 +905,7 @@ class ACPSessionManager {
         console.log(`[ACP] Cleaning up all ${this.sessions.size} sessions`);
 
         for (const [key, session] of this.sessions.entries()) {
-            try {
-                session.provider.cleanup();
-            } catch (error) {
-                console.error(`[ACP] Error cleaning up session ${key}:`, error);
-            }
+            disposeAcpProvider(session.provider, { log: msg => console.log(`${msg} (session ${key})`) });
         }
 
         this.sessions.clear();
