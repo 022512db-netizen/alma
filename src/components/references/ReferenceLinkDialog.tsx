@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { referencesApiClient } from '@/services';
-import { REFERENCE_KIND_META, parsePickerQuery, type ReferenceCandidate } from '@/lib/references/core';
+import { REFERENCE_KIND_META, parsePickerQuery, parseReferenceUri, type ReferenceCandidate } from '@/lib/references/core';
 import { ReferenceKindIcon } from './referenceKindIcon';
 
 interface ReferenceLinkDialogProps {
@@ -37,23 +37,44 @@ export function ReferenceLinkDialog({ open, onOpenChange, fromUri, fromTitle, on
     const { t } = useI18n();
     const [query, setQuery] = useState('');
     const [busyUri, setBusyUri] = useState<string | null>(null);
+    const [activeIndex, setActiveIndex] = useState(0);
     const inputRef = useRef<HTMLInputElement>(null);
+    const listRef = useRef<HTMLDivElement>(null);
     const debounced = useDebounced(query, 150);
     const { kind, query: bareQuery } = parsePickerQuery(debounced);
+
+    // A file's linking dialog may open outside any thread context (file tree,
+    // chip in a non-thread view) — without a workspace the file provider
+    // returns NOTHING, so same-project files were unsearchable from one
+    // direction while findable from the other (user report). The source URI
+    // itself carries the workspace for file objects: alma://file/<ws>/<path>.
+    const fromRef = parseReferenceUri(fromUri);
+    const workspaceId = fromRef?.kind === 'file' ? (fromRef.id.split('/')[0] ?? null) : null;
 
     useEffect(() => {
         if (open) {
             setQuery('');
+            setActiveIndex(0);
             setTimeout(() => inputRef.current?.focus(), 50);
         }
     }, [open]);
 
     const { data, isLoading } = useSWR<ReferenceCandidate[]>(
-        open ? ['reference-link-search', bareQuery, kind, threadId ?? ''] : null,
-        () => referencesApiClient.search({ query: bareQuery, kinds: kind ? [kind] : undefined, threadId, limitPerKind: kind ? 30 : 5 }),
+        open ? ['reference-link-search', bareQuery, kind, threadId ?? '', workspaceId ?? ''] : null,
+        () => referencesApiClient.search({ query: bareQuery, kinds: kind ? [kind] : undefined, threadId, workspaceId, limitPerKind: kind ? 30 : 5 }),
         { revalidateOnFocus: false, dedupingInterval: 1500, keepPreviousData: true }
     );
     const results = (data ?? []).filter(c => c.uri !== fromUri);
+
+    // Keep the keyboard cursor inside the (changing) result list.
+    useEffect(() => {
+        setActiveIndex(prev => Math.min(prev, Math.max(0, results.length - 1)));
+    }, [results.length]);
+
+    // Keep the active row visible while arrowing through a scrolling list.
+    useEffect(() => {
+        listRef.current?.querySelector(`[data-index="${activeIndex}"]`)?.scrollIntoView({ block: 'nearest' });
+    }, [activeIndex]);
 
     const handlePick = useCallback(
         async (candidate: ReferenceCandidate) => {
@@ -83,25 +104,42 @@ export function ReferenceLinkDialog({ open, onOpenChange, fromUri, fromTitle, on
                         ref={inputRef}
                         value={query}
                         onChange={e => setQuery(e.target.value)}
+                        onKeyDown={e => {
+                            // IME composition owns Enter/arrows (same rule as the
+                            // composer's @ picker — see the isComposing lesson there).
+                            if (e.nativeEvent.isComposing) return;
+                            if (e.key === 'ArrowDown') {
+                                e.preventDefault();
+                                setActiveIndex(i => Math.min(i + 1, results.length - 1));
+                            } else if (e.key === 'ArrowUp') {
+                                e.preventDefault();
+                                setActiveIndex(i => Math.max(i - 1, 0));
+                            } else if (e.key === 'Enter' && results[activeIndex] && busyUri === null) {
+                                e.preventDefault();
+                                void handlePick(results[activeIndex]);
+                            }
+                        }}
                         placeholder={t('references.link.searchPlaceholder')}
                         className="h-9"
                     />
                 </div>
-                <div className="max-h-[320px] overflow-y-auto px-2 pb-3">
+                <div ref={listRef} className="max-h-[320px] overflow-y-auto px-2 pb-3">
                     {results.length === 0 ? (
                         <div className="py-6 text-center text-sm text-muted-foreground">
                             {isLoading ? t('references.picker.searching') : t('references.picker.empty')}
                         </div>
                     ) : (
-                        results.map(c => (
+                        results.map((c, index) => (
                             <button
                                 key={c.uri}
                                 type="button"
+                                data-index={index}
                                 disabled={busyUri !== null}
                                 onClick={() => handlePick(c)}
+                                onMouseMove={() => setActiveIndex(index)}
                                 className={cn(
-                                    'flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-muted disabled:opacity-60',
-                                    busyUri === c.uri && 'bg-muted'
+                                    'flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm transition-colors disabled:opacity-60',
+                                    (busyUri === c.uri || (busyUri === null && index === activeIndex)) && 'bg-muted'
                                 )}
                             >
                                 <ReferenceKindIcon kind={c.kind} className="shrink-0 text-muted-foreground" />
