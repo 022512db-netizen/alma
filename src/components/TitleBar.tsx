@@ -49,6 +49,15 @@ export function TitleBar({
     const isWin98Theme = useIsWin98Theme();
     const [isMaximized, setIsMaximized] = useState(false);
     const [visibleThreadInfo, setVisibleThreadInfo] = useState(chatThreadInfo);
+    // Measured width of the crew pill (0 when the thread has no crew — the
+    // wrapper renders but AgentCrewPanel is null). The centered thread info
+    // reserves this much on BOTH sides so it truncates before ever sliding
+    // under the pill: the title bar lives inside the CHAT column, so dragging
+    // the preview divider moves the right-anchored pill at full speed while
+    // the centered text moves at half speed — without the reserve they
+    // collide in narrow columns (user recording).
+    const crewPillRef = React.useRef<HTMLDivElement | null>(null);
+    const [crewPillWidth, setCrewPillWidth] = useState(0);
 
     useEffect(() => {
         const initializeWindow = async () => {
@@ -135,6 +144,26 @@ export function TitleBar({
         }
     };
 
+    // Track the pill's width live (crew appears/disappears, member count grows).
+    useEffect(() => {
+        const el = crewPillRef.current;
+        if (!el) {
+            setCrewPillWidth(0);
+            return;
+        }
+        const observer = new ResizeObserver(() => setCrewPillWidth(el.offsetWidth));
+        observer.observe(el);
+        setCrewPillWidth(el.offsetWidth);
+        return () => observer.disconnect();
+    }, [activeThreadId]);
+
+    // Pill right-edge offset within this title bar (see the pill's own comment).
+    const crewPillOffset = isMac && !isWin98Theme ? 56 : 116;
+    // Symmetric side reserve keeps the text visually centered in the column
+    // while guaranteeing its right edge stops short of the pill.
+    const crewReserve = crewPillWidth > 0 ? crewPillWidth + crewPillOffset + 8 : 0;
+    const centerMaxWidthStyle: React.CSSProperties | undefined = crewReserve > 0 ? { maxWidth: `calc(100% - ${2 * crewReserve}px)` } : undefined;
+
     const threadMetaNode = displayThreadInfo ? (
         <ThreadMetaSummary
             chatThreadInfo={displayThreadInfo}
@@ -204,9 +233,9 @@ export function TitleBar({
 
             {/* macOS style - title centered */}
             {isMac && (
-                <div className="flex-1 flex items-center justify-center gap-4">
+                <div className="flex-1 flex items-center justify-center gap-4 min-w-0">
                     {displayThreadInfo ? (
-                        <div data-capture-redact="center" className="text-center">
+                        <div data-capture-redact="center" className="text-center min-w-0 overflow-hidden" style={centerMaxWidthStyle}>
                             <div
                                 className={cn(
                                     'max-w-[200px] transition-all duration-500 ease-out',
@@ -241,7 +270,7 @@ export function TitleBar({
                 <>
                     <div className="flex items-center justify-center gap-4 flex-1 min-w-0">
                         {displayThreadInfo ? (
-                            <div data-capture-redact="center" className="min-w-0">
+                            <div data-capture-redact="center" className="min-w-0 overflow-hidden" style={centerMaxWidthStyle}>
                                 <div
                                     className={cn(
                                         'min-w-0 transition-all duration-500 ease-out',
@@ -323,6 +352,7 @@ export function TitleBar({
                     )}
                     style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                     data-crew-pill
+                    ref={crewPillRef}
                 >
                     <AgentCrewPanel threadId={activeThreadId} />
                 </div>
