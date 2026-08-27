@@ -10,15 +10,20 @@
  *
  * So the rule asks what is observably true instead: is a menu open, is the
  * pointer still on the composer, is there a draft to protect. Focus is used
- * only where it is unambiguous — inside the composer, or nowhere at all.
+ * only where it is unambiguous: INSIDE the composer.
+ *
+ * "Focus went to <body>" was tried as a fourth signal and removed, because it
+ * cannot tell the two cases apart — a popover mid-open leaves focus there, and
+ * so does clicking inert background, which is the plainest way there is of
+ * leaving. Treating it as "stay open" made a click outside the composer do
+ * nothing at all. The popover case is already answered by asking whether a
+ * menu is open, which is the question that actually discriminates.
  */
 export interface CollapseInput {
     /** Any portalled overlay is open — a menu, popover or dialog. */
     hasOpenOverlay: boolean;
     /** Focus landed inside the composer itself. */
     activeIsInside: boolean;
-    /** Focus went nowhere: <body>, or nothing at all. */
-    activeIsNowhere: boolean;
     /** The pointer is resting on the composer. */
     hostHovered: boolean;
     /** There is unsent text the pill would hide. */
@@ -33,13 +38,12 @@ export interface CollapseInput {
     pointerGuardActive: boolean;
 }
 
-export function shouldCollapseComposer({ hasOpenOverlay, activeIsInside, activeIsNowhere, hostHovered, hasDraft, pointerGuardActive }: CollapseInput): boolean {
+export function shouldCollapseComposer({ hasOpenOverlay, activeIsInside, hostHovered, hasDraft, pointerGuardActive }: CollapseInput): boolean {
     if (activeIsInside) return false;
     // A composer that cannot receive pointers cannot have been abandoned by one.
     if (pointerGuardActive) return false;
     // Anything the composer opened is still the composer being used.
     if (hasOpenOverlay) return false;
-    if (activeIsNowhere) return false;
     if (hostHovered) return false;
     if (hasDraft) return false;
     return true;

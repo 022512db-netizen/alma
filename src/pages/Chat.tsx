@@ -280,7 +280,6 @@ export function Chat({
                         '[data-radix-popper-content-wrapper],[data-radix-portal],[role="dialog"],[role="menu"],[role="listbox"]'
                     ),
                     activeIsInside: !!(host && active && host.contains(active)),
-                    activeIsNowhere: !active || active === document.body,
                     hostHovered: !!host?.matches(':hover'),
                     hasDraft: draftRef.current.trim().length > 0,
                     pointerGuardActive: !composerPointerArmedRef.current,

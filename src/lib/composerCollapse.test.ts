@@ -9,7 +9,6 @@ import { shouldCollapseComposer, type CollapseInput } from './composerCollapse';
 const away: CollapseInput = {
     hasOpenOverlay: false,
     activeIsInside: false,
-    activeIsNowhere: false,
     hostHovered: false,
     hasDraft: false,
     pointerGuardActive: false,
@@ -24,8 +23,11 @@ describe('shouldCollapseComposer', () => {
         expect(shouldCollapseComposer({ ...away, hasOpenOverlay: true })).toBe(false);
     });
 
-    it('does not treat focus-in-transit as leaving', () => {
-        expect(shouldCollapseComposer({ ...away, activeIsNowhere: true })).toBe(false);
+    it('collapses when the user clicks inert background — the plainest way of leaving', () => {
+        // Focus lands on <body> here, exactly as it does while a popover opens.
+        // Which is why "focus is on body" cannot be the signal: guarding on it
+        // made clicking outside the composer do nothing at all.
+        expect(shouldCollapseComposer(away)).toBe(true);
     });
 
     it('does not collapse under a pointer still resting on it', () => {
@@ -37,7 +39,9 @@ describe('shouldCollapseComposer', () => {
     });
 
     it('stays open while focus is inside it, whatever else is true', () => {
-        expect(shouldCollapseComposer({ hasOpenOverlay: true, activeIsInside: true, activeIsNowhere: false, hostHovered: false, hasDraft: true })).toBe(false);
+        expect(shouldCollapseComposer({ hasOpenOverlay: true, activeIsInside: true, hostHovered: false, hasDraft: true, pointerGuardActive: false })).toBe(
+            false
+        );
     });
 
     it('ignores a blur caused by a click passing through a composer that cannot receive it', () => {
@@ -49,8 +53,6 @@ describe('shouldCollapseComposer', () => {
     });
 
     it('the model-picker case: menu open, focus moved out of the composer, pointer over the menu', () => {
-        expect(shouldCollapseComposer({ hasOpenOverlay: true, activeIsInside: false, activeIsNowhere: false, hostHovered: false, hasDraft: false })).toBe(
-            false
-        );
+        expect(shouldCollapseComposer({ ...away, hasOpenOverlay: true })).toBe(false);
     });
 });
