@@ -6,7 +6,14 @@
 import { describe, it, expect } from 'vitest';
 import { shouldCollapseComposer, type CollapseInput } from './composerCollapse';
 
-const away: CollapseInput = { hasOpenOverlay: false, activeIsInside: false, activeIsNowhere: false, hostHovered: false, hasDraft: false };
+const away: CollapseInput = {
+    hasOpenOverlay: false,
+    activeIsInside: false,
+    activeIsNowhere: false,
+    hostHovered: false,
+    hasDraft: false,
+    pointerGuardActive: false,
+};
 
 describe('shouldCollapseComposer', () => {
     it('collapses when the user has genuinely left an empty composer', () => {
@@ -31,6 +38,14 @@ describe('shouldCollapseComposer', () => {
 
     it('stays open while focus is inside it, whatever else is true', () => {
         expect(shouldCollapseComposer({ hasOpenOverlay: true, activeIsInside: true, activeIsNowhere: false, hostHovered: false, hasDraft: true })).toBe(false);
+    });
+
+    it('ignores a blur caused by a click passing through a composer that cannot receive it', () => {
+        // The reported sequence: expand, click the model picker immediately.
+        // The guard was still up, so the click went through instead of opening
+        // the menu — and the composer collapsed under it. Note hostHovered is
+        // false here on purpose: pointer-events:none suppresses :hover too.
+        expect(shouldCollapseComposer({ ...away, pointerGuardActive: true })).toBe(false);
     });
 
     it('the model-picker case: menu open, focus moved out of the composer, pointer over the menu', () => {

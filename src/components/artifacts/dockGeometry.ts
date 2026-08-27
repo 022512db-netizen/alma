@@ -4,6 +4,42 @@
  * depends on a live preview, but the arithmetic does not have to.
  */
 
+/**
+ * Manual (drag) sizing must always leave a usable chat column: covering the
+ * conversation completely is FOCUS MODE's job, one click away — an unbounded
+ * drag just buried the composer under the dock (user report). 360px keeps the
+ * composer and a readable message column.
+ */
+export const MIN_CHAT_COLUMN_WIDTH = 360;
+
+/**
+ * With the main sidebar collapsed its floating chrome (collapse / search /
+ * new-chat, plus mac traffic lights) still occupies the top-left — reserve
+ * room so the dock's header can never sit on top of it.
+ */
+export const COLLAPSED_CHROME_RESERVE = 190;
+
+export interface DockMaxWidthInput {
+    windowWidth: number;
+    sidebarCollapsed: boolean;
+    mainSidebarWidth: number;
+    /** Width occupied by the legacy artifact panel (0 when closed). */
+    panelWidth: number;
+}
+
+/**
+ * THE clamp for manually-sized (non-focus) docks. Render and drag previously
+ * used two different formulas (drag reserved the collapsed chrome, render did
+ * not), so a width stored while the sidebar was expanded rendered over the
+ * chrome after collapsing it. Pure — tested.
+ */
+export function dockManualMaxWidth({ windowWidth, sidebarCollapsed, mainSidebarWidth, panelWidth }: DockMaxWidthInput): number {
+    const leftReserve = (sidebarCollapsed ? COLLAPSED_CHROME_RESERVE : mainSidebarWidth) + MIN_CHAT_COLUMN_WIDTH;
+    const max = windowWidth - leftReserve - panelWidth;
+    // Tiny windows: never clamp below what fits at all, but keep it positive.
+    return Math.max(Math.min(300, Math.max(0, windowWidth - panelWidth)), max);
+}
+
 export interface DockWidthInput {
     /** Focus mode: the preview owns the whole content area. */
     isFocusMode: boolean;
@@ -11,17 +47,20 @@ export interface DockWidthInput {
     width: number;
     /** Content area left after the main sidebar and the legacy panel. */
     availableWidth: number;
+    /** Manual-size ceiling (dockManualMaxWidth); defaults to availableWidth. */
+    manualMaxWidth?: number;
 }
 
 /**
  * In focus mode the dock takes everything available — not "very wide" but the
  * whole area, so a responsive page lays out at the width it would in a real
  * browser instead of collapsing to its narrow breakpoints. Otherwise the
- * user's width applies, clamped so the dock can never exceed the space there is.
+ * user's width applies, clamped to the manual ceiling (which always leaves a
+ * chat column standing).
  */
-export function resolveDockWidth({ isFocusMode, width, availableWidth }: DockWidthInput): number {
+export function resolveDockWidth({ isFocusMode, width, availableWidth, manualMaxWidth }: DockWidthInput): number {
     if (isFocusMode) return availableWidth;
-    return Math.min(width, availableWidth);
+    return Math.min(width, manualMaxWidth ?? availableWidth);
 }
 
 /**
@@ -193,3 +232,11 @@ export function focusComposerTuckTranslate(height: number, bottomInset = FOCUS_C
  * mouse, small enough that a deliberate move to a button lands immediately.
  */
 export const COMPOSER_REARM_DISTANCE_PX = 24;
+
+/**
+ * How long that guard may last at most. Long enough to swallow the tail of the
+ * click that opened the composer, short enough that it is gone before the next
+ * one — a guard that waits for movement instead sat there until the user
+ * happened to move, eating whatever they clicked first.
+ */
+export const COMPOSER_REARM_TIMEOUT_MS = 150;

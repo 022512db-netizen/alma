@@ -23,10 +23,20 @@ export interface CollapseInput {
     hostHovered: boolean;
     /** There is unsent text the pill would hide. */
     hasDraft: boolean;
+    /**
+     * The brief window after expanding where the composer refuses pointers, so
+     * the tail of the opening click cannot land on the toolbar that just
+     * appeared. A click that passes THROUGH the composer blurs the textarea
+     * without opening anything — which looks exactly like leaving, and is not.
+     * Note this window also suppresses :hover, so hostHovered cannot cover it.
+     */
+    pointerGuardActive: boolean;
 }
 
-export function shouldCollapseComposer({ hasOpenOverlay, activeIsInside, activeIsNowhere, hostHovered, hasDraft }: CollapseInput): boolean {
+export function shouldCollapseComposer({ hasOpenOverlay, activeIsInside, activeIsNowhere, hostHovered, hasDraft, pointerGuardActive }: CollapseInput): boolean {
     if (activeIsInside) return false;
+    // A composer that cannot receive pointers cannot have been abandoned by one.
+    if (pointerGuardActive) return false;
     // Anything the composer opened is still the composer being used.
     if (hasOpenOverlay) return false;
     if (activeIsNowhere) return false;

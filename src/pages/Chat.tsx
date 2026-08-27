@@ -67,6 +67,7 @@ import {
     FOCUS_HANDLE_TUCK_PX,
     FOCUS_REVEAL_BAND_PX,
     COMPOSER_REARM_DISTANCE_PX,
+    COMPOSER_REARM_TIMEOUT_MS,
 } from '@/components/artifacts/dockGeometry';
 import { useBottomProximity } from '@/hooks/useBottomProximity';
 import { ModelWithProvider } from '@/services';
@@ -282,6 +283,7 @@ export function Chat({
                     activeIsNowhere: !active || active === document.body,
                     hostHovered: !!host?.matches(':hover'),
                     hasDraft: draftRef.current.trim().length > 0,
+                    pointerGuardActive: !composerPointerArmedRef.current,
                 })
             ) {
                 setFocusComposerCollapsed(true);
@@ -425,6 +427,9 @@ export function Chat({
     // own: moves, or presses again. Geometry arriving under a still cursor is
     // not an interaction.
     const [composerPointerArmed, setComposerPointerArmed] = useState(true);
+    // Read inside the blur timeout, which is scheduled before this can change.
+    const composerPointerArmedRef = useRef(true);
+    composerPointerArmedRef.current = composerPointerArmed;
     const disarmOriginRef = useRef<{ x: number; y: number } | null>(null);
     useEffect(() => {
         if (composerPointerArmed) return;
@@ -439,9 +444,18 @@ export function Chat({
         };
         window.addEventListener('pointermove', onMove, { capture: true });
         window.addEventListener('pointerdown', arm, { once: true, capture: true });
+        // And it expires on its own. Waiting for movement made the FIRST click
+        // after expanding land on a composer that could not receive it: the
+        // click passed straight through, so no menu opened, focus left the
+        // textarea, and the blur rule quite correctly collapsed a composer
+        // nobody appeared to be using. The guard exists to swallow the tail of
+        // one interaction, which is over in a frame or two — not to outlast the
+        // next thing the user does.
+        const expiry = window.setTimeout(arm, COMPOSER_REARM_TIMEOUT_MS);
         return () => {
             window.removeEventListener('pointermove', onMove, { capture: true });
             window.removeEventListener('pointerdown', arm, { capture: true });
+            window.clearTimeout(expiry);
         };
     }, [composerPointerArmed]);
 
