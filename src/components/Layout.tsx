@@ -53,22 +53,18 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
     const { settings, updateSettings } = useSettings();
     const { threads, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated } = useThreads();
     const { collapsed: sidebarCollapsed, toggleCollapsed: toggleSidebar, width: sidebarWidth, isResizing } = useSidebarContext();
-    // When the right dock is dragged to its maximum, the 10px content gutter
-    // would survive as a bare slit between the main sidebar and the dock —
-    // drop it so the dock sits flush.
-    const { isOpen: dockOpen, width: dockWidth, isFocusMode: dockFocusMode } = useArtifactWorkspaceContext();
-    const [layoutWinWidth, setLayoutWinWidth] = useState(() => window.innerWidth);
-    useEffect(() => {
-        const onResize = () => setLayoutWinWidth(window.innerWidth);
-        window.addEventListener('resize', onResize);
-        return () => window.removeEventListener('resize', onResize);
-    }, []);
+    // When the right dock covers the full content area, the 10px content
+    // gutter would survive as a bare slit between the main sidebar and the
+    // dock — drop it so the dock sits flush.
+    const { isOpen: dockOpen, isFocusMode: dockFocusMode } = useArtifactWorkspaceContext();
     // Focus mode renders the dock at the FULL available width regardless of the
-    // user's stored dockWidth (resolveDockWidth), so the stored-width check
-    // alone missed it: the gutter stayed while the dock claimed the whole row,
+    // user's stored dockWidth (resolveDockWidth), so a stored-width check would
+    // miss it: the gutter stayed while the dock claimed the whole row,
     // overflowing the window by exactly the gutter's 10px — which pushed the
-    // dock header's × close button off the right edge (user report).
-    const dockFlush = dockOpen && (dockFocusMode || (!sidebarCollapsed && dockWidth >= layoutWinWidth - sidebarWidth - 12));
+    // dock header's × close button off the right edge (user report). Manual
+    // sizing can no longer reach flush at all (dockManualMaxWidth always keeps
+    // a chat column), so focus mode is the ONLY flush state.
+    const dockFlush = dockOpen && dockFocusMode;
     const { unreadCount } = useUnreadThreads();
     const [searchOpen, setSearchOpen] = useState(false);
     const [toolModelReminderDismissed, setToolModelReminderDismissed] = useState(false);

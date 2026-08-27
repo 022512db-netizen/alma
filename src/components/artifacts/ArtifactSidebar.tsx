@@ -12,7 +12,7 @@ import { browserTabsAtom, makeBlankTab } from '@/atoms/browserTabs';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
-import { resolveDockWidth } from './dockGeometry';
+import { dockManualMaxWidth, resolveDockWidth } from './dockGeometry';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { chatApiClient } from '@/services/chatApiClient';
@@ -218,16 +218,17 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     useEffect(() => {
         if (!isResizing) return;
 
-        // Calculate available width considering left sidebar.
-        // +10 accounts for the marginLeft spacing in Layout.tsx. When the main sidebar is collapsed
-        // its floating chrome buttons (collapse / search / new-chat) still sit at the top-left
-        // (~left:74px, ~110px wide); reserve room so the artifact sidebar can't expand over and
-        // overlap them.
-        const COLLAPSED_CHROME_RESERVE = 190;
-        // No +10 gutter here: at max width the dock sits FLUSH against the main
-        // sidebar (Layout drops its content gutter when the dock is maximized).
-        const leftSidebarSpace = sidebarCollapsed ? COLLAPSED_CHROME_RESERVE : mainSidebarWidth;
-        const availableWidth = Math.max(0, window.innerWidth - leftSidebarSpace - artifactPanelOccupiedWidth);
+        // ONE clamp shared with the render path (dockManualMaxWidth): drag and
+        // render previously used different formulas, so a width stored under
+        // one layout rendered over the collapsed sidebar's chrome — or buried
+        // the chat column entirely — under another. Full coverage is focus
+        // mode's job; manual sizing always leaves a chat column standing.
+        const availableWidth = dockManualMaxWidth({
+            windowWidth: window.innerWidth,
+            sidebarCollapsed,
+            mainSidebarWidth,
+            panelWidth: artifactPanelOccupiedWidth,
+        });
 
         // Track if we started at full width (to allow shrinking past threshold). Use the width
         // captured at drag start (ref) so this effect needn't depend on `width` — the per-frame
@@ -523,7 +524,12 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // subtract it too; otherwise the two panels can still overflow together.
     const leftSidebarSpace = sidebarCollapsed ? 0 : mainSidebarWidth;
     const availableWidth = Math.max(0, windowWidth - leftSidebarSpace - artifactPanelOccupiedWidth);
-    const effectiveWidth = resolveDockWidth({ isFocusMode, width, availableWidth });
+    const effectiveWidth = resolveDockWidth({
+        isFocusMode,
+        width,
+        availableWidth,
+        manualMaxWidth: dockManualMaxWidth({ windowWidth, sidebarCollapsed, mainSidebarWidth, panelWidth: artifactPanelOccupiedWidth }),
+    });
     const effectiveMinWidth = Math.min(ARTIFACT_PANEL_DEFAULTS.minWidth, effectiveWidth);
     // Flush against the main sidebar (maximized): Layout drops its content
     // gutter, and the dock drops its own left border — two dividers touching
@@ -718,11 +724,12 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                 offset at the top and bottom of the focused tab. Spacing here rem-scales
                                 with the UI font size, so py-2 keeps a margin above the fixed 4px outline
                                 reach even at smaller font sizes. */}
-                            <div
-                                ref={tabStripRef}
-                                className="relative flex items-center gap-0.5 overflow-x-auto min-w-0 flex-1 py-2"
-                                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-                            >
+                            {/* Outer flex-1 carries NO app-region override, so the empty
+                                run between the last tab and the × inherits the bar's
+                                drag region — the whole strip used to be no-drag and the
+                                header's blank space couldn't move the window (user
+                                report). Only the inner, content-sized tab row opts out. */}
+                            <div ref={tabStripRef} className="relative flex min-w-0 flex-1 items-center">
                                 {/* Invisible full-label copy of the strip: its natural width is
                                     what the labelled tabs WOULD need, measured without the
                                     feedback loop of measuring the real (possibly compact) strip.
@@ -738,46 +745,53 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                         );
                                     })}
                                 </div>
-                                {tabs.map(tab => {
-                                    const Icon = tab.icon;
-                                    const isActive = activeTab === tab.id;
-                                    const hasUncommittedChanges = tab.id === 'commit' && uncommittedCount > 0;
-                                    const hasFileWrites = tab.id === 'diff' && fileWritesCount > 0;
-                                    const tabButton = (
-                                        <button
-                                            key={compactTabs ? undefined : tab.id}
-                                            data-state={isActive ? 'active' : 'inactive'}
-                                            className={cn(
-                                                'relative flex items-center gap-1.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap',
-                                                compactTabs ? 'px-2' : 'px-2.5',
-                                                isActive ? 'text-foreground bg-muted' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-                                            )}
-                                            onClick={() => setActiveTab(tab.id)}
-                                        >
-                                            {/* Compact mode: the label moves into a tooltip and the
+                                {/* py-2 keeps the focus outline unclipped inside the
+                                    overflow-x scrollport (see the comment above the bar). */}
+                                <div
+                                    className="flex max-w-full items-center gap-0.5 overflow-x-auto py-2"
+                                    style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                                >
+                                    {tabs.map(tab => {
+                                        const Icon = tab.icon;
+                                        const isActive = activeTab === tab.id;
+                                        const hasUncommittedChanges = tab.id === 'commit' && uncommittedCount > 0;
+                                        const hasFileWrites = tab.id === 'diff' && fileWritesCount > 0;
+                                        const tabButton = (
+                                            <button
+                                                key={compactTabs ? undefined : tab.id}
+                                                data-state={isActive ? 'active' : 'inactive'}
+                                                className={cn(
+                                                    'relative flex items-center gap-1.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap',
+                                                    compactTabs ? 'px-2' : 'px-2.5',
+                                                    isActive ? 'text-foreground bg-muted' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                                                )}
+                                                onClick={() => setActiveTab(tab.id)}
+                                            >
+                                                {/* Compact mode: the label moves into a tooltip and the
                                                 icon grows a step so the target stays legible. */}
-                                            <Icon className={compactTabs ? 'size-4' : 'size-3.5'} />
-                                            {!compactTabs && i18n.t(tab.labelKey)}
-                                            {hasUncommittedChanges && (
-                                                <span className="min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] leading-none font-medium">
-                                                    {uncommittedCount > 99 ? '99+' : uncommittedCount}
-                                                </span>
-                                            )}
-                                            {hasFileWrites && (
-                                                <span className="min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-muted-foreground/80 text-background text-[10px] leading-none font-medium">
-                                                    {fileWritesCount > 99 ? '99+' : fileWritesCount}
-                                                </span>
-                                            )}
-                                        </button>
-                                    );
-                                    if (!compactTabs) return tabButton;
-                                    return (
-                                        <Tooltip key={tab.id}>
-                                            <TooltipTrigger asChild>{tabButton}</TooltipTrigger>
-                                            <TooltipContent side="bottom">{i18n.t(tab.labelKey)}</TooltipContent>
-                                        </Tooltip>
-                                    );
-                                })}
+                                                <Icon className={compactTabs ? 'size-4' : 'size-3.5'} />
+                                                {!compactTabs && i18n.t(tab.labelKey)}
+                                                {hasUncommittedChanges && (
+                                                    <span className="min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] leading-none font-medium">
+                                                        {uncommittedCount > 99 ? '99+' : uncommittedCount}
+                                                    </span>
+                                                )}
+                                                {hasFileWrites && (
+                                                    <span className="min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-muted-foreground/80 text-background text-[10px] leading-none font-medium">
+                                                        {fileWritesCount > 99 ? '99+' : fileWritesCount}
+                                                    </span>
+                                                )}
+                                            </button>
+                                        );
+                                        if (!compactTabs) return tabButton;
+                                        return (
+                                            <Tooltip key={tab.id}>
+                                                <TooltipTrigger asChild>{tabButton}</TooltipTrigger>
+                                                <TooltipContent side="bottom">{i18n.t(tab.labelKey)}</TooltipContent>
+                                            </Tooltip>
+                                        );
+                                    })}
+                                </div>
                             </div>
                             <button
                                 className="flex-shrink-0 p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"

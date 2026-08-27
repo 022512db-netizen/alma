@@ -6,6 +6,7 @@ import { composeHapticSequence, composeEdcCrossing, fireHaptic, HAPTIC_DEFAULTS 
 import type { ChatMessage } from '@/types/chat';
 import type { TextUIPart } from 'ai';
 import { getFileResourceKind, fileBasename } from '@/components/ChatMessageEndResources/fileResourceKind';
+import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { FILE_TYPE_ICONS, FileIcon } from '@/components/ChatMessageEndResources/fileTypeIcons';
 
 interface ConversationTimelineProps {
@@ -105,6 +106,10 @@ export function ConversationTimeline({
 }: ConversationTimelineProps) {
     const { t } = useI18n();
     const { settings } = useSettings();
+    // Focus mode covers the whole chat column with the preview (which brings
+    // its own floating composer) — a timeline left floating there lands on top
+    // of the main SIDEBAR instead (user screenshot). Hide it for the duration.
+    const { isOpen: dockOpen, isFocusMode: dockFocusMode } = useArtifactWorkspaceContext();
     // Rail haptics. Static styles precompose one sequence; the 'edc' style is
     // velocity-adaptive and composes per crossing (see composeEdcCrossing).
     const hapticPrefs = settings?.ui?.haptics;
@@ -381,7 +386,7 @@ export function ConversationTimeline({
         };
     }, [isHovered, activeTurn]);
 
-    if (turns.length === 0 || !activeTurn) {
+    if (turns.length === 0 || !activeTurn || (dockOpen && dockFocusMode)) {
         return null;
     }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+    dockManualMaxWidth,
     FOCUS_COMPOSER_MAX_WIDTH,
     focusComposerBox,
     focusComposerLeftEdge,
@@ -170,5 +171,28 @@ describe('pointerInRevealZone', () => {
 
     it('is symmetric about the composer', () => {
         expect(pointerInRevealZone({ ...zone, x: 700 - 250, y: 899 })).toBe(pointerInRevealZone({ ...zone, x: 700 + 250, y: 899 }));
+    });
+});
+
+describe('dockManualMaxWidth', () => {
+    it('always leaves the chat column standing next to an expanded sidebar', () => {
+        expect(dockManualMaxWidth({ windowWidth: 1600, sidebarCollapsed: false, mainSidebarWidth: 300, panelWidth: 0 })).toBe(1600 - 300 - 360);
+    });
+
+    it('reserves the floating chrome when the sidebar is collapsed', () => {
+        expect(dockManualMaxWidth({ windowWidth: 1600, sidebarCollapsed: true, mainSidebarWidth: 300, panelWidth: 0 })).toBe(1600 - 190 - 360);
+    });
+
+    it('subtracts the legacy artifact panel', () => {
+        expect(dockManualMaxWidth({ windowWidth: 1600, sidebarCollapsed: false, mainSidebarWidth: 300, panelWidth: 400 })).toBe(1600 - 300 - 360 - 400);
+    });
+
+    it('never collapses below a usable dock on tiny windows', () => {
+        expect(dockManualMaxWidth({ windowWidth: 500, sidebarCollapsed: false, mainSidebarWidth: 300, panelWidth: 0 })).toBe(300);
+    });
+
+    it('resolveDockWidth clamps manual sizing to the ceiling but focus ignores it', () => {
+        expect(resolveDockWidth({ isFocusMode: false, width: 9999, availableWidth: 1600, manualMaxWidth: 940 })).toBe(940);
+        expect(resolveDockWidth({ isFocusMode: true, width: 400, availableWidth: 1600, manualMaxWidth: 940 })).toBe(1600);
     });
 });
