@@ -9,8 +9,10 @@ import {
     Grid3x3,
     Hand,
     ImagePlus,
+    PenLine,
     Pipette,
     Redo2,
+    ScanSearch,
     RefreshCw,
     Save,
     Square,
@@ -73,6 +75,8 @@ const MAX_ZOOM = 6;
 const MIN_REGION_EDGE = 6;
 
 type EditorMode = 'pan' | 'redact';
+/** 'auto': click what was detected. 'draw': drag your own, detected or not. */
+type RedactSource = 'auto' | 'draw';
 
 type DragState = { kind: 'pan'; startX: number; startY: number; panX: number; panY: number } | { kind: 'draft'; startX: number; startY: number };
 
@@ -147,6 +151,14 @@ export function WindowCaptureHost() {
 
     // --- Region-redaction editor state -----------------------------------
     const [mode, setMode] = useState<EditorMode>('pan');
+    /**
+     * Which of the two ways of redacting is live. They cannot both be, because
+     * they want the same pointer: a detected block is a click target covering
+     * its whole area, so a drag beginning inside one was swallowed by it and
+     * masking PART of a detected region was impossible. The switch decides who
+     * gets the pointer instead of leaving them to fight over it.
+     */
+    const [redactSource, setRedactSource] = useState<RedactSource>('auto');
     /** Style applied to regions added from now on; existing ones keep theirs. */
     const [style, setStyle] = useState<RedactionStyle>(DEFAULT_REDACTION_STYLE);
     const styleRef = useRef(style);
@@ -663,7 +675,9 @@ export function WindowCaptureHost() {
                         frame so controls never cover the composed image. */}
                     <div className="flex-1 min-w-0 flex flex-col gap-2">
                         <div className="flex h-7 shrink-0 items-center justify-between gap-2">
-                            <div className="min-w-0 truncate text-[11px] text-muted-foreground">{mode === 'redact' ? t('capture.regionHint') : ''}</div>
+                            <div className="min-w-0 truncate text-[11px] text-muted-foreground">
+                                {mode === 'redact' ? t(redactSource === 'auto' ? 'capture.regionHint' : 'capture.regionHintDraw') : ''}
+                            </div>
                             {/* Editor toolbar */}
                             <div className="flex shrink-0 items-center gap-0.5">
                                 <Button
@@ -688,6 +702,28 @@ export function WindowCaptureHost() {
                                 </Button>
                                 {mode === 'redact' && (
                                     <>
+                                        <div className="w-px h-4 bg-border/70 mx-0.5" />
+                                        {/* Which way of redacting owns the pointer. */}
+                                        <Button
+                                            variant="ghost"
+                                            size="icon-xs"
+                                            className={cn('rounded-full', redactSource === 'auto' && 'bg-muted text-foreground')}
+                                            onClick={() => setRedactSource('auto')}
+                                            aria-label={t('capture.sourceAuto')}
+                                            title={t('capture.sourceAutoHint')}
+                                        >
+                                            <ScanSearch size={12} />
+                                        </Button>
+                                        <Button
+                                            variant="ghost"
+                                            size="icon-xs"
+                                            className={cn('rounded-full', redactSource === 'draw' && 'bg-muted text-foreground')}
+                                            onClick={() => setRedactSource('draw')}
+                                            aria-label={t('capture.sourceDraw')}
+                                            title={t('capture.sourceDrawHint')}
+                                        >
+                                            <PenLine size={12} />
+                                        </Button>
                                         <div className="w-px h-4 bg-border/70 mx-0.5" />
                                         <Button
                                             variant="ghost"
@@ -838,7 +874,15 @@ export function WindowCaptureHost() {
                                                 data-region=""
                                                 role="button"
                                                 title={t('capture.regionSuggestion')}
-                                                className="absolute pointer-events-auto cursor-pointer rounded-[3px] border border-dashed border-primary/55 hover:border-primary hover:bg-primary/10"
+                                                className={cn(
+                                                    'absolute rounded-[3px] border border-dashed border-primary/55',
+                                                    // Still drawn while drawing — they are useful
+                                                    // as a guide — but they stop taking the
+                                                    // pointer, which is the whole conflict.
+                                                    redactSource === 'auto'
+                                                        ? 'pointer-events-auto cursor-pointer hover:border-primary hover:bg-primary/10'
+                                                        : 'pointer-events-none opacity-60'
+                                                )}
                                                 style={regionToCss(candidate)}
                                                 onClick={() =>
                                                     pushRegionEdit(previous => ({
@@ -855,7 +899,10 @@ export function WindowCaptureHost() {
                                             data-region=""
                                             role="button"
                                             title={t('capture.regionRemove')}
-                                            className="group absolute pointer-events-auto cursor-pointer rounded-[3px] border border-transparent hover:border-primary/70"
+                                            className={cn(
+                                                'group absolute rounded-[3px] border border-transparent',
+                                                redactSource === 'auto' ? 'pointer-events-auto cursor-pointer hover:border-primary/70' : 'pointer-events-none'
+                                            )}
                                             style={regionToCss(candidate)}
                                             onClick={() =>
                                                 pushRegionEdit(previous => {
@@ -877,7 +924,13 @@ export function WindowCaptureHost() {
                                             data-region=""
                                             role="button"
                                             title={t('capture.regionRemove')}
-                                            className="group absolute pointer-events-auto cursor-pointer rounded-[3px] border border-transparent hover:border-primary/70"
+                                            className={cn(
+                                                'group absolute rounded-[3px] border border-transparent',
+                                                // Same rule as the detected blocks: while drawing, the
+                                                // pointer belongs to drawing. A mistake is undone with
+                                                // undo, not by having to aim at the thing you just drew.
+                                                redactSource === 'auto' ? 'pointer-events-auto cursor-pointer hover:border-primary/70' : 'pointer-events-none'
+                                            )}
                                             style={regionToCss(region)}
                                             onClick={() => pushRegionEdit(previous => ({ ...previous, custom: previous.custom.filter((_, i) => i !== index) }))}
                                         >

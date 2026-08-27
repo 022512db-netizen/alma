@@ -2701,7 +2701,12 @@
         "styleMosaic": "Mosaic",
         "styleBlur": "Blur",
         "styleSolid": "Blackout",
-        "solidColor": "Bar color"
+        "solidColor": "Bar color",
+        "sourceAuto": "Detected areas",
+        "sourceAutoHint": "Click a detected area to mask it",
+        "sourceDraw": "Draw",
+        "sourceDrawHint": "Drag to mask any area, including part of a detected one",
+        "regionHintDraw": "Drag to mask any area — detected areas stay out of the way"
     },
     "liveCoding": {
         "title": "Live Coding",

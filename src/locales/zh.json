@@ -2700,7 +2700,12 @@
         "styleMosaic": "马赛克",
         "styleBlur": "模糊",
         "styleSolid": "纯色遮盖",
-        "solidColor": "遮盖颜色"
+        "solidColor": "遮盖颜色",
+        "sourceAuto": "识别区域",
+        "sourceAutoHint": "点击识别出的区域即可打码",
+        "sourceDraw": "手动划选",
+        "sourceDrawHint": "拖拽任意区域打码，识别区内也可以",
+        "regionHintDraw": "拖拽划选任意区域打码——识别块此时不抢指针"
     },
     "liveCoding": {
         "title": "现场编程",

@@ -2596,7 +2596,12 @@
         "styleMosaic": "モザイク",
         "styleBlur": "ぼかし",
         "styleSolid": "塗りつぶし",
-        "solidColor": "マスクの色"
+        "solidColor": "マスクの色",
+        "sourceAuto": "検出領域",
+        "sourceAutoHint": "検出された領域をクリックしてマスク",
+        "sourceDraw": "手描き",
+        "sourceDrawHint": "ドラッグで任意の領域をマスク（検出領域の一部も可）",
+        "regionHintDraw": "ドラッグで任意の領域をマスク — 検出領域は邪魔をしません"
     },
     "liveCoding": {
         "title": "ライブコーディング",
