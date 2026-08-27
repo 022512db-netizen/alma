@@ -9,6 +9,7 @@ import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { remarkCjkStrong } from './cjkStrongFallback';
 
 let cachedBase: string | null = null;
 async function apiBase(): Promise<string> {
@@ -49,7 +50,7 @@ export function SupportDialog({ open, onOpenChange }: { open: boolean; onOpenCha
     const [input, setInput] = useState('');
     const [isStreaming, setIsStreaming] = useState(false);
     const [terminated, setTerminated] = useState<string | null>(null);
-    const [exportPreview, setExportPreview] = useState<{ title: string; text: string } | null>(null);
+    const [exportPreview, setExportPreview] = useState<{ kind: (typeof EXPORT_KINDS)[number]; text: string } | null>(null);
     const listRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -160,7 +161,8 @@ export function SupportDialog({ open, onOpenChange }: { open: boolean; onOpenCha
     const loadExport = async (kind: (typeof EXPORT_KINDS)[number]) => {
         try {
             const r = await fetch(`${await apiBase()}/api/support/exports/${kind}`);
-            setExportPreview(await r.json());
+            // The endpoint ships its own zh title; the panel titles it in the UI's language.
+            setExportPreview({ kind, text: (await r.json()).text });
         } catch {
             /* ignore */
         }
@@ -168,14 +170,14 @@ export function SupportDialog({ open, onOpenChange }: { open: boolean; onOpenCha
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-[620px]">
-                <DialogHeader>
+            <DialogContent className="sm:max-w-[600px]">
+                <DialogHeader className="pb-2">
                     <DialogTitle className="flex items-center gap-2">
                         {t('support.title')}
                         <Tooltip>
                             <TooltipTrigger asChild>
-                                <span className="inline-flex cursor-default items-center gap-1 rounded-full border border-border/60 px-2 py-0.5 text-[11px] font-normal text-muted-foreground">
-                                    <ShieldCheck size={11} />
+                                <span className="inline-flex cursor-default items-center gap-1 rounded-full border border-border/50 px-2 py-0.5 text-[10px] font-normal uppercase tracking-wide text-muted-foreground">
+                                    <ShieldCheck size={10} />
                                     {t('support.zeroPermBadge')}
                                 </span>
                             </TooltipTrigger>
@@ -184,125 +186,143 @@ export function SupportDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                             </TooltipContent>
                         </Tooltip>
                     </DialogTitle>
-                    <DialogDescription>{t('support.subtitle')}</DialogDescription>
+                    <DialogDescription className="text-xs">{t('support.subtitle')}</DialogDescription>
                 </DialogHeader>
-                <div className="flex flex-col px-6 pb-6" style={{ height: 440 }}>
-                    <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto py-1">
-                        {items.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">{t('support.greeting')}</p>}
-                        {items.map((item, i) =>
-                            item.role === 'notice' ? (
-                                <div key={i} className="flex items-start gap-1.5 px-2.5 py-1 text-xs text-muted-foreground">
-                                    <WifiOff size={12} className="mt-0.5 shrink-0" />
-                                    <span>{item.text}</span>
-                                </div>
-                            ) : item.role === 'defense' ? (
-                                <div
-                                    key={i}
-                                    className={cn(
-                                        'flex items-start gap-1.5 rounded-md px-2.5 py-1.5 text-xs',
-                                        item.severity === 'terminate' ? 'bg-destructive/10 text-destructive' : 'bg-amber-500/10 text-amber-600'
-                                    )}
-                                >
-                                    <ShieldAlert size={13} className="mt-0.5 shrink-0" />
-                                    <span>{item.text}</span>
-                                </div>
-                            ) : (
-                                <div
-                                    key={i}
-                                    className={cn(
-                                        'max-w-[85%] rounded-xl px-3 py-2 text-sm leading-relaxed',
-                                        item.role === 'user' ? 'ml-auto whitespace-pre-wrap bg-primary/10' : 'support-md bg-muted/50'
-                                    )}
-                                >
-                                    {item.role === 'assistant' ? (
-                                        item.text ? (
-                                            <Markdown remarkPlugins={[remarkGfm]}>{item.text}</Markdown>
-                                        ) : isStreaming && i === items.length - 1 ? (
-                                            '…'
-                                        ) : (
-                                            ''
-                                        )
-                                    ) : (
-                                        item.text
-                                    )}
-                                </div>
-                            )
-                        )}
-                    </div>
-                    {terminated ? (
-                        <p className="border-t pt-3 text-xs text-destructive">{t('support.terminated', { reason: terminated })}</p>
-                    ) : (
-                        <div className="flex items-end gap-1.5 border-t pt-3">
-                            <Popover>
-                                <PopoverTrigger asChild>
-                                    <Button
-                                        size="icon"
-                                        variant="ghost"
-                                        className="size-9 shrink-0 text-muted-foreground"
-                                        aria-label={t('support.exportsTitle')}
-                                    >
-                                        <Paperclip size={15} />
-                                    </Button>
-                                </PopoverTrigger>
-                                <PopoverContent side="top" align="start" className="w-48 p-1">
-                                    <p className="px-2 py-1.5 text-[11px] text-muted-foreground">{t('support.exportsTitle')}</p>
-                                    {EXPORT_KINDS.map(kind => (
-                                        <button
-                                            key={kind}
-                                            type="button"
-                                            className="w-full rounded px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted"
-                                            onClick={() => loadExport(kind)}
-                                        >
-                                            {t(`support.export_${kind}`)}
-                                        </button>
-                                    ))}
-                                </PopoverContent>
-                            </Popover>
+                <div className="flex flex-col px-6 pb-6">
+                    {exportPreview ? (
+                        /* 出证预览: 删减确认后进入输入框。占据整个正文而不是浮在上面 —— 浮层
+                           在一个高度跟着对话走的面板里只会被挤扁。 */
+                        <div className="flex flex-col">
+                            <p className="text-sm font-medium">{t(`support.export_${exportPreview.kind}`)}</p>
+                            <p className="mb-2 text-[11px] leading-relaxed text-muted-foreground">{t('support.exportPreviewHint')}</p>
                             <Textarea
-                                value={input}
-                                onChange={e => setInput(e.target.value)}
-                                onKeyDown={e => {
-                                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-                                        e.preventDefault();
-                                        send();
-                                    }
-                                }}
-                                placeholder={t('support.inputPlaceholder')}
-                                className="max-h-28 min-h-[38px] flex-1 resize-none border-0 bg-muted/40 text-sm shadow-none focus-visible:ring-1"
+                                value={exportPreview.text}
+                                onChange={e => setExportPreview({ ...exportPreview, text: e.target.value })}
+                                className="max-h-[min(46vh,380px)] min-h-24 resize-none overflow-y-auto rounded-lg font-mono text-xs leading-relaxed"
                             />
-                            <Button size="icon" className="size-9 shrink-0 rounded-full" onClick={send} disabled={!input.trim() || isStreaming || !sessionId}>
-                                {isStreaming ? <Loader2 size={15} className="animate-spin" /> : <ArrowUp size={15} />}
-                            </Button>
+                            <div className="mt-3 flex justify-end gap-2">
+                                <Button size="sm" variant="ghost" onClick={() => setExportPreview(null)}>
+                                    {t('common.cancel')}
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    onClick={() => {
+                                        setInput(
+                                            prev => (prev ? `${prev}\n\n` : '') + `【${t(`support.export_${exportPreview.kind}`)}】\n${exportPreview.text}`
+                                        );
+                                        setExportPreview(null);
+                                    }}
+                                >
+                                    {t('support.exportInsert')}
+                                </Button>
+                            </div>
                         </div>
+                    ) : (
+                        <>
+                            {/* The panel follows the conversation up to a cap, instead of a fixed pane
+                       with a permanent void above the first message. */}
+                            <div ref={listRef} className="-mx-2 max-h-[min(52vh,420px)] overflow-y-auto px-2">
+                                {items.length === 0 ? (
+                                    <div className="flex min-h-[168px] flex-col items-center justify-center gap-2.5 text-center">
+                                        <ShieldCheck size={18} className="text-muted-foreground/40" />
+                                        <p className="max-w-[42ch] text-xs leading-relaxed text-muted-foreground">{t('support.greeting')}</p>
+                                    </div>
+                                ) : (
+                                    <div className="flex flex-col gap-3 py-2">
+                                        {items.map((item, i) =>
+                                            item.role === 'notice' ? (
+                                                <div key={i} className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                                                    <WifiOff size={11} className="mt-[3px] shrink-0" />
+                                                    <span>{item.text}</span>
+                                                </div>
+                                            ) : item.role === 'defense' ? (
+                                                <div
+                                                    key={i}
+                                                    className={cn(
+                                                        'flex items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs leading-relaxed',
+                                                        item.severity === 'terminate'
+                                                            ? 'border-destructive/25 bg-destructive/5 text-destructive'
+                                                            : 'border-amber-500/25 bg-amber-500/5 text-amber-600 dark:text-amber-400'
+                                                    )}
+                                                >
+                                                    <ShieldAlert size={13} className="mt-[2px] shrink-0" />
+                                                    <span>{item.text}</span>
+                                                </div>
+                                            ) : item.role === 'user' ? (
+                                                /* w-fit, or `ml-auto` still paints an 85%-wide slab behind a two-letter message. */
+                                                <div
+                                                    key={i}
+                                                    className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-muted px-3.5 py-2 text-sm leading-relaxed"
+                                                >
+                                                    {item.text}
+                                                </div>
+                                            ) : (
+                                                /* The assistant answers in prose, not in a bubble: a support reply is
+                                           usually a list of steps, and a tinted box around it reads as a wall. */
+                                                <div key={i} className="support-md text-sm leading-relaxed text-foreground/90">
+                                                    {item.text ? (
+                                                        <Markdown remarkPlugins={[remarkGfm, remarkCjkStrong]}>{item.text}</Markdown>
+                                                    ) : isStreaming && i === items.length - 1 ? (
+                                                        <span className="inline-block size-1.5 animate-pulse rounded-full bg-muted-foreground/60 align-middle" />
+                                                    ) : null}
+                                                </div>
+                                            )
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                            {terminated ? (
+                                <p className="mt-3 flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/5 px-2.5 py-2 text-xs text-destructive">
+                                    <ShieldAlert size={13} className="mt-[2px] shrink-0" />
+                                    <span>{t('support.terminated', { reason: terminated })}</span>
+                                </p>
+                            ) : (
+                                <div className="mt-3 flex items-end gap-1 rounded-2xl border border-border/60 bg-muted/25 p-1.5 transition-colors focus-within:border-border focus-within:bg-muted/40">
+                                    <Popover>
+                                        <PopoverTrigger asChild>
+                                            <Button
+                                                size="icon-sm"
+                                                variant="ghost"
+                                                className="rounded-full! text-muted-foreground/70 hover:text-foreground"
+                                                aria-label={t('support.exportsTitle')}
+                                            >
+                                                <Paperclip size={15} />
+                                            </Button>
+                                        </PopoverTrigger>
+                                        <PopoverContent side="top" align="start" className="w-52 p-1">
+                                            <p className="px-2 py-1.5 text-[11px] text-muted-foreground">{t('support.exportsTitle')}</p>
+                                            {EXPORT_KINDS.map(kind => (
+                                                <button
+                                                    key={kind}
+                                                    type="button"
+                                                    className="w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted"
+                                                    onClick={() => loadExport(kind)}
+                                                >
+                                                    {t(`support.export_${kind}`)}
+                                                </button>
+                                            ))}
+                                        </PopoverContent>
+                                    </Popover>
+                                    <Textarea
+                                        value={input}
+                                        onChange={e => setInput(e.target.value)}
+                                        onKeyDown={e => {
+                                            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                                                e.preventDefault();
+                                                send();
+                                            }
+                                        }}
+                                        placeholder={t('support.inputPlaceholder')}
+                                        className="max-h-28 min-h-8! flex-1 resize-none border-0 bg-transparent px-1.5! py-1.5! text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
+                                    />
+                                    <Button size="icon-sm" className="rounded-full!" onClick={send} disabled={!input.trim() || isStreaming || !sessionId}>
+                                        {isStreaming ? <Loader2 size={15} className="animate-spin" /> : <ArrowUp size={15} />}
+                                    </Button>
+                                </div>
+                            )}
+                        </>
                     )}
                 </div>
-
-                {/* 出证预览: 删减确认后进入输入框 */}
-                {exportPreview && (
-                    <div className="absolute inset-x-6 bottom-6 top-16 z-20 flex flex-col rounded-lg border bg-popover p-3 shadow-lg">
-                        <p className="text-sm font-medium">{exportPreview.title}</p>
-                        <p className="mb-2 text-[11px] text-muted-foreground">{t('support.exportPreviewHint')}</p>
-                        <Textarea
-                            value={exportPreview.text}
-                            onChange={e => setExportPreview({ ...exportPreview, text: e.target.value })}
-                            className="min-h-0 flex-1 resize-none font-mono text-xs"
-                        />
-                        <div className="mt-2 flex justify-end gap-2">
-                            <Button size="sm" variant="ghost" onClick={() => setExportPreview(null)}>
-                                {t('common.cancel')}
-                            </Button>
-                            <Button
-                                size="sm"
-                                onClick={() => {
-                                    setInput(prev => (prev ? `${prev}\n\n` : '') + `【${exportPreview.title}】\n${exportPreview.text}`);
-                                    setExportPreview(null);
-                                }}
-                            >
-                                {t('support.exportInsert')}
-                            </Button>
-                        </div>
-                    </div>
-                )}
             </DialogContent>
         </Dialog>
     );

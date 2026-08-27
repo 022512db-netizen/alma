@@ -3783,7 +3783,7 @@
         "entryDescription": "A support assistant maintained by the Alma team, running on YOUR model and compute. It has no tools, cannot touch your files or settings, and can never accept credentials — even if you offer them.",
         "entryButton": "Start a support session",
         "title": "Alma Official Support",
-        "subtitle": "Zero-permission: no tools, no file access, no credentials — ever. Defense runs locally and cannot be altered by the conversation.",
+        "subtitle": "No tools, no file access, no credentials — enforced locally, not by the conversation.",
         "greeting": "Describe your problem — installation, model setup, features, or troubleshooting. Evidence you share is always previewed and confirmed by you first.",
         "offlineNoModel": "Offline triage mode: no usable model is configured, so replies come from the local rule engine — built exactly for the \"my model is broken\" case.",
         "offlineModelFailed": "Offline triage mode: your model did not respond, so the local rule engine took over this turn.",

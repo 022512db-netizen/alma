@@ -29,6 +29,7 @@ const buttonVariants = cva(
                 // icon-only buttons — never size="sm" + h-*/w-*/p-0 overrides,
                 // which density silently inflates into a pill.
                 'icon-xs': 'size-6 rounded-md p-0',
+                'icon-sm': 'size-8 rounded-lg p-0',
             },
         },
         defaultVariants: {
