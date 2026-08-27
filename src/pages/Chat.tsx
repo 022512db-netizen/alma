@@ -93,6 +93,7 @@ import { FocusActivityCard } from '@/components/FocusActivityCard';
 import { activityPulse } from '@/components/ai-elements/activity-segment';
 import { ephemeralMentionAtom, mentionArmedAtom, mentionTabsAtom } from '@/atoms/references';
 import { reconcileMentionTabs, tabsAfterSend } from '@/lib/mentionInspector';
+import { shouldCollapseComposer } from '@/lib/composerCollapse';
 import { cn } from '@/lib/utils';
 import type { BuiltInCommand } from '@/components/PromptsPicker';
 import { materializeDraft, tokensInDraft, type ComposerReferenceToken } from '@/lib/references/core';
@@ -272,18 +273,19 @@ export function Chat({
         window.setTimeout(() => {
             const host = inputContainerRef.current;
             const active = document.activeElement as HTMLElement | null;
-            if (host && active && host.contains(active)) return;
-            if (active?.closest?.('[data-radix-popper-content-wrapper],[role="dialog"],[role="menu"],[role="listbox"]')) return;
-            // Focus on <body> means focus went NOWHERE — the state a popover
-            // leaves behind for a moment while it opens. Reading that as "the
-            // user left" is what made clicking the model picker shrink the
-            // composer out from under the menu it had just opened.
-            if (!active || active === document.body) return;
-            // And the pointer resting on the composer is not leaving it either,
-            // whatever focus happens to be doing.
-            if (host?.matches(':hover')) return;
-            if (draftRef.current.trim().length > 0) return;
-            setFocusComposerCollapsed(true);
+            if (
+                shouldCollapseComposer({
+                    hasOpenOverlay: !!document.querySelector(
+                        '[data-radix-popper-content-wrapper],[data-radix-portal],[role="dialog"],[role="menu"],[role="listbox"]'
+                    ),
+                    activeIsInside: !!(host && active && host.contains(active)),
+                    activeIsNowhere: !active || active === document.body,
+                    hostHovered: !!host?.matches(':hover'),
+                    hasDraft: draftRef.current.trim().length > 0,
+                })
+            ) {
+                setFocusComposerCollapsed(true);
+            }
         }, 120);
     }, []);
 
@@ -3268,14 +3270,17 @@ export function Chat({
                                 // Concentric: outer radius = inner radius + the
                                 // padding between them, or the two curves run at
                                 // different rates and the card reads as pinched.
-                                // Inner is the composer's calc(1.375rem + 1px)
-                                // = 23px; the gap to it is p-2 (8px) PLUS this
-                                // card's own 1px border, because border-radius
-                                // is measured at the border-box outer edge. So
-                                // 23 + 8 + 1 = 32. Written out because Tailwind
-                                // emits a two-term calc() but silently drops a
-                                // three-term one — the class would not exist.
-                                'rounded-[32px] border border-border/60 bg-background/90 p-2 shadow-2xl backdrop-blur-xl supports-[backdrop-filter]:bg-background/75'
+                                // Inner is the composer's calc(1.375rem + 1px);
+                                // the gap to it is p-2 (0.5rem) plus this card's
+                                // own 1px border, since border-radius is measured
+                                // at the border-box outer edge. Hence
+                                // calc(1.875rem + 2px) — kept in rem because the
+                                // inner one is: the root font size is a user
+                                // setting, and a literal px would be concentric
+                                // at exactly one of its values.
+                                // (Two-term calc only: Tailwind silently drops a
+                                // three-term one, emitting no rule at all.)
+                                'rounded-[calc(1.875rem+2px)] border border-border/60 bg-background/90 p-2 shadow-2xl backdrop-blur-xl supports-[backdrop-filter]:bg-background/75'
                         )}
                     >
                         {sanitizedGenerationError && (
