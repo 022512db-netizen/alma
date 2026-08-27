@@ -56,14 +56,19 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
     // When the right dock is dragged to its maximum, the 10px content gutter
     // would survive as a bare slit between the main sidebar and the dock —
     // drop it so the dock sits flush.
-    const { isOpen: dockOpen, width: dockWidth } = useArtifactWorkspaceContext();
+    const { isOpen: dockOpen, width: dockWidth, isFocusMode: dockFocusMode } = useArtifactWorkspaceContext();
     const [layoutWinWidth, setLayoutWinWidth] = useState(() => window.innerWidth);
     useEffect(() => {
         const onResize = () => setLayoutWinWidth(window.innerWidth);
         window.addEventListener('resize', onResize);
         return () => window.removeEventListener('resize', onResize);
     }, []);
-    const dockFlush = dockOpen && !sidebarCollapsed && dockWidth >= layoutWinWidth - sidebarWidth - 12;
+    // Focus mode renders the dock at the FULL available width regardless of the
+    // user's stored dockWidth (resolveDockWidth), so the stored-width check
+    // alone missed it: the gutter stayed while the dock claimed the whole row,
+    // overflowing the window by exactly the gutter's 10px — which pushed the
+    // dock header's × close button off the right edge (user report).
+    const dockFlush = dockOpen && (dockFocusMode || (!sidebarCollapsed && dockWidth >= layoutWinWidth - sidebarWidth - 12));
     const { unreadCount } = useUnreadThreads();
     const [searchOpen, setSearchOpen] = useState(false);
     const [toolModelReminderDismissed, setToolModelReminderDismissed] = useState(false);

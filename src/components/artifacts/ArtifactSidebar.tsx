@@ -457,6 +457,33 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         setRailUnmounted(false);
     }, [railHidden]);
 
+    // Compact (icon-only) tab mode: when the header strip is too narrow for
+    // the labelled tabs, CJK labels used to wrap into ugly one-character
+    // columns. An invisible full-label copy of the strip is measured against
+    // the strip's real width; below it, labels move into tooltips and icons
+    // grow a step. 24px of hysteresis keeps the boundary from flickering
+    // (compact tabs are narrower, so a naive check oscillates).
+    const tabStripRef = useRef<HTMLDivElement>(null);
+    const tabMeasureRef = useRef<HTMLDivElement>(null);
+    const [compactTabs, setCompactTabs] = useState(false);
+    useLayoutEffect(() => {
+        if (!isContentVisible) return;
+        const strip = tabStripRef.current;
+        const probe = tabMeasureRef.current;
+        if (!strip || !probe) return;
+        const update = () => {
+            const avail = strip.clientWidth;
+            const need = probe.scrollWidth;
+            if (avail === 0 || need === 0) return;
+            setCompactTabs(prev => (prev ? avail < need + 24 : avail < need));
+        };
+        update();
+        const observer = new ResizeObserver(update);
+        observer.observe(strip);
+        observer.observe(probe);
+        return () => observer.disconnect();
+    }, [isContentVisible]);
+
     // Publish the floating bar's actual viewport-bottom into a CSS custom
     // property on :root so other UI (e.g. ConversationTimeline in Chat.tsx)
     // can position itself below the bar without hard-coding magic offsets.
@@ -692,26 +719,45 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                 with the UI font size, so py-2 keeps a margin above the fixed 4px outline
                                 reach even at smaller font sizes. */}
                             <div
-                                className="flex items-center gap-0.5 overflow-x-auto min-w-0 flex-1 py-2"
+                                ref={tabStripRef}
+                                className="relative flex items-center gap-0.5 overflow-x-auto min-w-0 flex-1 py-2"
                                 style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                             >
+                                {/* Invisible full-label copy of the strip: its natural width is
+                                    what the labelled tabs WOULD need, measured without the
+                                    feedback loop of measuring the real (possibly compact) strip.
+                                    Drives the compact (icon-only) mode below. */}
+                                <div ref={tabMeasureRef} aria-hidden className="invisible absolute left-0 top-0 flex items-center gap-0.5 whitespace-nowrap">
+                                    {tabs.map(tab => {
+                                        const Icon = tab.icon;
+                                        return (
+                                            <span key={tab.id} className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium whitespace-nowrap">
+                                                <Icon className="size-3.5" />
+                                                {i18n.t(tab.labelKey)}
+                                            </span>
+                                        );
+                                    })}
+                                </div>
                                 {tabs.map(tab => {
                                     const Icon = tab.icon;
                                     const isActive = activeTab === tab.id;
                                     const hasUncommittedChanges = tab.id === 'commit' && uncommittedCount > 0;
                                     const hasFileWrites = tab.id === 'diff' && fileWritesCount > 0;
-                                    return (
+                                    const tabButton = (
                                         <button
-                                            key={tab.id}
+                                            key={compactTabs ? undefined : tab.id}
                                             data-state={isActive ? 'active' : 'inactive'}
                                             className={cn(
-                                                'relative flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors',
+                                                'relative flex items-center gap-1.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap',
+                                                compactTabs ? 'px-2' : 'px-2.5',
                                                 isActive ? 'text-foreground bg-muted' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                                             )}
                                             onClick={() => setActiveTab(tab.id)}
                                         >
-                                            <Icon className="size-3.5" />
-                                            {i18n.t(tab.labelKey)}
+                                            {/* Compact mode: the label moves into a tooltip and the
+                                                icon grows a step so the target stays legible. */}
+                                            <Icon className={compactTabs ? 'size-4' : 'size-3.5'} />
+                                            {!compactTabs && i18n.t(tab.labelKey)}
                                             {hasUncommittedChanges && (
                                                 <span className="min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] leading-none font-medium">
                                                     {uncommittedCount > 99 ? '99+' : uncommittedCount}
@@ -723,6 +769,13 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                                 </span>
                                             )}
                                         </button>
+                                    );
+                                    if (!compactTabs) return tabButton;
+                                    return (
+                                        <Tooltip key={tab.id}>
+                                            <TooltipTrigger asChild>{tabButton}</TooltipTrigger>
+                                            <TooltipContent side="bottom">{i18n.t(tab.labelKey)}</TooltipContent>
+                                        </Tooltip>
                                     );
                                 })}
                             </div>
