@@ -793,6 +793,11 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                     })}
                                 </div>
                             </div>
+                            {/* Landing slot for the thread Outputs button: while the dock is
+                                open it docks HERE as a real flex sibling (see
+                                ThreadResourcesButton) — a flex child cannot overlap the tabs
+                                or the ×, which its floating/dodging incarnation kept doing. */}
+                            <div data-dock-header-slot className="flex flex-shrink-0 items-center" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties} />
                             <button
                                 className="flex-shrink-0 p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
                                 style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}

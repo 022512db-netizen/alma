@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import i18n from '@/lib/i18n';
 import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { createPortal } from 'react-dom';
@@ -13,7 +13,6 @@ import { FILE_TYPE_ICONS, FileIcon, GlobeIcon, getFileResourceKind, fileBasename
 import { getHostname } from '@/lib/webSearchUtils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { ArtifactPanelContext } from '@/contexts/artifactPanelContextDef';
-import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 
 interface ThreadResourcesButtonProps {
@@ -257,7 +256,6 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
     const panel = useContext(ArtifactPanelContext);
     const { isMac } = usePlatformContext();
     const isWin98Theme = useIsWin98Theme();
-    const { collapsed: mainSidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
 
     // Track window width reactively so the button can tell when the artifact sidebar has grown
     // wide enough that the chat-pane gap to its left no longer fits this button.
@@ -299,34 +297,40 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
         [ws.workspacePath, ws.workspaceId, openInSidebar, close]
     );
 
-    // When a right dock is open it occupies the window's right edge, so move this button
-    // to the top-right of the chat pane (just left of the dock) instead of letting it
-    // overlap the dock's header. When closed, it sits at the window's top-right. Two
-    // docks can claim that edge: the workspace artifact sidebar and the artifact panel
-    // (inline mermaid/code expand) — dodge whichever is wider.
-    const sidebarOpen = ws.isOpen && !!ws.workspaceId;
+    // Dock placement is STRUCTURAL now: while the workspace dock is open the
+    // button portals into the dock header's dedicated flex slot
+    // ([data-dock-header-slot], between the tabs and the ×) — a flex child
+    // cannot overlap its siblings, which retires the whole
+    // measure-the-strip / dodge-into-header machinery (four position
+    // formulas that kept finding new ways to land on the tabs: stale
+    // measurements on focus toggle, drifted heuristics, state mismatches).
+    const sidebarOpen = ws.isOpen;
     const panelOpen = !!panel?.isOpen && (panel?.artifacts.length ?? 0) > 0;
-    const dockOpen = sidebarOpen || panelOpen;
-    // Context width is what the dock ASKS for; flex can shrink the rendered dock well below
-    // it on narrow windows, which would strand this button far left of the dock's real edge.
-    // Measure the real top-strip geometry instead: the dock's left edge, the leftmost of the
-    // dock's own header buttons (the safe landing spot when dodging INTO the header — the
-    // artifact panel's header has ~5 buttons, far wider than the sidebar's lone ×), and the
-    // title-bar breadcrumb (centred in the chat pane; a narrow pane pushes it under this
-    // button's usual spot).
-    const contextDockWidth = Math.max(sidebarOpen ? ws.width : 0, panelOpen ? (panel?.width ?? 0) : 0);
-    const [strip, setStrip] = useState<{ dockLeft: number | null; dockHeaderLeft: number | null; crumbLeft: number | null; crumbRight: number | null }>({
-        dockLeft: null,
-        dockHeaderLeft: null,
-        crumbLeft: null,
-        crumbRight: null,
-    });
-    // The title bar's Agent Crew pill and this button both dodge the window
-    // controls into the same right-offset slot on Windows/Linux (and under the
-    // retro themes), so the pill's count badge landed on top of this button
-    // (reported overlap). Measure the pill and shift left of it when we'd
-    // collide. Polled cheaply because the pill appears/disappears with crew
-    // state, which this component has no other signal for.
+    const [dockSlot, setDockSlot] = useState<HTMLElement | null>(null);
+    useEffect(() => {
+        if (!sidebarOpen) {
+            setDockSlot(null);
+            return;
+        }
+        // The dock's content (and thus the slot) mounts ~50ms after open;
+        // retry briefly until it exists.
+        let cancelled = false;
+        const find = () => {
+            if (cancelled) return;
+            const el = document.querySelector<HTMLElement>('[data-dock-header-slot]');
+            if (el) setDockSlot(el);
+            else setTimeout(find, 120);
+        };
+        find();
+        return () => {
+            cancelled = true;
+        };
+    }, [sidebarOpen]);
+
+    // The title bar's Agent Crew pill shares the window's top-right with this
+    // button when no dock is open — measure the pill and shift left of it
+    // when we'd collide. Polled cheaply because the pill appears/disappears
+    // with crew state, which this component has no other signal for.
     const [crewRect, setCrewRect] = useState<{ left: number; right: number } | null>(null);
     useEffect(() => {
         const measure = () => {
@@ -346,78 +350,17 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
             window.removeEventListener('resize', measure);
         };
     }, []);
-    useLayoutEffect(() => {
-        if (!dockOpen) {
-            setStrip({ dockLeft: null, dockHeaderLeft: null, crumbLeft: null, crumbRight: null });
-            return;
-        }
-        const measure = () => {
-            let dockLeft: number | null = null;
-            let dockHeaderLeft: number | null = null;
-            document.querySelectorAll('[data-right-dock]').forEach(el => {
-                const r = el.getBoundingClientRect();
-                if (r.width <= 40) return;
-                dockLeft = dockLeft === null ? r.left : Math.min(dockLeft, r.left);
-                // The landing anchor when dodging INTO the header is the dock's
-                // RIGHT-EDGE control cluster (the workspace dock's ×, the artifact
-                // panel's ~5-button group) — NOT every button in the top 48px band:
-                // the workspace dock's TAB strip (Files/Changes/…/Tools) lives in
-                // that same band, and taking min-left over all of them parked this
-                // button on top of the tabs (user screenshots: ghost over the
-                // Browser tab / floating mid-header). Only buttons within 160px of
-                // the dock's right edge count as that cluster.
-                el.querySelectorAll('button').forEach(b => {
-                    const br = b.getBoundingClientRect();
-                    if (br.width > 0 && br.top < 48 && br.right > r.right - 160) {
-                        dockHeaderLeft = dockHeaderLeft === null ? br.left : Math.min(dockHeaderLeft, br.left);
-                    }
-                });
-            });
-            const crumb = document.querySelector('[data-thread-breadcrumb]')?.getBoundingClientRect() ?? null;
-            setStrip({
-                dockLeft,
-                dockHeaderLeft,
-                crumbLeft: crumb && crumb.width > 0 ? crumb.left : null,
-                crumbRight: crumb && crumb.width > 0 ? crumb.right : null,
-            });
-        };
-        measure();
-        // The dock animates its width over ~300ms on open; the immediate measurement above
-        // catches mid-animation, so re-measure once the width has settled. Drag-resizes need
-        // no delay: contextDockWidth updates every frame and re-fires this effect.
-        const settle = setTimeout(measure, 350);
-        return () => clearTimeout(settle);
-    }, [dockOpen, contextDockWidth, windowWidth, ws.isResizing, panel?.isResizing]);
-    const dockLeftEdge = strip.dockLeft ?? windowWidth - contextDockWidth;
 
     if (total === 0) return null;
 
-    // "Just left of the dock" only works when there's a real chat-pane gap there. Two things
-    // can already occupy that gap: the floating chrome buttons (collapse / search / new-chat)
-    // trailing the main sidebar's right edge (or floating top-left when it's collapsed), and
-    // the title-bar breadcrumb centred in the chat pane. If the usual spot would land on
-    // either, dodge INTO the dock header's empty middle instead — just left of the dock's own
-    // header buttons (measured, because the artifact panel's header row is ~5 buttons wide
-    // while the workspace sidebar's is a lone ×).
-    const chromeRightEdge = mainSidebarCollapsed ? (isMac ? 74 : 0) + 108 : mainSidebarWidth + 8;
-    const normalRight = windowWidth - dockLeftEdge + 8;
-    // The wrapper carries 8px paddingRight, so the button's box sits at [right+8, right+36].
-    const btnRightX = windowWidth - normalRight - 8;
-    const btnLeftX = btnRightX - 28;
-    const chromeCollide = btnLeftX < chromeRightEdge + 8;
-    const crumbCollide = strip.crumbLeft !== null && strip.crumbRight !== null && btnLeftX < strip.crumbRight + 8 && btnRightX > strip.crumbLeft - 8;
-    const dodgeIntoHeader = dockOpen && (chromeCollide || crumbCollide);
-    // Fallback 62px ≈ the workspace sidebar's lone × (right:12–40) plus this button's badge.
-    const dodgeRight = strip.dockHeaderLeft !== null ? windowWidth - strip.dockHeaderLeft : 62;
-
-    // win98 theme: the navy title band spans the full window (over the dock
-    // too) and the themed min/max/close cluster occupies the top-right corner,
-    // so this button always sits snug against that cluster — dock or no dock.
-    let rightPx = isWin98Theme ? (isMac ? 66 : 116) : !dockOpen ? (isMac ? 4 : 116) : dodgeIntoHeader ? dodgeRight : normalRight;
+    // Window-anchored position for the no-dock state. The legacy artifact
+    // panel (mermaid/code expand) has no header slot — just sit left of it
+    // using its context width.
+    const panelReserve = panelOpen ? (panel?.width ?? 0) + 12 : 0;
+    let rightPx = (isWin98Theme ? (isMac ? 66 : 116) : isMac ? 4 : 116) + panelReserve;
     // Crew-pill collision: our button box sits at [rightPx+8, rightPx+36] from
-    // the right edge (viewport-left coords: [windowWidth-rightPx-36,
-    // windowWidth-rightPx-8]). If it intersects the measured pill, park just
-    // left of the pill with an 8px gap.
+    // the right edge. If it intersects the measured pill, park just left of
+    // the pill with an 8px gap.
     if (crewRect) {
         const btnLeftX = windowWidth - (rightPx + 36);
         const btnRightX = windowWidth - (rightPx + 8);
@@ -426,72 +369,87 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
         }
     }
 
+    const popover = (
+        <Popover open={open} onOpenChange={handleOpenChange}>
+            <PopoverTrigger asChild>
+                <button
+                    type="button"
+                    aria-label="Outputs & Sources"
+                    title="Outputs & Sources"
+                    className={cn(
+                        'relative flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors',
+                        'opacity-60 hover:bg-muted/60 hover:opacity-100 data-[state=open]:bg-muted/60 data-[state=open]:opacity-100'
+                    )}
+                >
+                    <ListTree size={15} />
+                    <span className="absolute -right-0.5 -top-0.5 min-w-[14px] rounded-full bg-primary/80 px-1 text-[9px] font-semibold leading-[14px] text-primary-foreground">
+                        {total}
+                    </span>
+                </button>
+            </PopoverTrigger>
+            <PopoverContent
+                align="end"
+                sideOffset={8}
+                className="z-[120] max-h-[70vh] w-72 overflow-y-auto rounded-xl border bg-popover/95 p-1.5 text-popover-foreground shadow-lg backdrop-blur"
+            >
+                {outputs.length > 0 && (
+                    <>
+                        <SectionLabel>{i18n.t('threadResources.outputs')}</SectionLabel>
+                        {(showAllOutputs ? outputs : outputs.slice(0, SECTION_LIMIT)).map((r, i) => (
+                            <OutputRow key={`${r.path ?? r.target}-${i}`} resource={r} ctx={rowCtx} />
+                        ))}
+                        {outputs.length > SECTION_LIMIT && (
+                            <ShowMoreButton
+                                expanded={showAllOutputs}
+                                hiddenCount={outputs.length - SECTION_LIMIT}
+                                onToggle={() => setShowAllOutputs(v => !v)}
+                            />
+                        )}
+                    </>
+                )}
+                {sources.length > 0 && (
+                    <>
+                        <SectionLabel>{i18n.t('threadResources.sources')}</SectionLabel>
+                        {(showAllSources ? sources : sources.slice(0, SECTION_LIMIT)).map((s, i) => (
+                            <SourceRow key={`${s.url}-${i}`} source={s} ctx={rowCtx} />
+                        ))}
+                        {sources.length > SECTION_LIMIT && (
+                            <ShowMoreButton
+                                expanded={showAllSources}
+                                hiddenCount={sources.length - SECTION_LIMIT}
+                                onToggle={() => setShowAllSources(v => !v)}
+                            />
+                        )}
+                    </>
+                )}
+            </PopoverContent>
+        </Popover>
+    );
+
+    // Docked state: a real flex sibling inside the dock header — structurally
+    // incapable of overlapping the tabs or the ×. While the slot mounts
+    // (~50ms after open) render nothing rather than something misplaced.
+    if (sidebarOpen) {
+        if (!dockSlot) return null;
+        return createPortal(
+            <div className="flex items-center pr-1" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                {popover}
+            </div>,
+            dockSlot
+        );
+    }
+
     return createPortal(
         <div
             className="fixed top-1 z-[100] flex h-12 items-center pointer-events-none"
             style={{
                 right: rightPx,
                 paddingRight: '8px',
-                // Slide in lock-step with the sidebar's width animation (300ms ease-out),
-                // but track it instantly while the user drags the resize handle.
-                transition: ws.isResizing || panel?.isResizing ? 'none' : 'right 300ms ease-out',
+                transition: panel?.isResizing ? 'none' : 'right 300ms ease-out',
             }}
         >
             <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                <Popover open={open} onOpenChange={handleOpenChange}>
-                    <PopoverTrigger asChild>
-                        <button
-                            type="button"
-                            aria-label="Outputs & Sources"
-                            title="Outputs & Sources"
-                            className={cn(
-                                'relative flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors',
-                                'opacity-60 hover:bg-muted/60 hover:opacity-100 data-[state=open]:bg-muted/60 data-[state=open]:opacity-100'
-                            )}
-                        >
-                            <ListTree size={15} />
-                            <span className="absolute -right-0.5 -top-0.5 min-w-[14px] rounded-full bg-primary/80 px-1 text-[9px] font-semibold leading-[14px] text-primary-foreground">
-                                {total}
-                            </span>
-                        </button>
-                    </PopoverTrigger>
-                    <PopoverContent
-                        align="end"
-                        sideOffset={8}
-                        className="z-[120] max-h-[70vh] w-72 overflow-y-auto rounded-xl border bg-popover/95 p-1.5 text-popover-foreground shadow-lg backdrop-blur"
-                    >
-                        {outputs.length > 0 && (
-                            <>
-                                <SectionLabel>{i18n.t('threadResources.outputs')}</SectionLabel>
-                                {(showAllOutputs ? outputs : outputs.slice(0, SECTION_LIMIT)).map((r, i) => (
-                                    <OutputRow key={`${r.path ?? r.target}-${i}`} resource={r} ctx={rowCtx} />
-                                ))}
-                                {outputs.length > SECTION_LIMIT && (
-                                    <ShowMoreButton
-                                        expanded={showAllOutputs}
-                                        hiddenCount={outputs.length - SECTION_LIMIT}
-                                        onToggle={() => setShowAllOutputs(v => !v)}
-                                    />
-                                )}
-                            </>
-                        )}
-                        {sources.length > 0 && (
-                            <>
-                                <SectionLabel>{i18n.t('threadResources.sources')}</SectionLabel>
-                                {(showAllSources ? sources : sources.slice(0, SECTION_LIMIT)).map((s, i) => (
-                                    <SourceRow key={`${s.url}-${i}`} source={s} ctx={rowCtx} />
-                                ))}
-                                {sources.length > SECTION_LIMIT && (
-                                    <ShowMoreButton
-                                        expanded={showAllSources}
-                                        hiddenCount={sources.length - SECTION_LIMIT}
-                                        onToggle={() => setShowAllSources(v => !v)}
-                                    />
-                                )}
-                            </>
-                        )}
-                    </PopoverContent>
-                </Popover>
+                {popover}
             </div>
         </div>,
         document.body
