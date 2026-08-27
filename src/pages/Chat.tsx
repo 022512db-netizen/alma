@@ -274,6 +274,14 @@ export function Chat({
             const active = document.activeElement as HTMLElement | null;
             if (host && active && host.contains(active)) return;
             if (active?.closest?.('[data-radix-popper-content-wrapper],[role="dialog"],[role="menu"],[role="listbox"]')) return;
+            // Focus on <body> means focus went NOWHERE — the state a popover
+            // leaves behind for a moment while it opens. Reading that as "the
+            // user left" is what made clicking the model picker shrink the
+            // composer out from under the menu it had just opened.
+            if (!active || active === document.body) return;
+            // And the pointer resting on the composer is not leaving it either,
+            // whatever focus happens to be doing.
+            if (host?.matches(':hover')) return;
             if (draftRef.current.trim().length > 0) return;
             setFocusComposerCollapsed(true);
         }, 120);
@@ -3257,7 +3265,17 @@ export function Chat({
                             // loose controls scattered on the site.
                             artifactFocusMode &&
                                 !focusComposerCollapsed &&
-                                'rounded-2xl border border-border/60 bg-background/90 p-2 shadow-2xl backdrop-blur-xl supports-[backdrop-filter]:bg-background/75'
+                                // Concentric: outer radius = inner radius + the
+                                // padding between them, or the two curves run at
+                                // different rates and the card reads as pinched.
+                                // Inner is the composer's calc(1.375rem + 1px)
+                                // = 23px; the gap to it is p-2 (8px) PLUS this
+                                // card's own 1px border, because border-radius
+                                // is measured at the border-box outer edge. So
+                                // 23 + 8 + 1 = 32. Written out because Tailwind
+                                // emits a two-term calc() but silently drops a
+                                // three-term one — the class would not exist.
+                                'rounded-[32px] border border-border/60 bg-background/90 p-2 shadow-2xl backdrop-blur-xl supports-[backdrop-filter]:bg-background/75'
                         )}
                     >
                         {sanitizedGenerationError && (
