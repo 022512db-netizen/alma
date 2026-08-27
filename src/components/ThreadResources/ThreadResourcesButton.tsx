@@ -358,10 +358,19 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
                 const r = el.getBoundingClientRect();
                 if (r.width <= 40) return;
                 dockLeft = dockLeft === null ? r.left : Math.min(dockLeft, r.left);
-                // Buttons in the dock's top 48px strip = its header row.
+                // The landing anchor when dodging INTO the header is the dock's
+                // RIGHT-EDGE control cluster (the workspace dock's ×, the artifact
+                // panel's ~5-button group) — NOT every button in the top 48px band:
+                // the workspace dock's TAB strip (Files/Changes/…/Tools) lives in
+                // that same band, and taking min-left over all of them parked this
+                // button on top of the tabs (user screenshots: ghost over the
+                // Browser tab / floating mid-header). Only buttons within 160px of
+                // the dock's right edge count as that cluster.
                 el.querySelectorAll('button').forEach(b => {
                     const br = b.getBoundingClientRect();
-                    if (br.width > 0 && br.top < 48) dockHeaderLeft = dockHeaderLeft === null ? br.left : Math.min(dockHeaderLeft, br.left);
+                    if (br.width > 0 && br.top < 48 && br.right > r.right - 160) {
+                        dockHeaderLeft = dockHeaderLeft === null ? br.left : Math.min(dockHeaderLeft, br.left);
+                    }
                 });
             });
             const crumb = document.querySelector('[data-thread-breadcrumb]')?.getBoundingClientRect() ?? null;

@@ -137,29 +137,6 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // per-frame setWidth below doesn't re-run the effect and churn listeners / recompute snap state).
     const resizeStartWidthRef = useRef(width);
 
-    // Publish the floating bar's actual viewport-bottom into a CSS custom
-    // property on :root so other UI (e.g. ConversationTimeline in Chat.tsx)
-    // can position itself below the bar without hard-coding magic offsets.
-    // Keeps layout responsive: badge changes, theme padding tweaks, future
-    // extra tabs all flow through automatically.
-    useEffect(() => {
-        const el = floatingBarRef.current;
-        if (!el || typeof window === 'undefined') return;
-        const update = () => {
-            const rect = el.getBoundingClientRect();
-            document.documentElement.style.setProperty('--floating-artifact-bar-bottom', `${rect.bottom}px`);
-        };
-        update();
-        const ro = new ResizeObserver(update);
-        ro.observe(el);
-        window.addEventListener('resize', update);
-        return () => {
-            ro.disconnect();
-            window.removeEventListener('resize', update);
-            document.documentElement.style.removeProperty('--floating-artifact-bar-bottom');
-        };
-    }, []);
-
     // Explorer panel resize state
     const [explorerWidth, setExplorerWidth] = useState(EXPLORER_DEFAULT_WIDTH);
     const [isExplorerResizing, setIsExplorerResizing] = useState(false);
@@ -465,6 +442,54 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         };
     }, [browserShown]);
 
+    // Fully UNMOUNT the floating rail once its exit animation has had time to
+    // finish. Hiding it with animated opacity alone left it in the render tree
+    // at z-40, and a wedged/interrupted exit let its icons ghost through the
+    // open dock's tab bar (user screenshot: rail Files icon + badge showing
+    // under the Browser tab). An unmounted element cannot ghost.
+    const railHidden = effectiveIsOpen || railSquished;
+    const [railUnmounted, setRailUnmounted] = useState(railHidden);
+    useEffect(() => {
+        if (railHidden) {
+            const timer = setTimeout(() => setRailUnmounted(true), 340);
+            return () => clearTimeout(timer);
+        }
+        setRailUnmounted(false);
+    }, [railHidden]);
+
+    // Publish the floating bar's actual viewport-bottom into a CSS custom
+    // property on :root so other UI (e.g. ConversationTimeline in Chat.tsx)
+    // can position itself below the bar without hard-coding magic offsets.
+    // Keeps layout responsive: badge changes, theme padding tweaks, future
+    // extra tabs all flow through automatically. Re-runs when the rail
+    // mounts/unmounts (it fully unmounts while the dock is open); while the
+    // rail is unmounted the LAST published value is kept, matching the old
+    // always-mounted behaviour.
+    useEffect(() => {
+        const el = floatingBarRef.current;
+        if (!el || typeof window === 'undefined') return;
+        const update = () => {
+            const rect = el.getBoundingClientRect();
+            document.documentElement.style.setProperty('--floating-artifact-bar-bottom', `${rect.bottom}px`);
+        };
+        update();
+        const ro = new ResizeObserver(update);
+        ro.observe(el);
+        window.addEventListener('resize', update);
+        return () => {
+            ro.disconnect();
+            window.removeEventListener('resize', update);
+        };
+    }, [railUnmounted]);
+
+    // Drop the CSS var only when the whole sidebar unmounts.
+    useEffect(
+        () => () => {
+            document.documentElement.style.removeProperty('--floating-artifact-bar-bottom');
+        },
+        []
+    );
+
     // Clamp the rendered width to the available area so the close button at the
     // header's right edge can never be pushed off-screen by a stale/persisted width.
     // The legacy artifact panel is a sibling in the same right-panel flex row, so
@@ -509,91 +534,99 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                 Plays only on first mount (Main → Chat); Chat-to-Chat
                 keeps ChatLayout mounted so no animation re-runs on
                 thread switch. */}
-            <motion.div
-                ref={floatingBarRef}
-                initial="hidden"
-                animate={effectiveIsOpen || railSquished ? 'hidden' : 'visible'}
-                variants={{
-                    hidden: {
-                        opacity: 0,
-                        x: 88,
-                        filter: 'blur(5px)',
-                        transition: {
-                            duration: 0.3,
-                            ease: [0.4, 0, 1, 1],
-                            opacity: { duration: 0.22, ease: [0.4, 0, 1, 1] },
-                            filter: { duration: 0.22, ease: [0.4, 0, 1, 1] },
+            {!railUnmounted && (
+                <motion.div
+                    ref={floatingBarRef}
+                    initial="hidden"
+                    animate={railHidden ? 'hidden' : 'visible'}
+                    variants={{
+                        hidden: {
+                            opacity: 0,
+                            x: 88,
+                            filter: 'blur(5px)',
+                            // Hard end-state: opacity alone left the rail in the render
+                            // tree, and an interrupted/wedged animation could leave its
+                            // icons ghosting through the open dock's tab bar (user
+                            // screenshot: rail Files icon + badge under the Browser tab).
+                            transitionEnd: { visibility: 'hidden' },
+                            transition: {
+                                duration: 0.3,
+                                ease: [0.4, 0, 1, 1],
+                                opacity: { duration: 0.22, ease: [0.4, 0, 1, 1] },
+                                filter: { duration: 0.22, ease: [0.4, 0, 1, 1] },
+                            },
                         },
-                    },
-                    visible: {
-                        opacity: 1,
-                        x: 0,
-                        filter: 'blur(0px)',
-                        transition: {
-                            duration: 0.78,
-                            ease: [0.22, 1, 0.36, 1],
-                            opacity: { duration: 0.36, ease: [0.16, 1, 0.3, 1] },
-                            filter: { duration: 0.52, ease: [0.16, 1, 0.3, 1] },
+                        visible: {
+                            visibility: 'visible',
+                            opacity: 1,
+                            x: 0,
+                            filter: 'blur(0px)',
+                            transition: {
+                                duration: 0.78,
+                                ease: [0.22, 1, 0.36, 1],
+                                opacity: { duration: 0.36, ease: [0.16, 1, 0.3, 1] },
+                                filter: { duration: 0.52, ease: [0.16, 1, 0.3, 1] },
+                            },
                         },
-                    },
-                }}
-                className={cn(
-                    // artifact-rail: win98 theme hook (raised silver toolbar there)
-                    'artifact-rail fixed top-14 z-40',
-                    'flex flex-col items-center px-1 py-1.5 gap-0.5',
-                    'bg-background/95 backdrop-blur-sm',
-                    'border border-border/60 rounded-xl shadow-lg'
-                )}
-                style={{
-                    // Sit just left of the legacy artifact panel (mermaid/code/svg preview) when it
-                    // is docked on the right, so this floating rail never overlaps the panel's own
-                    // controls. `artifactPanelOccupiedWidth` is 0 when no panel is open, falling back
-                    // to the usual 12px (right-3) gap; it tracks the panel live on open/close/resize.
-                    right: panelRenderedWidth + 12,
-                    pointerEvents: effectiveIsOpen || railSquished ? 'none' : 'auto',
-                    willChange: 'transform, opacity, filter',
-                }}
-            >
-                {tabs.map(tab => {
-                    const Icon = tab.icon;
-                    const isPreviewRunning = tab.id === 'preview' && previewServer?.status === 'running';
-                    const hasUncommittedChanges = tab.id === 'commit' && uncommittedCount > 0;
-                    const hasFileWrites = tab.id === 'diff' && fileWritesCount > 0;
-                    return (
-                        <Tooltip key={tab.id}>
-                            <TooltipTrigger asChild>
-                                <button
-                                    className={cn(
-                                        'relative p-1.5 rounded-md text-muted-foreground transition-all duration-200',
-                                        'hover:text-foreground hover:bg-muted/70',
-                                        'active:scale-95'
-                                    )}
-                                    onClick={() => {
-                                        setActiveTab(tab.id);
-                                        setIsOpen(true);
-                                    }}
-                                >
-                                    <Icon className="size-4" />
-                                    {isPreviewRunning && (
-                                        <span className="absolute top-1 right-1 size-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]" />
-                                    )}
-                                    {hasUncommittedChanges && (
-                                        <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[9px] font-medium">
-                                            {uncommittedCount > 99 ? '99+' : uncommittedCount}
-                                        </span>
-                                    )}
-                                    {hasFileWrites && (
-                                        <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 flex items-center justify-center rounded-full bg-muted-foreground/80 text-background text-[9px] font-medium">
-                                            {fileWritesCount > 99 ? '99+' : fileWritesCount}
-                                        </span>
-                                    )}
-                                </button>
-                            </TooltipTrigger>
-                            <TooltipContent side="left">{i18n.t(tab.labelKey)}</TooltipContent>
-                        </Tooltip>
-                    );
-                })}
-            </motion.div>
+                    }}
+                    className={cn(
+                        // artifact-rail: win98 theme hook (raised silver toolbar there)
+                        'artifact-rail fixed top-14 z-40',
+                        'flex flex-col items-center px-1 py-1.5 gap-0.5',
+                        'bg-background/95 backdrop-blur-sm',
+                        'border border-border/60 rounded-xl shadow-lg'
+                    )}
+                    style={{
+                        // Sit just left of the legacy artifact panel (mermaid/code/svg preview) when it
+                        // is docked on the right, so this floating rail never overlaps the panel's own
+                        // controls. `artifactPanelOccupiedWidth` is 0 when no panel is open, falling back
+                        // to the usual 12px (right-3) gap; it tracks the panel live on open/close/resize.
+                        right: panelRenderedWidth + 12,
+                        pointerEvents: effectiveIsOpen || railSquished ? 'none' : 'auto',
+                        willChange: 'transform, opacity, filter',
+                    }}
+                >
+                    {tabs.map(tab => {
+                        const Icon = tab.icon;
+                        const isPreviewRunning = tab.id === 'preview' && previewServer?.status === 'running';
+                        const hasUncommittedChanges = tab.id === 'commit' && uncommittedCount > 0;
+                        const hasFileWrites = tab.id === 'diff' && fileWritesCount > 0;
+                        return (
+                            <Tooltip key={tab.id}>
+                                <TooltipTrigger asChild>
+                                    <button
+                                        className={cn(
+                                            'relative p-1.5 rounded-md text-muted-foreground transition-all duration-200',
+                                            'hover:text-foreground hover:bg-muted/70',
+                                            'active:scale-95'
+                                        )}
+                                        onClick={() => {
+                                            setActiveTab(tab.id);
+                                            setIsOpen(true);
+                                        }}
+                                    >
+                                        <Icon className="size-4" />
+                                        {isPreviewRunning && (
+                                            <span className="absolute top-1 right-1 size-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]" />
+                                        )}
+                                        {hasUncommittedChanges && (
+                                            <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[9px] font-medium">
+                                                {uncommittedCount > 99 ? '99+' : uncommittedCount}
+                                            </span>
+                                        )}
+                                        {hasFileWrites && (
+                                            <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 flex items-center justify-center rounded-full bg-muted-foreground/80 text-background text-[9px] font-medium">
+                                                {fileWritesCount > 99 ? '99+' : fileWritesCount}
+                                            </span>
+                                        )}
+                                    </button>
+                                </TooltipTrigger>
+                                <TooltipContent side="left">{i18n.t(tab.labelKey)}</TooltipContent>
+                            </Tooltip>
+                        );
+                    })}
+                </motion.div>
+            )}
 
             {/* Main sidebar */}
             <div
