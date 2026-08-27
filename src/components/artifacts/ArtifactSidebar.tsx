@@ -14,6 +14,7 @@ import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceCont
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 import { dockManualMaxWidth, resolveDockWidth } from './dockGeometry';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
+import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { chatApiClient } from '@/services/chatApiClient';
 import { FileExplorer } from './files/FileExplorer';
@@ -72,6 +73,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     } = useArtifactWorkspaceContext();
     const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts } = useArtifactPanelContext();
     const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
+    const isWin98Theme = useIsWin98Theme();
     // The `@` page is not a fixture: it exists only while the composer has
     // something attached, and leaves with it. A permanent tab would claim there
     // is always something to inspect.
@@ -226,7 +228,8 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         const availableWidth = dockManualMaxWidth({
             windowWidth: window.innerWidth,
             sidebarCollapsed,
-            mainSidebarWidth,
+            // Includes the sidebar card's 10px overhang (see sidebarOccupied).
+            mainSidebarWidth: sidebarCollapsed || isWin98Theme ? mainSidebarWidth : mainSidebarWidth + 10,
             panelWidth: artifactPanelOccupiedWidth,
         });
 
@@ -308,7 +311,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         };
         // `width` intentionally excluded: the per-frame setWidth would otherwise re-run this effect
         // mid-drag (churning listeners, recomputing snap state). Drag start is captured in a ref.
-    }, [isResizing, setIsResizing, setWidth, sidebarCollapsed, mainSidebarWidth, artifactPanelOccupiedWidth]);
+    }, [isResizing, setIsResizing, setWidth, sidebarCollapsed, mainSidebarWidth, artifactPanelOccupiedWidth, isWin98Theme]);
 
     // Handle explorer panel resize
     const handleExplorerResizeStart = useCallback(
@@ -522,19 +525,26 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // header's right edge can never be pushed off-screen by a stale/persisted width.
     // The legacy artifact panel is a sibling in the same right-panel flex row, so
     // subtract it too; otherwise the two panels can still overflow together.
-    const leftSidebarSpace = sidebarCollapsed ? 0 : mainSidebarWidth;
-    const availableWidth = Math.max(0, windowWidth - leftSidebarSpace - artifactPanelOccupiedWidth);
+    // The sidebar CARD overhangs its width-carrying layer by its m-2.5 left
+    // margin (card visual right edge = width + 10) — count that overhang as
+    // sidebar-occupied space, or a full-width (focus) dock starts 10px inside
+    // the card (user's DevTools finding). win98 renders a square, margin-less
+    // sidebar and needs no compensation.
+    const sidebarOccupied = sidebarCollapsed ? 0 : mainSidebarWidth + (isWin98Theme ? 0 : 10);
+    const availableWidth = Math.max(0, windowWidth - sidebarOccupied - artifactPanelOccupiedWidth);
     const effectiveWidth = resolveDockWidth({
         isFocusMode,
         width,
         availableWidth,
-        manualMaxWidth: dockManualMaxWidth({ windowWidth, sidebarCollapsed, mainSidebarWidth, panelWidth: artifactPanelOccupiedWidth }),
+        manualMaxWidth: dockManualMaxWidth({ windowWidth, sidebarCollapsed, mainSidebarWidth: sidebarOccupied, panelWidth: artifactPanelOccupiedWidth }),
     });
     const effectiveMinWidth = Math.min(ARTIFACT_PANEL_DEFAULTS.minWidth, effectiveWidth);
     // Flush against the main sidebar (maximized): Layout drops its content
     // gutter, and the dock drops its own left border — two dividers touching
     // read as a double line.
-    const isFlushMax = isFocusMode || (!sidebarCollapsed && effectiveWidth >= windowWidth - mainSidebarWidth - artifactPanelOccupiedWidth - 12);
+    // Manual sizing can no longer reach flush (dockManualMaxWidth keeps a
+    // chat column) — focus is the only flush state.
+    const isFlushMax = isFocusMode;
 
     return (
         <>
@@ -686,7 +696,12 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                         'absolute left-0 top-0 bottom-0 w-1 cursor-col-resize z-10',
                         'hover:bg-primary/20',
                         isResizing && 'bg-primary/30',
-                        !effectiveIsOpen && 'pointer-events-none'
+                        // Focus mode sizes the dock itself (full row) — a manual drag
+                        // here bypassed that and wrote a partial width straight into
+                        // the DOM while the floating composer kept its full-area
+                        // position (user report: composer neither moves nor resizes
+                        // with the divider). No resizing while focused.
+                        (!effectiveIsOpen || isFocusMode) && 'pointer-events-none'
                     )}
                     onMouseDown={handleMouseDown}
                 >
@@ -797,7 +812,11 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                 open it docks HERE as a real flex sibling (see
                                 ThreadResourcesButton) — a flex child cannot overlap the tabs
                                 or the ×, which its floating/dodging incarnation kept doing. */}
-                            <div data-dock-header-slot className="flex flex-shrink-0 items-center" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties} />
+                            <div
+                                data-dock-header-slot
+                                className="flex flex-shrink-0 items-center"
+                                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                            />
                             <button
                                 className="flex-shrink-0 p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
                                 style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}

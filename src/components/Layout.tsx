@@ -18,7 +18,6 @@ import { useReveal } from '@/contexts/useRevealContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useUnreadThreads } from '@/contexts/useUnreadThreads';
-import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { cn } from '@/lib/utils';
 import { filePartsToAttachments } from '@/lib/attachmentUtils';
 import type { FileUIPart } from 'ai';
@@ -56,15 +55,16 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
     // When the right dock covers the full content area, the 10px content
     // gutter would survive as a bare slit between the main sidebar and the
     // dock — drop it so the dock sits flush.
-    const { isOpen: dockOpen, isFocusMode: dockFocusMode } = useArtifactWorkspaceContext();
-    // Focus mode renders the dock at the FULL available width regardless of the
-    // user's stored dockWidth (resolveDockWidth), so a stored-width check would
-    // miss it: the gutter stayed while the dock claimed the whole row,
-    // overflowing the window by exactly the gutter's 10px — which pushed the
-    // dock header's × close button off the right edge (user report). Manual
-    // sizing can no longer reach flush at all (dockManualMaxWidth always keeps
-    // a chat column), so focus mode is the ONLY flush state.
-    const dockFlush = dockOpen && dockFocusMode;
+    // The 10px is NOT a decorative gutter: the sidebar CARD renders m-2.5
+    // INSIDE a layer that is only `sidebarWidth` wide, so the card's visual
+    // right edge sits at sidebarWidth + 10 (the layer's clipPath reserves a
+    // negative right inset exactly for this overhang). Dropping the 10 for
+    // "flush" states therefore started the content row 10px INSIDE the card —
+    // the focus-mode dock visibly covered the sidebar's right edge (user's
+    // DevTools screenshot: layer 231px, card m-2.5 + width 231px). The row
+    // must ALWAYS start at the card's true edge; the dock reaches flush by
+    // sizing itself to the full row (see ArtifactSidebar), not by the row
+    // eating the card's margin.
     const { unreadCount } = useUnreadThreads();
     const [searchOpen, setSearchOpen] = useState(false);
     const [toolModelReminderDismissed, setToolModelReminderDismissed] = useState(false);
@@ -275,7 +275,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                 // win98: the pane sits flush against the sidebar divider — the
                 // 10px gutter is a floating-card allowance that would otherwise
                 // leave an asymmetric dead band on the left of the content.
-                style={{ marginLeft: isIOS || sidebarCollapsed ? 0 : sidebarWidth + (isWin98Theme || dockFlush ? 0 : 10) }}
+                style={{ marginLeft: isIOS || sidebarCollapsed ? 0 : sidebarWidth + (isWin98Theme ? 0 : 10) }}
             >
                 <div
                     className={cn(
