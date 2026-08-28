@@ -686,7 +686,12 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                     width: effectiveIsOpen ? effectiveWidth : 0,
                     minWidth: effectiveIsOpen ? effectiveMinWidth : 0,
                     opacity: effectiveIsOpen ? 1 : 0,
-                    transitionDuration: isResizing ? '0ms' : `${ANIMATION_DURATION}ms`,
+                    // Focus mode: apply the computed width instantly. A width
+                    // transition around a native <webview> resize can wedge
+                    // mid-flight (see Layout's dockFlush note) and a flush dock
+                    // parked short of full width is exactly the reported
+                    // "collapse the sidebar → dead strip on the left" state.
+                    transitionDuration: isResizing || isFlushMax ? '0ms' : `${ANIMATION_DURATION}ms`,
                 }}
             >
                 {/* Resize handle */}

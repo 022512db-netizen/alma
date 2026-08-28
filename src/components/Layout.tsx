@@ -16,6 +16,7 @@ import { useCallback, useEffect, useState, useRef } from 'react';
 import { CommandPalette } from '@/components/CommandPalette';
 import { useReveal } from '@/contexts/useRevealContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
+import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useUnreadThreads } from '@/contexts/useUnreadThreads';
 import { cn } from '@/lib/utils';
@@ -65,6 +66,14 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
     // must ALWAYS start at the card's true edge; the dock reaches flush by
     // sizing itself to the full row (see ArtifactSidebar), not by the row
     // eating the card's margin.
+    // Focus-mode dock covers the whole content row, so the row's 500ms
+    // margin transition has nothing visible to animate — and a CSS transition
+    // interrupted around a native <webview> resize can wedge mid-flight,
+    // leaving the row parked at an intermediate margin (user report: maximized
+    // window + collapse sidebar → a permanent dead strip on the left that only
+    // an OS un-maximize/re-maximize clears). While the dock is flush, snap.
+    const { isOpen: dockOpen, isFocusMode: dockFocusMode } = useArtifactWorkspaceContext();
+    const dockFlush = dockOpen && dockFocusMode;
     const { unreadCount } = useUnreadThreads();
     const [searchOpen, setSearchOpen] = useState(false);
     const [toolModelReminderDismissed, setToolModelReminderDismissed] = useState(false);
@@ -270,7 +279,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
 
             {/* Main content area: titlebar above (without control buttons), content below */}
             <div
-                className={cn('flex-1 flex flex-col min-w-0 relative z-10', !isResizing && 'transition-all duration-500 ease-in-out')}
+                className={cn('flex-1 flex flex-col min-w-0 relative z-10', !isResizing && !dockFlush && 'transition-all duration-500 ease-in-out')}
                 // On phones the sidebar overlays as a drawer; content never shifts.
                 // win98: the pane sits flush against the sidebar divider — the
                 // 10px gutter is a floating-card allowance that would otherwise
