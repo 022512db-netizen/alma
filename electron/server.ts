@@ -9552,7 +9552,10 @@ export class APIServer {
     // - DOCX files: extract text using mammoth and convert to TextPart
     // This ensures providers receive content in a format they can process correctly.
     // AI SDK's FilePart.data expects base64/Buffer/URL, not plain text strings.
-    private async processFilePartsToText(modelMessages: ModelMessage[]): Promise<ModelMessage[]> {
+    /** Provider (SDK) types whose APIs accept raw PDF file parts. */
+    private static readonly PDF_CAPABLE_PROVIDER_TYPES = new Set(['anthropic', 'google', 'openai', 'copilot']);
+
+    private async processFilePartsToText(modelMessages: ModelMessage[], opts?: { pdfCapable?: boolean }): Promise<ModelMessage[]> {
         const decodeDataUrl = (dataUrl: string): { data: Buffer; isBase64: boolean } | undefined => {
             try {
                 if (!dataUrl.startsWith('data:')) return undefined;
@@ -9666,6 +9669,23 @@ export class APIServer {
                 const isAudioPart = (filePart.mediaType && filePart.mediaType.startsWith('audio/')) || (dataStr?.startsWith('data:audio/') ?? false);
                 if (isAudioPart) {
                     console.log(`[processFilePartsToText] Skipping audio file part: ${filePart.mediaType || 'unknown'}`);
+                    continue;
+                }
+
+                // PDFs: only providers whose APIs accept raw PDF file parts get
+                // the original bytes. For everything else, substitute a text
+                // placeholder — an unsupported PDF isn't a one-off failure, it
+                // lives in the THREAD HISTORY and is replayed on every turn, so
+                // one PDF message to a non-PDF model permanently derailed the
+                // whole thread (user report); the placeholder also heals such
+                // already-poisoned threads on their next message.
+                const isPdfPart = filePart.mediaType === 'application/pdf' || (dataStr?.startsWith('data:application/pdf') ?? false);
+                if (isPdfPart && opts?.pdfCapable === false) {
+                    newContent.push({
+                        type: 'text',
+                        text: `[PDF attachment${filename ? ` "${filename}"` : ''} omitted — the current model cannot read PDF files. Tell the user to switch to a PDF-capable model (e.g. Claude or Gemini), or extract the PDF's text with a tool instead.]`,
+                    } as TextPart);
+                    console.log(`[processFilePartsToText] Replaced PDF part with placeholder for non-PDF-capable provider${filename ? `: ${filename}` : ''}`);
                     continue;
                 }
 
@@ -10413,12 +10433,14 @@ export class APIServer {
                 try {
                     const normalizedMessages = normalizeMessagesForConversion(messages);
                     let convertedMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
-                    convertedMessages = await this.processFilePartsToText(convertedMessages);
-
                     // Apply prompt caching markers for supported providers
                     // For plugin providers, try to get SDK type; otherwise use providerType directly
                     const apiEffectiveProviderType =
                         providerType === 'plugin' ? providerRegistry.getSDKType(providerId) || 'plugin' : apiDatabaseProviderType || '';
+
+                    convertedMessages = await this.processFilePartsToText(convertedMessages, {
+                        pdfCapable: APIServer.PDF_CAPABLE_PROVIDER_TYPES.has(apiEffectiveProviderType),
+                    });
 
                     // Vision fallback for non-vision main models (see vision-model.ts).
                     convertedMessages = await preprocessImagesWithVisionModel(convertedMessages, {
@@ -10522,11 +10544,14 @@ export class APIServer {
                     // Convert messages to ensure image support
                     const normalizedMessages = normalizeMessagesForConversion(messages);
                     let convertedMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
-                    convertedMessages = await this.processFilePartsToText(convertedMessages);
 
                     // Apply prompt caching markers for supported providers
                     const nonStreamEffectiveProviderType =
                         providerType === 'plugin' ? providerRegistry.getSDKType(providerId) || 'plugin' : apiDatabaseProviderType || '';
+
+                    convertedMessages = await this.processFilePartsToText(convertedMessages, {
+                        pdfCapable: APIServer.PDF_CAPABLE_PROVIDER_TYPES.has(nonStreamEffectiveProviderType),
+                    });
 
                     // Vision fallback for non-vision main models (see vision-model.ts).
                     convertedMessages = await preprocessImagesWithVisionModel(convertedMessages, {
@@ -18588,7 +18613,9 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 // Normalize tool part states then convert messages to ensure image support
                 const normalizedMessages = normalizeMessagesForConversion(messagesWithMemory);
                 let modelMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
-                modelMessages = await this.processFilePartsToText(modelMessages);
+                modelMessages = await this.processFilePartsToText(modelMessages, {
+                    pdfCapable: APIServer.PDF_CAPABLE_PROVIDER_TYPES.has(effectiveProviderType || ''),
+                });
 
                 // Vision fallback: if the main model can't see images but the user
                 // configured a dedicated vision model, describe the images with it

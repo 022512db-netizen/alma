@@ -500,6 +500,10 @@ const projectProvider: ReferenceProvider = {
 // host
 // ---------------------------------------------------------------------------
 
+// "This Mac" reads wrong on a Windows machine (user report) — this runs in the
+// main process, so process.platform is the machine Alma is installed on.
+const LOCAL_HOST_TITLE = process.platform === 'darwin' ? 'This Mac (local)' : process.platform === 'win32' ? 'This PC (local)' : 'This computer (local)';
+
 const hostProvider: ReferenceProvider = {
     kind: 'host',
     async search({ query, limit = 8 }) {
@@ -509,9 +513,9 @@ const hostProvider: ReferenceProvider = {
                 uri: formatReferenceUri('host', 'local'),
                 kind: 'host',
                 id: 'local',
-                title: 'This Mac (local)',
+                title: LOCAL_HOST_TITLE,
                 subtitle: 'Runs on the machine Alma is installed on',
-                score: query ? fuzzyScore(query, 'local', 'this mac', 'localhost') : 1,
+                score: query ? fuzzyScore(query, 'local', LOCAL_HOST_TITLE, 'localhost') : 1,
             },
             ...hosts.map(h => ({
                 uri: formatReferenceUri('host', h.id),
@@ -537,7 +541,7 @@ const hostProvider: ReferenceProvider = {
                 kind: 'host',
                 id: 'local',
                 exists: true,
-                title: 'This Mac (local)',
+                title: LOCAL_HOST_TITLE,
                 summary: `The local machine. Commands run here by default via Bash. Local projects: ${projects.map(p => p.name || path.basename(p.path)).join(', ') || 'none'}.`,
                 payload: { local: true, projects: projects.map(p => ({ id: p.id, name: p.name, path: p.path })) },
                 actions: ['Run commands directly with Bash.'],
