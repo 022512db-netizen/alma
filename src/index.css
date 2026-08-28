@@ -1421,8 +1421,14 @@
 
 /* Smooth text appearance for child elements */
 /* Exclude ol/ul to avoid DOM reconciliation issues with nested li elements during streaming */
-/* Skip when per-word fade-in is active (rehypeStreamAnimated) — words handle their own animation */
-.streaming-response > *:not(ol):not(ul):not(:has(.alma-fade-word)) {
+/* Skip blocks whose words fade individually (fadeText.tsx only overrides `p`, so
+   that is `p` itself and `blockquote`, whose text lives in a `p`). This used to
+   be written as `:not(:has(.alma-fade-word))`, but `:has()` here was the single
+   most expensive thing on the main thread while streaming: every word span the
+   typewriter appended invalidated the whole streaming message subtree
+   (~2k elements) for a full style recalc, ~4 ms per commit — 28% of streaming
+   wall time in profiles. Plain tag selectors cost nothing on insertion. */
+.streaming-response > *:not(ol):not(ul):not(p):not(blockquote) {
     animation: streamingTextReveal var(--streaming-fade-duration) var(--streaming-fade-curve) backwards;
 }
 

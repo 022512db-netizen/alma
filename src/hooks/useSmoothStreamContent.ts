@@ -7,6 +7,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { updateStreamDebug } from '@/lib/streamDebugStore';
 
 export interface StreamDebugInfo {
     targetText: string;
@@ -32,7 +33,6 @@ export interface StreamDebugInfo {
 
 export interface SmoothStreamResult {
     content: string;
-    debug: StreamDebugInfo;
     isAnimating: boolean;
 }
 
@@ -55,6 +55,16 @@ const FLUSH_SPEEDUP = 1.25;
 const MIN_FLUSH_CPS = 18;
 const MAX_FLUSH_CPS = 90;
 const SMOOTHER_DEBUG = false;
+/**
+ * Minimum spacing between `displayed` commits. Each commit re-renders the
+ * markdown pipeline for the growing block (lex → remark → rehype → word-fade
+ * spans → React reconcile), a few ms for a long message. Committing on every
+ * animation frame of a 120 Hz display doubled that work for no visible gain —
+ * the per-word CSS fade already smooths the reveal. 24 ms → ~40 Hz on 120 Hz
+ * displays, ~30 Hz on 60 Hz ones. Characters are never lost: the fractional
+ * accumulator keeps counting across skipped frames, so the CPS is unchanged.
+ */
+const MIN_COMMIT_INTERVAL_MS = 24;
 
 const alignSliceEnd = (text: string, end: number): number => {
     if (end <= 0 || end >= text.length) return end;
@@ -115,7 +125,11 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
 
     const currentCpsRef = useRef(0);
     const phaseRef = useRef<StreamDebugInfo['phase']>('idle');
-    const [debugInfo, setDebugInfo] = useState<StreamDebugInfo>({
+    // Debug snapshots go straight to streamDebugStore (DebugPanel / the
+    // useStreamPhase selector subscribe there). They used to live in React
+    // state, which re-rendered <Response> — and with it the whole Streamdown
+    // tree — ~10-20×/s purely to ferry numbers to a (usually closed) panel.
+    const debugInfoRef = useRef<StreamDebugInfo>({
         targetText: '',
         displayedText: '',
         displayedPoint: 0,
@@ -131,7 +145,12 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
         tpsHistory: [],
         bufferHistory: [],
     });
+    const publishDebug = useCallback((patch: Partial<StreamDebugInfo>) => {
+        debugInfoRef.current = { ...debugInfoRef.current, ...patch };
+        updateStreamDebug(debugInfoRef.current);
+    }, []);
     const debugFrameRef = useRef(0);
+    const lastCommitTsRef = useRef(0);
     const cpsHistoryRef = useRef<number[]>([]);
     const tpsHistoryRef = useRef<number[]>([]);
     const bufferHistoryRef = useRef<number[]>([]);
@@ -183,8 +202,7 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
             // Publish an 'idle' snapshot so external subscribers (AutoScroll reads
             // phase via streamDebugStore) don't stay stuck on the last tick's
             // 'flushing' value — the loop just stopped, no more ticks will emit.
-            setDebugInfo(prev => ({
-                ...prev,
+            publishDebug({
                 targetText: text,
                 displayedText: text,
                 displayedPoint: text.length,
@@ -192,14 +210,13 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
                 bufferChars: 0,
                 currentCps: 0,
                 phase: 'idle',
-            }));
+            });
         },
-        [setIsAnimating, stopLoop]
+        [publishDebug, setIsAnimating, stopLoop]
     );
 
     const publishIdleSnapshot = useCallback(() => {
-        setDebugInfo(prev => ({
-            ...prev,
+        publishDebug({
             targetText: targetRef.current,
             displayedText: displayedRef.current,
             displayedPoint: displayedCountRef.current,
@@ -208,8 +225,8 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
             currentCps: 0,
             streaming: false,
             phase: 'idle',
-        }));
-    }, []);
+        });
+    }, [publishDebug]);
 
     const startLoop = useCallback(() => {
         if (rafRef.current !== null) return;
@@ -223,6 +240,14 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
                 rafRef.current = requestAnimationFrame(tick);
                 return;
             }
+
+            // Commit-rate cap: skip this frame entirely (dt keeps accumulating
+            // from the last processed frame, so no characters are lost).
+            if (ts - lastCommitTsRef.current < MIN_COMMIT_INTERVAL_MS) {
+                rafRef.current = requestAnimationFrame(tick);
+                return;
+            }
+            lastCommitTsRef.current = ts;
 
             const dt = Math.max(0.001, Math.min((ts - lastFrameTsRef.current) / 1000, 0.05));
             lastFrameTsRef.current = ts;
@@ -256,7 +281,7 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
                 if (tpsHistoryRef.current.length > 120) tpsHistoryRef.current.shift();
                 if (bufferHistoryRef.current.length > 120) bufferHistoryRef.current.shift();
 
-                setDebugInfo({
+                publishDebug({
                     targetText: targetRef.current,
                     displayedText: displayedRef.current,
                     displayedPoint: cur,
@@ -468,7 +493,7 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
         };
 
         rafRef.current = requestAnimationFrame(tick);
-    }, [publishIdleSnapshot, setIsAnimating, stopLoop]);
+    }, [publishDebug, publishIdleSnapshot, setIsAnimating, stopLoop]);
 
     // React to content changes
     useEffect(() => {
@@ -577,5 +602,5 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
         return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
     }, [syncImmediate]);
 
-    return { content: displayed, debug: debugInfo, isAnimating };
+    return { content: displayed, isAnimating };
 }

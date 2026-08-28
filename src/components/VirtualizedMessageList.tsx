@@ -65,6 +65,8 @@ export interface VirtualizedMessageListHandle {
 // Distance from the bottom (px) still considered "at bottom" — drives both
 // follow-to-bottom re-engagement and the scroll-to-bottom button in Chat.
 const AT_BOTTOM_THRESHOLD_PX = 120;
+/** Cadence of the belt-and-suspenders bottom-pin check while streaming (see the effect that uses it). */
+const PIN_CORRECTOR_INTERVAL_MS = 250;
 // Throttle interval for notifying the timeline which message is centered.
 const VISIBLE_MESSAGE_NOTIFY_INTERVAL_MS = 96;
 // Overscan (px above/below the viewport) — keeps a modest buffer so scrolling
@@ -157,22 +159,6 @@ export const VirtualizedMessageList = memo(
                 }
                 return map;
             }, [messages]);
-
-            // Content-length signal for the last message — used to keep the view
-            // pinned to the bottom while the final assistant message streams (its
-            // height grows without the item count changing, so followOutput alone
-            // won't fire).
-            const lastMessageContentLength = (() => {
-                const lastMsg = messages.length > 0 ? messages[messages.length - 1] : undefined;
-                if (!lastMsg?.message?.parts) return 0;
-                let len = 0;
-                for (const part of lastMsg.message.parts) {
-                    if (part.type === 'text' && 'text' in part) {
-                        len += (part as { text: string }).text.length;
-                    }
-                }
-                return len;
-            })();
 
             // --- visible-message notify (timeline highlight), throttled ---------
             const lastVisibleIdRef = useRef<string | null>(null);
@@ -469,10 +455,21 @@ export const VirtualizedMessageList = memo(
             // the next frame. Bounded by the at-bottom threshold so a user who
             // deliberately scrolled up is never fought, and a 4px deadband avoids
             // pin churn.
+            //
+            // Throttled to PIN_CORRECTOR_INTERVAL_MS: reading scrollHeight/scrollTop
+            // forces a synchronous layout, and doing that on EVERY animation frame
+            // (right after each React commit, before the frame's own layout) was
+            // the single most expensive app-side function while streaming — ~8% of
+            // the main thread at 120 Hz. A quarter-second cadence still catches
+            // any drift long before a user could notice it.
             useEffect(() => {
                 if (!isFollowingGeneratedContent) return;
                 let raf = 0;
-                const tick = () => {
+                let lastCheck = 0;
+                const tick = (ts: number) => {
+                    raf = requestAnimationFrame(tick);
+                    if (ts - lastCheck < PIN_CORRECTOR_INTERVAL_MS) return;
+                    lastCheck = ts;
                     const scroller = scrollerElRef.current;
                     if (!pinDisengagedRef.current && scroller && !(scroller instanceof Window)) {
                         const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
@@ -480,7 +477,6 @@ export const VirtualizedMessageList = memo(
                             scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' });
                         }
                     }
-                    raf = requestAnimationFrame(tick);
                 };
                 raf = requestAnimationFrame(tick);
                 return () => cancelAnimationFrame(raf);
@@ -588,16 +584,13 @@ export const VirtualizedMessageList = memo(
                 [messages, onVisibleMessageChange, scheduleVisible]
             );
 
-            // Keep the bottom pinned while the last message streams (height grows
-            // without an item-count change, which followOutput reacts to).
-            // pinDisengagedRef gate: isAtBottomRef alone is debounced AND true
-            // anywhere within the 120px threshold, so during rapid reasoning
-            // deltas this effect re-fired faster than a gentle wheel-up could
-            // escape the zone — the user was dragged back on every delta.
-            useEffect(() => {
-                if (pinDisengagedRef.current || !isFollowingGeneratedContent || !isAtBottomRef.current || messages.length === 0) return;
-                virtuosoRef.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' });
-            }, [isFollowingGeneratedContent, lastMessageContentLength, messages.length]);
+            // NOTE: there is deliberately no per-delta "scroll to LAST" effect here.
+            // Content growth of the streaming message is pinned by the content
+            // ResizeObserver above at layout time (free — layout already happened),
+            // and the throttled corrector below catches anything else. The old
+            // per-delta effect read scrollHeight inside a passive effect right after
+            // every commit, which forced a full synchronous layout ~25×/s while
+            // streaming (~10% of the main thread in profiles).
 
             // Initial scroll settles synchronously via initialTopMostItemIndex, so
             // reveal the content on the next frame (no visible scroll jump).

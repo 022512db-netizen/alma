@@ -110,51 +110,85 @@ export function aggregateThreadResources(messages: ChatMessage[] | undefined, wo
     };
 
     for (const cm of messages ?? []) {
-        const msg = cm.message;
-        if (!msg?.parts) continue;
+        const contribution = collectMessageResources(cm, workspacePath);
+        if (!contribution) continue;
+        for (const s of contribution.sources) pushSource(s);
+        for (const r of contribution.outputs) pushOutput(r);
+    }
 
-        // 0. Input attachments the USER fed into the thread (pasted/uploaded images, files).
-        if (msg.role === 'user') {
-            for (const s of collectInputAttachments(msg.parts)) pushSource(s);
+    return { outputs, sources };
+}
+
+interface MessageResourceContribution {
+    workspacePath: string | null;
+    outputs: AssistantEndResource[];
+    sources: ThreadSourceItem[];
+}
+
+// Per-message memo. The thread's `messages` array gets a new identity on every
+// streaming delta, so the aggregate above re-runs ~25×/s while generating;
+// without this cache each run re-scanned every tool output in the whole thread
+// (regex over megabytes of Bash stdout on long threads — a top-10 main-thread
+// cost while streaming). Message objects are immutable per identity (the
+// streaming one is replaced, not mutated), so keying on the object is exact:
+// only the message that actually changed is re-scanned.
+const messageResourceCache = new WeakMap<ChatMessage, MessageResourceContribution>();
+
+function collectMessageResources(cm: ChatMessage, workspacePath: string | null): MessageResourceContribution | null {
+    const cached = messageResourceCache.get(cm);
+    if (cached && cached.workspacePath === workspacePath) return cached;
+
+    const msg = cm.message;
+    if (!msg?.parts) return null;
+
+    const outputs: AssistantEndResource[] = [];
+    const sources: ThreadSourceItem[] = [];
+    const pushOutput = (r: AssistantEndResource) => outputs.push(r);
+    const pushSource = (s: ThreadSourceItem) => sources.push(s);
+
+    // 0. Input attachments the USER fed into the thread (pasted/uploaded images, files).
+    if (msg.role === 'user') {
+        for (const s of collectInputAttachments(msg.parts)) pushSource(s);
+    }
+
+    // 1. Explicit, model/skill-supplied end resources (files + websites).
+    for (const r of cm.metadata?.endResources ?? []) pushOutput(r);
+
+    // 2. Files derived from Write/Edit tool calls.
+    for (const r of deriveEndResourcesFromMessage(msg, workspacePath)) pushOutput(r);
+
+    // 3. Web sources from WebSearch tool results.
+    for (const r of collectWebSearchResults(msg.parts as Array<ToolUIPart | DynamicToolUIPart>)) {
+        if (r.url) pushSource({ url: r.url, title: r.title });
+    }
+
+    // 4. Per-part scan: WebFetch URLs (sources) + local server URLs in Bash/run_script output.
+    for (const part of msg.parts) {
+        if (!(part.type.startsWith('tool-') || part.type === 'dynamic-tool')) continue;
+        const toolPart = part as ToolUIPart | DynamicToolUIPart;
+        const toolName = getToolName(toolPart);
+
+        if (toolName === 'WebFetch') {
+            const input = (toolPart as { input?: { url?: unknown } }).input;
+            if (input && typeof input.url === 'string') pushSource({ url: input.url });
+            continue;
         }
 
-        // 1. Explicit, model/skill-supplied end resources (files + websites).
-        for (const r of cm.metadata?.endResources ?? []) pushOutput(r);
-
-        // 2. Files derived from Write/Edit tool calls.
-        for (const r of deriveEndResourcesFromMessage(msg, workspacePath)) pushOutput(r);
-
-        // 3. Web sources from WebSearch tool results.
-        for (const r of collectWebSearchResults(msg.parts as Array<ToolUIPart | DynamicToolUIPart>)) {
-            if (r.url) pushSource({ url: r.url, title: r.title });
-        }
-
-        // 4. Per-part scan: WebFetch URLs (sources) + local server URLs in Bash/run_script output.
-        for (const part of msg.parts) {
-            if (!(part.type.startsWith('tool-') || part.type === 'dynamic-tool')) continue;
-            const toolPart = part as ToolUIPart | DynamicToolUIPart;
-            const toolName = getToolName(toolPart);
-
-            if (toolName === 'WebFetch') {
-                const input = (toolPart as { input?: { url?: unknown } }).input;
-                if (input && typeof input.url === 'string') pushSource({ url: input.url });
-                continue;
-            }
-
-            if (toolName === 'Bash' || toolName === 'run_script') {
-                const out = (toolPart as { output?: unknown }).output;
-                if (out == null) continue;
-                const text = outputToText(out);
-                if (!text) continue;
-                const matches = text.match(SERVER_URL_RE);
-                if (!matches) continue;
-                for (const m of matches) {
-                    const url = normalizeServerUrl(m);
-                    pushOutput({ type: 'website', target: url });
-                }
+        if (toolName === 'Bash' || toolName === 'run_script') {
+            const out = (toolPart as { output?: unknown }).output;
+            if (out == null) continue;
+            const text = outputToText(out);
+            if (!text) continue;
+            const matches = text.match(SERVER_URL_RE);
+            if (!matches) continue;
+            for (const m of matches) {
+                const url = normalizeServerUrl(m);
+                pushOutput({ type: 'website', target: url });
             }
         }
     }
 
-    return { outputs, sources };
+    const contribution = { workspacePath, outputs, sources };
+    messageResourceCache.set(cm, contribution);
+    return contribution;
 }

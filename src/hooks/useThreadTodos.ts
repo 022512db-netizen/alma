@@ -24,6 +24,43 @@ interface ToolPart {
     output?: { todos?: TodoItem[]; count?: number; savedAt?: string };
 }
 
+// Per-message memo for the reverse scan below. `messages` changes identity on
+// every streaming delta flush (~25×/s), and a thread with no TodoWrite at all
+// made this scan walk every part of every message on each flush. Message
+// objects are replaced, never mutated, so caching by identity is exact — only
+// the streaming message is re-scanned.
+const messageTodosCache = new WeakMap<UIMessage, TodoItem[] | null>();
+
+function todosOfMessage(message: UIMessage): TodoItem[] | null {
+    const cached = messageTodosCache.get(message);
+    if (cached !== undefined) return cached;
+    let result: TodoItem[] | null = null;
+    if (message.role === 'assistant' && message.parts) {
+        // Iterate parts in reverse to find the last TodoWrite in this message
+        for (let j = message.parts.length - 1; j >= 0 && !result; j--) {
+            const part = message.parts[j] as ToolPart;
+            // Tool type is "tool-TodoWrite", not toolName
+            if (part.type === 'tool-TodoWrite') {
+                // Get todos from output (execution result) or input (if output not available)
+                const outputTodos = part.output?.todos;
+                const inputTodos = part.input?.todos;
+                const todos = outputTodos ?? inputTodos;
+                if (Array.isArray(todos) && todos.length > 0) {
+                    // Ensure todos have updatedAt field
+                    result = todos.map(t => ({
+                        content: t.content,
+                        activeForm: t.activeForm,
+                        status: t.status as TodoStatus,
+                        updatedAt: (t as TodoItem).updatedAt ?? new Date().toISOString(),
+                    }));
+                }
+            }
+        }
+    }
+    messageTodosCache.set(message, result);
+    return result;
+}
+
 /**
  * Extract the last TodoWrite result from messages
  */
@@ -34,29 +71,8 @@ function extractTodosFromMessages(messages: UIMessage[] | undefined): TodoItem[]
 
     // Iterate messages in reverse to find the last TodoWrite
     for (let i = messages.length - 1; i >= 0; i--) {
-        const message = messages[i];
-        if (message.role === 'assistant' && message.parts) {
-            // Iterate parts in reverse to find the last TodoWrite in this message
-            for (let j = message.parts.length - 1; j >= 0; j--) {
-                const part = message.parts[j] as ToolPart;
-                // Tool type is "tool-TodoWrite", not toolName
-                if (part.type === 'tool-TodoWrite') {
-                    // Get todos from output (execution result) or input (if output not available)
-                    const outputTodos = part.output?.todos;
-                    const inputTodos = part.input?.todos;
-                    const todos = outputTodos ?? inputTodos;
-                    if (Array.isArray(todos) && todos.length > 0) {
-                        // Ensure todos have updatedAt field
-                        return todos.map(t => ({
-                            content: t.content,
-                            activeForm: t.activeForm,
-                            status: t.status as TodoStatus,
-                            updatedAt: (t as TodoItem).updatedAt ?? new Date().toISOString(),
-                        }));
-                    }
-                }
-            }
-        }
+        const todos = todosOfMessage(messages[i]);
+        if (todos) return todos;
     }
 
     return [];

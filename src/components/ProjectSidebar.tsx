@@ -69,43 +69,6 @@ interface DiffStats {
     filesChanged: number;
 }
 
-// Context for sharing diff stats across the sidebar (keyed by thread ID)
-const DiffStatsContext = React.createContext<Map<string, DiffStats>>(new Map());
-
-// Hook to fetch diff stats for multiple threads at once (based on Edit/Write tool calls)
-function useThreadsDiffStats(threadIds: string[]) {
-    const { data } = useSWR<Map<string, DiffStats>>(
-        threadIds.length > 0 ? ['thread-diff-stats-batch', ...threadIds.sort()] : null,
-        async () => {
-            const results = new Map<string, DiffStats>();
-            // Fetch in parallel but limit concurrency
-            const batchSize = 3;
-            for (let i = 0; i < threadIds.length; i += batchSize) {
-                const batch = threadIds.slice(i, i + batchSize);
-                const batchResults = await Promise.all(
-                    batch.map(async id => {
-                        try {
-                            const stats = await chatApiClient.getThreadDiffStats(id);
-                            return { id, stats };
-                        } catch {
-                            return { id, stats: { additions: 0, deletions: 0, filesChanged: 0 } };
-                        }
-                    })
-                );
-                batchResults.forEach(({ id, stats }) => results.set(id, stats));
-            }
-            return results;
-        },
-        {
-            revalidateOnFocus: false,
-            dedupingInterval: 60000, // 1 minute deduping
-            refreshInterval: 120000, // Refresh every 2 minutes
-        }
-    );
-
-    return data ?? new Map();
-}
-
 function useWorkspacePRMergedStates(workspaceIds: string[]) {
     const sortedWorkspaceIds = useMemo(() => [...new Set(workspaceIds)].sort(), [workspaceIds]);
 
@@ -151,10 +114,22 @@ function useWorkspacePRMergedStates(workspaceIds: string[]) {
     return data ?? new Map();
 }
 
-// Component to display diff stats badge (memoized)
+// Component to display diff stats badge (memoized).
+//
+// Each MOUNTED row fetches its own stats. The list is virtualized, so that is a
+// few dozen requests, cached per thread by SWR. The previous design fetched
+// stats for EVERY thread in the sidebar from one batch hook (one HTTP request
+// per thread, three at a time, re-run every 2 minutes): on a 3.6k-thread
+// profile that was ~35 requests/s to the API server for minutes at a time —
+// starving the main process and, through the renderer's fetch instrumentation,
+// eating ~5% of the main thread while the user was scrolling a chat.
 const DiffStatsBadge = React.memo(function DiffStatsBadge({ threadId }: { threadId: string }) {
-    const diffStatsMap = React.useContext(DiffStatsContext);
-    const stats = diffStatsMap.get(threadId);
+    const { data: stats } = useSWR<DiffStats>(['thread-diff-stats', threadId], () => chatApiClient.getThreadDiffStats(threadId), {
+        revalidateOnFocus: false,
+        dedupingInterval: 60000, // 1 minute deduping
+        refreshInterval: 120000, // Refresh every 2 minutes (only while the row is mounted)
+        shouldRetryOnError: false,
+    });
 
     if (!stats || (stats.additions === 0 && stats.deletions === 0)) {
         return null;
@@ -1183,10 +1158,6 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     });
 
     // Collect thread IDs for batch diff stats fetching (based on Edit/Write tool calls)
-    const threadIdsForDiffStats = useMemo(() => {
-        return threads.map(thread => thread.id);
-    }, [threads]);
-
     const worktreeWorkspaceIdsForPR = useMemo(() => {
         const ids = new Set<string>();
 
@@ -1201,8 +1172,6 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         return Array.from(ids);
     }, [threads, workspaceById]);
 
-    // Fetch diff stats for all threads at once
-    const diffStatsMap = useThreadsDiffStats(threadIdsForDiffStats);
     const workspacePRMergedMap = useWorkspacePRMergedStates(worktreeWorkspaceIdsForPR);
 
     // Refresh workspaces when threads reference unknown workspace IDs
@@ -1458,7 +1427,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     }, [location.pathname, threads, workspaces]);
 
     return (
-        <DiffStatsContext.Provider value={diffStatsMap}>
+        <>
             <div
                 ref={sidebarRef}
                 className={cn(
@@ -2037,6 +2006,6 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     </AlertDialogContent>
                 </AlertDialog>
             </div>
-        </DiffStatsContext.Provider>
+        </>
     );
 }

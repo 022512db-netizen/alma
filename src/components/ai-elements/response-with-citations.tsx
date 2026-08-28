@@ -18,7 +18,6 @@ import { createPortal } from 'react-dom';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
 import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
-import { updateStreamDebug } from '@/lib/streamDebugStore';
 import { fadeComponents } from './fadeText';
 
 type ResponseWithCitationsProps = ComponentProps<typeof Streamdown> & {
@@ -189,7 +188,7 @@ export const ResponseWithCitations = memo(
         const { settings } = useSettings();
         const [citationElements, setCitationElements] = useState<Array<{ index: number; source: WebSearchResultItem; container: HTMLElement }>>([]);
         const rawContent = typeof children === 'string' ? children : '';
-        const { content: displayContent, debug: streamDebug, isAnimating } = useSmoothStreamContent(rawContent, isStreaming);
+        const { content: displayContent, isAnimating } = useSmoothStreamContent(rawContent, isStreaming);
         const animatedFlag = isStreaming || isAnimating;
         const showStreamingEffects = useDelayedAnimated(animatedFlag);
         const renderedChildren = typeof children === 'string' ? displayContent : children;
@@ -348,10 +347,6 @@ export const ResponseWithCitations = memo(
         }, [singleDollarTextMath]);
 
         const rehypePlugins = useMemo(() => [...Object.values(defaultRehypePlugins)] as Parameters<typeof Streamdown>[0]['rehypePlugins'], []);
-
-        useEffect(() => {
-            updateStreamDebug(streamDebug);
-        }, [streamDebug]);
 
         return (
             <StreamingContext.Provider value={showStreamingEffects}>

@@ -27,13 +27,25 @@ function isTextPart(part: unknown): part is TextUIPart {
     return typeof part === 'object' && part !== null && (part as { type?: string }).type === 'text';
 }
 
+// Per-message memo. The `turns` grouping below re-runs on every streaming
+// delta flush (~25×/s, `messages` changes identity); without this it rebuilt
+// the full text of EVERY message in the thread each time — megabytes of string
+// concatenation per second on long threads. Message objects are replaced, never
+// mutated, so caching by identity is exact: only the streaming message is redone.
+const messageTextCache = new WeakMap<ChatMessage, string>();
+const messageFilesCache = new WeakMap<ChatMessage, string[]>();
+
 function getMessageText(message: ChatMessage): string {
+    const cached = messageTextCache.get(message);
+    if (cached !== undefined) return cached;
     const parts = message.message.parts || [];
-    return parts
+    const text = parts
         .filter(isTextPart)
         .map(p => p.text)
         .join(' ')
         .trim();
+    messageTextCache.set(message, text);
+    return text;
 }
 
 /**
@@ -62,6 +74,14 @@ function toPreview(text: string): string {
 
 /** Files this assistant message wrote/edited — mirrors deriveEndResourcesFromMessage, but keeps the raw path for display. */
 function getMessageFiles(message: ChatMessage): string[] {
+    const cached = messageFilesCache.get(message);
+    if (cached) return cached;
+    const files = computeMessageFiles(message);
+    messageFilesCache.set(message, files);
+    return files;
+}
+
+function computeMessageFiles(message: ChatMessage): string[] {
     const parts = message.message.parts || [];
     const files: string[] = [];
     for (const part of parts) {
@@ -211,7 +231,14 @@ export function ConversationTimeline({
         return lengths.map(len => {
             if (maxLen === minLen) return (MIN_MARKER_WIDTH + MAX_MARKER_WIDTH) / 2;
             const ratio = (len - minLen) / (maxLen - minLen);
-            return MIN_MARKER_WIDTH + ratio * (MAX_MARKER_WIDTH - MIN_MARKER_WIDTH);
+            // Quantize to 1/4 px. While a reply streams, its contentLength (and
+            // often maxLen) grows on every flush; unquantized widths gave every
+            // marker a fresh inline `width` 25×/s, and with `transition-all` each
+            // write restarted 45 CSS transitions — ~600 style mutations/s that kept
+            // the style engine busy for the whole turn (profiled: ~28% of streaming
+            // wall time went to style recalc). Sub-quarter-pixel changes are
+            // invisible on a 1.5–2.5 px tall marker.
+            return Math.round((MIN_MARKER_WIDTH + ratio * (MAX_MARKER_WIDTH - MIN_MARKER_WIDTH)) * 4) / 4;
         });
     }, [turns]);
 

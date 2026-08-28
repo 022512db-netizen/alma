@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo, startTransition } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo, startTransition } from 'react';
 import { useParams } from 'react-router-dom';
 import useSWR, { useSWRConfig } from 'swr';
 import { Layout } from '@/components/Layout';
@@ -34,6 +34,9 @@ import { ArtifactSidebar } from '@/components/artifacts/ArtifactSidebar';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 import { ThreadResourcesButton } from '@/components/ThreadResources/ThreadResourcesButton';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+
+/** Minimum spacing between streaming-delta commits into React state (~25 Hz). See deltaFlushTimerRef. */
+const DELTA_FLUSH_MIN_INTERVAL_MS = 40;
 
 // SWR fetcher for thread data. The result is stamped with the fetch START
 // time so the ledger's recency fence can tell genuine server snapshots from
@@ -195,6 +198,16 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     // This is especially important for large Write tool content
     const pendingDeltaUpdatesRef = useRef<Map<string, ChatMessage>>(new Map());
     const rafIdRef = useRef<number | null>(null);
+    // Flushes are additionally coalesced to at most one React commit per
+    // DELTA_FLUSH_MIN_INTERVAL_MS. Every flush replaces `currentThread`, which
+    // re-renders the whole Chat tree; on a 120 Hz display a fast provider
+    // (200+ deltas/s) would otherwise drive that at ~120 commits/s and saturate
+    // the main thread (profiled: React render loops alone ate ~60% of wall time
+    // while streaming). The smoother inside <Response> already buffers text
+    // arrivals and paces the reveal, so batching arrivals to ~25 Hz is invisible
+    // on screen but cuts the per-second render work roughly 5×.
+    const deltaFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const lastDeltaFlushAtRef = useRef(0);
 
     // Use SWR for thread data fetching (automatic deduplication, caching).
     // keepPreviousData prevents unmount/remount during thread switches by
@@ -412,6 +425,10 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             cancelAnimationFrame(rafIdRef.current);
             rafIdRef.current = null;
         }
+        if (deltaFlushTimerRef.current !== null) {
+            clearTimeout(deltaFlushTimerRef.current);
+            deltaFlushTimerRef.current = null;
+        }
 
         const timersRef = deletionTimersRef.current;
         const snapshotsRef = deletionSnapshotsRef.current;
@@ -422,6 +439,10 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             if (rafIdRef.current !== null) {
                 cancelAnimationFrame(rafIdRef.current);
                 rafIdRef.current = null;
+            }
+            if (deltaFlushTimerRef.current !== null) {
+                clearTimeout(deltaFlushTimerRef.current);
+                deltaFlushTimerRef.current = null;
             }
         };
         // Note: currentThread?.messages is intentionally not in the dependency array
@@ -979,41 +1000,51 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // This is especially important for large Write tool content
                 pendingDeltaUpdatesRef.current.set(deltaPayload.messageId, updatedMessage);
 
-                if (rafIdRef.current === null) {
-                    rafIdRef.current = requestAnimationFrame(() => {
-                        rafIdRef.current = null;
-                        const updates = pendingDeltaUpdatesRef.current;
-                        if (updates.size === 0) return;
+                if (rafIdRef.current === null && deltaFlushTimerRef.current === null) {
+                    const scheduleFlush = () => {
+                        deltaFlushTimerRef.current = null;
+                        rafIdRef.current = requestAnimationFrame(() => {
+                            rafIdRef.current = null;
+                            lastDeltaFlushAtRef.current = performance.now();
+                            const updates = pendingDeltaUpdatesRef.current;
+                            if (updates.size === 0) return;
 
-                        // Clear pending updates before applying
-                        pendingDeltaUpdatesRef.current = new Map();
+                            // Clear pending updates before applying
+                            pendingDeltaUpdatesRef.current = new Map();
 
-                        startTransition(() => {
-                            setCurrentThread(prevThread => {
-                                if (!prevThread) return prevThread;
+                            startTransition(() => {
+                                setCurrentThread(prevThread => {
+                                    if (!prevThread) return prevThread;
 
-                                const updatedMessages = [...prevThread.messages];
-                                let hasChanges = false;
+                                    const updatedMessages = [...prevThread.messages];
+                                    let hasChanges = false;
 
-                                for (const [msgId, updatedMsg] of updates) {
-                                    const idx = findMessageIndex(updatedMessages, msgId);
-                                    if (idx !== -1) {
-                                        if (updatedMessages[idx] === updatedMsg) continue;
-                                        updatedMessages[idx] = updatedMsg;
-                                        hasChanges = true;
-                                    } else {
-                                        // Message not in array yet (race condition with message_added)
-                                        // Add it now to avoid losing delta updates
-                                        updatedMessages.push(updatedMsg);
-                                        hasChanges = true;
+                                    for (const [msgId, updatedMsg] of updates) {
+                                        const idx = findMessageIndex(updatedMessages, msgId);
+                                        if (idx !== -1) {
+                                            if (updatedMessages[idx] === updatedMsg) continue;
+                                            updatedMessages[idx] = updatedMsg;
+                                            hasChanges = true;
+                                        } else {
+                                            // Message not in array yet (race condition with message_added)
+                                            // Add it now to avoid losing delta updates
+                                            updatedMessages.push(updatedMsg);
+                                            hasChanges = true;
+                                        }
                                     }
-                                }
 
-                                if (!hasChanges) return prevThread;
-                                return applyPendingDeletions({ ...prevThread, messages: updatedMessages });
+                                    if (!hasChanges) return prevThread;
+                                    return applyPendingDeletions({ ...prevThread, messages: updatedMessages });
+                                });
                             });
                         });
-                    });
+                    };
+                    const sinceLastFlush = performance.now() - lastDeltaFlushAtRef.current;
+                    if (sinceLastFlush >= DELTA_FLUSH_MIN_INTERVAL_MS) {
+                        scheduleFlush();
+                    } else {
+                        deltaFlushTimerRef.current = setTimeout(scheduleFlush, DELTA_FLUSH_MIN_INTERVAL_MS - sinceLastFlush);
+                    }
                 }
                 return;
             }
@@ -1132,6 +1163,10 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     if (rafIdRef.current !== null) {
                         cancelAnimationFrame(rafIdRef.current);
                         rafIdRef.current = null;
+                    }
+                    if (deltaFlushTimerRef.current !== null) {
+                        clearTimeout(deltaFlushTimerRef.current);
+                        deltaFlushTimerRef.current = null;
                     }
                 }
                 if (completedData.threadId) {
@@ -1331,28 +1366,73 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         []
     );
 
+    // Chat's per-flush props go through ChatSlotContext instead of a
+    // cloneElement here, so the element handed to <Layout> is the SAME object
+    // every render and memo(Layout) can bail out — the title bar / chrome no
+    // longer re-renders 25×/s while a message streams. Only ChatSlot (and thus
+    // Chat) consumes the context.
+    const chatSlot = useMemo<ChatSlotValue>(
+        () => ({
+            children,
+            props: {
+                currentThread,
+                models,
+                selectedModel,
+                setSelectedModel: handleModelChange,
+                isLoading,
+                setIsLoading: handleSetIsLoading,
+                loadModels,
+                onShowShadowChange: handleShowShadowChange,
+                updateThread: applyThreadUpdate,
+                deletingMessageIds,
+                subagentMessages,
+            },
+        }),
+        [
+            children,
+            currentThread,
+            models,
+            selectedModel,
+            handleModelChange,
+            isLoading,
+            handleSetIsLoading,
+            loadModels,
+            handleShowShadowChange,
+            applyThreadUpdate,
+            deletingMessageIds,
+            subagentMessages,
+        ]
+    );
+
     return (
         <>
             {currentThread && <ThreadResourcesButton messages={currentThread.messages} workspacePath={workspacePath} />}
-            <Layout chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow} rightPanel={rightPanelContent}>
-                <div className="h-full">
-                    {React.isValidElement(children)
-                        ? React.cloneElement(children, {
-                              currentThread,
-                              models,
-                              selectedModel,
-                              setSelectedModel: handleModelChange,
-                              isLoading,
-                              setIsLoading: handleSetIsLoading,
-                              loadModels,
-                              onShowShadowChange: handleShowShadowChange,
-                              updateThread: applyThreadUpdate,
-                              deletingMessageIds,
-                              subagentMessages,
-                          })
-                        : children}
-                </div>
-            </Layout>
+            <ChatSlotContext.Provider value={chatSlot}>
+                <Layout chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow} rightPanel={rightPanelContent}>
+                    {CHAT_SLOT_ELEMENT}
+                </Layout>
+            </ChatSlotContext.Provider>
         </>
     );
 }
+
+interface ChatSlotValue {
+    children: React.ReactNode;
+    props: Record<string, unknown>;
+}
+
+const ChatSlotContext = createContext<ChatSlotValue | null>(null);
+
+function ChatSlot() {
+    const slot = useContext(ChatSlotContext);
+    if (!slot) return null;
+    return React.isValidElement(slot.children) ? React.cloneElement(slot.children, slot.props) : slot.children;
+}
+
+// One element for the lifetime of the module: identical `children` on every
+// ChatLayout render is what lets memo(Layout) skip re-rendering.
+const CHAT_SLOT_ELEMENT = (
+    <div className="h-full">
+        <ChatSlot />
+    </div>
+);

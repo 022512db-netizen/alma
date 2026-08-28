@@ -30,6 +30,28 @@ const TWEMOJI_OPTIONS = {
     ext: '.svg',
 };
 
+// Cheap pre-check before handing a subtree to twemoji. `twemoji.parse` walks
+// EVERY text node of the container and regex-tests each one; on a long,
+// tool-heavy message that is a multi-millisecond DOM walk — and it ran for
+// every card the virtual list mounted while scrolling, plus on every DOM
+// mutation inside a completed card. Almost no message contains an emoji, so a
+// single `textContent` scan lets us skip the walk (and skip re-parsing after
+// twemoji's own <img> replacements, whose alt text is not in textContent).
+const EMOJI_RE = /\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}]/u;
+const hasEmoji = (text: string | null | undefined): boolean => !!text && EMOJI_RE.test(text);
+const mutationsHaveEmoji = (records: MutationRecord[]): boolean => {
+    for (const record of records) {
+        if (record.type === 'characterData') {
+            if (hasEmoji(record.target.textContent)) return true;
+            continue;
+        }
+        for (const node of record.addedNodes) {
+            if (hasEmoji(node.textContent)) return true;
+        }
+    }
+    return false;
+};
+
 const useTwemojiRenderer = (containerRef: RefObject<HTMLElement>, isStreaming: boolean) => {
     useEffect(() => {
         if (typeof window === 'undefined') return;
@@ -44,6 +66,7 @@ const useTwemojiRenderer = (containerRef: RefObject<HTMLElement>, isStreaming: b
 
         const parseEmojis = () => {
             if (!containerRef.current) return;
+            if (!hasEmoji(containerRef.current.textContent)) return;
             twemoji.parse(containerRef.current, TWEMOJI_OPTIONS);
         };
 
@@ -67,7 +90,9 @@ const useTwemojiRenderer = (containerRef: RefObject<HTMLElement>, isStreaming: b
             });
         };
 
-        const observer = new MutationObserver(scheduleParse);
+        const observer = new MutationObserver(records => {
+            if (mutationsHaveEmoji(records)) scheduleParse();
+        });
         observer.observe(target, { childList: true, subtree: true, characterData: true });
 
         return () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef, createContext, useContext, type ReactNode } from 'react';
+import { useState, useCallback, useEffect, useRef, createContext, useContext, type ReactNode, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Copy, ExternalLink, Save } from 'lucide-react';
@@ -202,9 +202,11 @@ export function ImageContextMenuProvider({ children }: ImageContextMenuProviderP
         };
     }, [imageMenuState, hideImageMenu]);
 
-    const contextValue: ImageContextMenuContextValue = {
-        handleImageContextMenu,
-    };
+    // Memoized: this provider lives inside <Response>, which re-renders on every
+    // typewriter commit while a message streams. A fresh value object per render
+    // made React walk the entire markdown fiber subtree (thousands of fibers) on
+    // each commit looking for consumers (propagateContextChange in profiles).
+    const contextValue = useMemo<ImageContextMenuContextValue>(() => ({ handleImageContextMenu }), [handleImageContextMenu]);
 
     const imageMenuPortal =
         imageMenuState && typeof document !== 'undefined'

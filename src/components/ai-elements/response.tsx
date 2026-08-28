@@ -14,7 +14,6 @@ import type { Root, Element } from 'hast';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
 import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
-import { updateStreamDebug } from '@/lib/streamDebugStore';
 import { fadeComponents } from './fadeText';
 import { AlmaLink } from '@/components/AlmaLink';
 import { isAlmaUri } from '@/lib/almaUri';
@@ -408,7 +407,7 @@ export const Response = memo(
         const rawContent = (typeof props.children === 'string' ? props.children : '')
             .replace(/<alma_notification>[\s\S]*?<\/alma_notification>/g, '')
             .replace(/<alma_notification>[\s\S]*$/, '');
-        const { content: displayContent, debug: streamDebug, isAnimating } = useSmoothStreamContent(rawContent, isStreaming);
+        const { content: displayContent, isAnimating } = useSmoothStreamContent(rawContent, isStreaming);
         const animatedFlag = isStreaming || isAnimating;
         const showStreamingEffects = useDelayedAnimated(animatedFlag);
         const streamdownMode = animatedFlag || showStreamingEffects ? 'streaming' : 'static';
@@ -531,10 +530,6 @@ export const Response = memo(
                 (child as HTMLElement).dataset.preMounted = '';
             }
         }, []);
-
-        useEffect(() => {
-            updateStreamDebug(streamDebug);
-        }, [streamDebug]);
 
         return (
             <StreamingContext.Provider value={showStreamingEffects}>

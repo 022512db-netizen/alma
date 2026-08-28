@@ -6,7 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import { BrainIcon, ChevronDownIcon, WrenchIcon, Wand2Icon } from 'lucide-react';
 import type { ComponentProps } from 'react';
-import { createContext, memo, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useSettings } from '@/hooks/useSettings';
 import { useTranslation } from 'react-i18next';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
@@ -121,8 +121,16 @@ export const Reasoning = memo(
             setIsOpen(newOpen);
         };
 
+        // Memoized: Reasoning re-renders on every delta flush while thinking
+        // streams; an inline value object forced React to walk the whole
+        // reasoning subtree for context consumers on each of those renders.
+        const contextValue = useMemo(
+            () => ({ isStreaming, isOpen, setIsOpen, duration, autoSelectedTools, autoSelectedSkills, memories }),
+            [isStreaming, isOpen, setIsOpen, duration, autoSelectedTools, autoSelectedSkills, memories]
+        );
+
         return (
-            <ReasoningContext.Provider value={{ isStreaming, isOpen, setIsOpen, duration, autoSelectedTools, autoSelectedSkills, memories }}>
+            <ReasoningContext.Provider value={contextValue}>
                 <Collapsible className={cn('not-prose', className)} onOpenChange={handleOpenChange} open={isOpen} {...props}>
                     {children}
                 </Collapsible>

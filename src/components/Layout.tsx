@@ -46,7 +46,12 @@ interface LayoutProps {
     rightPanel?: React.ReactNode;
 }
 
-export function Layout({ children, chatThreadInfo, showBottomShadow = false, rightPanel }: LayoutProps) {
+// Memoized on purpose: ChatLayout re-renders on every streaming delta flush
+// (its `currentThread` state changes identity), and this chrome — title bar,
+// nav buttons, window controls, command palette — has nothing to do with the
+// message stream. ChatLayout keeps every prop it passes here referentially
+// stable across flushes (see ChatSlot there), so the bail-out actually holds.
+export const Layout = React.memo(function Layout({ children, chatThreadInfo, showBottomShadow = false, rightPanel }: LayoutProps) {
     const { t } = useI18n();
     const navigate = useNavigate();
     const location = useLocation();
@@ -458,4 +463,4 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
             <Snowfall />
         </div>
     );
-}
+});
