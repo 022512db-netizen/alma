@@ -628,7 +628,12 @@ export const TaskToolBlock = memo(function TaskToolBlock({
         // assistant message can host every subagent of a mission, so landing on
         // the message alone drops the reader at the same spot no matter which
         // run they clicked — indistinguishable from nothing happening.
-        <div className="my-3 w-full max-w-xl rounded-md border" data-subagent-task-id={resumeTaskId || undefined}>
+        // overflow-clip (NOT hidden — hidden would create a scrollport and kill
+        // the sticky header): the header's bg-secondary fill must be clipped by
+        // the container's rounded border, or its own rounded-t-md corners sit a
+        // border-width inside the outer curve and leave notches at the top
+        // corners (user report).
+        <div className="my-3 w-full max-w-xl rounded-md border overflow-clip" data-subagent-task-id={resumeTaskId || undefined}>
             <Collapsible open={isOpen} onOpenChange={handleOpenChange}>
                 {/*
                  * The header pins to the top of the chat scroller while the card
@@ -711,9 +716,12 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                     </div>
                                 ))}
 
-                                {/* Final result */}
+                                {/* Final result. The border-t separator only earns its place when
+                                    there is a transcript above to separate from — over an empty
+                                    transcript it draws a floating line under a band of dead padding
+                                    (user report: "seam" between the header and the body). */}
                                 {displayResult && part.state === 'output-available' && !displayError && !shouldHideResult && (
-                                    <div className="space-y-2 pt-2 border-t mt-3">
+                                    <div className={cn('space-y-2', hasSubagentContent && 'pt-2 border-t mt-3')}>
                                         <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('taskTool.result')}</h4>
                                         <div className="rounded-md border border-muted bg-muted/40 p-3 text-sm">
                                             <Response>{displayResult}</Response>
@@ -722,7 +730,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                 )}
 
                                 {displayError && part.state === 'output-available' && (
-                                    <div className="space-y-2 pt-2 border-t mt-3">
+                                    <div className={cn('space-y-2', hasSubagentContent && 'pt-2 border-t mt-3')}>
                                         <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('taskTool.errorLabel')}</h4>
                                         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
                                             {displayError}
@@ -741,11 +749,11 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                     !shouldHideResult &&
                                     !hasSubagentContent &&
                                     !isStreaming &&
-                                    !asyncRunning && <div className="pt-2 border-t mt-3 text-sm text-muted-foreground/70 italic">{emptyOutputLabel}</div>}
+                                    !asyncRunning && <div className="text-sm text-muted-foreground/70 italic">{emptyOutputLabel}</div>}
 
                                 {/* Error output */}
                                 {part.state === 'output-error' && part.errorText && (
-                                    <div className="space-y-2 pt-2 border-t mt-3">
+                                    <div className={cn('space-y-2', hasSubagentContent && 'pt-2 border-t mt-3')}>
                                         <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('taskTool.errorLabel')}</h4>
                                         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
                                             {part.errorText}
