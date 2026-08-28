@@ -1,4 +1,4 @@
-import { memo, useMemo, useCallback, useState, useEffect } from 'react';
+import { memo, useMemo, useCallback, useState, useEffect, useRef } from 'react';
 import i18n from '@/lib/i18n';
 import useSWR from 'swr';
 import { diffLines } from 'diff';
@@ -274,46 +274,56 @@ export const WorkspaceDiffViewer = memo(function WorkspaceDiffViewer() {
     // Get unique key for a change item
     const getChangeKey = useCallback((change: ThreadFileChange) => `${change.type}-${change.filePath}-${change.toolCallId}`, []);
 
+    // Live mirror so the effect below can read the cache without depending on
+    // it. The previous version had `highlightedContents` in its deps AND set a
+    // brand-new Map every run — a self-retriggering infinite effect loop that
+    // pegged the renderer the moment any file was expanded (user report: the
+    // whole window locks up until the tab is switched, which unmounts this).
+    const highlightedContentsRef = useRef(highlightedContents);
+    highlightedContentsRef.current = highlightedContents;
+
+    // Theme flips invalidate the highlighted HTML (colors are baked in).
+    useEffect(() => {
+        setHighlightedContents(new Map());
+    }, [isDark]);
+
     // Highlight expanded files
     useEffect(() => {
-        const highlightExpandedFiles = async () => {
-            const newHighlighted = new Map<string, string>();
+        if (expandedItems.size === 0 || fileChanges.length === 0) return;
+        let cancelled = false;
 
+        (async () => {
+            const updates: Array<[string, string]> = [];
             for (const key of expandedItems) {
+                if (highlightedContentsRef.current.has(key)) continue;
                 const change = fileChanges.find(c => getChangeKey(c) === key);
-                if (!change) continue;
+                if (!change || !isWriteChange(change)) continue;
+                // Edit changes use the diff library directly, no highlighting needed.
 
                 const language = getLanguageFromPath(change.filePath);
-
-                if (isWriteChange(change)) {
-                    // Skip if already highlighted
-                    if (highlightedContents.has(key)) {
-                        newHighlighted.set(key, highlightedContents.get(key)!);
-                        continue;
-                    }
-
-                    try {
-                        const html = await highlightCode(change.content, language, isDark);
-                        const codeMatch = html.match(/<code[^>]*>([\s\S]*?)<\/code>/);
-                        if (codeMatch) {
-                            newHighlighted.set(key, codeMatch[1]);
-                        } else {
-                            newHighlighted.set(key, change.content.replace(/</g, '&lt;').replace(/>/g, '&gt;'));
-                        }
-                    } catch {
-                        newHighlighted.set(key, change.content.replace(/</g, '&lt;').replace(/>/g, '&gt;'));
-                    }
+                try {
+                    const html = await highlightCode(change.content, language, isDark);
+                    const codeMatch = html.match(/<code[^>]*>([\s\S]*?)<\/code>/);
+                    updates.push([key, codeMatch ? codeMatch[1] : change.content.replace(/</g, '&lt;').replace(/>/g, '&gt;')]);
+                } catch {
+                    updates.push([key, change.content.replace(/</g, '&lt;').replace(/>/g, '&gt;')]);
                 }
-                // Edit changes use the diff library directly, no highlighting needed
             }
+            // Only set state when something actually changed — and merge into
+            // the previous map instead of replacing it, so this effect never
+            // manufactures a new identity for unchanged content.
+            if (cancelled || updates.length === 0) return;
+            setHighlightedContents(prev => {
+                const next = new Map(prev);
+                for (const [k, v] of updates) next.set(k, v);
+                return next;
+            });
+        })();
 
-            setHighlightedContents(newHighlighted);
+        return () => {
+            cancelled = true;
         };
-
-        if (expandedItems.size > 0 && fileChanges.length > 0) {
-            highlightExpandedFiles();
-        }
-    }, [expandedItems, fileChanges, isDark, highlightedContents, getChangeKey]);
+    }, [expandedItems, fileChanges, isDark, getChangeKey]);
 
     const toggleItem = useCallback((key: string) => {
         setExpandedItems(prev => {
