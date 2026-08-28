@@ -211,6 +211,8 @@ export interface ThreadFileWriteChange {
     type: 'write';
     filePath: string;
     content: string;
+    /** Content of the previous Write to the same path, when one exists — a re-Write renders as a diff against it. */
+    previousContent?: string;
     bytesWritten: number;
     toolCallId: string;
     messageId: string;

@@ -12018,6 +12018,8 @@ export class APIServer {
                 type: 'write';
                 filePath: string;
                 content: string;
+                /** Content of the previous Write to the same path, when one exists — lets the UI render a rewrite as a diff. */
+                previousContent?: string;
                 bytesWritten: number;
                 toolCallId: string;
                 messageId: string;
@@ -12037,12 +12039,14 @@ export class APIServer {
 
             type FileChange = FileWriteChange | FileEditChange;
 
-            // Track all changes in order
+            // The panel is an operation log: every completed Write/Edit appears,
+            // in chronological order. Do NOT deduplicate writes by path — that
+            // silently swallowed every re-Write of the same file (and dropped
+            // the edits that preceded the overwrite), leaving a discontinuous
+            // history. We only remember the last written content per path so a
+            // re-Write can be rendered as a diff against it.
             const fileChanges: FileChange[] = [];
-            // Track latest write for each file (for deduplication in the final list)
-            const fileWritesMap = new Map<string, FileWriteChange>();
-            // Track edits per file (keep all edits)
-            const fileEditsMap = new Map<string, FileEditChange[]>();
+            const lastWrittenContent = new Map<string, string>();
 
             for (const message of messages) {
                 const uiMessage = message.message;
@@ -12051,9 +12055,12 @@ export class APIServer {
                 for (const part of uiMessage.parts) {
                     const toolPart = part as any;
 
-                    // Check if this is a Write tool part with completed output
-                    // Note: state can be 'done' (non-ACP) or 'output-available' (ACP providers)
-                    const isWriteDone = toolPart.state === 'done' || toolPart.state === 'output-available';
+                    // Check if this is a Write tool part with complete input.
+                    // 'done' (non-ACP) / 'output-available' (ACP) are the settled
+                    // states, but 'input-available' also qualifies: the input is
+                    // final and the tool executed — a missed settle-time persist
+                    // must not erase the write from the change log forever.
+                    const isWriteDone = toolPart.state === 'done' || toolPart.state === 'output-available' || toolPart.state === 'input-available';
                     if (part.type === 'tool-Write' && isWriteDone && toolPart.input?.file_path && toolPart.input?.content) {
                         const filePath = toolPart.input.file_path;
                         const content = toolPart.input.content;
@@ -12068,16 +12075,16 @@ export class APIServer {
                             messageId: message.id,
                             timestamp: message.timestamp,
                         };
-
-                        // Keep latest write for each file
-                        fileWritesMap.set(filePath, writeChange);
-                        // Clear edits for this file since write overwrites everything
-                        fileEditsMap.delete(filePath);
+                        const previousContent = lastWrittenContent.get(filePath);
+                        if (previousContent !== undefined && previousContent !== content) {
+                            writeChange.previousContent = previousContent;
+                        }
+                        lastWrittenContent.set(filePath, content);
+                        fileChanges.push(writeChange);
                     }
 
-                    // Check if this is an Edit tool part with completed output
-                    // Note: state can be 'done' (non-ACP) or 'output-available' (ACP providers)
-                    const isEditDone = toolPart.state === 'done' || toolPart.state === 'output-available';
+                    // Same state gate as writes (see above).
+                    const isEditDone = toolPart.state === 'done' || toolPart.state === 'output-available' || toolPart.state === 'input-available';
                     if (
                         part.type === 'tool-Edit' &&
                         isEditDone &&
@@ -12101,23 +12108,19 @@ export class APIServer {
                             timestamp: message.timestamp,
                         };
 
-                        // Add to edits list for this file
-                        const existingEdits = fileEditsMap.get(filePath) || [];
-                        existingEdits.push(editChange);
-                        fileEditsMap.set(filePath, existingEdits);
+                        fileChanges.push(editChange);
+
+                        // Keep the tracked content current so a later re-Write
+                        // diffs against the post-edit state, not the stale write.
+                        const tracked = lastWrittenContent.get(filePath);
+                        if (tracked !== undefined) {
+                            lastWrittenContent.set(filePath, replaceAll ? tracked.split(oldString).join(newString) : tracked.replace(oldString, newString));
+                        }
                     }
                 }
             }
 
-            // Build final list: writes first (deduplicated), then edits (all of them)
-            for (const writeChange of fileWritesMap.values()) {
-                fileChanges.push(writeChange);
-            }
-            for (const edits of fileEditsMap.values()) {
-                fileChanges.push(...edits);
-            }
-
-            // Sort by timestamp
+            // Messages come ordered by timestamp; keep a stable sort as a belt.
             fileChanges.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
 
             // Return as fileWrites for backwards compatibility

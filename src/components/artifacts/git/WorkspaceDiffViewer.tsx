@@ -89,6 +89,36 @@ function isWriteChange(change: ThreadFileChange): change is ThreadFileWriteChang
     return change.type === 'write';
 }
 
+// Compute a unified line diff between two strings (shared by edit and rewrite views)
+function computeLineDiff(oldStr: string, newStr: string) {
+    const changes = diffLines(oldStr, newStr);
+    let addedLines = 0;
+    let removedLines = 0;
+    const lines: Array<{ line: string; type: 'added' | 'removed' | 'unchanged' }> = [];
+
+    for (const change of changes) {
+        const changeLines = change.value.split('\n');
+        // Remove trailing empty string from split if the value ends with \n
+        if (changeLines[changeLines.length - 1] === '') {
+            changeLines.pop();
+        }
+
+        for (const line of changeLines) {
+            if (change.added) {
+                lines.push({ line, type: 'added' });
+                addedLines++;
+            } else if (change.removed) {
+                lines.push({ line, type: 'removed' });
+                removedLines++;
+            } else {
+                lines.push({ line, type: 'unchanged' });
+            }
+        }
+    }
+
+    return { lines, addedLines, removedLines };
+}
+
 interface FileWriteItemProps {
     fileChange: ThreadFileWriteChange;
     isExpanded: boolean;
@@ -98,6 +128,13 @@ interface FileWriteItemProps {
 
 const FileWriteItem = memo(function FileWriteItem({ fileChange, isExpanded, onToggle, highlightedContent }: FileWriteItemProps) {
     const lineCount = fileChange.content.split('\n').length;
+    // A re-Write of a path written earlier in the thread renders as a diff
+    // against the previous content instead of dumping the full file again.
+    const isRewrite = fileChange.previousContent !== undefined;
+    const diffResult = useMemo(
+        () => (isRewrite ? computeLineDiff(fileChange.previousContent!, fileChange.content) : null),
+        [isRewrite, fileChange.previousContent, fileChange.content]
+    );
 
     return (
         <div className="border-b border-border/50 last:border-b-0">
@@ -112,8 +149,18 @@ const FileWriteItem = memo(function FileWriteItem({ fileChange, isExpanded, onTo
                 )}
                 <FileCode className="size-4 text-emerald-600/70 dark:text-emerald-400/70 shrink-0" />
                 <span className="flex-1 truncate text-left text-sm font-medium text-foreground/80">{getFileName(fileChange.filePath)}</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground shrink-0 font-medium min-w-[38px] text-center">write</span>
-                <span className="text-xs text-muted-foreground/70 shrink-0">{formatBytes(fileChange.bytesWritten)}</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground shrink-0 font-medium min-w-[38px] text-center">
+                    {isRewrite ? 'rewrite' : 'write'}
+                </span>
+                {diffResult ? (
+                    <span className="text-xs text-muted-foreground/70 shrink-0">
+                        <span className="text-rose-600/70 dark:text-rose-400/70">-{diffResult.removedLines}</span>
+                        <span className="mx-0.5 text-muted-foreground/50">/</span>
+                        <span className="text-emerald-600/70 dark:text-emerald-400/70">+{diffResult.addedLines}</span>
+                    </span>
+                ) : (
+                    <span className="text-xs text-muted-foreground/70 shrink-0">{formatBytes(fileChange.bytesWritten)}</span>
+                )}
                 <span className="text-xs text-muted-foreground/70 shrink-0 hidden sm:inline">{i18n.t('artifactsUi.linesCount', { n: lineCount })}</span>
             </button>
 
@@ -121,17 +168,28 @@ const FileWriteItem = memo(function FileWriteItem({ fileChange, isExpanded, onTo
             <div className={cn('px-3 pb-1 text-xs text-muted-foreground/70 truncate', !isExpanded && 'hidden')}>{fileChange.filePath}</div>
 
             {/* Expanded content view */}
-            {isExpanded && (
-                <div className="border-t bg-background">
-                    <div className="overflow-x-auto">
-                        {highlightedContent ? (
-                            <pre className="text-xs p-3 leading-relaxed" dangerouslySetInnerHTML={{ __html: highlightedContent }} />
-                        ) : (
-                            <pre className="text-xs p-3 text-muted-foreground leading-relaxed whitespace-pre-wrap break-all">{fileChange.content}</pre>
-                        )}
+            {isExpanded &&
+                (diffResult ? (
+                    <div className="border-t border-border/50 bg-background">
+                        <div className="overflow-x-auto py-1">
+                            {diffResult.lines.length > 0 ? (
+                                diffResult.lines.map((item, idx) => <DiffLine key={idx} line={item.line} type={item.type} />)
+                            ) : (
+                                <div className="px-3 py-2 text-xs text-muted-foreground">({i18n.t('artifactsUi.noChanges')})</div>
+                            )}
+                        </div>
                     </div>
-                </div>
-            )}
+                ) : (
+                    <div className="border-t bg-background">
+                        <div className="overflow-x-auto">
+                            {highlightedContent ? (
+                                <pre className="text-xs p-3 leading-relaxed" dangerouslySetInnerHTML={{ __html: highlightedContent }} />
+                            ) : (
+                                <pre className="text-xs p-3 text-muted-foreground leading-relaxed whitespace-pre-wrap break-all">{fileChange.content}</pre>
+                            )}
+                        </div>
+                    </div>
+                ))}
         </div>
     );
 });
@@ -170,36 +228,7 @@ function DiffLine({ line, type }: { line: string; type: 'added' | 'removed' | 'u
 
 const FileEditItem = memo(function FileEditItem({ fileChange, isExpanded, onToggle }: FileEditItemProps) {
     // Compute diff
-    const diffResult = useMemo(() => {
-        const changes = diffLines(fileChange.oldString, fileChange.newString);
-        let addedLines = 0;
-        let removedLines = 0;
-
-        // Convert changes to lines with type
-        const lines: Array<{ line: string; type: 'added' | 'removed' | 'unchanged' }> = [];
-
-        for (const change of changes) {
-            const changeLines = change.value.split('\n');
-            // Remove trailing empty string from split if the value ends with \n
-            if (changeLines[changeLines.length - 1] === '') {
-                changeLines.pop();
-            }
-
-            for (const line of changeLines) {
-                if (change.added) {
-                    lines.push({ line, type: 'added' });
-                    addedLines++;
-                } else if (change.removed) {
-                    lines.push({ line, type: 'removed' });
-                    removedLines++;
-                } else {
-                    lines.push({ line, type: 'unchanged' });
-                }
-            }
-        }
-
-        return { lines, addedLines, removedLines };
-    }, [fileChange.oldString, fileChange.newString]);
+    const diffResult = useMemo(() => computeLineDiff(fileChange.oldString, fileChange.newString), [fileChange.oldString, fileChange.newString]);
 
     const lineDiff = diffResult.addedLines - diffResult.removedLines;
 
@@ -298,7 +327,8 @@ export const WorkspaceDiffViewer = memo(function WorkspaceDiffViewer() {
                 if (highlightedContentsRef.current.has(key)) continue;
                 const change = fileChanges.find(c => getChangeKey(c) === key);
                 if (!change || !isWriteChange(change)) continue;
-                // Edit changes use the diff library directly, no highlighting needed.
+                // Edit changes and rewrites render as diffs directly, no highlighting needed.
+                if (change.previousContent !== undefined) continue;
 
                 const language = getLanguageFromPath(change.filePath);
                 try {
