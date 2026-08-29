@@ -25,7 +25,8 @@ import { ptcSessionManager } from './ptcSession';
 import { ptcStats } from './ptcStats';
 import { getWorkspaceRoot, getWorkspaceHostId } from './utils';
 import { serializeForUiPreview } from './ptcResultShaping';
-import { toolHooksContext } from './toolHooks';
+import { toolHooksContext, wrapToolsWithHooks } from './toolHooks';
+import { spillOverflow } from './overflowStore';
 import { requestToolApproval } from '../tool-approval';
 import { ToolPermissionDeniedError } from './toolErrors';
 import { estimateTokensFromText } from '../token-counter';
@@ -119,7 +120,15 @@ export function injectPtcExecutor(tools: Record<string, unknown>, apiBaseUrl?: s
     if (tools.run_script) return;
     if (Object.keys(tools).length === 0) return;
     try {
-        tools.run_script = createPtcExecutorTool({ ...tools }, { apiBaseUrl: apiBaseUrl || getPtcApiBaseUrl() });
+        const created = createPtcExecutorTool({ ...tools }, { apiBaseUrl: apiBaseUrl || getPtcApiBaseUrl() });
+        // run_script is injected AFTER the tool map has been hook-wrapped, at
+        // every call site — so without wrapping here it bypassed toolHooks
+        // entirely: no cleanToolResult, no overflow spill, no redaction. That is
+        // how a 116M-char stderr sailed VERBATIM into the provider request
+        // (OpenAI's 10MB per-field limit rejected it) while storage showed the
+        // 50k fallback truncation (user's DB-level trace).
+        const wrapped = wrapToolsWithHooks({ run_script: created });
+        tools.run_script = wrapped.run_script;
     } catch (err) {
         console.error('[PTC] Failed to create run_script executor:', err);
     }
@@ -331,10 +340,22 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
                 const savedTokens = Math.max(0, resultTokens - stdoutTokens);
                 ptcStats.recordRun({ toolCalls: calls.length, resultTokens, stdoutTokens });
 
+                // Belt under the toolHooks cleaner: hard-cap the raw streams at
+                // the source so that even a future assembly path that forgets to
+                // hook-wrap this tool can never leak a 100MB string into message
+                // flow again (spilled first, so nothing is lost).
+                const hardCap = (value: string | undefined, fieldKey: string): string | undefined => {
+                    const MAX = 256_000;
+                    if (!value || value.length <= MAX) return value;
+                    const spill = spillOverflow({ toolName: 'run_script', fieldKey, content: value });
+                    const pointer = spill ? `; full output saved to ${spill.path} — read it with Read offset/limit or grep` : '';
+                    return `${value.slice(0, MAX)}\n...[run_script ${fieldKey} hard-capped: ${value.length} chars${pointer}]`;
+                };
+
                 return {
                     success: result.success,
-                    stdout: result.stdout,
-                    stderr: result.stderr || undefined,
+                    stdout: hardCap(result.stdout, 'stdout'),
+                    stderr: hardCap(result.stderr || undefined, 'stderr'),
                     exitCode: result.exitCode,
                     error: result.error,
                     // Rich per-call detail for UI observability. The args/resultPreview
