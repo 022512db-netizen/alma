@@ -2269,6 +2269,16 @@ export class APIServer {
     private toolGroupSummaryQueue: Array<{ messageId: string; toolCallIds: string[]; segmentKey: string }> = [];
     private toolGroupSummaryQueued = new Set<string>();
     private toolGroupSummaryDraining = false;
+
+    // Anti-thrash breaker for auto-compaction (Hermes pattern). When a thread's
+    // steady-state context (system prompt + tools + kept turns + the rolling
+    // summary) sits ABOVE the threshold, compaction can never bring it under —
+    // and the usage-based trigger re-fired on EVERY send, flashing "Compacting
+    // context…" at the user each message (user report). After a compaction we
+    // verify against the next turn's REAL usage; if it is still over the
+    // threshold, usage-triggered auto-compaction for that thread is suspended
+    // until usage falls clearly below the threshold again.
+    private compactionThrashState = new Map<string, { phase: 'verify' | 'suspended' }>();
     private settingsSyncClients = new Set<WebSocket>();
     private providerSyncClients = new Set<WebSocket>();
     private memorySyncClients = new Set<WebSocket>();
@@ -18487,6 +18497,35 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
 
                             // Trigger compaction if usage exceeds threshold
                             shouldDoCompact = usagePercent >= threshold;
+
+                            // Anti-thrash: this usage is the REAL size of the request that ran
+                            // AFTER the previous compaction. If it is still over the threshold,
+                            // compaction cannot bring this thread under — the steady state
+                            // (system prompt + tools + kept turns + summary) is simply bigger
+                            // than threshold% of this window. Re-compacting every send only
+                            // burns an LLM call and flashes "Compacting…" at the user.
+                            const thrash = this.compactionThrashState.get(threadId);
+                            if (thrash?.phase === 'verify') {
+                                if ((count / contextWindow) * 100 >= threshold) {
+                                    this.compactionThrashState.set(threadId, { phase: 'suspended' });
+                                    shouldDoCompact = false;
+                                    console.warn(
+                                        `[AutoCompact] Post-compaction usage is still ${((count / contextWindow) * 100).toFixed(1)}% >= ${threshold}% — ` +
+                                            `steady-state context exceeds the threshold for this window; suspending usage-triggered auto-compaction for thread ${threadId}`
+                                    );
+                                } else {
+                                    this.compactionThrashState.delete(threadId);
+                                }
+                            } else if (thrash?.phase === 'suspended') {
+                                // Recover only when usage falls CLEARLY below the threshold
+                                // (something structural changed: turns deleted, bigger window,
+                                // manual compact, smaller prompt).
+                                if (usagePercent < threshold - 10) {
+                                    this.compactionThrashState.delete(threadId);
+                                } else {
+                                    shouldDoCompact = false;
+                                }
+                            }
 
                             if (shouldDoCompact) {
                                 console.log(

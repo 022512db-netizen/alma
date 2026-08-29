@@ -35,6 +35,30 @@ export function estimateTokensFromText(text: string): number {
     return cjkTokens + nonCjkTokens;
 }
 
+// Keys whose values are binary payloads (base64), and array-content block types
+// that carry them. Kept in sync with toolResultCleaner's BINARY_STRING_KEYS.
+const BINARY_VALUE_KEYS = new Set(['image_base64', 'audio_base64', 'file_base64', 'blob', 'binary', 'data']);
+// What a provider actually charges for an image — order 1-2k tokens, NOT
+// base64-length/4. A single Read of a screenshot serialized to 5M chars and the
+// old estimate priced it at ~1.25M tokens; the provider's real count for the
+// whole thread was 288k. That phantom mass pushed the estimated usage to 400%+
+// of the window and re-triggered auto-compaction on EVERY send (user's thread:
+// "Compacting context…" flashing per message with zero completed compactions).
+const IMAGE_TOKEN_PLACEHOLDER = 'I'.repeat(1_600 * CHARS_PER_TOKEN_ENGLISH);
+
+/**
+ * JSON.stringify a tool result with binary payloads replaced by fixed-cost
+ * placeholders so the token estimate matches what providers actually charge.
+ */
+export function stringifyWithBinaryPlaceholders(value: unknown): string {
+    return JSON.stringify(value, (key, v) => {
+        if (typeof v === 'string' && v.length > 4_000 && BINARY_VALUE_KEYS.has(key) && /^[A-Za-z0-9+/=\-_]+$/.test(v.slice(0, 256))) {
+            return IMAGE_TOKEN_PLACEHOLDER;
+        }
+        return v;
+    });
+}
+
 /**
  * Extract text content from a UIMessage part
  * Uses type-safe access with fallbacks for different part types
@@ -67,7 +91,7 @@ function extractTextFromPart(part: UIMessage['parts'][number]): string {
         const result = partAny.result ?? partAny.output;
 
         const argsText = args === undefined || args === null ? '' : typeof args === 'string' ? args : JSON.stringify(args);
-        const resultText = result === undefined || result === null ? '' : typeof result === 'string' ? result : JSON.stringify(result);
+        const resultText = result === undefined || result === null ? '' : typeof result === 'string' ? result : stringifyWithBinaryPlaceholders(result);
         return `${toolCallId} ${toolName} ${argsText} ${resultText}`;
     }
 

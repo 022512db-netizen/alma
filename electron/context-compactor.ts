@@ -8,7 +8,7 @@
 
 import type { UIMessage, LanguageModel, ModelMessage } from 'ai';
 import { generateText } from 'ai';
-import { estimateTokensFromText, estimateMessagesTokens, estimateMessageTokens } from './token-counter';
+import { estimateTokensFromText, estimateMessagesTokens, estimateMessageTokens, stringifyWithBinaryPlaceholders } from './token-counter';
 
 /**
  * System prompt for generating conversation summaries
@@ -282,7 +282,9 @@ function estimateModelMessageTokens(message: ModelMessage): number {
         } else if (partAny.type === 'tool-call') {
             total += estimateTokensFromText(stringifyToolPayload(partAny.input ?? partAny.args)) + 8;
         } else if (partAny.type === 'tool-result') {
-            total += estimateTokensFromText(stringifyToolPayload(partAny.output ?? partAny.result)) + 8;
+            const payload = partAny.output ?? partAny.result;
+            const text = typeof payload === 'string' ? payload : stringifyWithBinaryPlaceholders(payload ?? '');
+            total += estimateTokensFromText(text) + 8;
         } else if (partAny.type === 'image' || partAny.type === 'file') {
             const data = typeof partAny.image === 'string' ? partAny.image : typeof partAny.data === 'string' ? partAny.data : '';
             total += Math.ceil(data.length / 4) || 100;
