@@ -75,13 +75,24 @@ type ProgressListener = (progress: DownloadProgress) => void;
  * Uses @huggingface/transformers for downloading, caching, and inference.
  */
 export class LocalEmbeddingService {
+    // Loaded pipelines keyed by HF id, LRU-ordered (Map iteration order).
+    //
+    // This used to be a SINGLE slot: when two subsystems used different models
+    // (the activity embedder's multilingual-e5-small vs the memory service's
+    // configured model), every alternation tore down and rebuilt the whole
+    // pipeline — re-parsing the Unigram tokenizer vocabulary (tens of MB of
+    // Map allocations, exactly the top frames of a 1.1GB main-process memory
+    // profile) and leaking the old ONNX session to GC finalization. Keeping a
+    // small LRU of live pipelines makes memory big-but-STABLE instead of
+    // rebuild-and-leak, and evictions dispose the session explicitly.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    private extractor: any = null;
-    private loadedModelHfId: string | null = null;
+    private extractors = new Map<string, any>();
+    private static readonly MAX_LOADED_MODELS = 2;
+    private lastUsedHfId: string | null = null;
     private cacheDir = '';
     private downloadProgress: DownloadProgress = { status: 'idle', modelId: null, progress: 0 };
     private listeners = new Set<ProgressListener>();
-    private loadingPromise: Promise<void> | null = null;
+    private loadingPromises = new Map<string, Promise<void>>();
 
     initialize(): void {
         this.cacheDir = path.join(app.getPath('userData'), 'embedding-models');
@@ -123,20 +134,39 @@ export class LocalEmbeddingService {
         const info = this.resolveModel(modelIdOrHfId);
         const hfId = info?.huggingfaceId ?? modelIdOrHfId;
 
-        // Already loaded
-        if (this.loadedModelHfId === hfId && this.extractor) return;
-
-        // If another load is in progress for the same model, wait for it
-        if (this.loadingPromise && this.downloadProgress.modelId === hfId) {
-            await this.loadingPromise;
+        // Already loaded — refresh LRU position.
+        const cached = this.extractors.get(hfId);
+        if (cached) {
+            this.extractors.delete(hfId);
+            this.extractors.set(hfId, cached);
+            this.lastUsedHfId = hfId;
             return;
         }
 
-        this.loadingPromise = this._doLoadModel(hfId);
-        try {
-            await this.loadingPromise;
-        } finally {
-            this.loadingPromise = null;
+        // Deduplicate concurrent loads PER MODEL (the old single-promise slot
+        // let two different models load concurrently, doubling peak memory).
+        let loading = this.loadingPromises.get(hfId);
+        if (!loading) {
+            loading = this._doLoadModel(hfId).finally(() => this.loadingPromises.delete(hfId));
+            this.loadingPromises.set(hfId, loading);
+        }
+        await loading;
+    }
+
+    private async evictOverflow(): Promise<void> {
+        while (this.extractors.size > LocalEmbeddingService.MAX_LOADED_MODELS) {
+            const oldestKey = this.extractors.keys().next().value as string | undefined;
+            if (!oldestKey) break;
+            const oldest = this.extractors.get(oldestKey);
+            this.extractors.delete(oldestKey);
+            try {
+                // Release the ONNX session deterministically instead of leaving
+                // native memory to GC finalization.
+                await oldest?.dispose?.();
+                console.log(`[LocalEmbedding] Evicted model: ${oldestKey}`);
+            } catch (err) {
+                console.warn(`[LocalEmbedding] Failed to dispose evicted model ${oldestKey}:`, err);
+            }
         }
     }
 
@@ -157,7 +187,7 @@ export class LocalEmbeddingService {
             let lastSpeedTime = downloadStartTime;
             let currentSpeed = 0;
 
-            this.extractor = await pipeline('feature-extraction', hfId, {
+            const extractor = await pipeline('feature-extraction', hfId, {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 progress_callback: (info: any) => {
                     if (info.status === 'progress' && info.file) {
@@ -192,12 +222,12 @@ export class LocalEmbeddingService {
                 },
             });
 
-            this.loadedModelHfId = hfId;
+            this.extractors.set(hfId, extractor);
+            this.lastUsedHfId = hfId;
+            await this.evictOverflow();
             this.updateProgress({ status: 'ready', modelId: hfId, progress: 100 });
-            console.log(`[LocalEmbedding] Model loaded: ${hfId}`);
+            console.log(`[LocalEmbedding] Model loaded: ${hfId} (${this.extractors.size} resident)`);
         } catch (err: unknown) {
-            this.extractor = null;
-            this.loadedModelHfId = null;
             const message = err instanceof Error ? err.message : String(err);
             this.updateProgress({ status: 'error', error: message });
             console.error(`[LocalEmbedding] Failed to load model ${hfId}:`, err);
@@ -213,11 +243,16 @@ export class LocalEmbeddingService {
         const info = modelIdOrHfId ? this.resolveModel(modelIdOrHfId) : null;
         const hfId = info?.huggingfaceId ?? modelIdOrHfId ?? AVAILABLE_LOCAL_MODELS[0].huggingfaceId;
 
-        if (!this.extractor || this.loadedModelHfId !== hfId) {
-            await this.loadModel(hfId);
+        // Always route through loadModel: it refreshes the LRU position on a
+        // cache hit (skipping it made hits invisible to eviction ordering).
+        await this.loadModel(hfId);
+        const extractor = this.extractors.get(hfId);
+        if (!extractor) {
+            throw new Error(`Embedding model not loaded: ${hfId}`);
         }
+        this.lastUsedHfId = hfId;
 
-        const output = await this.extractor!(text, { pooling: 'mean', normalize: true });
+        const output = await extractor(text, { pooling: 'mean', normalize: true });
         return Array.from(output.data as Float32Array);
     }
 
@@ -243,10 +278,12 @@ export class LocalEmbeddingService {
         const info = this.resolveModel(modelIdOrHfId);
         const hfId = info?.huggingfaceId ?? modelIdOrHfId;
 
-        // Unload if currently active
-        if (this.loadedModelHfId === hfId) {
-            this.extractor = null;
-            this.loadedModelHfId = null;
+        // Unload if currently resident
+        const resident = this.extractors.get(hfId);
+        if (resident) {
+            this.extractors.delete(hfId);
+            void Promise.resolve(resident.dispose?.()).catch(() => {});
+            if (this.lastUsedHfId === hfId) this.lastUsedHfId = null;
             this.updateProgress({ status: 'idle', modelId: null, progress: 0 });
         }
 
@@ -272,11 +309,11 @@ export class LocalEmbeddingService {
     }
 
     getLoadedModelId(): string | null {
-        return this.loadedModelHfId;
+        return this.lastUsedHfId;
     }
 
     isReady(): boolean {
-        return this.extractor !== null;
+        return this.extractors.size > 0;
     }
 }
 
