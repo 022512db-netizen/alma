@@ -139,6 +139,30 @@ Script 1648 → ~1000 ms/段，样式重算 516 → 219 ms，滚动位置跳变 
 Virtuoso 一行都不渲染（看起来像"列表空了"）——隔离实例要用
 `electron-vite dev -- --disable-backgrounding-occluded-windows --disable-renderer-backgrounding` 启动。
 
+## 第三轮：滚动时"内容被挤出去"（布局偏移，同日追加）
+
+卡顿修掉后用户反馈：滚动时有闪烁感，正在看的内容会突然被挤走。这是**行在挂载后的一两帧里
+长高/变矮**，Virtuoso 随即修正 scrollTop（实测单次最多 2,370 px）。用 ResizeObserver 按行
+做"挂载时 vs 下一次尺寸变化"的子树 diff，逐个定位：
+
+| 来源 | 表现 | 修复 |
+|------|------|------|
+| `TaskTool` 用 `useState(false)` 挂载，再靠 effect 自动展开 | 卡片挂载后一个 commit 内长高 500–2,300 px（整段子代理记录） | 初始状态直接取自动展开的判定 |
+| 工具截图 / 附件 / markdown 图片先占位再换真图 | 占位 256×192 → 真图 60vh | `lib/imageDimensions.ts` 同步从 base64 头读 PNG/JPEG/GIF/WebP 尺寸，容器用 `aspect-ratio + width:min(100%, W, maxH×ratio)` 预留最终盒子；远程图记住自然尺寸供重挂载 |
+| `StrudelBlock` 的 `<code>` 高亮前为空 | 挂载后 +190 px | 初始渲染同形状的 `<pre><code>` 纯文本 |
+| 代码块空行：纯文本渲染 nbsp（一行高），Shiki 空行是空 span（0 高） | 高亮落地后每个空行缩 17 px | 空行两种状态都渲染 nbsp 行 |
+| 折叠区 `animate-in slide-in-from-top-2`、结果行 `result-settle-in` 在每次挂载重放 | 滚动时卡片"闪一下" | 首次用户切换前禁用入场动画；`result-settle-in` 只在流式时加 |
+| Strudel `stop()` 在卸载时也会 `import('@strudel/web')` | 滚出视口就加载整个引擎 | 未初始化直接返回 |
+
+实测（全程触控板式滚动 + 每站停 2 s）：布局偏移 0、scrollTop 修正 0、挂载后行高变化 0；
+长任务 6 个 / 451 ms（最长 99 ms）。
+
+**方法论**：`layout-shift` API 把 Virtuoso 的容器位移也算进去，直接看不出元凶；有效的是
+(1) `ΔscrollTop − Σwheel` 残差（程序性修正），(2) 每行 RO 两次回调之间的子树高度 diff，
+(3) `animationstart` 捕获阶段监听（谁在挂载时放动画）。另：项目预览服务器（`vite --port 5173`）
+会和 dev 渲染进程抢 5173——隔离实例要用 `electron-vite dev -c <override>` 把 renderer 钉到别的端口，
+否则 reload 可能把游戏页面加载进 Alma 窗口。
+
 ## 关联
 
 - PM-019 deltaAccumulator 深克隆；PM-118/145/154 滚动状态机与钉底；PM-129 逐词淡入；

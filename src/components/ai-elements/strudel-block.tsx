@@ -90,13 +90,21 @@ function buildActiveOverlays(miniLocations: MiniLocation[], activeIds: Set<strin
     return overlays;
 }
 
+const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** Same DOM shape as Shiki's output (<pre><code>…</code></pre>) so swapping in the highlight is height-neutral. */
+const plainCodeHtml = (value: string) => `<pre><code>${escapeHtml(value)}</code></pre>`;
+
 export const StrudelBlock = memo(function StrudelBlock({ code, title, className }: StrudelBlockProps) {
     const instanceId = useId();
     const { t } = useI18n();
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
 
-    const [highlightedHtml, setHighlightedHtml] = useState<string>('');
+    // Start with the plain code in the same <pre><code> shape Shiki produces, so
+    // the block has its final height on first paint; the highlighted markup then
+    // swaps in without moving anything below it (an empty <code> until the async
+    // highlight landed grew the row by ~200 px right after mount while scrolling).
+    const [highlightedHtml, setHighlightedHtml] = useState<string>(() => plainCodeHtml(code));
     const [isCopied, setIsCopied] = useState(false);
     const [activeOverlays, setActiveOverlays] = useState<React.ReactNode[]>([]);
     const codeRef = useRef<HTMLElement>(null);

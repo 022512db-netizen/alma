@@ -183,7 +183,10 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <span
-                                    className="result-settle-in ml-2 inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-muted-foreground/70 cursor-help transition-colors hover:text-muted-foreground"
+                                    className={cn(
+                                        'ml-2 inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-muted-foreground/70 cursor-help transition-colors hover:text-muted-foreground',
+                                        isStreaming && 'result-settle-in'
+                                    )}
                                     onClick={e => e.stopPropagation()}
                                 >
                                     <BrainIcon className="size-3" />
@@ -212,7 +215,10 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <span
-                                    className="result-settle-in ml-2 inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-muted-foreground/70 cursor-help transition-colors hover:text-muted-foreground"
+                                    className={cn(
+                                        'ml-2 inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-muted-foreground/70 cursor-help transition-colors hover:text-muted-foreground',
+                                        isStreaming && 'result-settle-in'
+                                    )}
                                     onClick={e => e.stopPropagation()}
                                 >
                                     <WrenchIcon className="size-3" />
@@ -235,7 +241,10 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <span
-                                    className="result-settle-in ml-2 inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-muted-foreground/70 cursor-help transition-colors hover:text-muted-foreground"
+                                    className={cn(
+                                        'ml-2 inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-muted-foreground/70 cursor-help transition-colors hover:text-muted-foreground',
+                                        isStreaming && 'result-settle-in'
+                                    )}
                                     onClick={e => e.stopPropagation()}
                                 >
                                     <Wand2Icon className="size-3" />

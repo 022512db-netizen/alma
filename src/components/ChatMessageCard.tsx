@@ -1,5 +1,6 @@
 import { chatApiClient, type ChatMessage } from '@/services';
 import { dataUrlToBlobUrlAsync, releaseBlobUrl } from '@/lib/imageBlobUrl';
+import { readImageDimensionsFromDataUrl, recallImageDimensions, rememberImageDimensions, reservedImageBox } from '@/lib/imageDimensions';
 import { ToolResultImage } from '@/components/ai-elements/tool-result-image';
 import i18n from '@/lib/i18n';
 import { useSettings } from '@/hooks/useSettings';
@@ -139,22 +140,30 @@ function getTaskToolTaskId(output: unknown): string | undefined {
     return output && typeof output === 'object' && 'taskId' in output && typeof output.taskId === 'string' ? output.taskId : undefined;
 }
 
-// Image component with loading state and legacy data URL support
+// Image component with loading state and legacy data URL support.
+// The box is reserved at the image's final size before it loads whenever the
+// size is knowable (base64 header sniff for data URLs; remembered natural size
+// for URLs we've seen before), so rows don't grow under the reader.
 const OptimizedImage = ({
     src,
     alt,
     className,
+    maxHeight = '60vh',
     onClick,
     onContextMenu,
 }: {
     src: string;
     alt: string;
     className?: string;
+    /** CSS length the image must not exceed in height (mirrors the `max-h-*` utility in className). */
+    maxHeight?: string;
     onClick?: () => void;
     onContextMenu?: (event: React.MouseEvent<HTMLImageElement>) => void;
 }) => {
     const isDataUrl = src.startsWith('data:');
     const [blobUrl, setBlobUrl] = useState<string | null>(null);
+    const dimsKey = isDataUrl ? `${src.length}_${src.slice(0, 96)}` : src;
+    const dims = useMemo(() => (isDataUrl ? readImageDimensionsFromDataUrl(src) : null) ?? recallImageDimensions(dimsKey), [src, isDataUrl, dimsKey]);
 
     // Convert data URL to blob URL to avoid blocking the main thread
     useEffect(() => {
@@ -181,15 +190,36 @@ const OptimizedImage = ({
         };
     }, [src, isDataUrl]);
 
-    // For data URLs, don't render <img> until blob URL is ready to avoid
-    // blocking the main thread with inline base64 decoding (causes spinning wait cursor)
-    if (isDataUrl && !blobUrl) {
-        return <div className={cn('animate-pulse bg-muted rounded-lg', className)} style={{ width: 256, height: 192 }} />;
+    const displaySrc = isDataUrl ? blobUrl : src;
+    const remember = (e: React.SyntheticEvent<HTMLImageElement>) =>
+        rememberImageDimensions(dimsKey, { width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight });
+
+    if (dims) {
+        // Wrapper owns the exact final box; the <img> just fills it.
+        return (
+            <span className={cn('block overflow-hidden bg-muted/40', className)} style={reservedImageBox(dims, maxHeight)} onClick={onClick}>
+                {displaySrc && <img src={displaySrc} alt={alt} className="block h-full w-full object-contain" onContextMenu={onContextMenu} decoding="async" />}
+            </span>
+        );
     }
 
-    const displaySrc = blobUrl || src;
+    // Unknown size (remote URL never seen before, or a data URL we can't sniff).
+    if (!displaySrc) {
+        return <div className={cn('bg-muted rounded-lg', className)} style={{ width: 256, height: 192 }} />;
+    }
 
-    return <img src={displaySrc} alt={alt} className={className} onClick={onClick} onContextMenu={onContextMenu} decoding="async" loading="lazy" />;
+    return (
+        <img
+            src={displaySrc}
+            alt={alt}
+            className={className}
+            style={{ maxHeight }}
+            onClick={onClick}
+            onContextMenu={onContextMenu}
+            decoding="async"
+            onLoad={remember}
+        />
+    );
 };
 
 /**
@@ -1760,6 +1790,7 @@ const MemoizedImageFilePart = memo(function MemoizedImageFilePart({
                 key={`${messageId}-${partIndex}`}
                 src={url}
                 alt="Image"
+                maxHeight="60vh"
                 className="max-w-full max-h-[60vh] rounded-lg border cursor-pointer hover:opacity-90 transition-opacity"
                 onClick={() => onImageClick(url, filename)}
                 onContextMenu={event => onContextMenu(event, url, filename)}
@@ -2191,7 +2222,12 @@ const ChatMessageContent = memo(function ChatMessageContent({
                         appears together with the first real content and then
                         stays for the message's whole life. */}
                     {showToolsMemoriesIndicator && !messageContentEmpty && (
-                        <div className="result-settle-in flex items-center gap-2 text-xs text-muted-foreground/70 mb-2">
+                        <div
+                            // `result-settle-in` is for a result ARRIVING live; on a completed
+                            // message it would replay every time the virtual list remounts the
+                            // row while scrolling (starts invisible, fades in = flicker).
+                            className={cn('flex items-center gap-2 text-xs text-muted-foreground/70 mb-2', isStreaming && 'result-settle-in')}
+                        >
                             {displayMemories && displayMemories.length > 0 && (
                                 <Tooltip>
                                     <TooltipTrigger asChild>
@@ -2321,6 +2357,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                                                     key={`${message.id}-${startIndex}-img-${imgIdx}`}
                                                                     src={imgPart.url}
                                                                     alt="Thinking image"
+                                                                    maxHeight="16rem"
                                                                     className="max-w-full max-h-64 rounded-lg border mt-2 cursor-pointer hover:opacity-90 transition-opacity"
                                                                     onClick={() => openImageInLightbox(imgPart.url, imgPart.filename)}
                                                                     onContextMenu={event => handleImageContextMenu(event, imgPart.url, imgPart.filename)}

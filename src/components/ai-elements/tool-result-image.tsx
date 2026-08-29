@@ -1,33 +1,38 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { dataUrlToBlobUrlAsync, releaseBlobUrl } from '@/lib/imageBlobUrl';
-
-// Natural size per image so a re-mount (virtual list scrolling back) can
-// reserve the right box before the bitmap is back — no height pop-in.
-const naturalSizeCache = new Map<string, { width: number; height: number }>();
-const sizeKey = (base64: string) => `${base64.length}_${base64.slice(0, 64)}_${base64.slice(-64)}`;
+import { readImageDimensionsFromBase64, recallImageDimensions, rememberImageDimensions, reservedImageBox } from '@/lib/imageDimensions';
 
 interface ToolResultImageProps {
     base64: string;
     mime: string;
     alt: string;
     className?: string;
+    /** CSS length the image must not exceed in height (mirrors the old `max-h-*` utility). */
+    maxHeight?: string;
     /** Receives the full data URL (built lazily — only on click). */
     onClick?: (dataUrl: string) => void;
 }
 
+const sizeKey = (base64: string) => `${base64.length}_${base64.slice(0, 64)}_${base64.slice(-64)}`;
+
 /**
  * Inline image for tool results (Read on an image, Screenshot, MCP image
- * content). Never hands the raw multi-MB `data:` URL to <img>: that made
- * Chromium base64-decode on the main thread at mount, which on screenshot-heavy
- * threads was a 100–200 ms stall for every card the virtual list mounted while
- * scrolling. The base64 is turned into a cached blob URL off the main thread
- * (see imageBlobUrl.ts) and the bitmap decodes asynchronously.
+ * content).
+ *
+ * 1. Never hands the raw multi-MB `data:` URL to <img>: that made Chromium
+ *    base64-decode on the main thread at mount (a 100–200 ms stall per card the
+ *    virtual list mounted). The base64 becomes a cached blob URL off the main
+ *    thread (imageBlobUrl.ts) and the bitmap decodes asynchronously.
+ * 2. The box is reserved at its FINAL size before the first paint: the natural
+ *    size is sniffed from the image header synchronously, so the row never
+ *    grows when the bitmap arrives — no content gets pushed out from under the
+ *    reader. (Formats we can't sniff fall back to a fixed placeholder.)
  */
-export const ToolResultImage = memo(function ToolResultImage({ base64, mime, alt, className, onClick }: ToolResultImageProps) {
+export const ToolResultImage = memo(function ToolResultImage({ base64, mime, alt, className, maxHeight = '60vh', onClick }: ToolResultImageProps) {
     const [blobUrl, setBlobUrl] = useState<string | null>(null);
     const key = useMemo(() => sizeKey(base64), [base64]);
-    const [size, setSize] = useState(() => naturalSizeCache.get(key) ?? null);
+    const dims = useMemo(() => readImageDimensionsFromBase64(base64) ?? recallImageDimensions(key), [base64, key]);
 
     useEffect(() => {
         let cancelled = false;
@@ -49,30 +54,28 @@ export const ToolResultImage = memo(function ToolResultImage({ base64, mime, alt
         };
     }, [base64, mime]);
 
-    const reserved = size ? { aspectRatio: `${size.width} / ${size.height}` } : undefined;
+    const handleClick = onClick ? () => onClick(`data:${mime};base64,${base64}`) : undefined;
 
-    if (!blobUrl) {
-        // Same box the image will occupy when its size is known; otherwise a
-        // modest placeholder so the row has a stable height while decoding.
-        return <div className={cn('animate-pulse rounded-lg bg-muted', className)} style={reserved ?? { width: 256, height: 192 }} />;
+    if (!dims) {
+        // Unknown size: fixed placeholder, then the image (only path that can still shift).
+        if (!blobUrl) return <div className={cn('rounded-lg bg-muted', className)} style={{ width: 256, height: 192 }} />;
+        return (
+            <img
+                src={blobUrl}
+                alt={alt}
+                className={className}
+                style={{ maxHeight }}
+                decoding="async"
+                onLoad={e => rememberImageDimensions(key, { width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
+                onClick={handleClick}
+            />
+        );
     }
 
+    // Wrapper owns the exact final box; the <img> just fills it.
     return (
-        <img
-            src={blobUrl}
-            alt={alt}
-            className={className}
-            style={reserved}
-            decoding="async"
-            onLoad={e => {
-                const img = e.currentTarget;
-                if (img.naturalWidth && img.naturalHeight && !naturalSizeCache.has(key)) {
-                    const next = { width: img.naturalWidth, height: img.naturalHeight };
-                    naturalSizeCache.set(key, next);
-                    setSize(next);
-                }
-            }}
-            onClick={onClick ? () => onClick(`data:${mime};base64,${base64}`) : undefined}
-        />
+        <span className={cn('block overflow-hidden bg-muted/40', className)} style={reservedImageBox(dims, maxHeight)} onClick={handleClick}>
+            {blobUrl && <img src={blobUrl} alt={alt} className="block h-full w-full object-contain" decoding="async" />}
+        </span>
     );
 });

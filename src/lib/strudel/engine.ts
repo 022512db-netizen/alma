@@ -233,6 +233,15 @@ export async function play(pattern: Pattern): Promise<void> {
 }
 
 export async function stop(): Promise<void> {
+    // Nothing was ever started: don't pull the whole @strudel/web bundle in
+    // just to hush silence. (This runs from every StrudelBlock unmount — i.e.
+    // every time the virtual list scrolls a code block out of view.)
+    if (!engine.isInitialized && !initPromise) {
+        playbackState.isPlaying = false;
+        playbackState.cycleTime = 0;
+        return;
+    }
+
     // First try the stored stop function from play()
     if (stopPlayback) {
         try {

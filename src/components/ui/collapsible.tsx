@@ -50,13 +50,22 @@ type CollapsibleContentProps = React.ComponentProps<'div'> & {
     forceMount?: boolean;
 };
 
-function CollapsibleContent({ forceMount, children, ...props }: CollapsibleContentProps) {
+function CollapsibleContent({ forceMount, children, style, ...props }: CollapsibleContentProps) {
     const { open, disabled } = React.useContext(CollapsibleContext);
     // Presence: stay mounted through the closing animation (consumers use
     // tw-animate `data-[state=closed]:...` classes), then unmount.
     const [present, setPresent] = React.useState(open);
     const ref = React.useRef<HTMLDivElement>(null);
     if (open && !present) setPresent(true);
+    // Entry/exit animations are for the USER toggling the section. A section
+    // that mounts already open — every tool card the virtual list scrolls into
+    // view — must appear settled: replaying `animate-in slide-in-from-top-2`
+    // on each mount reads as content flickering while scrolling. Suppress
+    // until the first real toggle.
+    const initialOpenRef = React.useRef(open);
+    const toggledRef = React.useRef(false);
+    if (open !== initialOpenRef.current) toggledRef.current = true;
+    const suppressAnimation = !toggledRef.current;
 
     React.useEffect(() => {
         if (open || !present) return;
@@ -94,6 +103,7 @@ function CollapsibleContent({ forceMount, children, ...props }: CollapsibleConte
             data-state={open ? 'open' : 'closed'}
             data-disabled={disabled ? '' : undefined}
             hidden={!present && !!forceMount}
+            style={suppressAnimation ? { ...style, animation: 'none' } : style}
             {...props}
         >
             {children}

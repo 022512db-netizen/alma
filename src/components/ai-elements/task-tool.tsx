@@ -331,7 +331,12 @@ export const TaskToolBlock = memo(function TaskToolBlock({
     const asyncRunning = (part as { asyncAgentLaunched?: boolean }).asyncAgentLaunched === true && messageStreaming === true;
     const hasSubagentContent = subagentMessages?.some(message => (message.message.parts?.length || 0) > 0) ?? false;
     const { t } = useI18n();
-    const [isOpen, setIsOpen] = useState(false);
+    // Start in the state the auto-expand effect below would settle on. Mounting
+    // closed and opening one commit later grew the card by its whole subagent
+    // transcript (500–2,300 px) right after the virtual list mounted it — the
+    // list then corrected the scroll position by that much, which is exactly the
+    // "content I was reading got pushed out" flicker while scrolling.
+    const [isOpen, setIsOpen] = useState(() => isStreaming || asyncRunning || hasSubagentContent);
     const [isResuming, setIsResuming] = useState(false);
     // Track whether the user explicitly collapsed — once collapsed, don't auto-expand
     const userCollapsedRef = useRef(false);

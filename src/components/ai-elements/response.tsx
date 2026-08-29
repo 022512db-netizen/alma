@@ -15,6 +15,7 @@ import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
 import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
 import { fadeComponents } from './fadeText';
+import { recallImageDimensions, rememberImageDimensions, reservedImageBox } from '@/lib/imageDimensions';
 import { AlmaLink } from '@/components/AlmaLink';
 import { isAlmaUri } from '@/lib/almaUri';
 import { parsePreviewUrl } from '@/lib/previewLink';
@@ -268,8 +269,11 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
     );
 
     if (isLoading) {
+        // A remount (virtual list scrolling the row back in) reserves the exact
+        // final box from the size we learned on the first load, so nothing shifts.
+        const known = recallImageDimensions(src ?? '');
         return (
-            <span className={cn('inline-block rounded-md bg-muted animate-pulse', className)} style={{ width: 200, height: 150 }}>
+            <span className={cn('inline-block rounded-md bg-muted', className)} style={known ? reservedImageBox(known, '60vh') : { width: 200, height: 150 }}>
                 <span className="sr-only">Loading image...</span>
             </span>
         );
@@ -309,6 +313,9 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
             )}
             onClick={annotatable ? () => void openInLightbox(false) : undefined}
             onContextMenu={handleContextMenu}
+            onLoad={e => {
+                if (src) rememberImageDimensions(src, { width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight });
+            }}
             {...props}
         />
     );

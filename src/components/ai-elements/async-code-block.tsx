@@ -169,6 +169,24 @@ function splitCodeLines(code: string): string[] {
     return lines;
 }
 
+/**
+ * A blank source line comes back from Shiki as `<span class="line"></span>` —
+ * an empty inline span, which gives its row NO line box (0 px), whereas the
+ * plain render shows it as a non-breaking space (one full row). Blocks with
+ * blank lines therefore shrank by one row per blank line the moment the async
+ * highlight landed — a layout shift under the reader. Blank lines keep the
+ * plain nbsp row in both states.
+ */
+function isBlankLineHtml(html: string | undefined): boolean {
+    if (!html) return true;
+    return (
+        html
+            .replace(/<[^>]*>/g, '')
+            .replace(/&nbsp;/g, ' ')
+            .trim() === ''
+    );
+}
+
 function parseShikiLines(highlightedHtml: string): string[] {
     const codeMatch = highlightedHtml.match(/<code[^>]*>([\s\S]*?)<\/code>/);
     if (!codeMatch) return [];
@@ -517,8 +535,8 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
                     const hasHighlight = lineIndex < highlightedLineBudget;
                     return (
                         <div key={lineIndex} className="font-mono leading-[1.5] whitespace-pre">
-                            {hasHighlight ? (
-                                <span dangerouslySetInnerHTML={{ __html: highlightedLines[lineIndex] || '' }} />
+                            {hasHighlight && !isBlankLineHtml(highlightedLines[lineIndex]) ? (
+                                <span dangerouslySetInnerHTML={{ __html: highlightedLines[lineIndex] }} />
                             ) : (
                                 <span>{rawLine.length > 0 ? rawLine : '\u00A0'}</span>
                             )}
