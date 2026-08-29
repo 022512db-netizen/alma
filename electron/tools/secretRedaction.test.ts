@@ -59,6 +59,21 @@ describe('redactSecrets', () => {
         expect(redactSecrets(once)).toBe(once);
     });
 
+    it('never rewrites the inside of a base64 image payload', () => {
+        // Regression: a screenshot's base64 contained "+BSA" followed by 144
+        // base64 chars, which satisfied the Brave-key pattern; the marker written
+        // into the image corrupted it and every later turn of the thread failed
+        // at the API with "string argument should contain only ASCII characters".
+        const run = 'iVBORw0KGgoAAAANSUhEUgAAA'.repeat(12) + '+BSA' + 'x1y2z3'.repeat(30) + '+DjAJ0' + 'Qm9keQ'.repeat(40) + '==';
+        expect(run.length).toBeGreaterThan(200);
+        expect(containsSecret(run)).toBe(false);
+        expect(redactSecrets(run)).toBe(run);
+        // …while a real key next to the blob is still caught.
+        const mixed = `token: ${CLASSIC}\n${run}`;
+        expect(redactSecrets(mixed)).not.toContain(CLASSIC);
+        expect(redactSecrets(mixed)).toContain(run);
+    });
+
     it('containsSecret gates the expensive pass', () => {
         expect(containsSecret('nothing to see here')).toBe(false);
         expect(containsSecret(`key: ${PAT}`)).toBe(true);
@@ -81,6 +96,14 @@ describe('cleanToolResult redacts on every return path', () => {
     it('redacts even for a tool with no cleaning profile', () => {
         const out = cleanToolResult('SomeUnknownTool', { text: `key ${BRAVE}` }) as { text: string };
         expect(out.text).not.toContain(BRAVE);
+    });
+
+    it('skips image payload fields entirely', () => {
+        const image_base64 = 'AAAA'.repeat(10) + `+${BRAVE}+` + 'BBBB'.repeat(10); // short enough to match if scanned
+        const read = { is_image: true, image_base64, mime_type: 'image/png', content: 'Image x.png' };
+        expect(cleanToolResult('Read', read)).toBe(read);
+        const mcp = { content: [{ type: 'image', data: image_base64, mimeType: 'image/png' }] };
+        expect(cleanToolResult('screenshot', mcp)).toStrictEqual(mcp);
     });
 
     it('leaves clean results untouched by identity', () => {

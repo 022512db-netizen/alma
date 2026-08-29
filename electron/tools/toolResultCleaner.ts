@@ -531,14 +531,22 @@ export function redactToolResult(result: unknown): unknown {
  * early ones, because a credential that skips redaction because RTK compressed
  * the output is still a leaked credential.
  */
+// Encoded image payloads: Read/Screenshot `{ is_image, image_base64 }`, MCP
+// `{ type: 'image', data }`, thumbnails. Binary, not prose — skipped outright
+// (redactSecrets also refuses long base64 runs, this just avoids regex-scanning
+// megabytes per tool call).
+const isImagePayloadField = (key: string, parent: Record<string, unknown>): boolean =>
+    key === 'image_base64' || key === 'thumbBase64' || (key === 'data' && parent.type === 'image' && typeof parent.data === 'string');
+
 function redactInPlace(value: unknown): unknown {
     if (typeof value === 'string') return containsSecret(value) ? redactSecrets(value) : value;
     if (Array.isArray(value)) return value.map(redactInPlace);
     if (value && typeof value === 'object') {
         let changed = false;
         const out: Record<string, unknown> = {};
-        for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-            const next = redactInPlace(v);
+        const record = value as Record<string, unknown>;
+        for (const [k, v] of Object.entries(record)) {
+            const next = isImagePayloadField(k, record) ? v : redactInPlace(v);
             if (next !== v) changed = true;
             out[k] = next;
         }

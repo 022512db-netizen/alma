@@ -56,14 +56,44 @@ const BEARER_RE = /\b(authorization\s*[:=]\s*["']?(?:bearer|token)\s+)([^\s"',}]
 /** Keep a short prefix so the value stays identifiable without being usable. */
 const mask = (value: string, keep: number): string => `${value.slice(0, keep)}…[redacted ${value.length} chars]`;
 
+/**
+ * Long base64 runs (screenshots, data: URLs, encoded files) are opaque binary,
+ * not text a credential can hide in — but they are exactly the alphabet the
+ * patterns above match on. A `+BSA…` inside a PNG's base64 satisfied the Brave
+ * pattern, and the "…[redacted 144 chars]" written into the middle of the
+ * image corrupted it AND made every later turn of that thread fail at the API
+ * ("string argument should contain only ASCII characters"). Real credentials
+ * are far shorter than this, so runs this long are skipped wholesale.
+ */
+const BASE64_BLOB_RE = /[A-Za-z0-9+/]{200,}={0,2}/g;
+
+/** Apply `fn` to the parts of `text` outside long base64 runs, keeping the runs verbatim. */
+function outsideBase64Blobs(text: string, fn: (segment: string) => string): string {
+    BASE64_BLOB_RE.lastIndex = 0;
+    let out = '';
+    let last = 0;
+    let m: RegExpExecArray | null;
+    while ((m = BASE64_BLOB_RE.exec(text)) !== null) {
+        out += fn(text.slice(last, m.index)) + m[0];
+        last = m.index + m[0].length;
+    }
+    return last === 0 ? fn(text) : out + fn(text.slice(last));
+}
+
 /** True when the text contains something worth redacting (cheap pre-check). */
 export function containsSecret(text: string): boolean {
-    return (
-        CREDENTIAL_PATTERNS.some(p => {
-            p.re.lastIndex = 0;
-            return p.re.test(text);
-        }) || hasKeyedSecret(text)
-    );
+    let found = false;
+    outsideBase64Blobs(text, segment => {
+        if (!found && segment) {
+            found =
+                CREDENTIAL_PATTERNS.some(p => {
+                    p.re.lastIndex = 0;
+                    return p.re.test(segment);
+                }) || hasKeyedSecret(segment);
+        }
+        return segment;
+    });
+    return found;
 }
 
 function hasKeyedSecret(text: string): boolean {
@@ -76,6 +106,11 @@ function hasKeyedSecret(text: string): boolean {
 }
 
 export function redactSecrets(text: string): string {
+    if (!text) return text;
+    return outsideBase64Blobs(text, redactSegment);
+}
+
+function redactSegment(text: string): string {
     if (!text) return text;
     let out = text;
     for (const { re, keep } of CREDENTIAL_PATTERNS) {

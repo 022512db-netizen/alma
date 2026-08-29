@@ -143,6 +143,17 @@ export const readTool = tool({
             return { type: 'text' as const, value: typeof output === 'string' ? output : String(output ?? '') };
         }
         if (output.is_image && output.image_base64 && output.mime_type) {
+            // A payload that is not clean base64 (e.g. a stored result that an
+            // earlier redaction pass wrote "…[redacted N chars]" into) would be
+            // rejected by the provider on EVERY later turn of the thread —
+            // "string argument should contain only ASCII characters" — so the
+            // whole conversation wedges. Degrade to text instead.
+            if (!/^[A-Za-z0-9+/]+={0,2}$/.test(output.image_base64)) {
+                return {
+                    type: 'text' as const,
+                    value: `${output.content ?? ''}\n[image payload unavailable: stored data is corrupted; re-run Read on the file to view it]`.trim(),
+                };
+            }
             return {
                 type: 'content' as const,
                 value: [
