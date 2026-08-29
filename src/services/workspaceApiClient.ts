@@ -363,6 +363,13 @@ class WorkspaceAPIClient {
         await this.request(`/api/terminal/${sessionId}`, { method: 'DELETE' });
     }
 
+    async sendTerminalInput(sessionId: string, data: string): Promise<void> {
+        await this.request(`/api/terminal/${sessionId}/input`, {
+            method: 'POST',
+            body: JSON.stringify({ data }),
+        });
+    }
+
     async getTerminalSessions(params: {
         workspaceId?: string;
         threadId?: string;

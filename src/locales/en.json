@@ -1046,7 +1046,9 @@
             "autoSuggestions": {
                 "enable": "Enable Quick Reply Suggestions",
                 "enableDesc": "Show suggested quick replies after AI responses to help continue the conversation"
-            }
+            },
+            "openLinksInApp": "Open links in the built-in browser",
+            "openLinksInAppDesc": "Links in replies open in the dock browser so you can verify sources without leaving Alma. Cmd/Ctrl+click always opens the system browser."
         },
         "ui": {
             "title": "User Interface",
@@ -3748,6 +3750,12 @@
             "extract": "Extract",
             "dismiss": "Dismiss",
             "prefilled": "Extraction prompt prefilled — review and send"
+        },
+        "surfaceActions": {
+            "loginTerminal": "Log in via Terminal",
+            "viewHostSettings": "Host settings",
+            "openInEditor": "Open in editor",
+            "needWorkspace": "This thread has no workspace — open one to create a terminal."
         }
     },
     "channels": {

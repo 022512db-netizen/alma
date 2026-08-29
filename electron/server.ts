@@ -27271,7 +27271,26 @@ ${result.logs}
 
             const remoteSpawn = workspace.remoteHostId ? remoteHostService.buildRemoteTerminalArgs(workspace.remoteHostId, workspace.path) : undefined;
             const sessionId = terminalManager.createSession(workspaceId, workspace.path, threadId ?? null, name, remoteSpawn);
-            res.json({ sessionId, workspaceId, threadId: threadId ?? null });
+            // Surface honesty: a terminal created for a thread must be VISIBLE —
+            // the renderer listens for this and switches the dock to the Terminal
+            // tab, so an agent-created session never exists only as an invisible
+            // receipt (user report: SSH session established, nothing on screen).
+            if (threadId) {
+                this.broadcastThreadSync('terminal_created', {
+                    threadId,
+                    workspaceId,
+                    sessionId,
+                    name: name ?? null,
+                    remote: Boolean(workspace.remoteHostId),
+                });
+            }
+            res.json({
+                sessionId,
+                workspaceId,
+                threadId: threadId ?? null,
+                // Model/agent-facing receipt: name the surface this opened.
+                surface: 'dock Terminal tab (Artifact Sidebar)',
+            });
         } catch (error) {
             console.error('Error creating terminal:', error);
             res.status(500).json({ error: `Failed to create terminal: ${error instanceof Error ? error.message : String(error)}` });

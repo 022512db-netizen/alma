@@ -420,6 +420,7 @@ const fileProvider: ReferenceProvider = {
             },
             actions: exists ? (isDir ? [`ls ${JSON.stringify(absPath)}`] : [`Read ${absPath}`]) : [],
             nav: { filePath: relPath, workspaceId: ws.id },
+            surfaceActions: exists && !isDir ? [{ labelKey: 'openInEditor', surface: 'files', params: { filePath: relPath, workspaceId: ws.id } }] : undefined,
             updatedAt: mtime,
         };
     },
@@ -546,6 +547,7 @@ const hostProvider: ReferenceProvider = {
                 payload: { local: true, projects: projects.map(p => ({ id: p.id, name: p.name, path: p.path })) },
                 actions: ['Run commands directly with Bash.'],
                 nav: { settingsSection: 'workspace' },
+                surfaceActions: [{ labelKey: 'viewHostSettings', surface: 'settings', params: { settingsSection: 'workspace' } }],
             };
         }
         const host = databaseService.getRemoteHostById(ref.id);
@@ -573,7 +575,11 @@ const hostProvider: ReferenceProvider = {
                 `${sshCmd} 'uname -a'`,
                 ...projects.map(p => `Switch the thread workspace to ${formatReferenceUri('project', p.id)} to run file tools on this host.`),
             ],
-            nav: { settingsSection: 'workspace' },
+            nav: { settingsSection: 'workspace', settingsAnchor: host.id },
+            surfaceActions: [
+                { labelKey: 'loginTerminal', surface: 'terminal-ssh', params: { hostId: host.id, sshTarget: sshCmd.replace(/^ssh\s*/, '') } },
+                { labelKey: 'viewHostSettings', surface: 'settings', params: { settingsSection: 'workspace', settingsAnchor: host.id } },
+            ],
             updatedAt: Date.parse(host.updatedAt) || undefined,
         };
     },

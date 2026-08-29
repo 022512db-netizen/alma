@@ -7135,7 +7135,7 @@ Options:
                 process.exit(1);
             }
             await api('POST', `/api/terminal/${sid}/input`, { data: text });
-            console.log('sent.');
+            console.log('sent. (typed into the sidebar Terminal the user sees — dock → Terminal tab)');
             return;
         }
         if (subcmd === 'list') {
@@ -7153,6 +7153,7 @@ Options:
             }
             const data = await api('POST', '/api/terminal/create', { workspaceId, threadId: threadFlag, name: flag('--name') });
             console.log(data.sessionId);
+            console.log('(created in the dock → Terminal tab; the dock switches to it automatically. This is NOT Settings → Remote Hosts — say which surface you used when you report back.)');
             return;
         }
         if (subcmd === 'kill') {

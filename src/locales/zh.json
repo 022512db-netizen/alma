@@ -1045,7 +1045,9 @@
             "autoSuggestions": {
                 "enable": "启用快捷回复建议",
                 "enableDesc": "在 AI 回复后显示建议的快捷回复，帮助继续对话"
-            }
+            },
+            "openLinksInApp": "在内置浏览器打开链接",
+            "openLinksInAppDesc": "回复中的链接在侧栏内置浏览器打开，核验证据不用离开 Alma。Cmd/Ctrl+点击 始终使用系统浏览器。"
         },
         "ui": {
             "title": "用户界面",
@@ -3740,6 +3742,12 @@
             "extract": "提取",
             "dismiss": "忽略",
             "prefilled": "提取指令已填入输入框 — 确认后发送"
+        },
+        "surfaceActions": {
+            "loginTerminal": "在 Terminal 登录",
+            "viewHostSettings": "主机设置",
+            "openInEditor": "在编辑器打开",
+            "needWorkspace": "当前线程没有工作区——打开一个工作区后才能创建终端。"
         }
     },
     "channels": {

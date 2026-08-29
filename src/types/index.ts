@@ -59,6 +59,8 @@ export interface AppSettings {
             keepRecentMessages: number; // Number of recent conversational turns to always keep (2-20)
             summaryModel?: string; // Model for generating summaries (format: providerId:modelId)
         };
+        // Open http(s) links from chat in the built-in dock browser (default true).
+        openLinksInApp?: boolean;
         // Auto suggestions settings
         autoSuggestions: {
             enabled: boolean; // Enable automatic quick reply suggestions

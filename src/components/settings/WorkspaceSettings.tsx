@@ -552,7 +552,11 @@ export function WorkspaceSettings() {
                             const testResult = hostTestResults[host.id];
                             const status = testResult ? (testResult.ok ? 'connected' : 'error') : (host.status?.state ?? 'unknown');
                             return (
-                                <div key={host.id} className="flex items-center gap-3 p-3 rounded-lg border bg-card hover:bg-muted transition-colors">
+                                <div
+                                    key={host.id}
+                                    id={host.id}
+                                    className="flex items-center gap-3 p-3 rounded-lg border bg-card hover:bg-muted transition-colors"
+                                >
                                     <span
                                         className={cn(
                                             'size-2 flex-shrink-0 rounded-full',

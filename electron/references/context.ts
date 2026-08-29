@@ -82,7 +82,8 @@ const USAGE_RULES = `How to use references:
 - Kinds: ${(Object.keys(REFERENCE_KIND_META) as ReferenceKind[]).map(k => `${k} — ${REFERENCE_KIND_META[k].modelHint}`).join(' ')}
 - When the user combines references, read them as a task graph: agent refs say WHO should do it (Task tool, agent_id), skill/prompt refs say HOW (load the skill / follow the rule text), file/thread/message/snippet refs are the INPUTS, host/project refs say WHERE to run and WHERE to write results.
 - Find more objects with \`alma ref search "<query>" [--kind <kind>]\`, see who mentions an object with \`alma ref backlinks <uri>\`. To point the user at an object in your reply, write a markdown link with its URI: [label](alma://kind/id) — it renders as a clickable card.
-- module refs are capability modules (the set of one kind of object + its management verbs): resolve one for its CLI cheatsheet. When the user describes an intent with no @ at all, try \`alma ref search "<their words>" --kind module\` to find the right module (反查).`;
+- module refs are capability modules (the set of one kind of object + its management verbs): resolve one for its CLI cheatsheet. When the user describes an intent with no @ at all, try \`alma ref search "<their words>" --kind module\` to find the right module (反查).
+- Surface honesty: prefer Alma's own surfaces for work the user will continue in — files open in the sidebar editor, URLs/evidence in the built-in browser, host logins in the sidebar Terminal. When you act on an object, NAME the surface your action actually touched, and never report an adjacent action's success as the surface the user asked for (a sidebar Terminal SSH session is not the Remote Hosts settings page). The object's \`@\` page shows surface buttons — link the object's URI when the user should pick.`;
 
 /**
  * Resolve and render the block. Returns '' when the thread has no references

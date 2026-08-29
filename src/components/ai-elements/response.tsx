@@ -21,6 +21,7 @@ import { isAlmaUri } from '@/lib/almaUri';
 import { parsePreviewUrl } from '@/lib/previewLink';
 import { PreviewLinkChip } from './preview-link';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
+import { useOpenHttpLink } from '@/hooks/useOpenHttpLink';
 import { Wand2 } from 'lucide-react';
 import { useI18n } from '@/hooks/useI18n';
 
@@ -342,20 +343,20 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
     );
 };
 
-// Custom link component that opens URLs in the default browser
-// Preserves streamdown's default link styles: "wrap-anywhere font-medium text-primary underline"
+// Custom link component. Evidence links open in Alma's built-in browser so
+// verification stays inside the app (Cmd/Ctrl+click or the chat.openLinksInApp
+// setting for the system browser). Preserves streamdown's default link styles.
 const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => {
     const workspaceCtx = useContext(ArtifactWorkspaceContext);
+    const openHttpLink = useOpenHttpLink();
     const handleClick = useCallback(
         (e: React.MouseEvent<HTMLAnchorElement>) => {
             if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
                 e.preventDefault();
-                window.systemFile?.openExternal(href).catch(err => {
-                    console.error('Failed to open external URL:', err);
-                });
+                openHttpLink(href, e);
             }
         },
-        [href]
+        [href, openHttpLink]
     );
 
     // A bare localhost preview URL → the one-click Preview chip instead of an

@@ -90,7 +90,8 @@ export interface ArtifactWorkspaceContextValue {
     // Terminal (multi-tab support)
     terminalSessions: TerminalSession[];
     activeTerminalId: string | null;
-    createTerminal: () => Promise<void>;
+    /** Creates a terminal in the bound workspace; resolves to the sessionId (null when no workspace / on failure). */
+    createTerminal: () => Promise<string | null>;
     killTerminal: (sessionId: string) => Promise<void>;
     setActiveTerminal: (sessionId: string | null) => void;
 

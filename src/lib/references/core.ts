@@ -704,6 +704,34 @@ export interface ReferenceCandidate {
     meta?: Record<string, string | number | boolean | null | undefined>;
 }
 
+/**
+ * A user-facing action on a resolved object that routes to a specific Alma
+ * workbench surface. `actions` (below) are model-facing CLI hints; these are
+ * rendered as buttons on the object's `@` page: @ answers "which object",
+ * the button answers "what to do with it", and the surface field answers
+ * "where in Alma that happens".
+ */
+export interface ReferenceSurfaceAction {
+    /** i18n key under references.surfaceActions.* (falls back to the key itself). */
+    labelKey: string;
+    surface: 'terminal-ssh' | 'settings' | 'files' | 'browser' | 'route';
+    params?: {
+        /** browser */
+        url?: string;
+        /** files */
+        filePath?: string;
+        workspaceId?: string;
+        /** route */
+        route?: string;
+        /** settings */
+        settingsSection?: string;
+        settingsAnchor?: string;
+        /** terminal-ssh */
+        sshTarget?: string;
+        hostId?: string;
+    };
+}
+
 /** A fully resolved object. `summary` is model-facing; `payload` is structured. */
 export interface ResolvedReference {
     uri: string;
@@ -722,6 +750,8 @@ export interface ResolvedReference {
     actions?: string[];
     /** Where the renderer should navigate on click. */
     nav?: { route?: string; settingsSection?: string; settingsAnchor?: string; filePath?: string; workspaceId?: string; threadId?: string; messageId?: string };
+    /** User-facing workbench-surface actions, rendered as buttons on the object's `@` page. */
+    surfaceActions?: ReferenceSurfaceAction[];
     /** Unix ms of the underlying object's last change, when known. */
     updatedAt?: number;
 }

@@ -11,6 +11,7 @@ import { AsyncCode } from './async-code-block';
 import { PreviewLinkChip } from './preview-link';
 import { parsePreviewUrl } from '@/lib/previewLink';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
+import { useOpenHttpLink } from '@/hooks/useOpenHttpLink';
 import { StreamingContext } from './streaming-context';
 import type { WebSearchResultItem } from '@/types/chat';
 import { createCitationMap } from '@/lib/webSearchUtils';
@@ -28,16 +29,15 @@ type ResponseWithCitationsProps = ComponentProps<typeof Streamdown> & {
 // Custom link component that opens URLs in the default browser
 const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => {
     const workspaceCtx = useContext(ArtifactWorkspaceContext);
+    const openHttpLink = useOpenHttpLink();
     const handleClick = useCallback(
         (e: React.MouseEvent<HTMLAnchorElement>) => {
             if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
                 e.preventDefault();
-                window.systemFile?.openExternal(href).catch(err => {
-                    console.error('Failed to open external URL:', err);
-                });
+                openHttpLink(href, e);
             }
         },
-        [href]
+        [href, openHttpLink]
     );
 
     // A bare localhost preview URL → the one-click Preview chip (only in a workspace chat).

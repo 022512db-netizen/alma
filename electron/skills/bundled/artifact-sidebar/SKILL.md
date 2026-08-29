@@ -31,6 +31,12 @@ alma terminal create --name agent         # make a new session (optional; exec a
 
 For one-off, non-visible commands, just use the normal `Bash` tool. Reach for `alma terminal` when the user benefits from seeing it, or when you need the sidebar shell's persistent state.
 
+### Remote hosts (SSH) — which surface is which
+
+To log into an `@host` for the user, create/reuse a sidebar Terminal and type the ssh command into it (`alma terminal create` then `alma terminal write 'ssh <target>\n'`, or just `alma terminal exec`). The dock switches to the Terminal tab automatically so the user SEES the session.
+
+**Report the surface you actually used, and only that.** Creating a sidebar Terminal with an SSH session is NOT the same as opening Settings → Remote Hosts (the host management page) — never claim one when you did the other. If the user asked to *view or configure* the host rather than log in, point them at the host's `@` page (write `[hostname](alma://host/<id>)` in your reply) — it has buttons for both surfaces — or open Settings → Remote Hosts. Distinguish "the action ran" from "the goal surface the user asked for is open".
+
 ## Preview — bring up the live web preview
 
 `alma preview` controls the Preview server for a web app/site in the workspace; `alma iab` then drives the rendered page.

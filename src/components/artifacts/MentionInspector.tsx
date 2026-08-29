@@ -13,15 +13,24 @@
  */
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useAtom } from 'jotai';
-import { Loader2, Pin, PinOff, X } from 'lucide-react';
+import { ArrowRight, FileText, Globe, Loader2, Pin, PinOff, Settings2, SquareTerminal, X } from 'lucide-react';
 import i18n from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { activeMentionUriAtom, ephemeralMentionAtom, mentionTabsAtom } from '@/atoms/references';
 import { resolveActiveMention } from '@/lib/mentionInspector';
 import { referencesApiClient } from '@/services';
-import type { ResolvedReference } from '@/lib/references/core';
+import type { ReferenceSurfaceAction, ResolvedReference } from '@/lib/references/core';
 import { kindTutorial } from '@/lib/references/tutorials';
 import { Streamdown } from 'streamdown';
+import { useSurfaceAction } from '@/components/references/useSurfaceAction';
+
+const SURFACE_ICONS: Record<ReferenceSurfaceAction['surface'], typeof Globe> = {
+    'terminal-ssh': SquareTerminal,
+    settings: Settings2,
+    files: FileText,
+    browser: Globe,
+    route: ArrowRight,
+};
 
 interface MentionInspectorProps {
     threadId?: string | null;
@@ -147,6 +156,12 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
                             {resolved.subtitle && <p className="mt-0.5 text-xs text-muted-foreground">{resolved.subtitle}</p>}
                         </div>
 
+                        {/* Workbench-surface actions: @ answers "which object", these
+                            buttons answer "what to do with it" — and route straight to
+                            the RIGHT Alma surface (Terminal, Settings, editor, browser)
+                            so the work continues inside Alma. */}
+                        <SurfaceActionRow resolved={resolved} />
+
                         {resolved.summary && <p className="text-xs leading-relaxed text-muted-foreground">{resolved.summary}</p>}
 
                         {/* A functional object's tab is a lesson, not a label: what it
@@ -174,3 +189,29 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
 });
 
 MentionInspector.displayName = 'MentionInspector';
+
+function SurfaceActionRow({ resolved }: { resolved: ResolvedReference }) {
+    const runSurfaceAction = useSurfaceAction();
+    const actions = resolved.surfaceActions ?? [];
+    if (!actions.length) return null;
+
+    return (
+        <div className="flex flex-wrap gap-1.5">
+            {actions.map(action => {
+                const Icon = SURFACE_ICONS[action.surface] ?? ArrowRight;
+                const label = i18n.t(`references.surfaceActions.${action.labelKey}`, { defaultValue: action.labelKey });
+                return (
+                    <button
+                        key={`${action.surface}-${action.labelKey}`}
+                        type="button"
+                        onClick={() => void runSurfaceAction(action, resolved)}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border/70 bg-background px-2.5 py-1 text-xs text-foreground/80 transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                        <Icon className="size-3.5 text-muted-foreground" />
+                        {label}
+                    </button>
+                );
+            })}
+        </div>
+    );
+}

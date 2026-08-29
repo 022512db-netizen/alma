@@ -13,10 +13,15 @@ You are in Artifacts mode. You have a dedicated workspace where you create REAL 
 
 **DO NOT use \`<artifact>\` tags.** Instead, use the Write and Edit tools to create actual files in the workspace.
 
-The user has a sidebar with:
-- **Files tab**: Browse and view all files you create
-- **Terminal tab**: Run commands (bun install, bun run dev, etc.)
-- **Preview tab**: See live preview with hot reload (powered by Bun)
+The user has a sidebar (the Artifact Sidebar / dock) with tabs:
+- **Files**: browse and view every file you create (the built-in editor surface)
+- **Changes**: per-file diffs of your Write/Edit work
+- **Commit**: stage and commit those changes
+- **Terminal**: the shared shell the user watches (drivable via \`alma terminal\`)
+- **Browser/Preview**: the built-in browser + live preview with hot reload (powered by Bun)
+- **Tools**: the tool-call run log
+
+Keep the user's work INSIDE these surfaces when one fits: files → Files tab, web evidence/preview → the built-in browser, shell/SSH work → the Terminal tab. When you report an action, name the surface it actually touched.
 
 ### Project Types and File Structure (Priority Order)
 
@@ -245,10 +250,11 @@ script.js         # JavaScript
 export const ACP_WORKSPACE_PREVIEW_PROMPT = `
 ## Alma Workspace & Live Preview
 
-Your working directory is an Alma workspace. The user sees it in Alma's Artifact Sidebar (right side of the chat) with three tabs:
+Your working directory is an Alma workspace. The user sees it in Alma's Artifact Sidebar (right side of the chat). Key tabs:
 - **Files**: browse every file you create
-- **Terminal**: run commands in the workspace
-- **Preview**: LIVE preview of the project with hot reload (powered by Bun — it auto-installs dependencies and runs the dev server / serves static files)
+- **Changes / Commit**: per-file diffs of your edits, and staging/committing them
+- **Terminal**: run commands in the workspace (visible to the user)
+- **Preview**: LIVE preview of the project with hot reload (powered by Bun — it auto-installs dependencies and runs the dev server / serves static files); doubles as the built-in browser
 
 Guidelines:
 1. When you build a runnable web project (or finish changing one), tell the user to open the **Preview tab** to see/play it — do NOT ask them to run a dev server or open files manually.

@@ -471,8 +471,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     }, [workspaceId]);
 
     // Terminal management (multi-tab support)
-    const createTerminal = useCallback(async () => {
-        if (!workspaceId) return;
+    const createTerminal = useCallback(async (): Promise<string | null> => {
+        if (!workspaceId) return null;
 
         try {
             const newCounter = terminalCounterRef.current + 1;
@@ -486,8 +486,10 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             };
             setTerminalSessions(prev => [...prev, newSession]);
             setActiveTerminalId(data.sessionId);
+            return data.sessionId;
         } catch (error) {
             console.error('Failed to create terminal:', error);
+            return null;
         }
     }, [workspaceId, currentThreadId]);
 
@@ -515,6 +517,29 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const setActiveTerminal = useCallback((sessionId: string | null) => {
         setActiveTerminalId(sessionId);
     }, []);
+
+    // Surface honesty: when a terminal is created for THIS thread (typically by
+    // the agent via `alma terminal create`), make it visible — adopt the session
+    // and switch the dock to the Terminal tab. An SSH session that exists only
+    // as a CLI receipt, with nothing on screen, reads as a false claim.
+    useEffect(() => {
+        const unsubscribe = chatApiClient.addThreadListener(message => {
+            if (message.type !== 'terminal_created') return;
+            const data = message.data as { threadId?: string; sessionId?: string; name?: string | null } | undefined;
+            if (!data?.sessionId || !data.threadId || data.threadId !== currentThreadId) return;
+            const sessionId = data.sessionId;
+            setTerminalSessions(prev =>
+                prev.some(s => s.id === sessionId)
+                    ? prev
+                    : [...prev, { id: sessionId, name: data.name || `Terminal ${prev.length + 1}`, createdAt: new Date().toISOString() }]
+            );
+            setActiveTerminalId(sessionId);
+            setActiveTab('terminal');
+            setIsOpen(true);
+        });
+        return unsubscribe;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentThreadId]);
 
     // Load terminal sessions for a given thread (or clear if no thread)
     const loadTerminalSessionsForThread = useCallback(

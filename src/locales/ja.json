@@ -953,7 +953,9 @@
             "autoSuggestions": {
                 "enable": "クイック返信候補を有効にする",
                 "enableDesc": "AI応答後に会話を続けるための候補を表示"
-            }
+            },
+            "openLinksInApp": "内蔵ブラウザでリンクを開く",
+            "openLinksInAppDesc": "返信内のリンクをドックの内蔵ブラウザで開き、Alma を離れずに検証できます。Cmd/Ctrl+クリックで常にシステムブラウザを使用。"
         },
         "ui": {
             "title": "ユーザーインターフェース",
@@ -3605,6 +3607,12 @@
             "extract": "抽出",
             "dismiss": "無視",
             "prefilled": "抽出プロンプトを入力欄に設定しました"
+        },
+        "surfaceActions": {
+            "loginTerminal": "ターミナルでログイン",
+            "viewHostSettings": "ホスト設定",
+            "openInEditor": "エディタで開く",
+            "needWorkspace": "このスレッドにはワークスペースがありません。ターミナルを作成するには先に開いてください。"
         }
     },
     "channels": {
