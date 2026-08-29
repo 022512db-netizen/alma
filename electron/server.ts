@@ -2264,6 +2264,11 @@ export class APIServer {
     private threadSyncClients = new Set<WebSocket>();
     // In-flight tool-group-summary generations, keyed by segmentKey (dedupe storms).
     private toolGroupSummaryInFlight = new Set<string>();
+    // Background generation queue: one LLM call at a time, deduped by segmentKey,
+    // bounded (decorative content — oldest jobs drop under pressure).
+    private toolGroupSummaryQueue: Array<{ messageId: string; toolCallIds: string[]; segmentKey: string }> = [];
+    private toolGroupSummaryQueued = new Set<string>();
+    private toolGroupSummaryDraining = false;
     private settingsSyncClients = new Set<WebSocket>();
     private providerSyncClients = new Set<WebSocket>();
     private memorySyncClients = new Set<WebSocket>();
@@ -15148,7 +15153,11 @@ English only. Match the storage format. No quotes around output.`,
             if (typeof messageId !== 'string' || typeof segmentKey !== 'string' || !Array.isArray(toolCallIds)) {
                 return res.status(400).json({ error: 'messageId, toolCallIds[], and segmentKey are required' });
             }
-            const result = await this.ensureToolGroupSummary(messageId, toolCallIds, segmentKey);
+            // Cache hit returns instantly; a miss schedules background generation
+            // and the client gets the result via the 'tool_group_summary'
+            // broadcast. This handler must never hold the HTTP connection open
+            // for an LLM call (it starved the per-host connection pool).
+            const result = this.ensureToolGroupSummary(messageId, toolCallIds, segmentKey);
             res.json(result ?? { segmentKey, summaries: null });
         } catch (error) {
             console.error('Error generating tool group summary:', error);
@@ -15177,22 +15186,70 @@ English only. Match the storage format. No quotes around output.`,
         return { threadId: row.threadId, tools, adjacentText };
     }
 
-    private async ensureToolGroupSummary(
+    /**
+     * Get-or-schedule. NEVER awaits generation inside the HTTP request:
+     * generation is an LLM call (measured 2.7–5.9s server-side), and a thread
+     * with many tool groups fired dozens of these POSTs at once — each one
+     * parked on Chromium's 6-per-host HTTP/1.1 connection pool for seconds, so
+     * switching threads left the NEW thread's core requests queueing ~4.5s
+     * behind decorative summaries (user's performance trace). A cache hit
+     * returns immediately; a miss enqueues background generation (serialized,
+     * one LLM call at a time) and the result arrives via the existing
+     * 'tool_group_summary' broadcast the client already listens to.
+     */
+    private ensureToolGroupSummary(
         messageId: string,
         toolCallIds: string[],
         segmentKey: string
-    ): Promise<{ segmentKey: string; summaries: ToolGroupSummaryText } | null> {
+    ): { segmentKey: string; summaries: ToolGroupSummaryText } | null {
         const existing = databaseService.getToolGroupSummary(segmentKey);
         if (existing) return { segmentKey, summaries: existing.summaries };
-        if (this.toolGroupSummaryInFlight.has(segmentKey)) return null;
+        this.enqueueToolGroupSummary(messageId, toolCallIds, segmentKey);
+        return null;
+    }
 
+    private enqueueToolGroupSummary(messageId: string, toolCallIds: string[], segmentKey: string): void {
+        if (this.toolGroupSummaryQueued.has(segmentKey) || this.toolGroupSummaryInFlight.has(segmentKey)) return;
+        this.toolGroupSummaryQueued.add(segmentKey);
+        this.toolGroupSummaryQueue.push({ messageId, toolCallIds, segmentKey });
+        // Decorative content: under pressure, dropping the OLDEST pending job is
+        // fine (the deterministic client-side phrase remains) — an unbounded
+        // queue of LLM calls is not.
+        while (this.toolGroupSummaryQueue.length > 64) {
+            const dropped = this.toolGroupSummaryQueue.shift();
+            if (dropped) this.toolGroupSummaryQueued.delete(dropped.segmentKey);
+        }
+        void this.drainToolGroupSummaryQueue();
+    }
+
+    private async drainToolGroupSummaryQueue(): Promise<void> {
+        if (this.toolGroupSummaryDraining) return;
+        this.toolGroupSummaryDraining = true;
+        try {
+            for (;;) {
+                const job = this.toolGroupSummaryQueue.shift();
+                if (!job) break;
+                this.toolGroupSummaryQueued.delete(job.segmentKey);
+                try {
+                    await this.generateToolGroupSummaryJob(job.messageId, job.toolCallIds, job.segmentKey);
+                } catch (error) {
+                    console.warn(`[ToolGroupSummary] generation failed for ${job.segmentKey}:`, error);
+                }
+            }
+        } finally {
+            this.toolGroupSummaryDraining = false;
+        }
+    }
+
+    private async generateToolGroupSummaryJob(messageId: string, toolCallIds: string[], segmentKey: string): Promise<void> {
+        if (databaseService.getToolGroupSummary(segmentKey)) return;
         const ctx = this.extractToolGroupContext(messageId, toolCallIds);
-        if (!ctx) return null;
+        if (!ctx) return;
 
         this.toolGroupSummaryInFlight.add(segmentKey);
         try {
             const generated = await generateToolGroupSummary(ctx.tools, ctx.adjacentText);
-            if (!generated) return null;
+            if (!generated) return;
             databaseService.upsertToolGroupSummary({
                 segmentKey,
                 threadId: ctx.threadId,
@@ -15207,7 +15264,6 @@ English only. Match the storage format. No quotes around output.`,
                 threadId: ctx.threadId,
                 summaries: generated.summaries,
             });
-            return { segmentKey, summaries: generated.summaries };
         } finally {
             this.toolGroupSummaryInFlight.delete(segmentKey);
         }
