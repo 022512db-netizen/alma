@@ -29,6 +29,7 @@ import { Response } from '@/components/ai-elements/response';
 import { EditToolDiff } from '@/components/ai-elements/edit-tool-diff';
 import { WebSearchSources } from '@/components/ai-elements/web-search-sources';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { ToolResultImage } from './tool-result-image';
 import type { ComponentProps } from 'react';
 import { usePtcLiveCalls } from '@/lib/ptcLiveCalls';
 import { parseWebSearchOutput } from '@/lib/webSearchUtils';
@@ -1278,12 +1279,12 @@ export const ToolOutput = ({
                 <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.result')}</h4>
                 <div className="space-y-2 rounded-md border border-muted bg-muted/40 p-3">
                     {imagePayload.images.map((img, idx) => (
-                        <img
+                        <ToolResultImage
                             key={idx}
-                            src={`data:${img.mime};base64,${img.base64}`}
+                            base64={img.base64}
+                            mime={img.mime}
                             alt={imagePayload.caption || 'Image result'}
                             className="max-h-[60vh] w-full rounded border border-border/60 object-contain"
-                            loading="lazy"
                         />
                     ))}
                     {imagePayload.caption && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{imagePayload.caption}</p>}

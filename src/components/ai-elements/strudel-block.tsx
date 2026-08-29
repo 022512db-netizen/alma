@@ -102,7 +102,7 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
     const codeRef = useRef<HTMLElement>(null);
     const codeContainerRef = useRef<HTMLDivElement>(null);
 
-    const { isPlaying, isReady, isLoading, error, setCode, stop, toggle, audioData, miniLocations, activeLocationIds } = useLiveCoding({
+    const { isPlaying, isLoading, error, setCode, stop, toggle, audioData, miniLocations, activeLocationIds } = useLiveCoding({
         initialCode: code,
         autoPlay: false,
     });
@@ -362,7 +362,7 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
                                 size="icon"
                                 className={cn('h-8 w-8 rounded-full transition-all', isPlaying && 'bg-accent hover:bg-accent/90 text-accent-foreground')}
                                 onClick={handleToggle}
-                                disabled={!isReady || isLoading}
+                                disabled={isLoading}
                             >
                                 {isLoading ? (
                                     <Loader2Icon className="h-4 w-4 animate-spin" />

@@ -505,8 +505,6 @@ export const TaskToolBlock = memo(function TaskToolBlock({
         const measuredContent = measuredContentRef.current;
         if (!heightWrapper || !measuredContent) return;
 
-        lastContentHeightRef.current = Math.round(measuredContent.getBoundingClientRect().height);
-
         // While the subagent is streaming, its content grows on every delta. Animating each of
         // those height changes (260ms transition) makes virtua's scrollSize change every frame,
         // which fights the message list's auto-scroll follow loop and shows up as constant UI
@@ -517,11 +515,22 @@ export const TaskToolBlock = memo(function TaskToolBlock({
             return;
         }
 
+        // The animation baseline comes from the observer's initial delivery
+        // (ResizeObserver reports the current size right after observe()), not
+        // from a getBoundingClientRect() here: this runs inside React's commit
+        // for every Task card the virtual list mounts, where a synchronous read
+        // forced a full layout of the whole list (~20 ms each on a long thread).
+        let seeded = false;
         const observer = new ResizeObserver(entries => {
             const entry = entries[0];
             if (!entry) return;
 
             const nextHeight = Math.round(entry.contentRect.height);
+            if (!seeded) {
+                seeded = true;
+                lastContentHeightRef.current = nextHeight;
+                return;
+            }
             const previousHeight = lastContentHeightRef.current ?? nextHeight;
             lastContentHeightRef.current = nextHeight;
 

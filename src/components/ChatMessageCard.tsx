@@ -1,4 +1,6 @@
 import { chatApiClient, type ChatMessage } from '@/services';
+import { dataUrlToBlobUrlAsync, releaseBlobUrl } from '@/lib/imageBlobUrl';
+import { ToolResultImage } from '@/components/ai-elements/tool-result-image';
 import i18n from '@/lib/i18n';
 import { useSettings } from '@/hooks/useSettings';
 import isEqual from 'react-fast-compare';
@@ -135,98 +137,6 @@ function isImageFilePart(part: unknown): part is FileUIPart {
 
 function getTaskToolTaskId(output: unknown): string | undefined {
     return output && typeof output === 'object' && 'taskId' in output && typeof output.taskId === 'string' ? output.taskId : undefined;
-}
-
-// Global LRU cache for data-URL → blob-URL conversions.
-// Virtua mounts/unmounts message cards as the user scrolls, so the previous
-// refcount-based scheme revoked blob URLs the moment a card scrolled off-screen
-// — meaning a quick scroll-up forced every image to re-decode via fetch().
-// Instead, we keep recently-used blob URLs alive even after unmount and only
-// revoke when the cache exceeds BLOB_URL_LRU_CAPACITY. Refcounts still track
-// active mounts so we never revoke a URL that's currently rendered.
-const BLOB_URL_LRU_CAPACITY = 16;
-const blobUrlCache = new Map<string, string>(); // insertion order = LRU order
-const blobUrlRefCounts = new Map<string, number>();
-const blobUrlConversions = new Map<string, Promise<string | null>>();
-
-function getDataUrlCacheKey(dataUrl: string): string {
-    // Include length plus head and tail slices so different images with
-    // coincidentally-matching headers and lengths (e.g. several JPEGs from the
-    // same upload pipeline) don't collide and swap content.
-    const len = dataUrl.length;
-    const head = dataUrl.slice(0, 96);
-    const tail = len > 192 ? dataUrl.slice(len - 96) : '';
-    return `${len}_${head}_${tail}`;
-}
-
-function touchLru(cacheKey: string, blobUrl: string): void {
-    // Re-insert to move to the end (most-recently-used) of the Map's iteration order.
-    blobUrlCache.delete(cacheKey);
-    blobUrlCache.set(cacheKey, blobUrl);
-}
-
-function evictLruIfNeeded(): void {
-    if (blobUrlCache.size <= BLOB_URL_LRU_CAPACITY) return;
-    for (const [key, url] of blobUrlCache) {
-        if ((blobUrlRefCounts.get(key) || 0) > 0) continue; // skip mounted ones
-        URL.revokeObjectURL(url);
-        blobUrlCache.delete(key);
-        blobUrlRefCounts.delete(key);
-        if (blobUrlCache.size <= BLOB_URL_LRU_CAPACITY) return;
-    }
-}
-
-function acquireBlobUrlFromCache(cacheKey: string): string | null {
-    const cached = blobUrlCache.get(cacheKey);
-    if (!cached) return null;
-    blobUrlRefCounts.set(cacheKey, (blobUrlRefCounts.get(cacheKey) || 0) + 1);
-    touchLru(cacheKey, cached);
-    return cached;
-}
-
-async function dataUrlToBlobUrlAsync(dataUrl: string): Promise<string | null> {
-    const cacheKey = getDataUrlCacheKey(dataUrl);
-    const cached = acquireBlobUrlFromCache(cacheKey);
-    if (cached) return cached;
-
-    let conversion = blobUrlConversions.get(cacheKey);
-    if (!conversion) {
-        conversion = (async () => {
-            try {
-                // Use fetch() - more efficient than manual atob() + loop
-                const response = await fetch(dataUrl);
-                const blob = await response.blob();
-                const blobUrl = URL.createObjectURL(blob);
-                blobUrlCache.set(cacheKey, blobUrl);
-                blobUrlRefCounts.set(cacheKey, 0);
-                return blobUrl;
-            } catch {
-                return null;
-            } finally {
-                blobUrlConversions.delete(cacheKey);
-            }
-        })();
-        blobUrlConversions.set(cacheKey, conversion);
-    }
-
-    const blobUrl = await conversion;
-    if (!blobUrl) return null;
-    const acquired = acquireBlobUrlFromCache(cacheKey);
-    evictLruIfNeeded();
-    return acquired;
-}
-
-function releaseBlobUrl(dataUrl: string): void {
-    const cacheKey = getDataUrlCacheKey(dataUrl);
-    const refCount = blobUrlRefCounts.get(cacheKey) || 0;
-    if (refCount > 1) {
-        blobUrlRefCounts.set(cacheKey, refCount - 1);
-        return;
-    }
-    // refCount <= 1: drop to zero but keep the blob URL in the LRU so a
-    // re-mount during scrolling can pick it back up without re-decoding.
-    blobUrlRefCounts.set(cacheKey, 0);
-    evictLruIfNeeded();
 }
 
 // Image component with loading state and legacy data URL support
@@ -1264,26 +1174,23 @@ const ToolCallBlock = memo(function ToolCallBlock({
             )}
             {inlineImages && (
                 <div className="space-y-2">
-                    {inlineImages.images.map((img, idx) => {
-                        const dataUrl = `data:${img.mime};base64,${img.base64}`;
-                        return (
-                            <img
-                                key={idx}
-                                src={dataUrl}
-                                alt={inlineImages.caption || 'Tool image result'}
-                                className="max-w-full max-h-[60vh] cursor-pointer rounded-lg border object-contain transition-opacity hover:opacity-90"
-                                loading="lazy"
-                                onClick={() => {
-                                    window.lightboxWindow
-                                        ?.open({
-                                            images: [{ id: `${part.toolCallId}-img-${idx}`, mediaType: img.mime, url: dataUrl, threadId }],
-                                            currentIndex: 0,
-                                        })
-                                        .catch(error => console.error('Failed to open tool image in lightbox:', error));
-                                }}
-                            />
-                        );
-                    })}
+                    {inlineImages.images.map((img, idx) => (
+                        <ToolResultImage
+                            key={idx}
+                            base64={img.base64}
+                            mime={img.mime}
+                            alt={inlineImages.caption || 'Tool image result'}
+                            className="max-w-full max-h-[60vh] cursor-pointer rounded-lg border object-contain transition-opacity hover:opacity-90"
+                            onClick={dataUrl => {
+                                window.lightboxWindow
+                                    ?.open({
+                                        images: [{ id: `${part.toolCallId}-img-${idx}`, mediaType: img.mime, url: dataUrl, threadId }],
+                                        currentIndex: 0,
+                                    })
+                                    .catch(error => console.error('Failed to open tool image in lightbox:', error));
+                            }}
+                        />
+                    ))}
                 </div>
             )}
             {approval && !effectiveApprovalDecision && (
@@ -2463,15 +2370,14 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                         const payload = extractToolImagePayload('output' in p ? p.output : undefined);
                                         if (!payload) continue;
                                         payload.images.forEach((img, k) => {
-                                            const dataUrl = `data:${img.mime};base64,${img.base64}`;
                                             segmentImages.push(
-                                                <img
+                                                <ToolResultImage
                                                     key={`${segKey}-img-${pi}-${k}`}
-                                                    src={dataUrl}
+                                                    base64={img.base64}
+                                                    mime={img.mime}
                                                     alt={payload.caption || 'Tool image result'}
                                                     className="max-w-full max-h-[60vh] cursor-pointer rounded-lg border object-contain transition-opacity hover:opacity-90"
-                                                    loading="lazy"
-                                                    onClick={() => {
+                                                    onClick={dataUrl => {
                                                         window.lightboxWindow
                                                             ?.open({
                                                                 images: [{ id: `${segKey}-img-${pi}-${k}`, mediaType: img.mime, url: dataUrl, threadId }],

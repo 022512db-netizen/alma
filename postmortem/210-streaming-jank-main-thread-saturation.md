@@ -114,6 +114,31 @@ p50 17–25 ms、41 fps、15–29%）。滚动期间剩余的开销主要是虚�
    或者走批量接口。
 8. 性能 A/B 一定要**确定性输入**（合成流）+ **交替多次**，真实模型一次对比说明不了任何事。
 
+## 第二轮：真实滚动"卡卡的、不跟手"（同日追加）
+
+用户在 55 条消息 / 10 MB 的工具密集线程（7 条带 0.6–1.9 MB 内嵌截图，16 条 50–100 个
+工具 part 的子代理消息，单张卡片 ~2,000 DOM 节点）上用触控板滚动仍然一顿一顿。
+脚本滚动看着流畅但真实滚动不跟手，差别在于**主线程长任务期间，手指下的区域来不及
+挂载/绘制**。用 CPU profile 的"连续忙碌区间"分解 + `HeapProfiler` 采样 + 逐行挂载成本
+表定位到：
+
+| 根因 | 证据 | 修复 |
+|------|------|------|
+| Radix `CollapsibleContent` 挂载时在 layout effect 里 `getBoundingClientRect()`（为了没人用的 `--radix-collapsible-content-height`） | commit 阶段 230–300 ms 的 gBCR，全在 `@radix-ui/react-collapsible:130` | `ui/collapsible.tsx` 自己实现 Content（保留 data-state / 退出动画 / 关闭卸载），Root/Trigger 仍用 Radix |
+| 工具结果图片直接 `<img src="data:…base64">`（1–2 MB） | 每次挂载/重渲染拼 MB 级字符串，Chromium 在主线程同步解 base64；GC 每段 100–150 ms | `ToolResultImage`：base64 → 缓存 blob URL（复用附件的 LRU，抽到 `lib/imageBlobUrl.ts`）+ `decoding=async` + 记住自然尺寸预留盒子 |
+| `TaskTool` 挂载时 `getBoundingClientRect().height` 做动画基线 | 每张 Task 卡一次强制布局 | 用 ResizeObserver 首次回调做基线 |
+| **Strudel 引擎在代码块挂载时初始化**（`useLiveCoding` mount effect） | 滚到含 strudel 块的消息时 **868 ms** 单任务：加载/求值整个 `@strudel/web` | 改为首次 play/evaluate 时懒初始化 |
+| **PostHog ScrollManager** 在 window 上注册 capture 阶段 `scroll` 监听，每个滚动事件读 `documentElement.scrollHeight` | 30 s 滚动里 264 ms，全在 `posthog-js` 的 `ke`，我们根本不发 pageview/pageleave | `disable_scroll_properties: true` |
+| `onNativeScroll` 每个滚动事件读 `scrollHeight/clientHeight` | 紧跟 Virtuoso 提交之后的读取 = 强制整表布局 | 由 ResizeObserver 回调缓存几何，滚动处理只读 `scrollTop` |
+| overscan 600 px 不够：快速滚动追上正在挂载的大卡片 | 手指下面一片空白 | `increaseViewportBy` 1800 px，让 100–300 ms 的挂载在屏外完成 |
+
+实测（隔离实例、同一线程、30 px @ ~120 Hz 全程上下滚）：长任务 **12 个 / 1433 ms（最长 642 ms）→ 10 个 / 597 ms（最长 86 ms）**，>100 ms 帧 11 → 4，
+Script 1648 → ~1000 ms/段，样式重算 516 → 219 ms，滚动位置跳变 0。剩余成本是 2,000 节点卡片本身的布局/绘制。
+
+**测量环境教训**：被遮挡的 Electron 窗口 `document.visibilityState === 'hidden'`，rAF 冻结，
+Virtuoso 一行都不渲染（看起来像"列表空了"）——隔离实例要用
+`electron-vite dev -- --disable-backgrounding-occluded-windows --disable-renderer-backgrounding` 启动。
+
 ## 关联
 
 - PM-019 deltaAccumulator 深克隆；PM-118/145/154 滚动状态机与钉底；PM-129 逐词淡入；

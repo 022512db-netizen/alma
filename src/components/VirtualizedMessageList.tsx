@@ -71,7 +71,14 @@ const PIN_CORRECTOR_INTERVAL_MS = 250;
 const VISIBLE_MESSAGE_NOTIFY_INTERVAL_MS = 96;
 // Overscan (px above/below the viewport) — keeps a modest buffer so scrolling
 // doesn't reveal blank space, without mounting a tall stack of heavy cards.
-const OVERSCAN_PX = 600;
+// Rows are mounted this far outside the viewport. Tool-heavy assistant cards on
+// long agent threads run to ~2,000 DOM nodes / 2,500 px each and take 100–300 ms
+// to mount; with 600 px of overscan a fast wheel gesture reached them while they
+// were still mounting, so the area under the finger was blank until the task
+// finished — read as "scrolling lags behind my hand". 1,800 px (~3 viewports)
+// gets the mount done while the row is still comfortably off-screen. Memory cost
+// is a handful of extra cards.
+const OVERSCAN_PX = 1800;
 
 /**
  * Virtualized chat message list built on react-virtuoso.
@@ -212,40 +219,57 @@ export const VirtualizedMessageList = memo(
             // otherwise the thumb is low-passed toward the target so the scroller's
             // scrollHeight/scrollTop jitter (from re-measuring off-screen cards on
             // first scroll-through) doesn't make it lurch or tick backwards.
-            const updateScrollbarGeometry = useCallback((snap = false) => {
+            // scrollHeight/clientHeight of the scroller, refreshed from ResizeObserver
+            // callbacks (which run after layout, so the reads are free). The scroll
+            // handler below runs on every scroll event, usually right after Virtuoso
+            // committed newly mounted rows — reading scrollHeight there forced a
+            // synchronous layout of the whole list per event (~10 ms each on a long
+            // thread, the top app-side cost while scrolling). scrollTop alone is
+            // cheap to read.
+            const scrollGeometryRef = useRef({ scrollHeight: 0, clientHeight: 0 });
+            const refreshScrollGeometry = useCallback(() => {
                 const scroller = scrollerElRef.current;
-                const track = scrollbarTrackRef.current;
-                const thumb = scrollbarThumbRef.current;
-                if (!scroller || scroller instanceof Window || !track || !thumb) return;
-                const scrollSize = scroller.scrollHeight;
-                const viewportSize = scroller.clientHeight;
-                const scrollable = scrollSize > viewportSize + 1;
-                track.dataset.scrollable = scrollable ? 'true' : 'false';
-                if (!scrollable) return;
-                // Reading clientHeight forces layout; cache it, invalidated on resize.
-                let trackHeight = scrollbarTrackHeightRef.current;
-                if (!trackHeight) {
-                    trackHeight = track.clientHeight;
-                    scrollbarTrackHeightRef.current = trackHeight;
-                }
-                const MIN_THUMB_PX = 48;
-                const targetHeight = Math.min(trackHeight, Math.max(MIN_THUMB_PX, (viewportSize / scrollSize) * trackHeight));
-                const maxTop = trackHeight - targetHeight;
-                const progress = Math.min(1, Math.max(0, scroller.scrollTop / (scrollSize - viewportSize)));
-                const targetTop = progress * maxTop;
-                const immediate = snap || !!scrollbarDragRef.current || !scrollbarSmoothInitRef.current;
-                if (immediate) {
-                    scrollbarSmoothTopRef.current = targetTop;
-                    scrollbarSmoothHeightRef.current = targetHeight;
-                    scrollbarSmoothInitRef.current = true;
-                } else {
-                    const A = 0.28;
-                    scrollbarSmoothTopRef.current += (targetTop - scrollbarSmoothTopRef.current) * A;
-                    scrollbarSmoothHeightRef.current += (targetHeight - scrollbarSmoothHeightRef.current) * A;
-                }
-                thumb.style.height = `${scrollbarSmoothHeightRef.current}px`;
-                thumb.style.transform = `translateY(${scrollbarSmoothTopRef.current}px)`;
+                if (!scroller || scroller instanceof Window) return;
+                scrollGeometryRef.current = { scrollHeight: scroller.scrollHeight, clientHeight: scroller.clientHeight };
             }, []);
+            const updateScrollbarGeometry = useCallback(
+                (snap = false) => {
+                    const scroller = scrollerElRef.current;
+                    const track = scrollbarTrackRef.current;
+                    const thumb = scrollbarThumbRef.current;
+                    if (!scroller || scroller instanceof Window || !track || !thumb) return;
+                    if (!scrollGeometryRef.current.scrollHeight) refreshScrollGeometry();
+                    const scrollSize = scrollGeometryRef.current.scrollHeight;
+                    const viewportSize = scrollGeometryRef.current.clientHeight;
+                    const scrollable = scrollSize > viewportSize + 1;
+                    track.dataset.scrollable = scrollable ? 'true' : 'false';
+                    if (!scrollable) return;
+                    // Reading clientHeight forces layout; cache it, invalidated on resize.
+                    let trackHeight = scrollbarTrackHeightRef.current;
+                    if (!trackHeight) {
+                        trackHeight = track.clientHeight;
+                        scrollbarTrackHeightRef.current = trackHeight;
+                    }
+                    const MIN_THUMB_PX = 48;
+                    const targetHeight = Math.min(trackHeight, Math.max(MIN_THUMB_PX, (viewportSize / scrollSize) * trackHeight));
+                    const maxTop = trackHeight - targetHeight;
+                    const progress = Math.min(1, Math.max(0, scroller.scrollTop / (scrollSize - viewportSize)));
+                    const targetTop = progress * maxTop;
+                    const immediate = snap || !!scrollbarDragRef.current || !scrollbarSmoothInitRef.current;
+                    if (immediate) {
+                        scrollbarSmoothTopRef.current = targetTop;
+                        scrollbarSmoothHeightRef.current = targetHeight;
+                        scrollbarSmoothInitRef.current = true;
+                    } else {
+                        const A = 0.28;
+                        scrollbarSmoothTopRef.current += (targetTop - scrollbarSmoothTopRef.current) * A;
+                        scrollbarSmoothHeightRef.current += (targetHeight - scrollbarSmoothHeightRef.current) * A;
+                    }
+                    thumb.style.height = `${scrollbarSmoothHeightRef.current}px`;
+                    thumb.style.transform = `translateY(${scrollbarSmoothTopRef.current}px)`;
+                },
+                [refreshScrollGeometry]
+            );
 
             const showScrollbar = useCallback(() => {
                 const track = scrollbarTrackRef.current;
@@ -412,6 +436,7 @@ export const VirtualizedMessageList = memo(
                         contentHeightRef.current = totalHeight();
                         let prevClientHeight = scroller.clientHeight;
                         const observer = new ResizeObserver(() => {
+                            refreshScrollGeometry();
                             const height = totalHeight();
                             const contentGrowth = height - contentHeightRef.current;
                             contentHeightRef.current = height;
@@ -444,7 +469,7 @@ export const VirtualizedMessageList = memo(
                     // the next frame (still before anything user-visible streams).
                     if (!attach()) requestAnimationFrame(() => void attach());
                 },
-                [pinScrollerToBottom]
+                [pinScrollerToBottom, refreshScrollGeometry]
             );
             useEffect(() => () => contentObserverRef.current?.disconnect(), []);
 
@@ -515,9 +540,10 @@ export const VirtualizedMessageList = memo(
                     // reset the gate and made the pin machinery self-sustaining:
                     // wheel up → some writer pulls back → gate resets → repeat —
                     // the user could never escape.
+                    const geom = scrollGeometryRef.current;
                     if (
                         pinDisengagedRef.current &&
-                        el.scrollHeight - el.scrollTop - el.clientHeight <= 4 &&
+                        geom.scrollHeight - el.scrollTop - geom.clientHeight <= 4 &&
                         performance.now() - lastDownwardIntentAtRef.current < 300
                     ) {
                         pinDisengagedRef.current = false;
@@ -551,10 +577,12 @@ export const VirtualizedMessageList = memo(
                 if (typeof ResizeObserver !== 'undefined') {
                     ro = new ResizeObserver(() => {
                         scrollbarTrackHeightRef.current = 0;
+                        refreshScrollGeometry();
                         updateScrollbarGeometry();
                     });
                     ro.observe(el);
                 }
+                refreshScrollGeometry();
                 updateScrollbarGeometry();
                 return () => {
                     el.removeEventListener('wheel', onWheelIntent);

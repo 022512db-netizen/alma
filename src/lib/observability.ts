@@ -95,6 +95,13 @@ export function getPostHogConfig() {
             api_host: import.meta.env.VITE_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com',
             capture_pageview: false,
             capture_pageleave: false,
+            // PostHog's ScrollManager registers a CAPTURE-phase `scroll` listener on
+            // window and, for EVERY scroll event from ANY element, reads
+            // documentElement.scrollHeight/clientHeight — a forced layout of the
+            // whole document per scroll tick (profiled at ~10 ms per event on a long
+            // thread while the message list mounted cards). We never send pageview /
+            // pageleave, so the scroll properties it collects are dead weight.
+            disable_scroll_properties: true,
             // Autocapture (every click / change / submit across the whole app) was
             // the single biggest event-volume driver and is ON by default. We only
             // care about the explicit custom events declared in useAnalytics, so

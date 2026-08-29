@@ -61,28 +61,31 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
     const animationFrameRef = useRef<number | null>(null);
     const isInitializingRef = useRef(false);
 
-    // Initialize engine on mount
+    // Engine init is LAZY (first play/evaluate), not on mount. Initializing on
+    // mount meant that merely scrolling a message with a strudel code block into
+    // view loaded and evaluated the whole @strudel/web bundle (superdough,
+    // samples, audio context) synchronously on the main thread — a ~0.9 s stall
+    // in the middle of scrolling a thread the user never intended to play.
+    const ensureEngine = useCallback(async () => {
+        if (isReady) return;
+        if (isInitializingRef.current) return;
+        isInitializingRef.current = true;
+        try {
+            setIsLoading(true);
+            await initStrudelEngine();
+            setIsReady(true);
+            setError(null);
+        } catch (err) {
+            setError(err as Error);
+            console.error('Failed to initialize Strudel engine:', err);
+            throw err;
+        } finally {
+            setIsLoading(false);
+            isInitializingRef.current = false;
+        }
+    }, [isReady]);
+
     useEffect(() => {
-        const init = async () => {
-            if (isInitializingRef.current) return;
-            isInitializingRef.current = true;
-
-            try {
-                setIsLoading(true);
-                await initStrudelEngine();
-                setIsReady(true);
-                setError(null);
-            } catch (err) {
-                setError(err as Error);
-                console.error('Failed to initialize Strudel engine:', err);
-            } finally {
-                setIsLoading(false);
-                isInitializingRef.current = false;
-            }
-        };
-
-        init();
-
         return () => {
             // Cleanup on unmount
             if (animationFrameRef.current) {
@@ -126,15 +129,16 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
 
     // Auto-play on initial code if enabled
     useEffect(() => {
-        if (autoPlay && isReady && initialCode) {
+        if (autoPlay && initialCode) {
             evaluateAndPlay(initialCode);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [autoPlay, isReady]);
+    }, [autoPlay]);
 
     const evaluateCode_ = useCallback(async () => {
-        if (!isReady) {
-            setError(new Error('Engine not ready'));
+        try {
+            await ensureEngine();
+        } catch {
             return;
         }
 
@@ -162,12 +166,13 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
         } finally {
             setIsLoading(false);
         }
-    }, [code, isReady, isPlaying]);
+    }, [code, ensureEngine, isPlaying]);
 
     const evaluateAndPlay = useCallback(
         async (codeToPlay?: string) => {
-            if (!isReady) {
-                setError(new Error('Engine not ready'));
+            try {
+                await ensureEngine();
+            } catch {
                 return;
             }
 
@@ -197,12 +202,13 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
                 setIsLoading(false);
             }
         },
-        [code, isReady]
+        [code, ensureEngine]
     );
 
     const playPattern = useCallback(async () => {
-        if (!isReady) {
-            setError(new Error('Engine not ready'));
+        try {
+            await ensureEngine();
+        } catch {
             return;
         }
 
@@ -219,7 +225,7 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
         } catch (err) {
             setError(err as Error);
         }
-    }, [isReady, evaluateAndPlay]);
+    }, [ensureEngine, evaluateAndPlay]);
 
     const stopPattern = useCallback(async () => {
         await stopEngine();
