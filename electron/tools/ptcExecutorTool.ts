@@ -217,6 +217,7 @@ function buildDescription(toolNames: string[]): string {
         '  • alma(subcmd) → run the `alma` CLI, e.g. alma("browser tabs")',
         '',
         'CRITICAL: console.log ONLY the final answer/data you actually need. Everything you print is returned to you; everything else is discarded. Do the filtering/aggregation in code.',
+        'stdout returned to you is capped (~16k chars); anything longer is truncated and the FULL text saved to a file whose path appears in the truncation marker (read it with Read/grep). For genuinely large results, write them to a file yourself and print the path instead of dumping the content.',
         "Always pass a short `description` (≤8 words, user's language) of what the script does — it is shown as the tool-call header in the UI.",
         '',
         `Callable tools: ${preview}${more}`,

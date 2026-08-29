@@ -117,6 +117,25 @@ describe('cleanToolResult', () => {
         expect(cleaned).toContain('alma compacted');
     });
 
+    it('caps a runaway run_script stdout instead of sending megabytes to the model', () => {
+        // User report: a 2.6M-char single-line stdout reached the model verbatim
+        // (~800k context tokens in one turn) because run_script defaulted to
+        // 'exact'. It must now truncate with a spill marker, generously but hard.
+        const huge = 'x'.repeat(2_600_000);
+        const cleaned = cleanToolResult('run_script', { success: true, stdout: huge, exitCode: 0 }) as { stdout: string };
+
+        expect(cleaned.stdout.length).toBeLessThan(20_000);
+        expect(cleaned.stdout).toContain('alma compacted');
+    });
+
+    it('keeps a normal run_script stdout intact', () => {
+        const stdout = 'final answer: 42\n' + 'line\n'.repeat(50);
+        const cleaned = cleanToolResult('run_script', { success: true, stdout, exitCode: 0 }) as { stdout: string };
+
+        expect(cleaned.stdout).toContain('final answer: 42');
+        expect(cleaned.stdout).not.toContain('alma compacted');
+    });
+
     it('leaves exact structured tool outputs untouched', () => {
         const input = {
             query: 'search tools',

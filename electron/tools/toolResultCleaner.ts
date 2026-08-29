@@ -60,6 +60,14 @@ const COMPACT_TOOLS = new Set([
     'Grep',
     'WebFetch',
     'WebSearch',
+    // run_script defaulted to 'exact', so a script that printed a huge blob
+    // (e.g. piping rg through console.log) went to the model VERBATIM — a
+    // measured 2.6M-char stdout became ~800k context tokens in one turn and
+    // could overflow the window outright. Its stdout is model-authored "final
+    // result" output, so it gets a generous budget (runScriptProfile), but
+    // past that it head-truncates and spills the full text to the overflow
+    // store like every other compact tool.
+    'run_script',
 ]);
 
 export function parseToolResultSafetyMode(value: unknown): ToolResultSafetyMode | undefined {
@@ -160,6 +168,27 @@ const bashProfile: ToolResultCleaningProfile = {
     lineLimits: {
         ...defaultProfile.lineLimits,
         stdout: 120,
+        stderr: 120,
+    },
+};
+
+// run_script stdout is what the model CHOSE to print as its final result — the
+// whole point of the sandbox is that intermediate bulk stays out of context —
+// so the budget is generous compared to raw Bash output. But it is still a hard
+// ceiling: a script that accidentally prints megabytes gets truncated with the
+// full text spilled to the overflow store (the marker tells the model how to
+// read it back), instead of flooding the context window.
+const runScriptProfile: ToolResultCleaningProfile = {
+    ...defaultProfile,
+    maxSerializedChars: 24_000,
+    stringLimits: {
+        ...defaultProfile.stringLimits,
+        stdout: 16_000,
+        stderr: 2_000,
+    },
+    lineLimits: {
+        ...defaultProfile.lineLimits,
+        stdout: 400,
         stderr: 120,
     },
 };
@@ -446,6 +475,7 @@ function getProfileForTool(toolName: string): ToolResultCleaningProfile | null {
     }
 
     if (toolName === 'Bash' || toolName === 'BashOutput') return bashProfile;
+    if (toolName === 'run_script') return runScriptProfile;
     if (toolName === 'WebFetch' || toolName === 'BrowserRead' || toolName === 'ChromeRelayRead') return pageReadProfile;
     if (toolName === 'BrowserReadDom' || toolName === 'ChromeRelayReadDom') return domProfile;
     if (toolName === 'WebSearch') return webSearchProfile;

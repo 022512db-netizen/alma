@@ -152,6 +152,7 @@ import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection } from './contextLimits';
 import { buildEffectiveMessages } from './compaction-view';
+import { spillOverflow } from './tools/overflowStore';
 import {
     applyDecision,
     buildEvaluatorPrompt,
@@ -948,9 +949,24 @@ const truncateDeltasForBroadcast = (deltas: MessageDelta[], partTypeAt: (index: 
     return changed ? mapped : deltas;
 };
 
+// Storage truncation used to just drop everything past the cap — the tail was
+// gone with no retrieval path (user report: a 2.6M-char run_script stdout left
+// only the 50k preview, with nothing in tool-overflow to read back). Spill the
+// full value first so the marker carries a pointer to the complete text.
+const storageTruncationSuffix = (value: string, fieldKey: string): string => {
+    let pointer = '';
+    // If the live cleaner already spilled this value, its marker (with the
+    // overflow path) survives inside the kept head — no need for a second file.
+    if (!value.includes('[alma compacted')) {
+        const spill = spillOverflow({ toolName: 'storage', fieldKey, content: value });
+        if (spill) pointer = `; full output saved to ${spill.path} — read it with Read offset/limit or grep`;
+    }
+    return `\n\n[TRUNCATED for storage: ${value.length} → ${MAX_STORED_TOOL_OUTPUT_SIZE} chars${pointer}]`;
+};
+
 const truncateFieldForStorage = (value: any): any => {
     if (typeof value === 'string' && value.length > MAX_STORED_TOOL_OUTPUT_SIZE) {
-        return value.slice(0, MAX_STORED_TOOL_OUTPUT_SIZE) + `\n\n[TRUNCATED for storage: ${value.length} → ${MAX_STORED_TOOL_OUTPUT_SIZE} chars]`;
+        return value.slice(0, MAX_STORED_TOOL_OUTPUT_SIZE) + storageTruncationSuffix(value, 'output');
     }
     if (typeof value === 'object' && value !== null) {
         // Image outputs are already size-bounded by readImage()'s resize step.
@@ -972,9 +988,7 @@ const truncateFieldForStorage = (value: any): any => {
         const result = { ...value };
         for (const key of ['stdout', 'stderr', 'content', 'result', 'data', 'text']) {
             if (typeof result[key] === 'string' && result[key].length > MAX_STORED_TOOL_OUTPUT_SIZE) {
-                result[key] =
-                    result[key].slice(0, MAX_STORED_TOOL_OUTPUT_SIZE) +
-                    `\n\n[TRUNCATED for storage: ${result[key].length} → ${MAX_STORED_TOOL_OUTPUT_SIZE} chars]`;
+                result[key] = result[key].slice(0, MAX_STORED_TOOL_OUTPUT_SIZE) + storageTruncationSuffix(result[key], key);
                 objModified = true;
             }
         }
