@@ -27,25 +27,12 @@ import type {
 } from '@/types/chat';
 import { useI18n, useSettings, useSkills, useMCPServers, useMCPClientTools, useThreadTodos, usePlanWeave } from '@/hooks';
 import { TypingIndicator } from '@/components/TypingIndicator';
+import { ContextGauge } from '@/components/ContextGauge';
 import { ImageGenerationPlaceholder } from '@/components/ImageGenerationPlaceholder';
 import { TodoListIndicator } from '@/components/TodoListIndicator';
 import { PlanWeaveIndicator } from '@/components/PlanWeaveIndicator';
 import type { PlanUpdateBroadcast } from '@/services/planApiClient';
-import {
-    AlertTriangle,
-    ArrowDown,
-    Pencil,
-    XIcon,
-    Gauge,
-    Clock,
-    Trash2,
-    ArrowUpIcon,
-    GripVertical,
-    CornerDownRight,
-    MessageSquare,
-    ChevronDown,
-} from 'lucide-react';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { AlertTriangle, ArrowDown, Pencil, XIcon, Clock, Trash2, ArrowUpIcon, GripVertical, CornerDownRight, MessageSquare, ChevronDown } from 'lucide-react';
 import { QuoteDisplay } from '@/components/QuoteDisplay';
 import { fileQuoteAtom, formatQuoteForSubmission } from '@/atoms/quote';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
@@ -522,6 +509,8 @@ export function Chat({
     const [compactionInfo, setCompactionInfo] = useState<{ compactedCount: number; savedTokens: number } | null>(null);
     // Context usage state
     const [contextUsage, setContextUsage] = useState<{ usagePercent: number; totalTokens: number; contextWindow: number } | null>(null);
+    // Provider-verified overflow flag: the next send will auto-compact first.
+    const [overflowPending, setOverflowPending] = useState(false);
     // Todo list from hook - extracts from message history
     const uiMessages = useMemo(() => currentThread?.messages?.map(m => m.message), [currentThread?.messages]);
     const { todos, updateTodos, clearRealtimeTodos, clearTodos } = useThreadTodos(uiMessages, threadId);
@@ -645,6 +634,7 @@ export function Chat({
         // Clear context compaction state
         setIsCompacting(false);
         setCompactionInfo(null);
+        setOverflowPending(false);
         // Clear realtime todos to prevent cross-thread leakage
         clearRealtimeTodos();
         // isNewChatArrival is captured via useState lazy init at first render
@@ -1879,6 +1869,7 @@ export function Chat({
                 if (compactionData.threadId !== threadId) return;
                 setIsCompacting(false);
                 if (compactionData.success && compactionData.compactedMessageCount > 0) {
+                    setOverflowPending(false);
                     setCompactionInfo({
                         compactedCount: compactionData.compactedMessageCount,
                         savedTokens: compactionData.originalTokens - compactionData.compactedTokens,
@@ -1888,6 +1879,13 @@ export function Chat({
                     // Auto-hide compaction info after 5 seconds
                     setTimeout(() => setCompactionInfo(null), 5000);
                 }
+            } else if (message.type === 'context_overflow_detected') {
+                // The provider-verified context just overflowed — the next send will
+                // auto-compact first. Surface it so the user isn't surprised by the
+                // summarization pause on their next message.
+                const overflowData = message.data as { threadId: string };
+                if (overflowData.threadId !== threadId) return;
+                setOverflowPending(true);
             } else if (message.type === 'context_usage_update') {
                 // Handle context usage update
                 const usageData = message.data as {
@@ -2830,41 +2828,26 @@ export function Chat({
         []
     );
     const composerRightExtras = useMemo(() => <DebugPanelToggle />, []);
+    const handleManualCompacted = useCallback(() => {
+        if (threadId) globalMutate(['context-usage', threadId, selectedModel]);
+    }, [threadId, selectedModel, globalMutate]);
     const composerToolsExtras = useMemo(
         () => (
             <>
                 {contextUsage && (
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <div
-                                className={cn(
-                                    'flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium cursor-help transition-colors',
-                                    contextUsage.usagePercent < 50 && 'text-muted-foreground/60',
-                                    contextUsage.usagePercent >= 50 && contextUsage.usagePercent < 75 && 'text-yellow-600 dark:text-yellow-500',
-                                    contextUsage.usagePercent >= 75 && 'text-orange-600 dark:text-orange-500'
-                                )}
-                            >
-                                <Gauge className="size-3" />
-                                <span>{Math.round(contextUsage.usagePercent)}%</span>
-                            </div>
-                        </TooltipTrigger>
-                        <TooltipContent side="top">
-                            <div className="text-xs">
-                                <p className="font-medium">{t('chat.contextUsage.title')}</p>
-                                <p className="text-muted-foreground">
-                                    {t('chat.contextUsage.tokens', {
-                                        used: contextUsage.totalTokens.toLocaleString(),
-                                        total: contextUsage.contextWindow.toLocaleString(),
-                                    })}
-                                </p>
-                            </div>
-                        </TooltipContent>
-                    </Tooltip>
+                    <ContextGauge
+                        usage={contextUsage}
+                        threadId={threadId ?? null}
+                        isCompacting={isCompacting}
+                        overflowPending={overflowPending}
+                        autoCompact={settings?.chat?.autoCompact ?? null}
+                        onCompacted={handleManualCompacted}
+                    />
                 )}
                 <PluginStatusBarInline />
             </>
         ),
-        [contextUsage, t]
+        [contextUsage, threadId, isCompacting, overflowPending, settings?.chat?.autoCompact, handleManualCompacted]
     );
 
     // Provide sendMessage to context for child components (e.g., GitPRSection)

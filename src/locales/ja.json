@@ -129,7 +129,12 @@
         },
         "contextUsage": {
             "title": "コンテキスト使用量",
-            "tokens": "{{used}} / {{total}} トークン"
+            "tokens": "{{used}} / {{total}} トークン",
+            "compactNow": "今すぐ圧縮",
+            "autoCompactAt": "{{percent}}% で自動圧縮します",
+            "autoCompactOff": "自動圧縮はオフです",
+            "overflowNotice": "コンテキストが上限を超えています。次のメッセージ送信前に自動圧縮されます。",
+            "compactFailed": "圧縮に失敗しました"
         },
         "queuedMessages": {
             "count_other": "{{count}} 件の待機中メッセージ",

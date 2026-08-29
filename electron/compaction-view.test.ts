@@ -1,0 +1,54 @@
+import { describe, it, expect } from 'vitest';
+import type { UIMessage } from 'ai';
+import { buildEffectiveMessages } from './compaction-view';
+
+function row(id: string, role: UIMessage['role'], text: string, metadata?: Record<string, unknown>) {
+    return {
+        id: `t--${id}`,
+        message: { id, role, parts: [{ type: 'text' as const, text }] } as UIMessage,
+        metadata: metadata ?? null,
+    };
+}
+
+describe('buildEffectiveMessages', () => {
+    it('passes regular messages through', () => {
+        const out = buildEffectiveMessages([row('u1', 'user', 'hi'), row('a1', 'assistant', 'hello')]);
+        expect(out.map(m => m.id)).toEqual(['u1', 'a1']);
+    });
+
+    it('skips compacted messages', () => {
+        const out = buildEffectiveMessages([row('u1', 'user', 'old', { isCompacted: true }), row('u2', 'user', 'new')]);
+        expect(out.map(m => m.id)).toEqual(['u2']);
+    });
+
+    it('re-materializes an indicator WITH a summary as a marked user message, keeping the indicator id', () => {
+        const out = buildEffectiveMessages([
+            row('ind1', 'assistant', '🗜️ Context Compacted', { isCompactionIndicator: true, compactionSummary: 'THE SUMMARY' }),
+            row('u2', 'user', 'next'),
+        ]);
+        expect(out).toHaveLength(2);
+        expect(out[0].id).toBe('ind1');
+        expect(out[0].role).toBe('user');
+        const text = (out[0].parts[0] as { text: string }).text;
+        expect(text).toContain('<context_from_earlier_conversation>');
+        expect(text).toContain('THE SUMMARY');
+        expect((out[0].metadata as { isCompactionSummary?: boolean })?.isCompactionSummary).toBe(true);
+    });
+
+    it('drops an indicator WITHOUT a summary entirely (never leaks the divider text)', () => {
+        const out = buildEffectiveMessages([
+            row('ind1', 'assistant', '---\n\n🗜️ **Context Compacted**\n\n...', { isCompactionIndicator: true, compactionSummary: '' }),
+            row('u2', 'user', 'next'),
+        ]);
+        expect(out.map(m => m.id)).toEqual(['u2']);
+        expect(JSON.stringify(out)).not.toContain('Context Compacted');
+    });
+
+    it('drops an indicator whose summary is whitespace', () => {
+        const out = buildEffectiveMessages([
+            row('ind1', 'assistant', 'divider', { isCompactionIndicator: true, compactionSummary: '   \n ' }),
+            row('u2', 'user', 'next'),
+        ]);
+        expect(out.map(m => m.id)).toEqual(['u2']);
+    });
+});

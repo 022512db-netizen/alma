@@ -129,7 +129,12 @@
         },
         "contextUsage": {
             "title": "上下文使用量",
-            "tokens": "{{used}} / {{total}} tokens"
+            "tokens": "{{used}} / {{total}} tokens",
+            "compactNow": "立即压缩",
+            "autoCompactAt": "达到 {{percent}}% 时自动压缩",
+            "autoCompactOff": "自动压缩已关闭",
+            "overflowNotice": "上下文已超限，下一条消息发送前将自动压缩。",
+            "compactFailed": "压缩失败"
         },
         "queuedMessages": {
             "count_other": "{{count}} 条待发送消息",

@@ -30,6 +30,7 @@ import type { WebSearchResultItem } from '@/types/chat';
 import { collectWebSearchResults } from '@/lib/webSearchUtils';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { CompactionDivider } from '@/components/CompactionDivider';
 import { cn } from '@/lib/utils';
 import { stripAnsi } from '@/lib/stripAnsi';
 import { writeTextToClipboard, copyImageFromUrlToClipboard } from '@/lib/clipboard';
@@ -3502,45 +3503,15 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         return null;
     }
 
-    // Render compaction indicator as a refined divider
+    // Render compaction indicator as a refined divider (click-to-expand summary)
     if (isCompactionIndicator) {
         const compactedCount = message.metadata?.compactedMessageCount ?? 0;
         const originalTokens = message.metadata?.originalTokens ?? 0;
         const compactedTokens = message.metadata?.compactedTokens ?? 0;
         const savedTokens = originalTokens - compactedTokens;
-
-        // Get summary content from metadata (stored directly in the indicator message)
         const summaryContent = message.metadata?.compactionSummary ?? '';
 
-        return (
-            <div className="flex items-center justify-center py-4 px-4">
-                <div className="flex items-center gap-3 px-4 py-2 rounded-full bg-muted/50 border border-border/50 text-xs text-muted-foreground">
-                    <div className="flex items-center gap-1.5">
-                        <span className="text-primary">✦</span>
-                        <span>{t('chat.autoCompact.indicatorTitle')}</span>
-                    </div>
-                    <span className="text-border">•</span>
-                    {summaryContent ? (
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <span className="cursor-help underline decoration-dotted underline-offset-2">
-                                    {t('chat.autoCompact.indicatorMessages', { count: compactedCount })}
-                                </span>
-                            </TooltipTrigger>
-                            <TooltipContent side="bottom" className="max-w-lg max-h-96 overflow-y-auto p-4">
-                                <div className="prose prose-xs dark:prose-invert prose-headings:text-sm prose-headings:font-semibold prose-headings:mt-2 prose-headings:mb-1 prose-p:my-1 prose-ul:my-1 prose-li:my-0.5 max-w-none">
-                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{summaryContent}</ReactMarkdown>
-                                </div>
-                            </TooltipContent>
-                        </Tooltip>
-                    ) : (
-                        <span>{t('chat.autoCompact.indicatorMessages', { count: compactedCount })}</span>
-                    )}
-                    <span className="text-border">•</span>
-                    <span>{t('chat.autoCompact.indicatorTokens', { saved: savedTokens.toLocaleString() })}</span>
-                </div>
-            </div>
-        );
+        return <CompactionDivider compactedCount={compactedCount} savedTokens={savedTokens} summary={summaryContent} />;
     }
 
     const renderDuration = performance.now() - renderStart;

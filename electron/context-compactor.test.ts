@@ -47,6 +47,32 @@ describe('getKeepIndexByTurns', () => {
         expect(getKeepIndexByTurns(messages, 0)).toBe(2);
     });
 
+    it('does not count a compaction-summary carrier as a turn start', () => {
+        const messages = [
+            { role: 'user', content: '<context_from_earlier_conversation>\nold summary\n</context_from_earlier_conversation>' }, // 0 — plumbing
+            { role: 'assistant', content: 'Understood. I have reviewed the conversation summary and will continue from here.' }, // 1
+            { role: 'user', content: 'real question A' }, // 2 - turn 1
+            { role: 'assistant', content: 'answer A' }, // 3
+            { role: 'user', content: 'real question B' }, // 4 - turn 2
+            { role: 'assistant', content: 'answer B' }, // 5
+        ];
+        // Keeping 2 turns must land on the REAL turn at index 2 — not park the
+        // old summary inside the kept tail (which doubled summary blocks in
+        // every request and left the old indicator unmarked forever).
+        expect(getKeepIndexByTurns(messages, 2)).toBe(2);
+        // Keeping 3 turns: only 2 real turns exist → keep everything.
+        expect(getKeepIndexByTurns(messages, 3)).toBe(0);
+    });
+
+    it('recognizes carriers by metadata too (UIMessage effective view)', () => {
+        const messages = [
+            { role: 'user', metadata: { isCompactionSummary: true }, parts: [{ type: 'text', text: 'anything' }] },
+            { role: 'user', parts: [{ type: 'text', text: 'real' }] },
+            { role: 'assistant', parts: [{ type: 'text', text: 'reply' }] },
+        ];
+        expect(getKeepIndexByTurns(messages, 1)).toBe(1);
+    });
+
     it('counts a single user message with many tool calls as one turn', () => {
         const messages = [
             { role: 'user' },

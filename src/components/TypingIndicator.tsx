@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Sparkles } from 'lucide-react';
+import { FoldVertical } from 'lucide-react';
 import { LoadingOrb, type LoadingKind } from '@/components/ui/loading-orb';
 import type { ToolAnalysisStage, SkillAnalysisStage, MemoryRetrievalStage, RetrievedMemory } from '@/types/chat';
 
@@ -87,7 +87,7 @@ export function TypingIndicator({
                             <Tooltip>
                                 <TooltipTrigger asChild>
                                     <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground/70 cursor-help transition-colors hover:text-muted-foreground">
-                                        <Sparkles className="size-3" />
+                                        <FoldVertical className="size-3" />
                                         {t('chat.autoCompact.compacted', { count: compactionInfo.compactedCount })}
                                     </span>
                                 </TooltipTrigger>

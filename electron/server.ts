@@ -151,6 +151,7 @@ import {
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection } from './contextLimits';
+import { buildEffectiveMessages } from './compaction-view';
 import {
     applyDecision,
     buildEvaluatorPrompt,
@@ -11688,31 +11689,11 @@ export class APIServer {
 
             const dbMessages = databaseService.getMessagesByThreadId(threadId);
 
-            // Build the effective message list — the same view the LLM sees in generateChatResponse:
-            // skip already-compacted messages, and replace prior compaction indicators with their
-            // summary text (keeping the indicator's id so this compaction can mark it in turn).
-            // Feeding raw db messages here would re-summarize dead compacted content and inflate
-            // the token counts reported to the UI.
-            const messages: UIMessage[] = [];
-            for (const dbMsg of dbMessages) {
-                if (dbMsg.metadata?.isCompacted) continue;
-                if (dbMsg.metadata?.isCompactionIndicator) {
-                    if (dbMsg.metadata?.compactionSummary) {
-                        messages.push({
-                            id: dbMsg.message.id,
-                            role: 'user',
-                            parts: [
-                                {
-                                    type: 'text',
-                                    text: `<context_from_earlier_conversation>\n${dbMsg.metadata.compactionSummary}\n</context_from_earlier_conversation>`,
-                                },
-                            ],
-                        });
-                    }
-                    continue;
-                }
-                messages.push(dbMsg.message);
-            }
+            // Build the effective message list — the same view the LLM sees in
+            // generateChatResponse (ONE shared rulebook: compaction-view.ts).
+            // Feeding raw db messages here would re-summarize dead compacted
+            // content and inflate the token counts reported to the UI.
+            const messages: UIMessage[] = buildEffectiveMessages(dbMessages);
 
             if (messages.length < 2) {
                 return res.status(400).json({
@@ -11768,7 +11749,7 @@ export class APIServer {
                 forApiResponse: false,
                 autoCapabilities: summaryHasStoredCaps ? summaryStoredCaps : undefined,
             });
-            const contextWindow = modelCapabilities.contextWindow || 128000; // Default to 128k if not specified
+            const contextWindow = effectiveContextWindow(summaryParsed.modelId, modelCapabilities.contextWindow);
 
             // Get workspace path from thread
             const workspace = thread.workspaceId ? databaseService.getAllWorkspaces().find(w => w.id === thread.workspaceId) : undefined;
@@ -12675,43 +12656,15 @@ export class APIServer {
             }
 
             // Effective context window, honoring the user's per-model override (handles both
-            // db and plugin providers). Single source of truth: resolveModelCapabilities.
+            // db and plugin providers). Single source of truth: resolveModelCapabilities,
+            // then clamped by observed provider rejections (effectiveContextWindow) so the
+            // gauge measures against the window the provider actually accepts.
             const capabilities = await resolveModelCapabilities(parsed.providerId, parsed.modelId, { forApiResponse: false });
-            const contextWindow = capabilities.contextWindow || 128000;
+            const contextWindow = effectiveContextWindow(parsed.modelId, capabilities.contextWindow);
 
-            // Filter messages to match what will actually be sent to LLM:
-            // - Skip messages marked as compacted (isCompacted: true)
-            // - For compaction indicators, use the summary text instead
-            const effectiveMessages: UIMessage[] = [];
-            for (const msg of messages) {
-                // Skip compacted messages
-                if (msg.metadata?.isCompacted) {
-                    continue;
-                }
-
-                // For compaction indicators, create a message with the summary content
-                if (msg.metadata?.isCompactionIndicator && msg.metadata?.compactionSummary) {
-                    effectiveMessages.push({
-                        id: msg.message.id,
-                        role: 'user',
-                        parts: [
-                            {
-                                type: 'text',
-                                text: `<context_from_earlier_conversation>\n${msg.metadata.compactionSummary}\n</context_from_earlier_conversation>`,
-                            },
-                        ],
-                    });
-                    continue;
-                }
-
-                // Skip compaction indicators without summary (shouldn't happen, but be safe)
-                if (msg.metadata?.isCompactionIndicator) {
-                    continue;
-                }
-
-                // Regular message - include as-is
-                effectiveMessages.push(msg.message);
-            }
+            // Filter messages to match what will actually be sent to the LLM
+            // (ONE shared rulebook: compaction-view.ts).
+            const effectiveMessages: UIMessage[] = buildEffectiveMessages(messages);
 
             // Try to get actual token usage from the last assistant message's usage metadata
             // Only use stored usage if the message was generated AFTER the latest compaction
@@ -16327,35 +16280,10 @@ ${memoryList}`;
             }
         }
 
-        // Process messages for LLM: skip compacted messages and inject summaries
-        let messages: UIMessage[] = [];
-        for (const dbMsg of dbMessages) {
-            // Skip messages that have been compacted (they're replaced by the summary)
-            if (dbMsg.metadata?.isCompacted) {
-                continue;
-            }
-
-            // For compaction indicators, inject the summary as context instead of the indicator itself
-            if (dbMsg.metadata?.isCompactionIndicator && dbMsg.metadata?.compactionSummary) {
-                // Add summary as a user message for context
-                // IMPORTANT: Keep the original message ID so that subsequent compactions can correctly
-                // match and mark this message if it needs to be compacted again
-                messages.push({
-                    id: dbMsg.message.id,
-                    role: 'user',
-                    parts: [
-                        {
-                            type: 'text',
-                            text: `<context_from_earlier_conversation>\n${dbMsg.metadata.compactionSummary}\n</context_from_earlier_conversation>`,
-                        },
-                    ],
-                });
-                continue;
-            }
-
-            // Regular message - include as-is
-            messages.push(dbMsg.message);
-        }
+        // Process messages for LLM: skip compacted messages and inject summaries.
+        // ONE shared rulebook (compaction-view.ts) — a hand-rolled copy here used
+        // to leak summary-less indicators' divider text into the prompt.
+        let messages: UIMessage[] = buildEffectiveMessages(dbMessages);
 
         // Strip legacy embedded context from older messages (for threads created before ephemeral context fix).
         // Only strip from non-last user messages to avoid breaking the current request.
@@ -16553,6 +16481,11 @@ ${memoryList}`;
 
         // Track if we've attempted compaction for token limit errors
         let hasAttemptedTokenLimitCompaction = false;
+        // System prompt snapshot for the token-limit recovery path: the recovery
+        // catch is in a different scope than the `let systemPrompt` inside the
+        // generation body (referencing it there resolved to an uninitialized
+        // binding — runtime ReferenceError, caught in live E2E).
+        let systemPromptForRecovery = '';
 
         // `let` (not const): on a retryable-error retry we reassign this binding to a fresh controller
         // so the next executeGeneration() — which reads abortController.signal — is bound to the
@@ -18334,6 +18267,22 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 }
                 console.log(`[Prompt] Messages count: ${messages.length}, total size: ${JSON.stringify(messages).length} chars`);
 
+                // Apply plugin hook result BEFORE compaction (was started in parallel with
+                // analysis). Order is load-bearing: the hook snapshot was taken from the
+                // PRE-compaction array, so applying it after compaction silently reverted
+                // the compacted history to full size whenever any plugin implements the
+                // message hook (measured live: the post-compaction request still carried
+                // the entire uncompacted thread).
+                {
+                    const pluginHookResult = await pluginHookPromise;
+                    if (pluginHookResult) {
+                        messagesWithMemory = pluginHookResult;
+                    }
+                }
+
+                // Snapshot for the token-limit recovery path (different scope).
+                systemPromptForRecovery = systemPrompt;
+
                 // === AUTO COMPACT: Setup (hoist variables for prepareStep access) ===
                 const settingsResult = databaseService.getSettings();
                 const parsedSettings = settingsResult ? JSON.parse(settingsResult.settingsData) : null;
@@ -18423,7 +18372,19 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         }
 
                         const threshold = autoCompactSettings.threshold || 80;
-                        const estimatedCurrentCount = estimateTotalContextTokens(systemPrompt, messagesWithMemory);
+                        // Tool definitions are sent with every request and can be tens of KB on
+                        // tool-heavy threads — leaving them uncounted made the estimate-only path
+                        // systematically low. Count only the ACTIVE tools: the wire carries
+                        // activeTools, not the whole catalog (counting all 170 catalog tools
+                        // measured ~40k phantom tokens and made every send look 190%+ over).
+                        let toolDefinitionTokens = 0;
+                        if (selectedTools) {
+                            const activeSubset = initialActiveTools
+                                ? Object.fromEntries(Object.entries(selectedTools).filter(([name]) => initialActiveTools.includes(name)))
+                                : selectedTools;
+                            toolDefinitionTokens = estimateTokensFromText(JSON.stringify(activeSubset));
+                        }
+                        const estimatedCurrentCount = estimateTotalContextTokens(systemPrompt, messagesWithMemory) + toolDefinitionTokens;
 
                         // Avoid repeating the previous usage-based compaction immediately after a summary,
                         // but still honor the current request estimate. A large new user message or injected
@@ -18604,11 +18565,8 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     }
                 }
 
-                // Apply plugin hook result (was started in parallel with analysis)
-                const pluginHookResult = await pluginHookPromise;
-                if (pluginHookResult) {
-                    messagesWithMemory = pluginHookResult;
-                }
+                // (plugin hook result was applied BEFORE the auto-compact block above —
+                // applying it here clobbered the compacted history.)
 
                 // Save UIMessages for prepareStep compaction persistence (before model conversion)
                 const uiMessagesForCompaction = messagesWithMemory;
@@ -19390,7 +19348,13 @@ Never:
 
                 // Track dynamically activated tools from ToolSearch results
                 const dynamicallyActivatedTools = new Set<string>();
-                let hasPrepareStepCompacted = false;
+                // Mid-turn compaction gating: a single once-per-call latch left long agentic
+                // runs that overflowed AGAIN after one compaction to walk straight into the
+                // provider rejection. Allow re-compaction, spaced out to prevent thrash.
+                let prepareStepCompactionCount = 0;
+                let lastPrepareStepCompactionStep = -Infinity;
+                const MAX_PREPARE_STEP_COMPACTIONS = 3;
+                const MIN_STEPS_BETWEEN_COMPACTIONS = 2;
                 let allowOneExtraStepAfterCompaction = false;
 
                 // === ATTEMPT COMPLETION RETRY LOOP FOR GEMINI ===
@@ -19631,7 +19595,10 @@ Never:
                             if (!autoCompactSettings?.enabled || !contextWindow || !summaryAiModel) {
                                 return result;
                             }
-                            if (hasPrepareStepCompacted) {
+                            if (
+                                prepareStepCompactionCount >= MAX_PREPARE_STEP_COMPACTIONS ||
+                                stepNumber - lastPrepareStepCompactionStep < MIN_STEPS_BETWEEN_COMPACTIONS
+                            ) {
                                 return result;
                             }
 
@@ -19694,38 +19661,47 @@ Never:
 
                                 if (compactionResult) {
                                     console.log(`[AutoCompact:prepareStep] Compacted ${compactionResult.compactedCount} messages`);
-                                    hasPrepareStepCompacted = true;
+                                    prepareStepCompactionCount++;
+                                    lastPrepareStepCompactionStep = stepNumber;
                                     allowOneExtraStepAfterCompaction = true;
 
-                                    const estimatedNewTokens = Math.floor(contextWindow * 0.6);
+                                    // Real measurements from the compactor. The API's own count for the
+                                    // pre-compaction context (totalTokens) outranks the estimate when
+                                    // it's larger; the post-compaction count is an estimate until the
+                                    // next response reports actual usage.
+                                    const originalTokens = Math.max(totalTokens, compactionResult.originalTokenCount);
+                                    const compactedTokens = compactionResult.compactedTokenCount;
 
-                                    // Broadcast compaction result via websocket
-                                    // Note: originalTokens/compactedTokens are estimates since ModelMessage compaction
-                                    // doesn't track exact token counts
                                     broadcastThreadSync('context_compacted', {
                                         threadId,
                                         compactedMessageCount: compactionResult.compactedCount,
-                                        originalTokens: totalTokens,
-                                        compactedTokens: estimatedNewTokens,
+                                        originalTokens,
+                                        compactedTokens,
                                         success: true,
                                         duringMultiTurn: true,
                                     });
 
-                                    // Broadcast updated context usage after compaction
-                                    // Use the target token limit as an estimate since exact count is unavailable
-                                    // The next response will provide accurate usage from the API
-                                    const newUsagePercent = contextWindow > 0 ? (estimatedNewTokens / contextWindow) * 100 : 0;
+                                    // Broadcast updated context usage after compaction. The next
+                                    // response will refine this with actual API usage.
+                                    const newUsagePercent = contextWindow > 0 ? (compactedTokens / contextWindow) * 100 : 0;
                                     broadcastThreadSync('context_usage_update', {
                                         threadId,
                                         usagePercent: Math.round(newUsagePercent * 10) / 10,
-                                        totalTokens: estimatedNewTokens,
+                                        totalTokens: compactedTokens,
                                         contextWindow,
                                     });
 
                                     // Persist compaction to DB so subsequent turns retain context
                                     try {
-                                        // Compute which UIMessages were compacted using the same turn-based split
-                                        const keepStartIndex = getKeepIndexByTurns(uiMessagesForCompaction, keepRecentMessages);
+                                        // Compute which UIMessages were compacted with the SAME
+                                        // budget-aware algorithm the live compaction used — the
+                                        // turn-based split marked a different set of rows than what
+                                        // was actually summarized.
+                                        const keepStartIndex = getBudgetAwareKeepIndex(
+                                            uiMessagesForCompaction,
+                                            keepRecentMessages,
+                                            Math.floor(contextWindow * 0.6)
+                                        );
                                         const compactedUiMessages = uiMessagesForCompaction.slice(0, keepStartIndex);
                                         const compactedMessageIds = compactedUiMessages.map(m => m.id);
 
@@ -19737,8 +19713,8 @@ Never:
                                             summary: compactionResult.summary,
                                             compactedMessageCount: compactedUiMessages.length,
                                             compactedMessageIds,
-                                            originalTokenCount: totalTokens,
-                                            compactedTokenCount: estimatedNewTokens,
+                                            originalTokenCount: originalTokens,
+                                            compactedTokenCount: compactedTokens,
                                             compactedMessages: [], // Not needed for persistence
                                         };
 
@@ -19761,7 +19737,8 @@ Never:
                                 if (fallbackKeepIndex > 0) {
                                     const truncatedMessages = messages.slice(fallbackKeepIndex);
                                     console.log(`[AutoCompact:prepareStep] Fallback: truncated to ${truncatedMessages.length} messages`);
-                                    hasPrepareStepCompacted = true;
+                                    prepareStepCompactionCount++;
+                                    lastPrepareStepCompactionStep = stepNumber;
                                     allowOneExtraStepAfterCompaction = true;
                                     result.messages = truncatedMessages;
                                     return result;
@@ -20936,7 +20913,15 @@ Never:
                     // The other half of learning: a request that went through is
                     // proof the window is at least this big, so a future clamp
                     // cannot shrink the model below something that works.
-                    if (totalUsage?.inputTokens) recordAcceptance(modelId, totalUsage.inputTokens);
+                    // Record the TOTAL accepted context (provider-convention normalized), not raw
+                    // inputTokens — rejections are recorded as totals, and effectiveContextWindow
+                    // compares the two, so they must be like quantities.
+                    if (totalUsage?.inputTokens) {
+                        recordAcceptance(
+                            modelId,
+                            computeTotalContextTokens(totalUsage.inputTokens, totalUsage.outputTokens ?? 0, totalUsage.inputTokenDetails?.cacheReadTokens ?? 0)
+                        );
+                    }
 
                     // Broadcast generation completed event for analytics
                     this.broadcastThreadSync('generation_completed', {
@@ -21058,24 +21043,13 @@ Never:
                     // the indicator to the auto-detected window after every answer.
                     resolveModelCapabilities(providerId, modelId)
                         .then(caps => {
-                            const contextWindow = caps.contextWindow || 128000; // Default to 128k if unknown
+                            // Clamp by observed provider rejections — the user-facing gauge must
+                            // measure against the window the provider actually accepts.
+                            const contextWindow = effectiveContextWindow(modelId, caps.contextWindow);
 
                             // Filter out compacted messages for accurate estimation
-                            // This matches the filtering done in handleGeneration and getThreadContextUsage
-                            const effectiveMessages: UIMessage[] = [];
-                            for (const dbMsg of dbMessages) {
-                                if (dbMsg.metadata?.isCompacted) continue;
-                                if (dbMsg.metadata?.isCompactionIndicator && dbMsg.metadata?.compactionSummary) {
-                                    effectiveMessages.push({
-                                        id: dbMsg.message.id,
-                                        role: 'user',
-                                        parts: [{ type: 'text', text: dbMsg.metadata.compactionSummary }],
-                                    });
-                                    continue;
-                                }
-                                if (dbMsg.metadata?.isCompactionIndicator) continue;
-                                effectiveMessages.push(dbMsg.message);
-                            }
+                            // (ONE shared rulebook: compaction-view.ts).
+                            const effectiveMessages: UIMessage[] = buildEffectiveMessages(dbMessages);
 
                             // Prefer actual token usage from API response (input + output), fall back to estimation
                             // totalUsage is from the CURRENT generation response, so it already reflects
@@ -21560,9 +21534,11 @@ Never:
                             }
 
                             // resolveModelCapabilities honors the user's Context Window override and
-                            // handles db-vs-plugin providers internally.
+                            // handles db-vs-plugin providers internally; effectiveContextWindow then
+                            // clamps by observed rejections — recovering from a token-limit error
+                            // against a window the provider just rejected would loop forever.
                             const modelCapabilities = await resolveModelCapabilities(parsedModel.providerId, parsedModel.modelId);
-                            const contextWindow = modelCapabilities.contextWindow || 128000;
+                            const contextWindow = effectiveContextWindow(parsedModel.modelId, modelCapabilities.contextWindow);
 
                             if (!contextWindow || contextWindow <= 0) {
                                 console.log('[TokenLimit] Cannot determine context window, cannot compact');
@@ -21613,8 +21589,11 @@ Never:
                             const keepRecentMessages = Math.min(autoCompactSettings.keepRecentMessages || 4, Math.max(messages.length - 1, 1));
                             const targetTokenLimit = Math.floor(contextWindow * 0.6);
 
-                            // Perform compaction (pass empty string for systemPrompt - only used for token estimation)
-                            let compactionResult: CompactionResult | null = await compactContext(messages, '', {
+                            // Pass the real system prompt: the effectiveness gate below compares
+                            // compactedTokenCount against targetTokenLimit, and an under-count that
+                            // omits the system prompt can declare "effective" a compaction that
+                            // still overflows on retry.
+                            let compactionResult: CompactionResult | null = await compactContext(messages, systemPromptForRecovery, {
                                 targetTokenLimit,
                                 keepRecentMessages,
                                 model: summaryAiModel,
@@ -21640,7 +21619,7 @@ Never:
                                         `tokens=${primaryResult?.originalTokenCount ?? 0} -> ${primaryResult?.compactedTokenCount ?? 0}, ` +
                                         `target=${targetTokenLimit}), trying fallback truncation`
                                 );
-                                const fallbackResult = fallbackCompaction(messages, '', 1);
+                                const fallbackResult = fallbackCompaction(messages, systemPromptForRecovery, 1);
                                 compactionResult = isEffectiveCompaction(fallbackResult) ? fallbackResult : null;
                             }
 
