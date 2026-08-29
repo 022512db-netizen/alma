@@ -175,15 +175,30 @@ function collectMessageResources(cm: ChatMessage, workspacePath: string | null):
         }
 
         if (toolName === 'Bash' || toolName === 'run_script') {
+            const input = (toolPart as { input?: { command?: unknown; code?: unknown } }).input;
+            const commandText = [input?.command, input?.code].filter(v => typeof v === 'string').join('\n');
+            // Remote commands: any 127.0.0.1/0.0.0.0 in the output belongs to the
+            // REMOTE host — not something this Mac can open, never an output of
+            // this thread (user report: `ssh vps 'ss -lntp'` filled 产出 with
+            // the VPS's listen addresses).
+            if (/\bssh\s/.test(commandText)) continue;
+            // Network-diagnostic listings are inventories, not deliverables.
+            if (/\b(ss|netstat|lsof|nmap)\b/.test(commandText)) continue;
+
             const out = (toolPart as { output?: unknown }).output;
             if (out == null) continue;
             const text = outputToText(out);
             if (!text) continue;
             const matches = text.match(SERVER_URL_RE);
             if (!matches) continue;
-            for (const m of matches) {
-                const url = normalizeServerUrl(m);
-                pushOutput({ type: 'website', target: url });
+            // A dev server announces one or two URLs. Many distinct matches in
+            // one output = a listing (ss/ps/logs), not "your server is up".
+            const distinct = new Set(matches.map(m => normalizeServerUrl(m)));
+            if (distinct.size >= 4) continue;
+            for (const url of distinct) {
+                // 0.0.0.0 is a bind wildcard, not an address anyone can open —
+                // surface the reachable form.
+                pushOutput({ type: 'website', target: url.replace('//0.0.0.0', '//localhost') });
             }
         }
     }
