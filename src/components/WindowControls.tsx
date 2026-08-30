@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
+import { useReveal } from '@/contexts/useRevealContext';
 
 interface WindowControlsProps {
     onSidebarToggle?: () => void;
@@ -12,9 +13,39 @@ interface WindowControlsProps {
 export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
     const { t } = useI18n();
     const { isMac, isIOS } = usePlatformContext();
+    const { buttonsVisible } = useReveal();
     const [isMaximized, setIsMaximized] = useState(false);
     const [isFullScreen, setIsFullScreen] = useState(false);
     const [isFocused, setIsFocused] = useState(true);
+    // macOS: the window carries NATIVE traffic lights positioned exactly where
+    // the DOM-drawn ones used to sit — the system buttons bring Sequoia's
+    // green-button tiling menu, right-click arrangement, and focus dimming for
+    // free. null while unknown; false on retro-borderless windows (no AppKit
+    // buttons there), where the DOM fallback below still renders.
+    const [hasNative, setHasNative] = useState<boolean | null>(isMac ? null : false);
+
+    useEffect(() => {
+        if (!isMac) return;
+        let cancelled = false;
+        window.windowControls
+            ?.hasNativeControls?.()
+            .then(v => {
+                if (!cancelled) setHasNative(!!v);
+            })
+            .catch(() => {
+                if (!cancelled) setHasNative(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [isMac]);
+
+    // The native buttons cannot fade with the DOM reveal — sync their
+    // visibility to the reveal state instead so startup still eases in.
+    useEffect(() => {
+        if (!isMac || !hasNative) return;
+        window.windowControls?.setTrafficLightsVisible?.(buttonsVisible).catch(() => {});
+    }, [isMac, hasNative, buttonsVisible]);
 
     useEffect(() => {
         const initializeWindow = async () => {
@@ -77,6 +108,23 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
 
     if (isIOS) {
         return null;
+    }
+
+    if (isMac && hasNative !== false) {
+        // Native buttons draw themselves at this exact spot (window frame layer,
+        // above web content). Keep an equivalent-size placeholder so the strip's
+        // layout and drag-region carve-out stay identical; render nothing while
+        // the answer is still loading to avoid a one-frame double set.
+        return (
+            <div className="flex items-center" aria-hidden>
+                <div style={{ width: 52, height: 12 }} />
+                {onSidebarToggle && (
+                    <Button variant="ghost" size="sm" onClick={onSidebarToggle} className="ml-2 h-7 w-7 p-0" title={t('sidebar.toggle')}>
+                        <PanelLeftDashed size={14} />
+                    </Button>
+                )}
+            </div>
+        );
     }
 
     if (isMac) {

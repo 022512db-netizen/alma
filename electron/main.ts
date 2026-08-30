@@ -1047,6 +1047,7 @@ async function createWindow() {
     const isMac = process.platform === 'darwin';
 
     mainWinSquareCorners = isWin98ConfiguredAnywhere();
+    const startHidden = !app.isPackaged && process.env.ALMA_START_HIDDEN === '1';
     win = new BrowserWindow({
         width: savedState?.width || defaultWidth,
         height: savedState?.height || defaultHeight,
@@ -1062,12 +1063,24 @@ async function createWindow() {
         // path: vibrancy/Liquid Glass already covers the gap, and
         // electron-liquid-glass needs the NSWindow on-screen before
         // addView()/cornerRadius will stick.
-        show: isMac,
-        paintWhenInitiallyHidden: !isMac,
+        // ALMA_START_HIDDEN=1 (dev only): create the window without showing it,
+        // so automated verification (CDP-driven) never puts a window over
+        // whatever the user is doing on screen.
+        show: isMac && !startHidden,
+        paintWhenInitiallyHidden: !isMac || startHidden,
         frame: false,
         icon: getAppIconPath(),
         titleBarStyle: isMac ? 'hiddenInset' : 'hidden', // macOS uses hiddenInset, Windows/Linux use hidden with custom controls
-        trafficLightPosition: isMac ? { x: -100, y: -100 } : undefined, // Move macOS native traffic lights to invisible position
+        // NATIVE traffic lights, positioned exactly where the DOM-drawn ones
+        // used to sit (Layout: fixed top-1 left-2, px-3, 12px balls → first
+        // button origin 20,22). The native buttons bring the whole system
+        // contract for free — Sequoia's green-button hover tiling menu,
+        // right-click window arrangement, focus dimming (community request:
+        // "native window management"). With a retro theme configured the
+        // window is effectively borderless (roundedCorners:false) and AppKit
+        // provides no buttons — keep them off-screen and let the DOM controls
+        // render as before.
+        trafficLightPosition: isMac ? (mainWinSquareCorners ? { x: -100, y: -100 } : { x: 20, y: 22 }) : undefined,
         roundedCorners: !mainWinSquareCorners, // win98 theme: sharp rectangular window
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
@@ -1081,7 +1094,7 @@ async function createWindow() {
     if (isMac) {
         // macOS path — preserve original behavior so Liquid Glass corner
         // radius applies to an on-screen NSWindow.
-        if (savedState?.isMaximized) {
+        if (savedState?.isMaximized && !startHidden) {
             win.maximize();
         }
     } else {
@@ -1370,6 +1383,22 @@ ipcMain.handle('platform-get', () => {
 registerHaptics();
 
 // Window focus state IPC handler
+// Whether this window carries NATIVE macOS traffic lights (titled window,
+// not the retro borderless shape). The renderer uses this to decide between
+// the native buttons (system tiling menu included) and the DOM-drawn ones.
+ipcMain.handle('window-has-native-controls', event => {
+    if (process.platform !== 'darwin' || mainWinSquareCorners) return false;
+    const w = BrowserWindow.fromWebContents(event.sender);
+    if (!w) return false;
+    // Probe AppKit rather than trusting construction flags: a titled window
+    // reports a button position; a borderless one has no buttons at all.
+    try {
+        return w.getWindowButtonPosition() !== null;
+    } catch {
+        return false;
+    }
+});
+
 ipcMain.handle('window-is-focused', event => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
     return senderWindow && !senderWindow.isDestroyed() ? senderWindow.isFocused() : false;

@@ -39,6 +39,7 @@ interface Window {
         isFullScreen: () => Promise<boolean>;
         isFocused: () => Promise<boolean>;
         setTrafficLightsVisible: (visible: boolean) => Promise<void>;
+        hasNativeControls: () => Promise<boolean>;
         syncSquareCorners: () => Promise<void>;
         onFocusChange: (callback: (focused: boolean) => void) => () => void;
     };
@@ -100,9 +101,7 @@ interface Window {
     };
     windowCapture: {
         begin?: () => Promise<{ ok: boolean }>;
-        capturePage: (opts?: {
-            preferNative?: boolean;
-        }) => Promise<{ ok: boolean; dataUrl?: string; scaleFactor?: number; native?: boolean; error?: string }>;
+        capturePage: (opts?: { preferNative?: boolean }) => Promise<{ ok: boolean; dataUrl?: string; scaleFactor?: number; native?: boolean; error?: string }>;
         copyImage: (dataUrl: string) => Promise<{ ok: boolean; error?: string }>;
         saveImage: (dataUrl: string, defaultFileName?: string) => Promise<{ ok: boolean; canceled?: boolean; filePath?: string; error?: string }>;
         pickWallpaper: () => Promise<{ ok: boolean; canceled?: boolean; dataUrl?: string; error?: string }>;

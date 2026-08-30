@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld('windowControls', {
     isFullScreen: () => ipcRenderer.invoke('window-is-fullscreen'),
     isFocused: () => ipcRenderer.invoke('window-is-focused'),
     setTrafficLightsVisible: (visible: boolean) => ipcRenderer.invoke('window-set-traffic-lights-visible', visible),
+    hasNativeControls: () => ipcRenderer.invoke('window-has-native-controls'),
     syncSquareCorners: () => ipcRenderer.invoke('window-sync-corner-style'),
     onFocusChange: (callback: (focused: boolean) => void) => {
         const handler = (_: unknown, focused: boolean) => callback(focused);
