@@ -5056,9 +5056,19 @@ const NETWORK_SERVICE_CRASH_WINDOW_MS = 5 * 60 * 1000;
 // SIGTERM-during-shutdown case above (Sentry ALMA-42J: 8 GPU "crashes" in an
 // hour, all one machine logging off), not evidence of anything wrong.
 const STATUS_DLL_INIT_FAILED_LOGOFF = -1073741205;
+// STATUS_CONTROL_C_EXIT (0xC000013A): the process exited because of a console
+// control event — Windows shutdown/logoff/CTRL_CLOSE tearing processes down.
+// Chromium reports the renderer as reason=killed with this code (Sentry
+// ALMA-4TD). Like the logoff status above, this is Windows ending the session,
+// not the app crashing.
+const STATUS_CONTROL_C_EXIT = -1073741510;
 
 const isRoutineProcessExit = (reason: string, exitCode: number): boolean =>
-    isIntentionalQuit || reason === 'clean-exit' || (reason === 'killed' && exitCode === 15) || exitCode === STATUS_DLL_INIT_FAILED_LOGOFF;
+    isIntentionalQuit ||
+    reason === 'clean-exit' ||
+    (reason === 'killed' && exitCode === 15) ||
+    exitCode === STATUS_DLL_INIT_FAILED_LOGOFF ||
+    exitCode === STATUS_CONTROL_C_EXIT;
 
 const logProcessGone = (kind: string, summary: string, reason: string, exitCode: number): void => {
     if (isRoutineProcessExit(reason, exitCode)) {
