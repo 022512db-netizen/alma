@@ -67,6 +67,7 @@ import type { AppshotHotkey } from './tools/computerUseManager';
 import { iabManager } from './tools/iabManager';
 import { listImportableProfiles, importProfile, type ImportProfileOptions } from './tools/chromeProfileImporter';
 import { registerHaptics } from './haptics';
+import { enableTrafficLightOverlay, isMouseOverTrafficLights, setTrafficLightFrames, showTilingMenu, trafficLightFrames } from './macosWindowNative';
 
 // ESM compatibility shim for __dirname
 const __filename = fileURLToPath(import.meta.url);
@@ -1085,16 +1086,17 @@ async function createWindow() {
         frame: false,
         icon: getAppIconPath(),
         titleBarStyle: isMac ? 'hiddenInset' : 'hidden', // macOS uses hiddenInset, Windows/Linux use hidden with custom controls
-        // NATIVE traffic lights, positioned exactly where the DOM-drawn ones
-        // used to sit (Layout: fixed top-1 left-2, px-3, 12px balls → first
-        // button origin 20,22). The native buttons bring the whole system
-        // contract for free — Sequoia's green-button hover tiling menu,
-        // right-click window arrangement, focus dimming (community request:
-        // "native window management"). With a retro theme configured the
-        // window is effectively borderless (roundedCorners:false) and AppKit
-        // provides no buttons — keep them off-screen and let the DOM controls
-        // render as before.
-        trafficLightPosition: isMac ? (mainWinSquareCorners ? { x: -100, y: -100 } : { x: 20, y: 22 }) : undefined,
+        // Traffic lights: Alma draws its own (WindowControls.tsx, 12px balls
+        // at 20,22) and keeps the NATIVE buttons underneath at alpha≈0 so the
+        // system contract still applies to them — the zoom button's hover
+        // tiling popover, right-click → arrangement menu, native
+        // close/minimize/zoom. With a retro theme active the window is
+        // borderless (roundedCorners:false), AppKit has no buttons, and the
+        // DOM controls are fully interactive on their own.
+        // The REAL buttons stay under the DOM balls as an invisible overlay
+        // (see setupTrafficLightOverlay): AppKit's 14×14 button frames at
+        // (19,21) are centred exactly on the 12px DOM balls at (20,22).
+        trafficLightPosition: isMac ? (mainWinSquareCorners ? { x: -100, y: -100 } : { x: 19, y: 21 }) : undefined,
         roundedCorners: !mainWinSquareCorners, // win98 theme: sharp rectangular window
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
@@ -1138,6 +1140,10 @@ async function createWindow() {
     // the same `<title>Alma</title>` and would otherwise be ambiguous.
     setMainWindow(win);
     win.on('closed', () => setMainWindow(null));
+
+    if (isMac && !mainWinSquareCorners) {
+        setupTrafficLightOverlay(win);
+    }
 
     // Win98 easter egg: dragging the window leaves the classic frozen-frame
     // ghost trail. No-op unless the win98 theme is configured; the
@@ -1398,20 +1404,109 @@ ipcMain.handle('platform-get', () => {
 registerHaptics();
 
 // Window focus state IPC handler
-// Whether this window carries NATIVE macOS traffic lights (titled window,
-// not the retro borderless shape). The renderer uses this to decide between
-// the native buttons (system tiling menu included) and the DOM-drawn ones.
-ipcMain.handle('window-has-native-controls', event => {
-    if (process.platform !== 'darwin' || mainWinSquareCorners) return false;
-    const w = BrowserWindow.fromWebContents(event.sender);
-    if (!w) return false;
-    // Probe AppKit rather than trusting construction flags: a titled window
-    // reports a button position; a borderless one has no buttons at all.
-    try {
-        return w.getWindowButtonPosition() !== null;
-    } catch {
-        return false;
+// ── Traffic-light overlay ────────────────────────────────────────────────
+// 'overlay': the DOM balls are decorative; the real (transparent) buttons on
+//            top handle the mouse — hover glyphs are mirrored from AppKit's
+//            own hit rects and pushed to the renderer.
+// 'dom':     no native buttons under the balls (retro borderless window, or
+//            the addon is unavailable) — the DOM balls do everything.
+let mainTrafficLightMode: 'overlay' | 'dom' = 'dom';
+let mainTrafficLightRects: Array<{ x: number; y: number; width: number; height: number }> | null = null;
+
+function setupTrafficLightOverlay(target: BrowserWindow): void {
+    if (!enableTrafficLightOverlay(target)) {
+        mainTrafficLightMode = 'dom';
+        try {
+            target.setWindowButtonVisibility(false);
+        } catch {
+            /* borderless */
+        }
+        return;
     }
+    mainTrafficLightMode = 'overlay';
+    if (!app.isPackaged) console.log('[TrafficLights] overlay active; native frames:', JSON.stringify(trafficLightFrames(target)));
+
+    // Geometry follows the DOM: the renderer reports its balls' rects (they
+    // are rem-sized, so the UI-density setting changes them) and the native
+    // buttons are moved onto them. Electron re-lays the buttons out on
+    // resize/fullscreen transitions, so re-apply after those.
+    const reapply = () => {
+        if (target.isDestroyed() || !mainTrafficLightRects) return;
+        setTrafficLightFrames(target, mainTrafficLightRects);
+    };
+    const reapplyLater = () => {
+        setTimeout(reapply, 0);
+        setTimeout(reapply, 80);
+    };
+    for (const ev of ['resize', 'show', 'restore', 'enter-full-screen', 'leave-full-screen', 'maximize', 'unmaximize'] as const) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (target as any).on(ev, reapplyLater);
+    }
+
+    // Mirror AppKit's group-hover (glyphs appear when the cursor is over any
+    // button) so the DOM balls behave like the real ones they cover. Cheap
+    // poll: one AppKit call per tick, faster only while the cursor is near.
+    let hovered = false;
+    let timer: NodeJS.Timeout | null = null;
+    const tick = () => {
+        if (target.isDestroyed()) return;
+        let near = false;
+        let over = false;
+        if (target.isVisible() && !target.isMinimized()) {
+            try {
+                const cursor = screen.getCursorScreenPoint();
+                const b = target.getBounds();
+                near = cursor.x >= b.x - 20 && cursor.x <= b.x + 160 && cursor.y >= b.y - 20 && cursor.y <= b.y + 80;
+                over = near && isMouseOverTrafficLights(target);
+            } catch {
+                /* window going away */
+            }
+        }
+        if (over !== hovered) {
+            hovered = over;
+            if (!target.webContents.isDestroyed()) target.webContents.send('window-traffic-lights-hover', hovered);
+        }
+        timer = setTimeout(tick, near ? 40 : 250);
+    };
+    timer = setTimeout(tick, 250);
+    target.once('closed', () => {
+        if (timer) clearTimeout(timer);
+    });
+}
+
+// Renderer → main: where the DOM balls are (content CSS px == DIP; density is
+// rem-based, not zoom). Native buttons are moved onto them.
+ipcMain.handle('window-traffic-lights-rects', (event, rects: Array<{ x: number; y: number; width: number; height: number }>) => {
+    if (process.platform !== 'darwin' || mainTrafficLightMode !== 'overlay') return false;
+    const w = BrowserWindow.fromWebContents(event.sender);
+    if (!w || w !== win || w.isDestroyed() || !Array.isArray(rects) || rects.length !== 3) return false;
+    const clean = rects.map(r => ({ x: Number(r.x) || 0, y: Number(r.y) || 0, width: Number(r.width) || 0, height: Number(r.height) || 0 }));
+    if (clean.some(r => r.width <= 0 || r.height <= 0 || r.width > 64 || r.height > 64)) return false;
+    mainTrafficLightRects = clean;
+    const ok = setTrafficLightFrames(w, clean);
+    if (!app.isPackaged) console.log('[TrafficLights] rects from renderer:', JSON.stringify(clean), '→ native frames:', JSON.stringify(trafficLightFrames(w)));
+    return ok;
+});
+
+ipcMain.handle('window-traffic-lights-frames', event => {
+    if (process.platform !== 'darwin') return [];
+    const w = BrowserWindow.fromWebContents(event.sender);
+    return w && !w.isDestroyed() ? trafficLightFrames(w) : [];
+});
+
+ipcMain.handle('window-traffic-lights-mode', event => {
+    if (process.platform !== 'darwin' || mainWinSquareCorners) return 'dom';
+    const w = BrowserWindow.fromWebContents(event.sender);
+    return w && w === win ? mainTrafficLightMode : 'dom';
+});
+
+// DOM-mode right-click on the green ball (or any caller): pop the system
+// tiling menu at content coordinates. Fails soft when AppKit has none.
+ipcMain.handle('window-show-tiling-menu', (event, x: number, y: number) => {
+    if (process.platform !== 'darwin') return false;
+    const w = BrowserWindow.fromWebContents(event.sender);
+    if (!w || w.isDestroyed()) return false;
+    return showTilingMenu(w, Number(x) || 0, Number(y) || 0);
 });
 
 ipcMain.handle('window-is-focused', event => {

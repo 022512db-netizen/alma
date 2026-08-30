@@ -39,7 +39,11 @@ interface Window {
         isFullScreen: () => Promise<boolean>;
         isFocused: () => Promise<boolean>;
         setTrafficLightsVisible: (visible: boolean) => Promise<void>;
-        hasNativeControls: () => Promise<boolean>;
+        getTrafficLightsMode: () => Promise<'overlay' | 'dom'>;
+        showTilingMenu: (x: number, y: number) => Promise<boolean>;
+        reportTrafficLightRects: (rects: Array<{ x: number; y: number; width: number; height: number }>) => Promise<boolean>;
+        getTrafficLightFrames: () => Promise<Array<{ x: number; y: number; width: number; height: number }>>;
+        onTrafficLightsHover: (callback: (hovered: boolean) => void) => () => void;
         syncSquareCorners: () => Promise<void>;
         onFocusChange: (callback: (focused: boolean) => void) => () => void;
     };

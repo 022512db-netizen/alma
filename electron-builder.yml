@@ -83,6 +83,8 @@ mac:
       to: HapticTool.app
       filter:
         - "**/*"
+    - from: native/macos-window/alma-macos-window.node
+      to: native/alma-macos-window.node
     - from: computer-use/Alma Computer Use.app
       to: Alma Computer Use.app
       filter:
