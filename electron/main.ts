@@ -928,6 +928,75 @@ function isThemeActiveMode(name: string): boolean {
  * ignores for borderless windows (roundedCorners:false — the win98 theme),
  * silently killing Cmd+M. A direct minimize() works on any window.
  */
+/**
+ * Move & Resize for a transparent (borderless-feeling) window. macOS's own
+ * tiling menu (green-button hover, Window menu items) only exists for titled
+ * windows with native controls — the main window is transparent for the
+ * vibrancy/rounded-card look, so AppKit will never offer it. These reproduce
+ * the same layouts through setBounds against the display's work area.
+ */
+function tileFocusedWindow(kind: 'left' | 'right' | 'top' | 'bottom' | 'fill' | 'center'): void {
+    const w = BrowserWindow.getFocusedWindow();
+    if (!w) return;
+    const area = screen.getDisplayMatching(w.getBounds()).workArea;
+    const halfW = Math.floor(area.width / 2);
+    const halfH = Math.floor(area.height / 2);
+    let rect: Electron.Rectangle;
+    switch (kind) {
+        case 'left':
+            rect = { x: area.x, y: area.y, width: halfW, height: area.height };
+            break;
+        case 'right':
+            rect = { x: area.x + area.width - halfW, y: area.y, width: halfW, height: area.height };
+            break;
+        case 'top':
+            rect = { x: area.x, y: area.y, width: area.width, height: halfH };
+            break;
+        case 'bottom':
+            rect = { x: area.x, y: area.y + area.height - halfH, width: area.width, height: halfH };
+            break;
+        case 'fill':
+            rect = area;
+            break;
+        case 'center': {
+            const b = w.getBounds();
+            rect = {
+                x: area.x + Math.round((area.width - b.width) / 2),
+                y: area.y + Math.round((area.height - b.height) / 2),
+                width: b.width,
+                height: b.height,
+            };
+            break;
+        }
+    }
+    if (w.isMaximized()) w.unmaximize();
+    w.setBounds(rect, true);
+}
+
+/** Move the focused window to the next display, preserving its relative position and size ratio. */
+function moveFocusedWindowToNextDisplay(direction: 1 | -1): void {
+    const w = BrowserWindow.getFocusedWindow();
+    if (!w) return;
+    const displays = screen.getAllDisplays();
+    if (displays.length < 2) return;
+    const bounds = w.getBounds();
+    const cur = screen.getDisplayMatching(bounds);
+    const idx = displays.findIndex(d => d.id === cur.id);
+    const next = displays[(idx + direction + displays.length) % displays.length];
+    const from = cur.workArea;
+    const to = next.workArea;
+    // Map the window's relative placement onto the target work area; clamp the
+    // size so it always fits.
+    const width = Math.min(bounds.width, to.width);
+    const height = Math.min(bounds.height, to.height);
+    const relX = from.width > bounds.width ? (bounds.x - from.x) / (from.width - bounds.width) : 0;
+    const relY = from.height > bounds.height ? (bounds.y - from.y) / (from.height - bounds.height) : 0;
+    const x = to.x + Math.round(Math.max(0, to.width - width) * Math.min(1, Math.max(0, relX)));
+    const y = to.y + Math.round(Math.max(0, to.height - height) * Math.min(1, Math.max(0, relY)));
+    if (w.isMaximized()) w.unmaximize();
+    w.setBounds({ x, y, width, height }, true);
+}
+
 function installApplicationMenu() {
     if (process.platform !== 'darwin') return;
     const template: MenuItemConstructorOptions[] = [
@@ -944,6 +1013,19 @@ function installApplicationMenu() {
                     click: () => BrowserWindow.getFocusedWindow()?.minimize(),
                 },
                 { role: 'zoom' },
+                { type: 'separator' },
+                // Move & Resize — the transparent main window gets no native
+                // tiling menu, so provide the same layouts here (Rectangle-style
+                // accelerators, deliberately matching muscle memory).
+                { label: 'Fill', accelerator: 'Ctrl+Alt+Return', click: () => tileFocusedWindow('fill') },
+                { label: 'Center', accelerator: 'Ctrl+Alt+C', click: () => tileFocusedWindow('center') },
+                { label: 'Left Half', accelerator: 'Ctrl+Alt+Left', click: () => tileFocusedWindow('left') },
+                { label: 'Right Half', accelerator: 'Ctrl+Alt+Right', click: () => tileFocusedWindow('right') },
+                { label: 'Top Half', accelerator: 'Ctrl+Alt+Up', click: () => tileFocusedWindow('top') },
+                { label: 'Bottom Half', accelerator: 'Ctrl+Alt+Down', click: () => tileFocusedWindow('bottom') },
+                { type: 'separator' },
+                { label: 'Move to Next Display', accelerator: 'Ctrl+Alt+Cmd+Right', click: () => moveFocusedWindowToNextDisplay(1) },
+                { label: 'Move to Previous Display', accelerator: 'Ctrl+Alt+Cmd+Left', click: () => moveFocusedWindowToNextDisplay(-1) },
                 { type: 'separator' },
                 { role: 'front' },
             ],
