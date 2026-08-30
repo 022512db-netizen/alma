@@ -2289,7 +2289,14 @@ let moreMenuCloseTimer: NodeJS.Timeout | null = null;
 // there. Render the menu inside the requesting window instead — same IPC
 // surface, but `show-inapp`/`hide-inapp` drive an in-DOM popover.
 // ALMA_FORCE_INAPP_MORE_MENU=1 exercises that path on any platform (dev/E2E).
-const USE_INAPP_MORE_MENU = process.platform === 'linux' || process.env.ALMA_FORCE_INAPP_MORE_MENU === '1';
+// Windows joins Linux on the in-app path: the detached popover is a
+// transparent window shown with showInactive(), and transparent windows
+// displayed without activation are notoriously unreliable on Windows — user
+// recording: the ··· button flips to its open state (main broadcast fired,
+// showInactive() ran) but no menu is anywhere on screen, so Settings was
+// unreachable. The in-app menu renders inside the main window and has been
+// the Linux path for months.
+const USE_INAPP_MORE_MENU = process.platform === 'linux' || process.platform === 'win32' || process.env.ALMA_FORCE_INAPP_MORE_MENU === '1';
 let inAppMoreMenuSender: Electron.WebContents | null = null;
 // Cache the last size reported by the popover renderer so that prewarm-time
 // reports (which arrive before any trigger rect is known) aren't lost.
