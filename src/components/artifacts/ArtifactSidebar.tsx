@@ -521,6 +521,30 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         []
     );
 
+    // Publish the dock's ACTUAL rendered left edge (viewport px) the same way.
+    // The context `width` is the persisted/requested size; the dock clamps
+    // what it really renders to the window (resolveDockWidth), so anything
+    // laying itself out "just left of the dock" from the context width lands
+    // inside the chat column — or over the main sidebar — the moment the
+    // stored width exceeds what fits (user report: the conversation timeline
+    // sat on the main sidebar's edge with a wide dock open).
+    useEffect(() => {
+        const el = containerRef.current;
+        if (!el || typeof window === 'undefined') return;
+        const update = () => {
+            document.documentElement.style.setProperty('--artifact-dock-left', `${el.getBoundingClientRect().left}px`);
+        };
+        update();
+        const ro = new ResizeObserver(update);
+        ro.observe(el);
+        window.addEventListener('resize', update);
+        return () => {
+            ro.disconnect();
+            window.removeEventListener('resize', update);
+            document.documentElement.style.removeProperty('--artifact-dock-left');
+        };
+    }, []);
+
     // Clamp the rendered width to the available area so the close button at the
     // header's right edge can never be pushed off-screen by a stale/persisted width.
     // The legacy artifact panel is a sibling in the same right-panel flex row, so

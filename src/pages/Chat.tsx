@@ -3640,7 +3640,10 @@ export function Chat({
                     selectionResetNonce={timelineResetNonce}
                     className="fixed -translate-y-1/2 z-30 transition-[right] duration-300 ease-out"
                     style={{
-                        right: isArtifactSidebarOpen ? `${artifactSidebarWidth + 12}px` : '12px',
+                        // Anchor to the dock's RENDERED left edge (published by
+                        // ArtifactSidebar); the context width is only the request
+                        // and can exceed what the window can show.
+                        right: isArtifactSidebarOpen ? `calc(100vw - var(--artifact-dock-left, calc(100vw - ${artifactSidebarWidth}px)) + 12px)` : '12px',
                         top: `calc((var(--floating-artifact-bar-bottom, 256px) + 16px + 100vh - ${inputHeight}px - 12px) / 2)`,
                     }}
                 />
