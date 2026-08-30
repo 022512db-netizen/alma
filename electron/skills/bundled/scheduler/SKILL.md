@@ -55,8 +55,8 @@ alma cron remove <job-id>
 - `<schedule>`: depends on type — "20m"/"2026-02-11T09:00:00" for at, "30m"/"2h" for every, "0 9 * * *" for cron
 - `--mode main|isolated`: main injects into existing thread, isolated creates temp thread (default: isolated)
 - `--prompt "..."`: the message/task for the AI to execute
-- `--deliver-to CHAT_ID`: send result to Telegram (use user's chat ID from system context)
-- `--thread-id ID`: which thread to inject into (for main mode)
+- `--deliver-to CHAT_ID`: send the result to a Telegram chat. CHAT_ID is the Telegram chat/group id (numeric, groups are negative) — the value Alma passes as `ALMA_CHAT_ID` when a Telegram message triggered this turn. It is NOT an Alma thread id; `alma cron add` refuses a value that names an existing thread.
+- `--thread-id ID`: Alma thread to inject into (main mode only) — the `ALMA_THREAD_ID` of the current conversation
 - `--model MODEL`: model override for this job
 - `--timezone "Area/City"`: override the timezone for cron jobs; defaults to the local system timezone
 

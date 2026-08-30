@@ -185,6 +185,30 @@ function truncate(str, len = 60) {
     return str.length > len ? str.slice(0, len - 1) + '…' : str;
 }
 
+/**
+ * `--deliver-to` names an EXTERNAL chat (Telegram chat/group id — what
+ * ALMA_CHAT_ID carries when a Telegram message triggered the turn), never an
+ * Alma thread. Agents kept passing ALMA_THREAD_ID here and the job silently
+ * "delivered" into the void, so refuse a value that resolves to a thread and
+ * warn on anything that does not look like a Telegram target.
+ */
+async function validateDeliverTo(value) {
+    try {
+        const resp = await fetch(`${BASE_URL}/api/threads/${encodeURIComponent(value)}`);
+        if (resp.ok) {
+            console.error(`❌ --deliver-to ${value} is an Alma thread id, not a chat id.`);
+            console.error('   --deliver-to takes the Telegram chat/group id the result should be sent to (ALMA_CHAT_ID when a Telegram message triggered this turn; groups are negative numbers).');
+            console.error('   To run the job inside that thread instead, use: --mode main --thread-id ' + value);
+            process.exit(1);
+        }
+    } catch {
+        // Cannot reach Alma here; api() below will report that properly.
+    }
+    if (!/^-?\d+$/.test(value) && !/^@[A-Za-z0-9_]{4,}$/.test(value)) {
+        console.error(`⚠️  --deliver-to ${value} does not look like a Telegram chat id (numeric, negative for groups) or @channel — delivery may fail.`);
+    }
+}
+
 function resolveCronJob(jobs, id) {
     const exactMatch = jobs.find(j => j.id === id);
     if (exactMatch) return exactMatch;
@@ -502,11 +526,11 @@ Usage:
 
   alma cron list                        List cron jobs
   alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron)
-  alma cron remove <id>                 Remove a cron job
+  alma cron remove <id>                 Remove a cron job (its run history is kept)
   alma cron run <id>                    Run a cron job now
   alma cron enable <id>                 Enable a cron job
   alma cron disable <id>                Disable a cron job
-  alma cron history <id>                Show job run history
+  alma cron history <id>                Show job run history (start, duration, result; ⏳ = still running)
 
   alma usage                           Usage statistics
   alma export                          Export all data to file
@@ -3737,6 +3761,11 @@ Environment:
                 console.error(
                     'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--deliver-to CHAT_ID] [--model MODEL] [--timezone IANA_TZ]'
                 );
+                console.error('Options:');
+                console.error('  --mode main|isolated   main = run inside an existing Alma thread; isolated = fresh hidden thread per run (default)');
+                console.error('  --thread-id ID         (main mode) the Alma thread to run in — ALMA_THREAD_ID of the current conversation');
+                console.error('  --deliver-to CHAT_ID   send the result to a Telegram chat/group. CHAT_ID is the Telegram chat id (groups are negative),');
+                console.error('                         i.e. ALMA_CHAT_ID when a Telegram message triggered this turn. NOT an Alma thread id.');
                 console.error('Examples:');
                 console.error('  alma cron add "morning-check" cron "0 9 * * *" --prompt "Check my emails"');
                 console.error('  alma cron add "reminder" at "2024-12-25T09:00:00" --prompt "Merry Christmas!"');
@@ -3759,6 +3788,7 @@ Environment:
                 else if (args[i] === '--model' && args[i + 1]) body.payload.model = args[++i];
                 else if (args[i] === '--timezone' && args[i + 1]) body.payload.timezone = args[++i];
             }
+            if (body.payload.deliverTo) await validateDeliverTo(body.payload.deliverTo);
             const job = await api('POST', '/api/cron/jobs', body);
             const timezoneSuffix = job.scheduleType === 'cron' && job.payload?.timezone ? ` tz:${job.payload.timezone}` : '';
             console.log(`✅ Job created: ${job.id} "${job.name}" [${job.scheduleType}:${job.schedule}]${timezoneSuffix}`);
@@ -3786,6 +3816,7 @@ Environment:
                 else if (args[i] === '--model' && args[i + 1]) patch.payload.model = args[++i];
                 else if (args[i] === '--timezone' && args[i + 1]) patch.payload.timezone = args[++i];
             }
+            if (patch.payload.deliverTo) await validateDeliverTo(patch.payload.deliverTo);
             if (Object.keys(patch.payload).length === 0) delete patch.payload;
             const updated = await api('PUT', `/api/cron/jobs/${match.id}`, patch);
             const timezoneSuffix = updated.scheduleType === 'cron' && updated.payload?.timezone ? ` tz:${updated.payload.timezone}` : '';
@@ -3804,6 +3835,7 @@ Environment:
             const match = resolveCronJob(jobs, id);
             await api('DELETE', `/api/cron/jobs/${match.id}`);
             console.log(`✅ Removed job: ${match.name}`);
+            console.log(`   Run history kept — alma cron history ${match.id}`);
             return;
         }
 
@@ -3840,13 +3872,25 @@ Environment:
                 process.exit(1);
             }
             const jobs = await api('GET', '/api/cron/jobs');
-            const match = resolveCronJob(jobs, id);
-            const runs = await api('GET', `/api/cron/jobs/${match.id}/runs?limit=10`);
+            // History survives `cron remove`: a full id that no longer matches
+            // a job still resolves its runs (prefix matching needs the job).
+            const existing = jobs.find(j => j.id === id) || jobs.filter(j => j.id.startsWith(id));
+            const jobId = Array.isArray(existing) ? (existing.length === 1 ? existing[0].id : existing.length > 1 ? resolveCronJob(jobs, id).id : id) : existing.id;
+            const runs = await api('GET', `/api/cron/jobs/${jobId}/runs?limit=10`);
             if (Array.isArray(runs) && runs.length > 0) {
+                const fmtDuration = ms => (ms < 1000 ? `${ms}ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 60_000)}m`);
                 for (const r of runs) {
+                    if (!r.completedAt) {
+                        const elapsed = Date.now() - new Date(r.startedAt).getTime();
+                        console.log(`⏳ ${formatDate(r.startedAt)}  running (${fmtDuration(elapsed)} so far)`);
+                        continue;
+                    }
                     const status = r.error ? '❌' : '✅';
-                    console.log(`${status} ${formatDate(r.startedAt)}  ${truncate(r.error || r.result || '', 60)}`);
+                    const dur = fmtDuration(new Date(r.completedAt).getTime() - new Date(r.startedAt).getTime());
+                    console.log(`${status} ${formatDate(r.startedAt)}  ${dur.padStart(6)}  ${truncate(r.error || r.result || '', 60)}`);
                 }
+            } else if (!jobs.some(j => j.id === jobId)) {
+                console.log(`No run history for ${id} (no such job; a removed job's history needs its full id).`);
             } else {
                 console.log('No run history.');
             }

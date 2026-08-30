@@ -894,13 +894,10 @@ function readThemeConfig(): { themeConfig: { darkTheme?: string | null; lightThe
 }
 
 /**
- * a retro theme present in EITHER mode slot. The MAIN window goes borderless
- * (roundedCorners:false) on this looser condition: it is transparent, so its
- * visible silhouette is whatever CSS paints — rounded for modern themes,
- * square for win98 — letting theme switches flip the corner shape LIVE with
- * no window rebuild. (Cost while win98 is configured: macOS refuses to
- * fullscreen borderless windows.) The main window never shows native
- * traffic lights, so borderless costs it nothing else.
+ * A retro theme present in EITHER mode slot. Used by the SETTINGS window's
+ * shape decision. (The MAIN window used to share this looser gate so mode
+ * flips never rebuilt it; since it now carries native traffic lights, which
+ * only a titled window has, it follows the strict active-mode check below.)
  */
 const RETRO_BORDERLESS_THEMES = ['win98', 'winxp', 'longhorn', 'longhorn-dark'];
 
@@ -914,6 +911,23 @@ function isWin98ConfiguredAnywhere(): boolean {
  * check: it keeps native traffic lights, which only exist on titled windows,
  * so it may only go borderless when the win98 UI is actually showing.
  */
+/**
+ * A retro (borderless) theme is the ACTIVE mode's theme. The MAIN window's
+ * shape follows this strict check: native traffic lights only exist on a
+ * titled window, so going borderless because win98 merely sits in the OTHER
+ * mode slot silently downgrades a normal dark/light theme to the DOM-drawn
+ * buttons (user report: "right-clicking the zoom button shows nothing" —
+ * lightTheme=win98 while running dark). Flipping modes with only one retro
+ * slot now rebuilds the window (window-sync-corner-style), same as adding or
+ * removing a retro theme already did.
+ */
+function isRetroThemeActiveMode(): boolean {
+    const { themeConfig, mode } = readThemeConfig();
+    if (!themeConfig) return false;
+    const dark = mode === 'dark' || (mode !== 'light' && nativeTheme.shouldUseDarkColors);
+    return RETRO_BORDERLESS_THEMES.includes((dark ? themeConfig.darkTheme : themeConfig.lightTheme) ?? '');
+}
+
 /** The named theme is the ACTIVE mode's theme (exact match, not the family). */
 function isThemeActiveMode(name: string): boolean {
     const { themeConfig, mode } = readThemeConfig();
@@ -1046,7 +1060,7 @@ async function createWindow() {
 
     const isMac = process.platform === 'darwin';
 
-    mainWinSquareCorners = isWin98ConfiguredAnywhere();
+    mainWinSquareCorners = isRetroThemeActiveMode();
     const startHidden = !app.isPackaged && process.env.ALMA_START_HIDDEN === '1';
     win = new BrowserWindow({
         width: savedState?.width || defaultWidth,
@@ -1301,10 +1315,11 @@ ipcMain.handle('window-sync-corner-style', async () => {
         if (wasVisible) await openSettingsWindow();
     }
 
-    // Live switches between the two slots' themes never rebuild the main
-    // window — borderless + CSS covers both shapes. Only adding win98 to /
-    // removing it from the config entirely changes what the window must be.
-    if (win && !win.isDestroyed() && mainWinSquareCorners !== isWin98ConfiguredAnywhere() && !win.isFullScreen()) {
+    // The main window is titled (native traffic lights) for modern themes and
+    // borderless for retro ones; it must be rebuilt whenever the ACTIVE mode's
+    // theme crosses that line — including a light/dark flip when only one
+    // slot is retro. ThemeContext calls this on every effective-theme change.
+    if (win && !win.isDestroyed() && mainWinSquareCorners !== isRetroThemeActiveMode() && !win.isFullScreen()) {
         const old = win;
         const url = old.webContents.getURL();
         saveWindowState(old);

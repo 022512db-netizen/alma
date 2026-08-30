@@ -6,6 +6,7 @@
  * Two execution modes: main session (inject into existing thread) and isolated (temp thread).
  */
 
+import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -56,7 +57,12 @@ export interface CronJobRunRecord {
     error: string | null;
 }
 
-const CRON_DIR = path.join(os.homedir(), '.config', 'alma', 'cron');
+// An isolated profile (ALMA_USER_DATA_DIR — dev/E2E instances) must own its
+// cron state too: sharing ~/.config/alma/cron with the real app meant every
+// dev instance loaded the user's jobs and fired them a second time.
+// (Same dev-only gate as devUserDataOverride.ts.)
+const CRON_DIR =
+    !app.isPackaged && process.env.ALMA_USER_DATA_DIR ? path.join(process.env.ALMA_USER_DATA_DIR, 'cron') : path.join(os.homedir(), '.config', 'alma', 'cron');
 const JOBS_FILE = path.join(CRON_DIR, 'jobs.json');
 const RUNS_FILE = path.join(CRON_DIR, 'runs.json');
 
@@ -109,7 +115,7 @@ export class CronService {
     private sendToTelegram: ((chatId: string, text: string) => Promise<void>) | null = null;
     private sendToDiscord: ((channelId: string, text: string) => Promise<void>) | null = null;
     // Track active isolated generations: jobId -> threadId
-    private activeIsolatedGenerations = new Map<string, { threadId: string; jobId: string; startedAt: number; retryCount: number }>();
+    private activeIsolatedGenerations = new Map<string, { threadId: string; jobId: string; startedAt: number; retryCount: number; runId?: string }>();
     private stuckGenerationCleanupTimer?: ReturnType<typeof setInterval>;
 
     // In-memory stores backed by JSON files
@@ -583,6 +589,12 @@ export class CronService {
                         this.recordRun(jobId, responseText, `[Delivery Failed] ${errMsg}`);
                     }
                 }
+            } else if (job.payload.deliverTo && responseText && !this.sendToTelegram) {
+                // A deliver-to target with no way to reach it is a failed
+                // delivery, not a plain success (the run history is the only
+                // place the user can learn why nothing arrived).
+                console.error(`[CronService] deliverTo=${job.payload.deliverTo} but no Telegram bot token is configured — result not delivered`);
+                this.recordRun(jobId, responseText, '[Delivery Failed] Telegram bot token not configured (Settings → Telegram)');
             } else {
                 this.recordRun(jobId, responseText || '(no output)', null);
             }
@@ -826,7 +838,7 @@ export class CronService {
         }
 
         // Track for response handling (reuse isolated tracking)
-        this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id, startedAt: Date.now() });
+        this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id, startedAt: Date.now(), retryCount: 0, runId: this.startRun(job.id) });
 
         // Trigger LLM generation via WebSocket (same as isolated mode, but in existing thread)
         this.ws.send(
@@ -845,7 +857,7 @@ export class CronService {
         );
 
         console.log(`[CronService] Main session job "${job.name}" triggered LLM in thread ${threadId} with model ${model}`);
-        this.recordRun(job.id, `triggered (main session, model: ${model})`, null);
+        // The run was opened at trigger time; the response handler closes it.
     }
 
     /**
@@ -876,7 +888,8 @@ export class CronService {
         databaseService.updateThread(threadId, { metadata: { isCron: true } });
 
         // Track for response handling
-        this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id, startedAt: Date.now(), retryCount });
+        const runId = retryCount > 0 ? this.activeIsolatedGenerations.get(job.id)?.runId : undefined;
+        this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id, startedAt: Date.now(), retryCount, runId: runId ?? this.startRun(job.id) });
 
         const rawMessage = job.payload.agentTurn || job.payload.systemEvent || `[CronJob: ${job.name}]`;
         const messageText = job.payload.deliverTo
@@ -902,20 +915,50 @@ export class CronService {
     }
 
     /**
+     * Open a run record at trigger time. Returns the run id; recordRun()
+     * closes it with the outcome.
+     */
+    private startRun(jobId: string): string {
+        const id = randomUUID();
+        this.runs.push({ id, jobId, startedAt: new Date().toISOString(), completedAt: null, result: null, error: null });
+        try {
+            this.saveRunsSync();
+        } catch (err) {
+            console.error('[CronService] Failed to persist run start:', err);
+        }
+        return id;
+    }
+
+    /**
      * Record a job run.
      */
     private recordRun(jobId: string, result: string | null, error: string | null): void {
         const now = new Date().toISOString();
 
         try {
-            this.runs.push({
-                id: randomUUID(),
-                jobId,
-                startedAt: now,
-                completedAt: now,
-                result,
-                error,
-            });
+            // Two-phase lifecycle: startRun() opened a record when the job was
+            // triggered (startedAt = trigger time, completedAt = null, so
+            // `alma cron history` shows it as RUNNING); here we close it. The
+            // old single-shot record wrote the same completion timestamp into
+            // both fields, so queue time and real duration were unrecoverable
+            // and the run was invisible until it finished (user report).
+            const open = [...this.runs].reverse().find(r => r.jobId === jobId && r.completedAt === null);
+            if (open) {
+                open.completedAt = now;
+                open.result = result;
+                open.error = error;
+            } else {
+                // No open record (e.g. cleanup after a restart): fall back to a
+                // single-shot record so the outcome is never lost.
+                this.runs.push({
+                    id: randomUUID(),
+                    jobId,
+                    startedAt: now,
+                    completedAt: now,
+                    result,
+                    error,
+                });
+            }
 
             // Update job stats
             const job = this.jobs.find(j => j.id === jobId);
@@ -1021,8 +1064,16 @@ export class CronService {
         if (idx === -1) return false;
 
         this.jobs.splice(idx, 1);
-        // Also remove run history for this job
-        this.runs = this.runs.filter(r => r.jobId !== id);
+        // Run history is a receipt of work that actually happened — it survives
+        // the job's removal (user report: deleting a job made its completed
+        // runs vanish, indistinguishable from "never ran"). An in-flight run is
+        // closed as aborted rather than left open forever.
+        for (const run of this.runs) {
+            if (run.jobId === id && run.completedAt === null) {
+                run.completedAt = new Date().toISOString();
+                run.error = 'Job removed while running';
+            }
+        }
 
         this.saveJobsSync();
         this.saveRunsSync();

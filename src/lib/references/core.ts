@@ -182,7 +182,8 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
         label: 'Memory',
         order: 140,
         prefixes: ['memory', 'mem'],
-        modelHint: 'A stored memory entry. Resolve returns its content.',
+        modelHint:
+            "A semantic memory card in Alma's memory store (created by `alma memory add` or auto-extraction) — NOT a Markdown file under a memory/ directory; those are plain files (@file). Resolve returns its content.",
         scope: 'global',
     },
     artifact: {

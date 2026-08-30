@@ -309,7 +309,7 @@ Provider settings are edited in one place and can be reverted there.
 `,
     memory: `
 ## What it is
-Something Alma wrote down to carry across conversations.
+Something Alma wrote down to carry across conversations — a card in Alma's memory store (\`alma memory add\`, or extracted automatically). Not to be confused with a Markdown file that happens to live under a \`memory/\` folder: that is a plain file and is attached as \`@file\`.
 
 ## When to reach for it
 When you want to check what is remembered about a topic, correct it, or drop it.
