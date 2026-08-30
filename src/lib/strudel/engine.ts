@@ -214,8 +214,15 @@ export async function play(pattern: Pattern): Promise<void> {
         throw new Error('Audio context not available');
     }
 
-    // Resume audio context if suspended (required for autoplay policy)
-    if (audioContext.state === 'suspended') {
+    // Resume the audio context whenever it is not running. 'suspended' is the
+    // autoplay-policy state, but Chromium also parks contexts as 'interrupted'
+    // (not in the TS lib's union) when the window was hidden/occluded at
+    // creation or got occluded later — on Windows the Live Coding window is
+    // created with show:false, so its context could start life interrupted and
+    // a suspended-only check never resumed it: the scheduler ran ("Playing…",
+    // loop advancing) but audio rendering was dead (user diagnosis, Win11).
+    // resume() recovers from 'interrupted' exactly like from 'suspended'.
+    if (audioContext.state !== 'running') {
         await audioContext.resume();
     }
 

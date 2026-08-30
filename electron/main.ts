@@ -3374,6 +3374,11 @@ ipcMain.handle('livecoding-window-open', async (_, code?: string) => {
             nodeIntegration: false,
             contextIsolation: true,
             devTools: !app.isPackaged,
+            // This window IS an audio app: never let Chromium throttle it while
+            // hidden/occluded (the window starts show:false on Windows, and a
+            // throttled/interrupted WebAudio context played silence while the
+            // scheduler kept running).
+            backgroundThrottling: false,
         },
     });
 
