@@ -2594,7 +2594,7 @@
         "redactTool": "範囲マスク",
         "zoomIn": "拡大",
         "zoomOut": "縮小",
-        "zoomReset": "ズームをリセット",
+        "zoomReset": "表示をリセット",
         "regionHint": "点線の候補をクリック、またはドラッグで範囲をマスク",
         "regionSuggestion": "クリックでマスク",
         "regionRemove": "クリックでマスクを解除",

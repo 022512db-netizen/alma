@@ -9,6 +9,7 @@ import {
     Grid3x3,
     Hand,
     ImagePlus,
+    Maximize,
     PenLine,
     Pipette,
     Redo2,
@@ -329,6 +330,16 @@ export function WindowCaptureHost() {
         if (displayWidth <= 0 || displayHeight <= 0) return;
         resetView();
     }, [displayWidth, displayHeight, resetView]);
+
+    // …and whenever a NEW shot lands. A retake of the same window produces an
+    // identical composed size, so the effect above doesn't re-run and the
+    // previous session's pan/zoom leaked into the fresh capture (user report:
+    // "拖走之后下次拍照还是这个位置").
+    useEffect(() => {
+        if (!raw) return;
+        resetView();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [raw]);
 
     // Wheel zoom toward the cursor. Native listener: React attaches wheel
     // handlers passively at the root, so preventDefault would be ignored.
@@ -836,6 +847,16 @@ export function WindowCaptureHost() {
                                     title={t('capture.zoomIn')}
                                 >
                                     <ZoomIn size={12} />
+                                </Button>
+                                <Button
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    className="rounded-full"
+                                    onClick={resetView}
+                                    aria-label={t('capture.zoomReset')}
+                                    title={t('capture.zoomReset')}
+                                >
+                                    <Maximize size={12} />
                                 </Button>
                             </div>
                         </div>

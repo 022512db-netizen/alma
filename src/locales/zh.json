@@ -2698,7 +2698,7 @@
         "redactTool": "区域打码",
         "zoomIn": "放大",
         "zoomOut": "缩小",
-        "zoomReset": "重置缩放",
+        "zoomReset": "复位视图",
         "regionHint": "点击虚线建议区域，或拖拽框选打码",
         "regionSuggestion": "点击打码",
         "regionRemove": "点击移除打码",

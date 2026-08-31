@@ -2699,7 +2699,7 @@
         "redactTool": "Redact areas",
         "zoomIn": "Zoom in",
         "zoomOut": "Zoom out",
-        "zoomReset": "Reset zoom",
+        "zoomReset": "Reset view",
         "regionHint": "Click a dashed suggestion, or drag to redact an area",
         "regionSuggestion": "Click to redact",
         "regionRemove": "Click to remove redaction",
