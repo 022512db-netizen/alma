@@ -273,8 +273,13 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
         <div className={cn('app-window-shell h-screen bg-transparent flex relative overflow-hidden', isMac && 'rounded-[26px]')}>
             {/* win98 window controls: fixed at the WINDOW's top-right (renders
                 nothing under other themes). Mounted at root so no transformed
-                ancestor hijacks the fixed positioning. */}
-            {isMac && (
+                ancestor hijacks the fixed positioning. All desktop platforms:
+                on Windows/Linux the TitleBar cluster is right-aligned inside
+                the MAIN PANE, so a focus-mode dock that takes the full row
+                squeezed it to the window's top-LEFT (user report, win98 +
+                Tools panel) — the theme's controls need a window anchor there
+                too, and TitleBar hides its own cluster while win98 is active. */}
+            {!isIOS && (
                 <div className="win98-controls-host" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     <Win98WindowControls />
                 </div>

@@ -217,17 +217,17 @@ export function TitleBar({
                 absolute top-left (shows only under the win98 theme; the
                 min/max/close cluster mounts at Layout root — a fixed element
                 here would anchor to a transformed ancestor, not the window). */}
-            {isMac && (
+            <>
                 <div className="win98-window-title hidden fixed left-2 top-0 z-[60] pointer-events-none" aria-hidden>
                     <img src={almaIcon} alt="" className="win98-title-icon" />
                     {t('app.name')}
                 </div>
-            )}
+            </>
 
             {/* win98: carve the min/max/close corner out of THIS drag surface
                 directly — the fixed controls host's own no-drag carve has
                 proven unreliable for real-mouse hit testing (buttons dead). */}
-            {isMac && isWin98Theme && (
+            {isWin98Theme && (
                 <div className="absolute right-0 top-0 h-full w-[72px]" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties} aria-hidden />
             )}
 
@@ -299,32 +299,41 @@ export function TitleBar({
                         )}
                     </div>
 
-                    {/* Windows/Linux: show custom window controls */}
-                    <div className="flex" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                        <button
-                            onClick={handleMinimize}
-                            className="flex items-center justify-center w-9 h-8 hover:bg-muted/60 transition-colors rounded"
-                            title={t('titlebar.minimize')}
-                        >
-                            <Minus size={14} className="text-muted-foreground" />
-                        </button>
+                    {/* Windows/Linux: show custom window controls. Under the
+                        retro themes the fixed win98 cluster at the WINDOW's
+                        top-right replaces this pane-anchored one (which a
+                        full-row dock pushes to the window's left edge). */}
+                    {!isWin98Theme && (
+                        <div className="flex" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                            <button
+                                onClick={handleMinimize}
+                                className="flex items-center justify-center w-9 h-8 hover:bg-muted/60 transition-colors rounded"
+                                title={t('titlebar.minimize')}
+                            >
+                                <Minus size={14} className="text-muted-foreground" />
+                            </button>
 
-                        <button
-                            onClick={handleMaximize}
-                            className="flex items-center justify-center w-9 h-8 hover:bg-muted/60 transition-colors rounded"
-                            title={isMaximized ? t('titlebar.restore') : t('titlebar.maximize')}
-                        >
-                            {isMaximized ? <Square size={11} className="text-muted-foreground" /> : <Maximize2 size={12} className="text-muted-foreground" />}
-                        </button>
+                            <button
+                                onClick={handleMaximize}
+                                className="flex items-center justify-center w-9 h-8 hover:bg-muted/60 transition-colors rounded"
+                                title={isMaximized ? t('titlebar.restore') : t('titlebar.maximize')}
+                            >
+                                {isMaximized ? (
+                                    <Square size={11} className="text-muted-foreground" />
+                                ) : (
+                                    <Maximize2 size={12} className="text-muted-foreground" />
+                                )}
+                            </button>
 
-                        <button
-                            onClick={handleClose}
-                            className="flex items-center justify-center w-9 h-8 hover:bg-destructive hover:text-destructive-foreground transition-colors rounded"
-                            title={t('titlebar.close')}
-                        >
-                            <X size={14} />
-                        </button>
-                    </div>
+                            <button
+                                onClick={handleClose}
+                                className="flex items-center justify-center w-9 h-8 hover:bg-destructive hover:text-destructive-foreground transition-colors rounded"
+                                title={t('titlebar.close')}
+                            >
+                                <X size={14} />
+                            </button>
+                        </div>
+                    )}
                 </>
             )}
 

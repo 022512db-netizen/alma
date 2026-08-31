@@ -3003,7 +3003,8 @@ Environment:
             const { backlinks } = await api('GET', `/api/refs/backlinks?uri=${encodeURIComponent(uri)}${limit ? `&limit=${encodeURIComponent(limit)}` : ''}`);
             if (wantsJson) return prettyPrint(backlinks);
             if (!backlinks.length) {
-                console.log('Nothing mentions this object yet.');
+                console.log('No chat messages mention this object yet.');
+                console.log('(backlinks lists @-mentions from chat messages only — references written in file/skill bodies and links made with `alma ref link` show under `alma ref related <uri>`.)');
                 return;
             }
             for (const b of backlinks) {

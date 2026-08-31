@@ -16037,14 +16037,16 @@ ${memoryList}`;
         // resume would just re-report something the previous turn already handled.
         const consumedAt = this.bgResumeConsumed.get(c.id);
         if (consumedAt !== undefined && Date.now() - consumedAt <= BG_RESUME_CONSUMED_TTL_MS) return;
-        // The model already read this task's ENTIRE output (it just happened to poll
-        // BashOutput an instant before the process exited). A successful completion
-        // adds nothing — waking the thread would only produce a redundant "it
-        // finished" turn about something the model already reported. Failures still
-        // resume: the non-zero exit status itself is new information.
-        // A timeout/signal kill of a fully-read task is equally stale: the exit
-        // "failure" is an artifact of the kill, not a result the model needs.
-        if (c.fullyRead && (c.ok || c.killed)) {
+        // Suppress only a KILLED task whose entire output was already read: the
+        // exit "failure" is an artifact of our own timeout/kill, not a program
+        // result (the classic zombie: a hung command gets worked around in-turn
+        // and its eventual kill would wake the thread hours later). A NATURAL
+        // exit is always news — even fully read: the model that polled
+        // BashOutput saw "running" and could not have truthfully reported
+        // completion, so the finished/exit-code fact itself must resume the
+        // thread (user report, 0.4.13: polling once while running silently
+        // cancelled the completion notification).
+        if (c.fullyRead && c.killed && !c.ok) {
             console.log(`[BGResume] suppressing fully-read ${c.ok ? 'successful' : 'killed'} completion ${c.id} (${c.label})`);
             this.handleBackgroundConsumed(c.id);
             return;

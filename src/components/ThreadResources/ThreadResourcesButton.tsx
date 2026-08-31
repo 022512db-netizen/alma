@@ -102,6 +102,7 @@ interface RowContext {
 /** An Output row that pops up an action menu (how to open it) on click. */
 function OutputRow({ resource, ctx }: { resource: AssistantEndResource; ctx: RowContext }) {
     const [menuOpen, setMenuOpen] = useState(false);
+    const { isMac } = usePlatformContext();
     const isFile = resource.type === 'file' && !!resource.path;
     const path = resource.path ?? '';
     const target = resource.target ?? '';
@@ -155,7 +156,11 @@ function OutputRow({ resource, ctx }: { resource: AssistantEndResource; ctx: Row
                             />
                         )}
                         <MenuAction icon={<AppWindow className="size-4" />} label="Open with default app" onClick={run(() => openWithDefaultApp(path))} />
-                        <MenuAction icon={<FolderOpen className="size-4" />} label="Reveal in Finder" onClick={run(() => revealInFolder(path))} />
+                        <MenuAction
+                            icon={<FolderOpen className="size-4" />}
+                            label={isMac ? 'Reveal in Finder' : 'Reveal in File Explorer'}
+                            onClick={run(() => revealInFolder(path))}
+                        />
                         <MenuAction icon={<Copy className="size-4" />} label="Copy path" onClick={run(() => copyText(path))} />
                     </>
                 ) : (

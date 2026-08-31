@@ -123,11 +123,23 @@ function toPersistedApprovalDecision(approval: { action: PersistedApprovalDecisi
 /** Auto-promote foreground commands to background after this many ms */
 const AUTO_PROMOTE_MS = 60_000;
 
+/** Default deadline for FOREGROUND commands only (background shells are unbounded unless told otherwise). */
+const DEFAULT_FOREGROUND_TIMEOUT_MS = 120_000;
+
 export const bashTool = tool({
-    description: 'Execute bash commands inside the workspace. Supports foreground execution and background shells retrievable via BashOutput.',
+    description:
+        'Execute bash commands inside the workspace. Supports foreground execution and background shells retrievable via BashOutput. ' +
+        'Foreground commands default to a 120s timeout (max 600s). Background shells (run_in_background) have NO default timeout — ' +
+        'pass `timeout` explicitly only when the task should be bounded.',
     inputSchema: zodSchema(bashInputSchema),
     outputSchema: zodSchema(bashOutputSchema),
-    execute: async ({ command, description, timeout = 120_000, run_in_background = false }, options) => {
+    execute: async ({ command, description, timeout, run_in_background = false }, options) => {
+        // Foreground keeps the 120s default; a BACKGROUND shell exists precisely
+        // because the work is long, so it gets no implicit deadline — the old
+        // shared default marked every >120s background task timedOut/failed even
+        // though it kept running to success (user report, 0.4.13 Windows).
+        const explicitTimeout = typeof timeout === 'number' && timeout > 0 ? timeout : undefined;
+        const foregroundTimeout = explicitTimeout ?? DEFAULT_FOREGROUND_TIMEOUT_MS;
         // Get the tool call ID from options
         const toolCallId = (options as { toolCallId?: string })?.toolCallId || `bash-${Date.now()}`;
         // Abort = the caller is gone (Stop, or the run_script sandbox that issued
@@ -146,7 +158,9 @@ export const bashTool = tool({
         const context = toolHooksContext.getContext();
         const isSubagentExecution = context?.sessionId?.startsWith('subagent:') === true;
 
-        console.log(`[Bash] Execute started: toolCallId=${toolCallId}, hasStreamingInfo=${!!streamingInfo}, hasContext=${!!context}, timeout=${timeout}`);
+        console.log(
+            `[Bash] Execute started: toolCallId=${toolCallId}, hasStreamingInfo=${!!streamingInfo}, hasContext=${!!context}, timeout=${explicitTimeout ?? '(default)'}`
+        );
 
         const bashAnalysis = await analyzeBashCommand(command, cwd);
         console.log(`[Bash] Analysis complete: needsPermission=${bashAnalysis.needsPermission}, riskLevel=${bashAnalysis.riskLevel}`);
@@ -220,7 +234,7 @@ export const bashTool = tool({
         const resumeThreadId = isSubagentExecution ? undefined : context?.threadId;
 
         if (run_in_background) {
-            const snapshot = await startBackgroundCommand(command, description, timeout, resumeThreadId);
+            const snapshot = await startBackgroundCommand(command, description, explicitTimeout, resumeThreadId);
             return {
                 bash_id: snapshot.id,
                 command: snapshot.command,
@@ -289,12 +303,16 @@ export const bashTool = tool({
             if (isRtkPrefixed(effectiveCommand)) {
                 envExtra.RTK_DB_PATH = getRtkDbPath();
             }
-            console.log(`[Bash] Starting foreground command: toolCallId=${toolCallId}, hasOnStream=${!!onStream}, timeout=${timeout}`);
-            const result = await runForegroundCommand(effectiveCommand, timeout, onStream, {
+            console.log(`[Bash] Starting foreground command: toolCallId=${toolCallId}, hasOnStream=${!!onStream}, timeout=${foregroundTimeout}`);
+            const result = await runForegroundCommand(effectiveCommand, foregroundTimeout, onStream, {
                 env: envExtra,
                 autoPromoteMs: AUTO_PROMOTE_MS,
                 originThreadId: resumeThreadId,
                 abortSignal,
+                // The 120s default is a FOREGROUND deadline. Once the command is
+                // promoted to background it is long-running by definition — carry a
+                // deadline over only when the model asked for one explicitly.
+                dropTimeoutOnPromote: explicitTimeout === undefined,
             });
             const exitInfo = 'exitCode' in result ? `exitCode=${result.exitCode}` : 'promoted';
             const durInfo = 'durationMs' in result ? `${result.durationMs}ms` : 'N/A';

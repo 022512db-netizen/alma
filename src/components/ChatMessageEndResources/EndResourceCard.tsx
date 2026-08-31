@@ -5,6 +5,7 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 import type { FileTreeNode } from '@/contexts/artifactWorkspaceContextDef';
 import type { AssistantEndResource } from '../../../electron/database-schema';
 import { fileBasename, fileExtensionLabel, getFileResourceKind } from './fileResourceKind';
@@ -112,6 +113,7 @@ const CardShell = forwardRef<HTMLButtonElement, CardShellProps>(function CardShe
 
 function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndResource & { type: 'file' }; workspacePath: string | null }) {
     const { t } = useI18n();
+    const { platform } = usePlatformContext();
     // Null-safe: this card can render outside a workspace (e.g. shared conversation view), so we
     // read the context directly rather than via the throwing hook and only offer the sidebar
     // action when there's actually a workspace to open it in.
@@ -215,6 +217,10 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
         toast.success(t('chat.endResource.pathCopied'));
     }, [path, t]);
 
+    // "Finder" is macOS-only vocabulary — Windows/Linux say File Explorer
+    // (user report: zh "在访达中显示" shown on Windows).
+    const revealLabel = platform === 'darwin' ? t('chat.endResource.revealInFolder') : t('chat.endResource.revealInExplorer');
+
     const ariaLabel = t('chat.endResource.openResource', { filename });
 
     return (
@@ -243,7 +249,7 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
                 </ContextMenuItem>
                 <ContextMenuItem onClick={revealInFolder} className="gap-2">
                     <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
-                    <span>{t('chat.endResource.revealInFolder')}</span>
+                    <span>{revealLabel}</span>
                 </ContextMenuItem>
                 <ContextMenuSeparator />
                 <ContextMenuItem onClick={handleCopyPath} className="gap-2">

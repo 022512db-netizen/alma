@@ -24,9 +24,11 @@ import { RemoteFolderPicker } from '@/components/RemoteFolderPicker';
 import { WorkspacePinsDialog } from '@/components/references/WorkspacePinsDialog';
 import { workspaceApiClient, type Workspace, type RemoteHost } from '@/services';
 import { cn } from '@/lib/utils';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 
 export function WorkspaceSettings() {
     const { t } = useI18n();
+    const { platform } = usePlatformContext();
     const { settings, updateSettings } = useSettings();
     const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -468,7 +470,7 @@ export function WorkspaceSettings() {
                                                     variant="ghost"
                                                     className="h-8 w-8"
                                                     onClick={() => handleOpenInFinder(workspace.path)}
-                                                    title={t('workspace.openInFinder')}
+                                                    title={platform === 'darwin' ? t('workspace.openInFinder') : t('workspace.openInExplorer')}
                                                 >
                                                     <FolderOpenIcon size={16} />
                                                 </Button>

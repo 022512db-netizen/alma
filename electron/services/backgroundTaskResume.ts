@@ -33,10 +33,11 @@ export interface BackgroundCompletion {
     summary?: string;
     /**
      * True when the model has already read the task's ENTIRE output (read
-     * watermark == final output length) before it finished. A successful
-     * completion that is fully read carries no new information — the resume
-     * bridge suppresses it instead of waking the thread with a redundant
-     * "task finished" note. Failures still resume (the exit status is news).
+     * watermark == final output length) before it finished. On its own this
+     * does NOT suppress the resume — a natural exit is always news (the model
+     * that polled saw "running") — but combined with `killed` it marks a
+     * completion that carries nothing: our own kill of a task whose every
+     * byte was already seen.
      */
     fullyRead?: boolean;
     /**

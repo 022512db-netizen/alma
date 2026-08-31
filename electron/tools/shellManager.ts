@@ -293,6 +293,8 @@ type BackgroundShell = {
     /** Output lengths at the model's last BashOutput read (read watermark). */
     readStdoutLen?: number;
     readStderrLen?: number;
+    /** Set when killShell() has already sent a signal — the next call escalates. */
+    killRequestedAt?: number;
 };
 
 const appendWithLimit = (text: string, chunk: string): { value: string; truncated: boolean } => {
@@ -393,6 +395,14 @@ export interface RunCommandOptions {
      * main process and its side effects land after the UI reported failure.
      */
     abortSignal?: AbortSignal;
+    /**
+     * When the command auto-promotes to a background shell, do NOT carry the
+     * remaining foreground timeout over. Set when the caller's timeout was a
+     * default rather than an explicit request — a promoted command is
+     * long-running by definition, and inheriting the default deadline killed
+     * (or on Windows: mislabelled) legitimate long tasks at ~120s.
+     */
+    dropTimeoutOnPromote?: boolean;
 }
 
 /**
@@ -406,9 +416,13 @@ const SPAWN_DETACHED = process.platform !== 'win32';
 /** Kill a spawned shell and its ENTIRE process tree. */
 function killTree(child: import('child_process').ChildProcess, signal: NodeJS.Signals): void {
     if (process.platform === 'win32') {
-        // taskkill /T terminates the whole tree; SIGTERM has no real equivalent,
-        // so only the force pass uses it — the soft pass signals the shell only.
-        if (signal === 'SIGKILL' && child.pid) {
+        // Windows has no graceful cross-tree signal: child.kill() terminates only
+        // the direct child (the shell). Its exit then fires 'close' → finalizeShell
+        // CANCELS the queued SIGKILL escalation — while the shell's grandchildren
+        // keep running (user report, 0.4.13: a 150s task "killed" at its timeout
+        // ran to completion and wrote its DONE marker). taskkill /T /F is the only
+        // call that actually stops the tree, so BOTH passes use it.
+        if (child.pid) {
             try {
                 spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
                 return;
@@ -648,7 +662,7 @@ export async function runForegroundCommand(
                   const accStdout = stdoutChunks.join('');
                   const accStderr = stderrChunks.join('');
                   const elapsed = performance.now() - start;
-                  const remainingTimeout = timeoutMs ? Math.max(0, timeoutMs - elapsed) : undefined;
+                  const remainingTimeout = options.dropTimeoutOnPromote ? undefined : timeoutMs ? Math.max(0, timeoutMs - elapsed) : undefined;
 
                   console.log(`[shellManager] Auto-promoting command to background after ${Math.round(elapsed)}ms: ${command.substring(0, 100)}`);
 
@@ -782,14 +796,24 @@ export function killShell(id: string): { killed: boolean; signal?: NodeJS.Signal
     if (!shell) {
         return { killed: false };
     }
-    if (shell.process.killed) {
+    const finished = shell.exitCode !== undefined || shell.signal !== undefined;
+    if (finished) {
         return { killed: false, signal: shell.signal };
     }
-    killTree(shell.process, 'SIGTERM');
+    // A signal may already have been sent with the tree still alive — a
+    // survived Windows soft pass, or an ignored SIGTERM. Refusing to act then
+    // (the old behaviour, keyed on process.killed) left the caller with
+    // killed:false and a process that never dies; escalate to the hard kill
+    // instead. Tracked on the shell because the POSIX group kill
+    // (process.kill(-pid)) never sets child.killed.
+    const escalate = shell.killRequestedAt !== undefined || shell.process.killed;
+    shell.killRequestedAt = Date.now();
+    const signal: NodeJS.Signals = escalate ? 'SIGKILL' : 'SIGTERM';
+    killTree(shell.process, signal);
     shell.forceKillHandle = setTimeout(() => {
         if (shell.exitCode === undefined && shell.signal === undefined) {
             killTree(shell.process, 'SIGKILL');
         }
     }, 5_000);
-    return { killed: true, signal: 'SIGTERM' };
+    return { killed: true, signal };
 }
