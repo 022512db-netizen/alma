@@ -58,6 +58,15 @@ export interface ArtifactWorkspaceContextValue {
     explorerCollapsed: boolean;
     setExplorerCollapsed: (collapsed: boolean) => void;
     selectFile: (path: string, options?: { maxBytes?: number }) => void;
+    /**
+     * Open the sidebar's Files tab with the explorer visible and the tree
+     * expanded down to (and including) this WORKSPACE-RELATIVE directory.
+     * (Clicking a directory resource card used to open the tab without
+     * expanding anything — the tree looked untouched.)
+     */
+    revealPath: (relPath: string) => void;
+    /** One-shot reveal request consumed by the FileExplorer (nonce re-triggers repeats). */
+    revealPathRequest: { path: string; nonce: number } | null;
     refreshFileTree: (targetWorkspaceId?: string) => Promise<void>;
     showHiddenFiles: boolean;
     setShowHiddenFiles: (show: boolean) => void;

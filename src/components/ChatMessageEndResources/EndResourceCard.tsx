@@ -128,18 +128,24 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
 
     // A resource can point at a directory (e.g. a whole built project). Detected from the
     // workspace root and the loaded file tree — no filesystem access from the renderer.
-    const isDirectory = useMemo(() => {
-        if (!path) return false;
+    const workspaceRelPath = useMemo(() => {
+        if (!path) return null;
         const wsPath = workspaceCtx?.workspacePath ?? workspacePath;
-        if (!wsPath) return false;
+        if (!wsPath) return null;
         const norm = normalizePath(path);
         const ws = normalizePath(wsPath);
-        if (norm === ws) return true;
-        if (workspaceCtx && norm.startsWith(`${ws}/`)) {
-            return findTreeNodeType(workspaceCtx.fileTree, norm.slice(ws.length + 1)) === 'directory';
+        if (norm === ws) return '';
+        if (norm.startsWith(`${ws}/`)) return norm.slice(ws.length + 1);
+        return null;
+    }, [path, workspaceCtx, workspacePath]);
+
+    const isDirectory = useMemo(() => {
+        if (workspaceRelPath === '') return true; // the workspace root itself
+        if (workspaceRelPath && workspaceCtx) {
+            return findTreeNodeType(workspaceCtx.fileTree, workspaceRelPath) === 'directory';
         }
         return false;
-    }, [path, workspaceCtx, workspacePath]);
+    }, [workspaceRelPath, workspaceCtx]);
 
     const Icon = isDirectory ? FILE_TYPE_ICONS.folder : (FILE_TYPE_ICONS[kind] ?? FileIcon);
 
@@ -194,15 +200,17 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
     // selecting them as a file, which would only render an empty preview.
     const openInSidebar = useCallback(() => {
         if (!path || !workspaceCtx) return;
+        if (isDirectory) {
+            // Expand the tree down to the directory — just opening the Files
+            // tab left the tree visibly untouched (user report).
+            workspaceCtx.revealPath(workspaceRelPath ?? '');
+            return;
+        }
         workspaceCtx.setIsOpen(true);
         workspaceCtx.setActiveTab('files');
-        if (isDirectory) {
-            workspaceCtx.setExplorerCollapsed(false);
-        } else {
-            workspaceCtx.setExplorerCollapsed(true);
-            workspaceCtx.selectFile(path);
-        }
-    }, [path, workspaceCtx, isDirectory]);
+        workspaceCtx.setExplorerCollapsed(true);
+        workspaceCtx.selectFile(path);
+    }, [path, workspaceCtx, isDirectory, workspaceRelPath]);
 
     // Default action (whole-card click): preview in the sidebar when there's a workspace,
     // otherwise fall back to the OS default app.

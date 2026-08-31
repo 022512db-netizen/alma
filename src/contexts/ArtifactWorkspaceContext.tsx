@@ -328,6 +328,18 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         [workspaceId]
     );
 
+    // Expand the Files tree to a workspace-relative directory (see contextDef).
+    const [revealPathRequest, setRevealPathRequest] = useState<{ path: string; nonce: number } | null>(null);
+    const revealPath = useCallback(
+        (relPath: string) => {
+            setIsOpen(true);
+            setActiveTab('files');
+            setExplorerCollapsed(false);
+            setRevealPathRequest(prev => ({ path: relPath, nonce: (prev?.nonce ?? 0) + 1 }));
+        },
+        [setIsOpen, setActiveTab, setExplorerCollapsed]
+    );
+
     // Re-load the currently selected file, bypassing the large-file preview limit.
     const loadSelectedFileAnyway = useCallback(() => {
         if (!selectedFilePath) return;
@@ -905,6 +917,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 explorerCollapsed,
                 setExplorerCollapsed,
                 selectFile,
+                revealPath,
+                revealPathRequest,
                 refreshFileTree,
                 showHiddenFiles,
                 setShowHiddenFiles,

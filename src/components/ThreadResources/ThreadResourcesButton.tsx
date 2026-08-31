@@ -48,6 +48,16 @@ function copyText(text: string) {
 }
 
 /** Absolute path → workspace-relative, or null if outside the workspace. */
+/** Workspace-relative path → is it a directory in the loaded file tree? */
+function isTreeDirectory(nodes: import('@/contexts/artifactWorkspaceContextDef').FileTreeNode[], relPath: string): boolean {
+    if (relPath === '') return true;
+    for (const node of nodes) {
+        if (node.path === relPath) return node.type === 'directory';
+        if (node.children && relPath.startsWith(`${node.path}/`)) return isTreeDirectory(node.children, relPath);
+    }
+    return false;
+}
+
 function toWorkspaceRelative(absPath: string, workspacePath: string | null): string | null {
     if (!workspacePath) return null;
     const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
@@ -287,6 +297,12 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
             // In-workspace files use a relative path (so the file tree highlights them);
             // external files pass their absolute path (previewed via the absolute-path endpoints).
             const rel = toWorkspaceRelative(path, ws.workspacePath);
+            // A DIRECTORY has no preview — expand the tree down to it instead
+            // (selectFile on a directory rendered an empty pane).
+            if (rel !== null && isTreeDirectory(ws.fileTree, rel)) {
+                ws.revealPath(rel);
+                return;
+            }
             ws.setActiveTab('files');
             ws.selectFile(rel ?? path);
             // Auto-collapse the Explorer so the preview gets the full width — the file tree

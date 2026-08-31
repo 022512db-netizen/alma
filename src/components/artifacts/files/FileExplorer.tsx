@@ -590,10 +590,29 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
         workspaceId,
         showHiddenFiles,
         setShowHiddenFiles,
+        revealPathRequest,
     } = useArtifactWorkspaceContext();
 
     // Track manually expanded/collapsed paths
     const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set());
+
+    // Reveal request from outside (a directory resource card was clicked):
+    // expand every ancestor of the target plus the target itself. Node paths
+    // are workspace-relative with '/' separators, matching the request.
+    useEffect(() => {
+        if (!revealPathRequest) return;
+        const parts = revealPathRequest.path.split('/').filter(Boolean);
+        if (parts.length === 0) return;
+        setExpandedPaths(prev => {
+            const next = new Set(prev);
+            let acc = '';
+            for (const part of parts) {
+                acc = acc ? `${acc}/${part}` : part;
+                next.add(acc);
+            }
+            return next;
+        });
+    }, [revealPathRequest]);
 
     // Track if user has manually collapsed any folder during streaming (to stop all auto-expand)
     const [userCollapsedDuringStreaming, setUserCollapsedDuringStreaming] = useState(false);
