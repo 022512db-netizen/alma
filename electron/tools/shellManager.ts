@@ -9,6 +9,7 @@ import { getWorkspaceRoot, getWorkspaceHostId } from './utils';
 import { getShellInfo } from '../shellDetector';
 import { buildRemoteShellArgs } from '../remote/remoteHostService';
 import { notifyBackgroundTaskComplete } from '../services/backgroundTaskResume';
+import { secretsService } from '../services/secretsService';
 
 /**
  * Detect common developer tool directories that might contain `node` and other CLIs.
@@ -228,6 +229,12 @@ function buildShellSpawn(
         args: [...shellInfo.args, command],
         cwd: resolveSpawnCwd(),
         env: {
+            // User-stored secrets, decrypted here in the main process only.
+            // LOCAL shells only — the remote branch above deliberately
+            // forwards nothing. Output is redacted before the model sees it
+            // (see redactChunk), so injection, not retrieval, is the one way
+            // agents consume secrets.
+            ...secretsService.getEnvSecrets(),
             ...getEnhancedEnv(extraEnv),
             // Signal non-interactive mode to well-behaved CLIs
             CI: '1',
@@ -238,6 +245,19 @@ function buildShellSpawn(
 }
 
 const OUTPUT_LIMIT = 200_000;
+
+/**
+ * Every byte of shell output passes through here before it is accumulated or
+ * streamed: stored secret values must never reach the model's context, the
+ * DB or the UI (`echo $TOKEN`, verbose curl, .env dumps…).
+ */
+function redactChunk(chunk: Buffer | string): string {
+    try {
+        return secretsService.redactSecretValues(chunk.toString());
+    } catch {
+        return chunk.toString();
+    }
+}
 const backgroundShells = new Map<string, BackgroundShell>();
 
 export type BackgroundShellMeta = {
@@ -501,12 +521,12 @@ function registerAsBackground(
     };
 
     child.stdout?.on('data', (chunk: Buffer | string) => {
-        const { value, truncated } = appendWithLimit(shell.stdout, chunk.toString());
+        const { value, truncated } = appendWithLimit(shell.stdout, redactChunk(chunk));
         shell.stdout = value;
         shell.stdoutTruncated ||= truncated;
     });
     child.stderr?.on('data', (chunk: Buffer | string) => {
-        const { value, truncated } = appendWithLimit(shell.stderr, chunk.toString());
+        const { value, truncated } = appendWithLimit(shell.stderr, redactChunk(chunk));
         shell.stderr = value;
         shell.stderrTruncated ||= truncated;
     });
@@ -673,13 +693,13 @@ export async function runForegroundCommand(
 
         child.stdout?.on('data', chunk => {
             lastOutputTime = Date.now();
-            const text = chunk.toString();
+            const text = redactChunk(chunk);
             stdoutChunks.push(text);
             if (!streamingStopped) onStream?.({ stdout: text });
         });
         child.stderr?.on('data', chunk => {
             lastOutputTime = Date.now();
-            const text = chunk.toString();
+            const text = redactChunk(chunk);
             stderrChunks.push(text);
             if (!streamingStopped) onStream?.({ stderr: text });
         });
@@ -752,13 +772,13 @@ export async function startBackgroundCommand(
 
     child.stdout?.setEncoding('utf8');
     child.stdout?.on('data', (chunk: Buffer | string) => {
-        const { value, truncated } = appendWithLimit(shell.stdout, chunk.toString());
+        const { value, truncated } = appendWithLimit(shell.stdout, redactChunk(chunk));
         shell.stdout = value;
         shell.stdoutTruncated ||= truncated;
     });
     child.stderr?.setEncoding('utf8');
     child.stderr?.on('data', (chunk: Buffer | string) => {
-        const { value, truncated } = appendWithLimit(shell.stderr, chunk.toString());
+        const { value, truncated } = appendWithLimit(shell.stderr, redactChunk(chunk));
         shell.stderr = value;
         shell.stderrTruncated ||= truncated;
     });

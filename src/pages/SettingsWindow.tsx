@@ -30,6 +30,7 @@ import { ImageGenSettings } from '@/components/settings/ImageGenSettings';
 import { TTSSettings } from '@/components/settings/TTSSettings';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
 import { DataSettings } from '@/components/settings/DataSettings';
+import { SecretsSettings } from '@/components/settings/SecretsSettings';
 import { UsageSettings } from '@/components/settings/UsageSettings';
 import { RTKSavingsSettings } from '@/components/settings/RTKSavingsSettings';
 import { ChromeRelaySettings } from '@/components/settings/ChromeRelaySettings';
@@ -75,6 +76,7 @@ import {
     Smartphone,
     ChevronRight,
     ChevronLeft,
+    KeyRound,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { usePluginUpdates } from '@/hooks/usePluginUpdates';
@@ -133,6 +135,7 @@ export function SettingsWindow() {
         'computer-use': 'computer use automation control 电脑操作 自动化',
         appshots: 'appshot screenshot capture 截图 快照',
         'mcp-servers': 'mcp server tool protocol 服务器 工具',
+        secrets: 'secret token api key credential env 密钥 令牌 凭证 环境变量',
         skills: 'skill 技能',
         plugins: 'plugin extension install update 插件 扩展 更新',
         hooks: 'hook event 钩子 事件',
@@ -331,6 +334,12 @@ export function SettingsWindow() {
             name: t('settings.keybindings.title'),
             icon: <Keyboard size={18} strokeWidth={1.6} />,
             component: KeybindingSettings,
+        },
+        {
+            id: 'secrets',
+            name: t('settings.secrets.title'),
+            icon: <KeyRound size={18} strokeWidth={1.6} />,
+            component: SecretsSettings,
         },
         {
             id: 'data',

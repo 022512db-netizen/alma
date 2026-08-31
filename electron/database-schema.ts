@@ -928,6 +928,21 @@ export interface ToolGroupSummaryText {
 // Persisted, model-generated summaries for tool-call groups. Keyed by a stable
 // hash of the group's ordered tool-call ids so a summary is generated once and
 // reused across reloads. See src/lib/toolGroupSummary.
+// Encrypted secret store for third-party tokens the agent uses (values are
+// safeStorage-encrypted; never returned by any API — env-injected into agent
+// shells by the main process instead. See electron/services/secretsService.ts).
+export const secrets = sqliteTable('secrets', {
+    name: text('name').primaryKey(), // env-var style, e.g. GH_TOKEN
+    encryptedValue: text('encrypted_value').notNull(), // 'enc:'+base64(safeStorage) or 'plain:'+base64 fallback
+    note: text('note'),
+    env: integer('env').notNull().default(1), // 1 = inject into agent shells
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type SecretRow = InferSelectModel<typeof secrets>;
+export type NewSecretRow = InferInsertModel<typeof secrets>;
+
 export const toolGroupSummaries = sqliteTable('tool_group_summaries', {
     segmentKey: text('segment_key').primaryKey(), // hash of ordered tool-call ids (client-computed)
     threadId: text('thread_id').notNull(),

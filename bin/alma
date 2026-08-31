@@ -532,6 +532,11 @@ Usage:
   alma cron disable <id>                Disable a cron job
   alma cron history <id>                Show job run history (start, duration, result; ⏳ = still running)
 
+  alma secret list                      List stored secrets (names only — values are write-only)
+  alma secret set <NAME> [--note ".."] [--no-env]  Store a secret (value from stdin); env:on injects $NAME into agent shells
+  alma secret env <NAME> on|off         Toggle env injection for a secret
+  alma secret rm <NAME>                 Delete a secret
+
   alma usage                           Usage statistics
   alma export                          Export all data to file
   alma import <file>                   Import data from file
@@ -3899,6 +3904,88 @@ Environment:
         }
 
         console.error('Usage: alma cron <list|add|update|remove|run|enable|disable|history>');
+        process.exit(1);
+    }
+
+    // ── Secrets ─────────────────────────────────────────────
+    if (cmd === 'secret' || cmd === 'secrets') {
+        const subcmd = args[1];
+
+        if (subcmd === 'list' || !subcmd) {
+            const { secrets } = await api('GET', '/api/secrets');
+            if (!Array.isArray(secrets) || secrets.length === 0) {
+                console.log('No secrets. Add one with: alma secret set <NAME>  (value is read from stdin)');
+                return;
+            }
+            for (const sec of secrets) {
+                const envTag = sec.env ? 'env:on ' : 'env:off';
+                const encTag = sec.encrypted ? '' : '  ⚠️ stored WITHOUT OS encryption';
+                console.log(`${sec.name}  ${envTag} ${sec.note ? `— ${sec.note}` : ''}${encTag}`);
+            }
+            console.log('');
+            console.log('Values are write-only. Secrets with env:on are injected as environment variables into agent shells; output is redacted.');
+            return;
+        }
+
+        if (subcmd === 'set') {
+            const name = args[2];
+            if (!name) {
+                console.error('Usage: alma secret set <NAME> [--note "..."] [--no-env]');
+                console.error('The VALUE is read from stdin — pipe it or paste + Ctrl-D. Never pass secrets as arguments (argv leaks into process lists and logs).');
+                console.error('  printf %s "$TOKEN" | alma secret set GH_TOKEN --note "GitHub PAT for gh CLI"');
+                process.exit(1);
+            }
+            let note;
+            let env = true;
+            for (let i = 3; i < args.length; i++) {
+                if (args[i] === '--note' && args[i + 1]) note = args[++i];
+                else if (args[i] === '--no-env') env = false;
+            }
+            if (process.stdin.isTTY) {
+                console.error(`Paste the value for ${name}, then press Enter and Ctrl-D:`);
+            }
+            const value = (
+                await new Promise(resolve => {
+                    let buf = '';
+                    process.stdin.setEncoding('utf8');
+                    process.stdin.on('data', c => (buf += c));
+                    process.stdin.on('end', () => resolve(buf));
+                })
+            ).replace(/\r?\n$/, '');
+            if (!value) {
+                console.error('❌ Empty value — nothing stored.');
+                process.exit(1);
+            }
+            const { secret } = await api('POST', '/api/secrets', { name, value, note, env });
+            console.log(`✅ Secret ${secret.name} stored${secret.encrypted ? ' (encrypted)' : ' ⚠️ WITHOUT OS encryption'}${secret.env ? ', will be injected into agent shells as $' + secret.name : ' (env injection off)'}.`);
+            return;
+        }
+
+        if (subcmd === 'env') {
+            const name = args[2];
+            const state = args[3];
+            if (!name || !['on', 'off'].includes(state)) {
+                console.error('Usage: alma secret env <NAME> on|off');
+                process.exit(1);
+            }
+            const { secret } = await api('POST', '/api/secrets', { name, env: state === 'on' });
+            console.log(`✅ ${secret.name}: env injection ${secret.env ? 'on' : 'off'}`);
+            return;
+        }
+
+        if (subcmd === 'rm' || subcmd === 'remove' || subcmd === 'delete') {
+            const name = args[2];
+            if (!name) {
+                console.error('Usage: alma secret rm <NAME>');
+                process.exit(1);
+            }
+            await api('DELETE', `/api/secrets/${encodeURIComponent(name)}`);
+            console.log(`✅ Removed secret ${name}`);
+            return;
+        }
+
+        console.error('Usage: alma secret <list|set|env|rm>');
+        console.error('Secrets are write-only: there is no `get`. Enabled secrets are injected as env vars into agent shells, and their values are redacted from all shell output.');
         process.exit(1);
     }
 

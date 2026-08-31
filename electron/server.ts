@@ -86,6 +86,7 @@ import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos } from './tools/todoState';
 import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
+import { secretsService } from './services/secretsService';
 import { registerEmailRoutes } from './channels/email-api';
 import { registerSupportRoutes } from './support/support-api';
 import { rearview } from './rearview';
@@ -3350,6 +3351,49 @@ export class APIServer {
         });
 
         // Settings routes
+        // Secrets: write-only store — list returns names/notes, never values.
+        // Consumption is env injection into agent shells (shellManager).
+        this.app.get('/api/secrets', (_req, res) => {
+            try {
+                res.json({ secrets: secretsService.list() });
+            } catch (err) {
+                res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to list secrets' });
+            }
+        });
+        this.app.post('/api/secrets', (req, res) => {
+            try {
+                const { name, value, note, env } = req.body ?? {};
+                if (typeof name !== 'string' || !name) return res.status(400).json({ error: 'name is required' });
+                if (value !== undefined && typeof value !== 'string') return res.status(400).json({ error: 'value must be a string' });
+                if (typeof value === 'string' && value.length > 0) {
+                    return res.json({
+                        secret: secretsService.set(name, value, {
+                            note: typeof note === 'string' ? note : note === null ? null : undefined,
+                            env: typeof env === 'boolean' ? env : undefined,
+                        }),
+                    });
+                }
+                // No value → metadata-only update (note / env toggle).
+                return res.json({
+                    secret: secretsService.updateMeta(name, {
+                        note: typeof note === 'string' ? note : note === null ? null : undefined,
+                        env: typeof env === 'boolean' ? env : undefined,
+                    }),
+                });
+            } catch (err) {
+                res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save secret' });
+            }
+        });
+        this.app.delete('/api/secrets/:name', (req, res) => {
+            try {
+                const removed = secretsService.remove(req.params.name);
+                if (!removed) return res.status(404).json({ error: `No secret named ${req.params.name}` });
+                res.json({ removed: true });
+            } catch (err) {
+                res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to delete secret' });
+            }
+        });
+
         this.app.get('/api/settings', this.getSettings.bind(this));
         this.app.put('/api/settings', this.updateSettings.bind(this));
         this.app.post('/api/settings/reset', this.resetSettings.bind(this));

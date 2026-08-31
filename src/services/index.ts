@@ -62,6 +62,7 @@ export {
 export { threadLabelsApiClient } from './threadLabelsApiClient';
 export { planApiClient } from './planApiClient';
 export { referencesApiClient } from './referencesApiClient';
+export { secretsApiClient, type SecretMeta } from './secretsApiClient';
 export type { ReferenceKindInfo, ReferenceRelated, ReferenceSnippetCreated, SnippetFromTurnsResult, ReadyRecipe, RecipeSlot } from './referencesApiClient';
 export type { PlanSnapshot, PlanSnapshotTask, PlanSnapshotBlock, PlanUpdateBroadcast } from './planApiClient';
 export { hooksApiClient, type HooksConfig, type HookRuleConfig, type HookCommandConfig, type HooksConfigResponse } from './hooksApiClient';

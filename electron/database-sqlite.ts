@@ -183,7 +183,9 @@ import {
     type ThreadDiffStatsCache,
     type NewThreadDiffStatsCache,
     toolGroupSummaries,
+    secrets,
     type ToolGroupSummaryRow,
+    type SecretRow,
     type NewToolGroupSummaryRow,
     type ToolGroupSummaryText,
     channelMappings,
@@ -1085,6 +1087,16 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_activity_sessions_project ON activity_sessions(project)',
         ];
 
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS secrets (
+                name TEXT PRIMARY KEY,
+                encrypted_value TEXT NOT NULL,
+                note TEXT,
+                env INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `);
         this.sqlite.exec(createThreadsTable);
         this.sqlite.exec(createMessagesTable);
         this.sqlite.exec(createSettingsTable);
@@ -5508,6 +5520,43 @@ export class DatabaseService {
             throw new Error('Database not initialized');
         }
         const result = this.db.delete(threadDiffStatsCache).where(eq(threadDiffStatsCache.id, threadId)).run();
+        return result.changes > 0;
+    }
+
+    // --- Secrets (encrypted third-party tokens; see secretsService) ---
+
+    listSecrets(): SecretRow[] {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db.select().from(secrets).all();
+    }
+
+    getSecret(name: string): SecretRow | undefined {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db.select().from(secrets).where(eq(secrets.name, name)).get();
+    }
+
+    upsertSecret(entry: { name: string; encryptedValue: string; note: string | null; env: number }): SecretRow {
+        if (!this.db) throw new Error('Database not initialized');
+        const now = new Date().toISOString();
+        const existing = this.getSecret(entry.name);
+        if (existing) {
+            return this.db
+                .update(secrets)
+                .set({ encryptedValue: entry.encryptedValue, note: entry.note, env: entry.env, updatedAt: now })
+                .where(eq(secrets.name, entry.name))
+                .returning()
+                .get();
+        }
+        return this.db
+            .insert(secrets)
+            .values({ name: entry.name, encryptedValue: entry.encryptedValue, note: entry.note, env: entry.env, createdAt: now, updatedAt: now })
+            .returning()
+            .get();
+    }
+
+    deleteSecret(name: string): boolean {
+        if (!this.db) throw new Error('Database not initialized');
+        const result = this.db.delete(secrets).where(eq(secrets.name, name)).run();
         return result.changes > 0;
     }
 
