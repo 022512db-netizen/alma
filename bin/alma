@@ -197,7 +197,9 @@ async function validateDeliverTo(value) {
         const resp = await fetch(`${BASE_URL}/api/threads/${encodeURIComponent(value)}`);
         if (resp.ok) {
             console.error(`❌ --deliver-to ${value} is an Alma thread id, not a chat id.`);
-            console.error('   --deliver-to takes the Telegram chat/group id the result should be sent to (ALMA_CHAT_ID when a Telegram message triggered this turn; groups are negative numbers).');
+            console.error(
+                '   --deliver-to takes the Telegram chat/group id the result should be sent to (ALMA_CHAT_ID when a Telegram message triggered this turn; groups are negative numbers).'
+            );
             console.error('   To run the job inside that thread instead, use: --mode main --thread-id ' + value);
             process.exit(1);
         }
@@ -431,6 +433,7 @@ Usage:
   alma project current                 Show current thread's project (uses $ALMA_THREAD_ID)
   alma project card <id|current>       Show the project card (brief/focus/resume + config)
   alma project card propose <id|current> --focus ".." --reason ".."  Suggest a card update (user confirms in UI)
+  alma project card draft <id|current> [--hint "一两句话"]  Draft brief/focus via the tool model (lands as a proposal)
   alma project card set <id> ...       Confirmed card write (user only; refused from model shells)
   alma project config <id|current>     Show project run configuration (defaults & boundary)
   alma project config set <id> --json '{...}'  Set run configuration (user only)
@@ -2508,7 +2511,7 @@ Environment:
         };
 
         if (subcmd === 'card') {
-            const action = args[2] && !args[2].startsWith('alma://') && ['propose', 'set'].includes(args[2]) ? args[2] : null;
+            const action = args[2] && !args[2].startsWith('alma://') && ['propose', 'set', 'draft'].includes(args[2]) ? args[2] : null;
             if (!action) {
                 // alma project card <id|current> — show
                 const id = await resolveProjectId(args[2]);
@@ -2536,7 +2539,8 @@ Environment:
                 if (config) {
                     if (config.preferredAgents?.length) console.log(`Resident collaborators: ${config.preferredAgents.join(', ')}`);
                     if (config.preferredSkills?.length) console.log(`Preferred skills: ${config.preferredSkills.join(', ')}`);
-                    if (config.defaultModel) console.log(`Default model: ${config.defaultModel}${config.defaultReasoningEffort ? ` · ${config.defaultReasoningEffort}` : ''}`);
+                    if (config.defaultModel)
+                        console.log(`Default model: ${config.defaultModel}${config.defaultReasoningEffort ? ` · ${config.defaultReasoningEffort}` : ''}`);
                     const r = config.restricted || {};
                     const bits = [];
                     if (r.tools?.length) bits.push(`tools: ${r.tools.join(', ')}`);
@@ -2546,6 +2550,18 @@ Environment:
                     if (bits.length) console.log(`Boundary (only these are allowed): ${bits.join(' | ')}`);
                     if (config.completionTemplates?.length) console.log(`Completion templates: ${config.completionTemplates.map(t => t.name).join(', ')}`);
                 }
+                return;
+            }
+
+            if (action === 'draft') {
+                // Draft via the tool model → stored as a proposal (user confirms in UI).
+                const id = await resolveProjectId(args[3]);
+                const hintIdx = args.indexOf('--hint');
+                const hint = hintIdx !== -1 && args[hintIdx + 1] ? args[hintIdx + 1] : '';
+                const r = await api('POST', `/api/workspaces/${id}/project-card/draft`, { hint });
+                console.log('✅ Draft recorded as a pending proposal — the user confirms it in the project card UI.');
+                if (r.card?.proposal?.brief) console.log(`   brief: ${r.card.proposal.brief}`);
+                if (r.card?.proposal?.focus) console.log(`   focus: ${r.card.proposal.focus}`);
                 return;
             }
 
@@ -2566,11 +2582,13 @@ Environment:
                 }
                 if (resume.length) body.resume = resume;
                 if (!body.brief && !body.focus && !body.resume) {
-                    console.error('Usage: alma project card propose <id|current> [--brief "..."] [--focus "..."] [--resume alma://kind/id [label]]... --reason "..."');
+                    console.error(
+                        'Usage: alma project card propose <id|current> [--brief "..."] [--focus "..."] [--resume alma://kind/id [label]]... --reason "..."'
+                    );
                     process.exit(1);
                 }
                 await api('POST', `/api/workspaces/${id}/project-card/propose`, body);
-                console.log('✅ Proposal recorded — pending the USER\'s confirmation in the project card UI.');
+                console.log("✅ Proposal recorded — pending the USER's confirmation in the project card UI.");
                 console.log('   Do not present it as applied; the confirmed card stays unchanged until the user accepts.');
                 return;
             }
@@ -2578,7 +2596,9 @@ Environment:
             if (action === 'set') {
                 // Confirmed write — the user's act. Never from a model-driven shell.
                 if (process.env.ALMA_TOOL_CALL_ID) {
-                    console.error('Refused: the confirmed project card is the USER\'s. Use `alma project card propose` — the user confirms it in the project card UI.');
+                    console.error(
+                        "Refused: the confirmed project card is the USER's. Use `alma project card propose` — the user confirms it in the project card UI."
+                    );
                     process.exit(1);
                 }
                 const id = await resolveProjectId(args[3]);
@@ -2611,7 +2631,9 @@ Environment:
                 const id = await resolveProjectId(args[2]);
                 const { config } = await api('GET', `/api/workspaces/${id}/project-card`);
                 if (!config) {
-                    console.log('No project run configuration. The user can set one: alma project config set <id> --json \'{"preferredAgents":["researcher"],"defaultModel":"provider:model"}\'');
+                    console.log(
+                        'No project run configuration. The user can set one: alma project config set <id> --json \'{"preferredAgents":["researcher"],"defaultModel":"provider:model"}\''
+                    );
                     return;
                 }
                 prettyPrint(config);
@@ -2625,7 +2647,7 @@ Environment:
             const id = await resolveProjectId(args[3]);
             const jsonIdx = args.indexOf('--json');
             if (jsonIdx === -1 || !args[jsonIdx + 1]) {
-                console.error('Usage: alma project config set <id|current> --json \'{...}\'');
+                console.error("Usage: alma project config set <id|current> --json '{...}'");
                 console.error('Keys: preferredAgents[], preferredSkills[], defaultModel, defaultReasoningEffort,');
                 console.error('      restricted{tools[],mcpServers[],models[],agents[]}, completionTemplates[{name,condition}]');
                 process.exit(1);
@@ -3165,7 +3187,9 @@ Environment:
             if (wantsJson) return prettyPrint(backlinks);
             if (!backlinks.length) {
                 console.log('No chat messages mention this object yet.');
-                console.log('(backlinks lists @-mentions from chat messages only — references written in file/skill bodies and links made with `alma ref link` show under `alma ref related <uri>`.)');
+                console.log(
+                    '(backlinks lists @-mentions from chat messages only — references written in file/skill bodies and links made with `alma ref link` show under `alma ref related <uri>`.)'
+                );
                 return;
             }
             for (const b of backlinks) {
@@ -3388,7 +3412,9 @@ Environment:
         if (subcmd === 'create') {
             const name = args[2];
             if (!name || name.startsWith('--')) {
-                console.error('Usage: alma agent create <name> --prompt <file|-> [--summary <t>] [--focus a,b] [--model <provider:model>] [--execution-mode <lane>]');
+                console.error(
+                    'Usage: alma agent create <name> --prompt <file|-> [--summary <t>] [--focus a,b] [--model <provider:model>] [--execution-mode <lane>]'
+                );
                 process.exit(1);
             }
             const promptSrc = flagValue('--prompt');
@@ -3532,7 +3558,10 @@ Environment:
             const own = Array.isArray(current.own) ? current.own : [];
             let pins;
             if (subcmd === 'pin') {
-                const label = args.slice(4).filter(a => !a.startsWith('--')).join(' ');
+                const label = args
+                    .slice(4)
+                    .filter(a => !a.startsWith('--'))
+                    .join(' ');
                 pins = [...own.filter(p => p.uri !== uri), { uri, label: label || undefined }];
             } else {
                 pins = own.filter(p => p.uri !== uri);
@@ -3584,7 +3613,9 @@ Environment:
                 return;
             }
             for (const m of items) {
-                console.log(`${m.id}  [${m.status}${m.hasDraft ? '+draft' : ''}]  ${m.from || '?'}  ${m.subject || '(no subject)'}${m.attachmentCount ? `  📎${m.attachmentCount}` : ''}`);
+                console.log(
+                    `${m.id}  [${m.status}${m.hasDraft ? '+draft' : ''}]  ${m.from || '?'}  ${m.subject || '(no subject)'}${m.attachmentCount ? `  📎${m.attachmentCount}` : ''}`
+                );
             }
             return;
         }
@@ -3660,7 +3691,9 @@ Environment:
             // Outward side effect: sending mail is the USER's call. A model
             // shell (ALMA_TOOL_CALL_ID) may draft, never send.
             if (process.env.ALMA_TOOL_CALL_ID) {
-                console.error('Refused: sending email requires the user to confirm — the draft is saved; ask the user to review and send it (Settings → Channels → Email, or `alma mail send <id>` in their own terminal).');
+                console.error(
+                    'Refused: sending email requires the user to confirm — the draft is saved; ask the user to review and send it (Settings → Channels → Email, or `alma mail send <id>` in their own terminal).'
+                );
                 process.exit(1);
             }
             const id = args[2];
@@ -4037,7 +4070,13 @@ Environment:
             // History survives `cron remove`: a full id that no longer matches
             // a job still resolves its runs (prefix matching needs the job).
             const existing = jobs.find(j => j.id === id) || jobs.filter(j => j.id.startsWith(id));
-            const jobId = Array.isArray(existing) ? (existing.length === 1 ? existing[0].id : existing.length > 1 ? resolveCronJob(jobs, id).id : id) : existing.id;
+            const jobId = Array.isArray(existing)
+                ? existing.length === 1
+                    ? existing[0].id
+                    : existing.length > 1
+                      ? resolveCronJob(jobs, id).id
+                      : id
+                : existing.id;
             const runs = await api('GET', `/api/cron/jobs/${jobId}/runs?limit=10`);
             if (Array.isArray(runs) && runs.length > 0) {
                 const fmtDuration = ms => (ms < 1000 ? `${ms}ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 60_000)}m`);
@@ -4087,7 +4126,9 @@ Environment:
             const name = args[2];
             if (!name) {
                 console.error('Usage: alma secret set <NAME> [--note "..."] [--no-env]');
-                console.error('The VALUE is read from stdin — pipe it or paste + Ctrl-D. Never pass secrets as arguments (argv leaks into process lists and logs).');
+                console.error(
+                    'The VALUE is read from stdin — pipe it or paste + Ctrl-D. Never pass secrets as arguments (argv leaks into process lists and logs).'
+                );
                 console.error('  printf %s "$TOKEN" | alma secret set GH_TOKEN --note "GitHub PAT for gh CLI"');
                 process.exit(1);
             }
@@ -4113,7 +4154,9 @@ Environment:
                 process.exit(1);
             }
             const { secret } = await api('POST', '/api/secrets', { name, value, note, env });
-            console.log(`✅ Secret ${secret.name} stored${secret.encrypted ? ' (encrypted)' : ' ⚠️ WITHOUT OS encryption'}${secret.env ? ', will be injected into agent shells as $' + secret.name : ' (env injection off)'}.`);
+            console.log(
+                `✅ Secret ${secret.name} stored${secret.encrypted ? ' (encrypted)' : ' ⚠️ WITHOUT OS encryption'}${secret.env ? ', will be injected into agent shells as $' + secret.name : ' (env injection off)'}.`
+            );
             return;
         }
 
@@ -4141,7 +4184,9 @@ Environment:
         }
 
         console.error('Usage: alma secret <list|set|env|rm>');
-        console.error('Secrets are write-only: there is no `get`. Enabled secrets are injected as env vars into agent shells, and their values are redacted from all shell output.');
+        console.error(
+            'Secrets are write-only: there is no `get`. Enabled secrets are injected as env vars into agent shells, and their values are redacted from all shell output.'
+        );
         process.exit(1);
     }
 
@@ -7441,7 +7486,9 @@ Options:
             }
             const data = await api('POST', '/api/terminal/create', { workspaceId, threadId: threadFlag, name: flag('--name') });
             console.log(data.sessionId);
-            console.log('(created in the dock → Terminal tab; the dock switches to it automatically. This is NOT Settings → Remote Hosts — say which surface you used when you report back.)');
+            console.log(
+                '(created in the dock → Terminal tab; the dock switches to it automatically. This is NOT Settings → Remote Hosts — say which surface you used when you report back.)'
+            );
             return;
         }
         if (subcmd === 'kill') {

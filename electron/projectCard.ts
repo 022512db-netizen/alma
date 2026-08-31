@@ -62,6 +62,8 @@ export interface ProjectRestrictions {
     mcpServers?: string[];
     models?: string[];
     agents?: string[];
+    /** Skill names (always-inject plumbing skills ride along). */
+    skills?: string[];
 }
 
 export interface ProjectCompletionTemplate {
@@ -164,6 +166,7 @@ export function parseProjectConfig(raw: string | null | undefined): ProjectConfi
                 mcpServers: cleanStringList(restricted.mcpServers),
                 models: cleanStringList(restricted.models),
                 agents: cleanStringList(restricted.agents),
+                skills: cleanStringList(restricted.skills),
             },
             completionTemplates: templates,
             updatedAt: cleanText(p.updatedAt, 40) || undefined,
@@ -205,7 +208,12 @@ export function getProjectBoundary(threadId: string | undefined | null): Project
     const cfg = parseProjectConfig(ws.configRaw);
     const r = cfg?.restricted;
     if (!r) return null;
-    const hasAny = (r.tools?.length ?? 0) > 0 || (r.mcpServers?.length ?? 0) > 0 || (r.models?.length ?? 0) > 0 || (r.agents?.length ?? 0) > 0;
+    const hasAny =
+        (r.tools?.length ?? 0) > 0 ||
+        (r.mcpServers?.length ?? 0) > 0 ||
+        (r.models?.length ?? 0) > 0 ||
+        (r.agents?.length ?? 0) > 0 ||
+        (r.skills?.length ?? 0) > 0;
     if (!hasAny) return null;
     return { workspaceId: ws.id, workspaceName: ws.name, restricted: r };
 }
@@ -266,6 +274,28 @@ export function checkModelAgainstBoundary(threadId: string | undefined | null, m
     return `Project "${boundary!.workspaceName}" only allows these models: ${models.join(', ')}. Requested: ${model}. Change the project's run configuration to use another model.`;
 }
 
+/**
+ * Skill allow-list. A skill outside a restricted project's list is neither
+ * offered (catalog/analysis filter in server.ts) nor executable (Skill tool
+ * refuses). Always-inject plumbing skills are the caller's business to keep.
+ * null = allowed; otherwise a human-readable refusal.
+ */
+export function checkSkillAgainstBoundary(threadId: string | undefined | null, skillName: string): string | null {
+    const boundary = getProjectBoundary(threadId);
+    const skills = boundary?.restricted.skills;
+    if (!skills?.length) return null;
+    if (skills.some(sk => sk.toLowerCase() === skillName.toLowerCase())) return null;
+    return `Project "${boundary!.workspaceName}" only allows these skills: ${skills.join(', ')}. "${skillName}" is outside the project boundary — ask the user to adjust the project settings if it is needed.`;
+}
+
+/** The project's skill allow-list (lowercased), or null when unrestricted. */
+export function getSkillAllowList(threadId: string | undefined | null): Set<string> | null {
+    const boundary = getProjectBoundary(threadId);
+    const skills = boundary?.restricted.skills;
+    if (!skills?.length) return null;
+    return new Set(skills.map(sk => sk.toLowerCase()));
+}
+
 /** null = allowed; otherwise a human-readable refusal (Task delegation). */
 export function checkAgentAgainstBoundary(threadId: string | undefined | null, agentId: string): string | null {
     const boundary = getProjectBoundary(threadId);
@@ -321,6 +351,7 @@ export function renderProjectContext(threadId: string): string {
     if (r?.mcpServers?.length) boundaryBits.push(`MCP servers: ${r.mcpServers.join(', ')}`);
     if (r?.models?.length) boundaryBits.push(`models: ${r.models.join(', ')}`);
     if (r?.agents?.length) boundaryBits.push(`delegation agents: ${r.agents.join(', ')}`);
+    if (r?.skills?.length) boundaryBits.push(`skills: ${r.skills.join(', ')}`);
     if (boundaryBits.length) {
         lines.push(
             `PROJECT BOUNDARY (enforced): only the following are available in this project — ${boundaryBits.join('; ')}. ` +

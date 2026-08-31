@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import useSWR from 'swr';
 import { toast } from 'sonner';
-import { Star, Pin, ExternalLink, Check, X, Plus, Trash2 } from 'lucide-react';
+import { Star, Pin, ExternalLink, Check, X, Plus, Trash2, Wand2, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { useI18n } from '@/hooks';
+import { useI18n, useModels } from '@/hooks';
 import { workspaceApiClient, type ProjectCard, type ProjectConfig, type ProjectResumePointer, type Workspace } from '@/services';
 import type { ChatThread } from '@/lib/newChatThreads';
 
@@ -23,7 +23,7 @@ interface ProjectCardDialogProps {
  * it stands, where to pick it up — over the real folder, without touching it.
  * Confirmed state is the user's; an agent proposal renders as a pending diff
  * with accept/dismiss. The run configuration (defaults & boundary) is shown
- * as a summary; edits go through `alma project config set` for now.
+ * with an inline graphical editor (the `alma project config set` CLI also works).
  */
 export function ProjectCardDialog({ workspace, threads, open, onClose }: ProjectCardDialogProps) {
     const { t } = useI18n();
@@ -42,6 +42,22 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
     const [newResumeUri, setNewResumeUri] = useState('');
     const [dirty, setDirty] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [draftHint, setDraftHint] = useState('');
+    const [drafting, setDrafting] = useState(false);
+    // Run-config editor (graphical; the CLI JSON route still works)
+    const [cfgEditing, setCfgEditing] = useState(false);
+    const [cfgSaving, setCfgSaving] = useState(false);
+    const [cfgModel, setCfgModel] = useState('');
+    const [cfgEffort, setCfgEffort] = useState('');
+    const [cfgAgents, setCfgAgents] = useState('');
+    const [cfgSkills, setCfgSkills] = useState('');
+    const [cfgRTools, setCfgRTools] = useState('');
+    const [cfgRMcp, setCfgRMcp] = useState('');
+    const [cfgRModels, setCfgRModels] = useState('');
+    const [cfgRAgents, setCfgRAgents] = useState('');
+    const [cfgRSkills, setCfgRSkills] = useState('');
+    const [cfgTemplates, setCfgTemplates] = useState<Array<{ name: string; condition: string }>>([]);
+    const { models } = useModels();
 
     useEffect(() => {
         if (!open) return;
@@ -51,6 +67,68 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
         setNewResumeUri('');
         setDirty(false);
     }, [open, data?.card]);
+
+    const beginCfgEdit = useCallback(() => {
+        const c = data?.config;
+        setCfgModel(c?.defaultModel ?? '');
+        setCfgEffort(c?.defaultReasoningEffort ?? '');
+        setCfgAgents((c?.preferredAgents ?? []).join(', '));
+        setCfgSkills((c?.preferredSkills ?? []).join(', '));
+        setCfgRTools((c?.restricted?.tools ?? []).join(', '));
+        setCfgRMcp((c?.restricted?.mcpServers ?? []).join(', '));
+        setCfgRModels((c?.restricted?.models ?? []).join(', '));
+        setCfgRAgents((c?.restricted?.agents ?? []).join(', '));
+        setCfgRSkills((c?.restricted?.skills ?? []).join(', '));
+        setCfgTemplates(c?.completionTemplates ?? []);
+        setCfgEditing(true);
+    }, [data?.config]);
+
+    const handleCfgSave = useCallback(async () => {
+        if (!wsId) return;
+        const list = (v: string) =>
+            v
+                .split(/[,，]/)
+                .map(x => x.trim())
+                .filter(Boolean);
+        setCfgSaving(true);
+        try {
+            await workspaceApiClient.saveProjectConfig(wsId, {
+                preferredAgents: list(cfgAgents),
+                preferredSkills: list(cfgSkills),
+                defaultModel: cfgModel || undefined,
+                defaultReasoningEffort: cfgEffort || undefined,
+                restricted: {
+                    tools: list(cfgRTools),
+                    mcpServers: list(cfgRMcp),
+                    models: list(cfgRModels),
+                    agents: list(cfgRAgents),
+                    skills: list(cfgRSkills),
+                },
+                completionTemplates: cfgTemplates.filter(tp => tp.name.trim() && tp.condition.trim()),
+            });
+            toast.success(t('projectCard.configSaved'));
+            setCfgEditing(false);
+            void mutate();
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : String(err));
+        } finally {
+            setCfgSaving(false);
+        }
+    }, [wsId, cfgAgents, cfgSkills, cfgModel, cfgEffort, cfgRTools, cfgRMcp, cfgRModels, cfgRAgents, cfgRSkills, cfgTemplates, mutate, t]);
+
+    const handleDraft = useCallback(async () => {
+        if (!wsId) return;
+        setDrafting(true);
+        try {
+            await workspaceApiClient.draftProjectCard(wsId, draftHint.trim());
+            toast.success(t('projectCard.drafted'));
+            void mutate();
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : String(err));
+        } finally {
+            setDrafting(false);
+        }
+    }, [wsId, draftHint, mutate, t]);
 
     const starred = useMemo(() => threads.filter(th => th.isFavoritePinned), [threads]);
     const config = data?.config ?? null;
@@ -165,6 +243,24 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                         </div>
                     )}
 
+                    {!proposal && !brief && !focus && (
+                        <div className="space-y-1.5 rounded-lg border border-dashed p-3">
+                            <div className="text-xs text-muted-foreground">{t('projectCard.draftIntro')}</div>
+                            <div className="flex items-center gap-2">
+                                <Input
+                                    value={draftHint}
+                                    onChange={e => setDraftHint(e.target.value)}
+                                    placeholder={t('projectCard.draftHintPlaceholder')}
+                                    className="h-7 flex-1 text-xs"
+                                    onKeyDown={e => e.key === 'Enter' && !drafting && void handleDraft()}
+                                />
+                                <Button variant="outline" size="sm" className="gap-1" disabled={drafting} onClick={() => void handleDraft()}>
+                                    <Wand2 size={12} /> {drafting ? t('projectCard.drafting') : t('projectCard.draftButton')}
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+
                     <div className="space-y-1.5">
                         <label className="text-sm font-medium">{t('projectCard.brief')}</label>
                         <Textarea
@@ -251,35 +347,174 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                         </div>
                     )}
 
-                    {(config?.preferredAgents?.length || config?.defaultModel || boundaryBits.length > 0 || config?.completionTemplates?.length) && (
-                        <div className="space-y-1 rounded-lg border p-3 text-xs">
-                            <div className="mb-1 flex items-center gap-1 font-medium">
+                    <div className="space-y-1 rounded-lg border p-3 text-xs">
+                        <div className="mb-1 flex items-center justify-between">
+                            <div className="flex items-center gap-1 font-medium">
                                 <Pin size={11} /> {t('projectCard.runConfig')}
                             </div>
-                            {config?.preferredAgents?.length ? (
-                                <div className="text-left">
-                                    {t('projectCard.residents')}: {config.preferredAgents.join(', ')}
-                                </div>
-                            ) : null}
-                            {config?.defaultModel && (
-                                <div className="text-left">
-                                    {t('projectCard.defaults')}: {config.defaultModel}
-                                    {config.defaultReasoningEffort ? ` · ${config.defaultReasoningEffort}` : ''}
-                                </div>
+                            {!cfgEditing && (
+                                <Button variant="ghost" size="icon-xs" onClick={beginCfgEdit} title={t('projectCard.editConfig')}>
+                                    <Pencil size={11} />
+                                </Button>
                             )}
-                            {boundaryBits.length > 0 && (
-                                <div className="text-left">
-                                    {t('projectCard.boundary')}: {boundaryBits.join(' | ')}
-                                </div>
-                            )}
-                            {config?.completionTemplates?.length ? (
-                                <div className="text-left">
-                                    {t('projectCard.templates')}: {config.completionTemplates.map(tp => tp.name).join(', ')}
-                                </div>
-                            ) : null}
-                            <div className="pt-1 text-muted-foreground">{t('projectCard.configHint')}</div>
                         </div>
-                    )}
+                        {!cfgEditing ? (
+                            <>
+                                {config?.preferredAgents?.length ? (
+                                    <div className="text-left">
+                                        {t('projectCard.residents')}: {config.preferredAgents.join(', ')}
+                                    </div>
+                                ) : null}
+                                {config?.preferredSkills?.length ? (
+                                    <div className="text-left">
+                                        {t('projectCard.preferredSkills')}: {config.preferredSkills.join(', ')}
+                                    </div>
+                                ) : null}
+                                {config?.defaultModel && (
+                                    <div className="text-left">
+                                        {t('projectCard.defaults')}: {config.defaultModel}
+                                        {config.defaultReasoningEffort ? ` · ${config.defaultReasoningEffort}` : ''}
+                                    </div>
+                                )}
+                                {boundaryBits.length > 0 && (
+                                    <div className="text-left">
+                                        {t('projectCard.boundary')}: {boundaryBits.join(' | ')}
+                                    </div>
+                                )}
+                                {config?.completionTemplates?.length ? (
+                                    <div className="text-left">
+                                        {t('projectCard.templates')}: {config.completionTemplates.map(tp => tp.name).join(', ')}
+                                    </div>
+                                ) : null}
+                                {!config?.preferredAgents?.length &&
+                                    !config?.defaultModel &&
+                                    boundaryBits.length === 0 &&
+                                    !config?.completionTemplates?.length && <div className="text-muted-foreground">{t('projectCard.noConfig')}</div>}
+                            </>
+                        ) : (
+                            <div className="space-y-2 pt-1">
+                                <div className="grid grid-cols-2 gap-2">
+                                    <label className="space-y-1">
+                                        <span className="text-muted-foreground">{t('projectCard.defaultModel')}</span>
+                                        <select
+                                            className="h-7 w-full rounded-md border bg-background px-1.5 text-xs"
+                                            value={cfgModel}
+                                            onChange={e => setCfgModel(e.target.value)}
+                                        >
+                                            <option value="">{t('projectCard.noDefault')}</option>
+                                            {models?.map(m => (
+                                                <option key={`${m.providerId}:${m.id}`} value={`${m.providerId}:${m.id}`}>
+                                                    {m.providerId}:{m.id}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                    <label className="space-y-1">
+                                        <span className="text-muted-foreground">{t('projectCard.defaultEffort')}</span>
+                                        <select
+                                            className="h-7 w-full rounded-md border bg-background px-1.5 text-xs"
+                                            value={cfgEffort}
+                                            onChange={e => setCfgEffort(e.target.value)}
+                                        >
+                                            <option value="">{t('projectCard.noDefault')}</option>
+                                            {['off', 'low', 'medium', 'high', 'xhigh', 'max'].map(ef => (
+                                                <option key={ef} value={ef}>
+                                                    {ef}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                </div>
+                                <label className="block space-y-1">
+                                    <span className="text-muted-foreground">{t('projectCard.residents')}</span>
+                                    <Input
+                                        value={cfgAgents}
+                                        onChange={e => setCfgAgents(e.target.value)}
+                                        placeholder="researcher, evaluator"
+                                        className="h-7 text-xs"
+                                    />
+                                </label>
+                                <label className="block space-y-1">
+                                    <span className="text-muted-foreground">{t('projectCard.preferredSkills')}</span>
+                                    <Input
+                                        value={cfgSkills}
+                                        onChange={e => setCfgSkills(e.target.value)}
+                                        placeholder="browser, image-gen"
+                                        className="h-7 text-xs"
+                                    />
+                                </label>
+                                <div className="space-y-1">
+                                    <span className="text-muted-foreground">{t('projectCard.boundaryEditor')}</span>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <Input
+                                            value={cfgRTools}
+                                            onChange={e => setCfgRTools(e.target.value)}
+                                            placeholder={`${t('projectCard.tools')}: Read, Grep, Bash`}
+                                            className="h-7 text-xs"
+                                        />
+                                        <Input value={cfgRMcp} onChange={e => setCfgRMcp(e.target.value)} placeholder="MCP: github" className="h-7 text-xs" />
+                                        <Input
+                                            value={cfgRModels}
+                                            onChange={e => setCfgRModels(e.target.value)}
+                                            placeholder={`${t('projectCard.models')}: provider:model`}
+                                            className="h-7 text-xs"
+                                        />
+                                        <Input
+                                            value={cfgRAgents}
+                                            onChange={e => setCfgRAgents(e.target.value)}
+                                            placeholder={`${t('projectCard.agents')}: researcher`}
+                                            className="h-7 text-xs"
+                                        />
+                                        <Input
+                                            value={cfgRSkills}
+                                            onChange={e => setCfgRSkills(e.target.value)}
+                                            placeholder={`${t('projectCard.skillsLabel')}: browser`}
+                                            className="h-7 text-xs"
+                                        />
+                                    </div>
+                                    <p className="text-muted-foreground">{t('projectCard.boundaryEditorHint')}</p>
+                                </div>
+                                <div className="space-y-1">
+                                    <span className="text-muted-foreground">{t('projectCard.templates')}</span>
+                                    {cfgTemplates.map((tp, i) => (
+                                        <div key={i} className="flex items-center gap-1.5">
+                                            <Input
+                                                value={tp.name}
+                                                onChange={e => setCfgTemplates(prev => prev.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+                                                placeholder={t('projectCard.templateName')}
+                                                className="h-7 w-32 text-xs"
+                                            />
+                                            <Input
+                                                value={tp.condition}
+                                                onChange={e => setCfgTemplates(prev => prev.map((x, j) => (j === i ? { ...x, condition: e.target.value } : x)))}
+                                                placeholder={t('projectCard.templateCondition')}
+                                                className="h-7 flex-1 text-xs"
+                                            />
+                                            <Button variant="ghost" size="icon-xs" onClick={() => setCfgTemplates(prev => prev.filter((_, j) => j !== i))}>
+                                                <Trash2 size={11} />
+                                            </Button>
+                                        </div>
+                                    ))}
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-6 gap-1 text-xs"
+                                        onClick={() => setCfgTemplates(prev => [...prev, { name: '', condition: '' }])}
+                                    >
+                                        <Plus size={11} /> {t('projectCard.addTemplate')}
+                                    </Button>
+                                </div>
+                                <div className="flex justify-end gap-2 pt-1">
+                                    <Button variant="outline" size="sm" onClick={() => setCfgEditing(false)}>
+                                        {t('projectCard.cancel')}
+                                    </Button>
+                                    <Button size="sm" disabled={cfgSaving} onClick={() => void handleCfgSave()}>
+                                        {t('projectCard.saveConfig')}
+                                    </Button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
                 </div>
                 <DialogFooter>
                     <Button variant="outline" onClick={onClose}>

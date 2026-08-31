@@ -1,6 +1,8 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { skillsManager } from '../skills/skillsManager';
+import { checkSkillAgainstBoundary } from '../projectCard';
+import { toolHooksContext } from './toolHooks';
 
 const skillInputSchema = z.object({
     skill: z.string().min(1).describe('The skill name (no arguments). E.g., "test-skill" or "code-review"'),
@@ -31,6 +33,13 @@ Important:
     inputSchema: zodSchema(skillInputSchema),
     execute: async ({ skill }) => {
         const normalized = skill.trim().toLowerCase();
+
+        // Project boundary ("仅限使用"): a restricted project only runs its
+        // allow-listed skills — enforced at execution, not just in the catalog.
+        {
+            const boundaryError = checkSkillAgainstBoundary(toolHooksContext.getContext()?.threadId, normalized);
+            if (boundaryError) return boundaryError;
+        }
 
         // Try to find the skill by name
         let skillData = skillsManager.getSkillByName(normalized);

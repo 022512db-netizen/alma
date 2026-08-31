@@ -87,7 +87,7 @@ import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, 
 import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
 import { secretsService } from './services/secretsService';
-import { registerProjectCardRoutes, renderProjectContext, filterToolsByProjectBoundary, checkModelAgainstBoundary } from './projectCard';
+import { registerProjectCardRoutes, renderProjectContext, filterToolsByProjectBoundary, checkModelAgainstBoundary, getSkillAllowList } from './projectCard';
 import { registerEmailRoutes } from './channels/email-api';
 import { registerSupportRoutes } from './support/support-api';
 import { rearview } from './rearview';
@@ -5933,6 +5933,61 @@ export class APIServer {
 
         // References (双链) — alma:// objects: search/resolve/backlinks (driven by the picker and `alma ref` CLI)
         registerProjectCardRoutes(this.app, (type, data) => this.broadcastThreadSync(type, data));
+        // Draft a project card from a one-line hint (new-project flow): the
+        // tool model writes brief/focus and suggests a resume pointer; the
+        // result is stored as a PROPOSAL — the same confirm UI applies, so
+        // nothing becomes official until the user accepts it.
+        this.app.post('/api/workspaces/:id/project-card/draft', async (req, res) => {
+            try {
+                const ws = databaseService.getWorkspaceById(req.params.id);
+                if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+                const hint = typeof req.body?.hint === 'string' ? req.body.hint.trim().slice(0, 500) : '';
+                const toolModelResult = await getEffectiveToolModel();
+                const parsed = toolModelResult.model ? parseModelString(toolModelResult.model) : null;
+                const aiModel = parsed ? await getAIModelByProviderId(parsed.providerId, parsed.modelId).catch(() => null) : null;
+                if (!aiModel) return res.status(503).json({ error: 'No tool model available to draft — configure one in Settings → General.' });
+                const recentThreads = databaseService.getThreadsByWorkspaceId(ws.id).slice(0, 10);
+                const { generateText } = await import('ai');
+                const result = await generateText({
+                    model: aiModel,
+                    system: 'You draft project cards. Reply with ONLY a JSON object {"brief": string, "focus": string} — brief: one or two sentences on what this project IS (its long-term purpose); focus: one sentence on where the work currently stands or should start. Write in the same language as the hint (or the thread titles when there is no hint). No markdown, no extra keys.',
+                    prompt: [
+                        `Project name: ${ws.name || path.basename(ws.path)}`,
+                        `Folder: ${ws.path}`,
+                        hint ? `The user says this folder is for: ${hint}` : '',
+                        recentThreads.length ? `Recent thread titles: ${recentThreads.map(t => JSON.stringify(t.title)).join(', ')}` : 'No threads yet.',
+                    ]
+                        .filter(Boolean)
+                        .join('\n'),
+                });
+                let draft: { brief?: string; focus?: string } = {};
+                try {
+                    draft = JSON.parse(result.text.replace(/^```(?:json)?\n?|```$/g, '').trim());
+                } catch {
+                    return res.status(502).json({ error: 'Draft model returned unparseable output — try again.' });
+                }
+                if (!draft.brief && !draft.focus) return res.status(502).json({ error: 'Draft came back empty — try again.' });
+                const resume = recentThreads[0]
+                    ? [{ uri: `alma://thread/${recentThreads[0].id}`, label: recentThreads[0].title || recentThreads[0].id }]
+                    : undefined;
+                const proposeRes = await fetch(`http://localhost:${this.port}/api/workspaces/${ws.id}/project-card/propose`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        brief: draft.brief,
+                        focus: draft.focus,
+                        resume,
+                        reason: hint ? `Drafted from your hint: "${hint}"` : 'Drafted from the project folder and recent threads',
+                        source: 'draft',
+                    }),
+                });
+                const payload = await proposeRes.json();
+                return res.status(proposeRes.status).json(payload);
+            } catch (err) {
+                console.error('[ProjectCard] draft failed:', err);
+                return res.status(500).json({ error: err instanceof Error ? err.message : 'Draft failed' });
+            }
+        });
         registerReferenceRoutes(this.app, {
             broadcast: (type, data) => this.broadcastThreadSync(type, data),
             generateSmallText: async (system, prompt) => {
@@ -17025,7 +17080,13 @@ ${memoryList}`;
                 if ((useAutoSkillSelection && userTextForAnalysis.trim()) || !useAutoSkillSelection) {
                     await skillsManager.loadSkills(workspacePath || undefined);
                 }
-                const enabledSkills = useAutoSkillSelection ? skillsManager.getEnabledSkills() : [];
+                // Project boundary ("仅限使用"): a restricted project only OFFERS its
+                // allow-listed skills to auto-selection (execution is separately
+                // enforced in the Skill tool). Always-inject plumbing rides along below.
+                const projectSkillAllow = getSkillAllowList(threadId);
+                const enabledSkills = (useAutoSkillSelection ? skillsManager.getEnabledSkills() : []).filter(
+                    sk => !projectSkillAllow || projectSkillAllow.has(sk.name.toLowerCase())
+                );
                 const skillsForAnalysis = skillsToSkillInfo(enabledSkills);
 
                 // Start plugin willSend hook early so it runs in parallel with analysis
@@ -18206,6 +18267,15 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 } else if (Array.isArray(threadSkillIds) && threadSkillIds.length > 0) {
                     // Explicit skill selection - use the thread's skillIds directly
                     effectiveSkillIds = threadSkillIds;
+                }
+
+                // Project boundary: drop explicitly-selected skills outside the
+                // allow-list too (thread-level selections predate the boundary).
+                if (projectSkillAllow) {
+                    effectiveSkillIds = effectiveSkillIds.filter(id => {
+                        const sk = skillsManager.getSkillById(id);
+                        return sk ? projectSkillAllow.has(sk.name.toLowerCase()) : false;
+                    });
                 }
 
                 // Always merge in always-inject skills (e.g., skill-search)
