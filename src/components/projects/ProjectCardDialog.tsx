@@ -9,6 +9,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useI18n, useModels } from '@/hooks';
 import { workspaceApiClient, type ProjectCard, type ProjectConfig, type ProjectResumePointer, type Workspace } from '@/services';
+import { ReferencePicker } from '@/components/references/ReferencePicker';
+import type { ReferenceCandidate } from '@/lib/references/core';
 import type { ChatThread } from '@/lib/newChatThreads';
 
 interface ProjectCardDialogProps {
@@ -40,6 +42,10 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
     const [focus, setFocus] = useState('');
     const [resume, setResume] = useState<ProjectResumePointer[]>([]);
     const [newResumeUri, setNewResumeUri] = useState('');
+    // The `@`-style reference picker drives this field now: typing searches the
+    // same thread/message/object index as the composer's `@`, so nobody has to
+    // hand-assemble an alma:// URI. Pasting a raw alma:// link still works.
+    const [resumePickerOpen, setResumePickerOpen] = useState(false);
     const [dirty, setDirty] = useState(false);
     const [saving, setSaving] = useState(false);
     const [draftHint, setDraftHint] = useState('');
@@ -191,8 +197,25 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
         }
         setResume(prev => [...prev, { uri, label: uri.replace(/^alma:\/\//, '@') }]);
         setNewResumeUri('');
+        setResumePickerOpen(false);
         setDirty(true);
     }, [newResumeUri, t]);
+
+    const addResumeCandidate = useCallback((cand: ReferenceCandidate) => {
+        setResume(prev => (prev.some(p => p.uri === cand.uri) ? prev : [...prev, { uri: cand.uri, label: cand.title || cand.uri.replace(/^alma:\/\//, '@') }]));
+        setNewResumeUri('');
+        setResumePickerOpen(false);
+        setDirty(true);
+    }, []);
+
+    // `@kind:` drill-down, same grammar as the composer's picker.
+    const resumeSearchValue = newResumeUri.replace(/^@/, '');
+    const handleResumeKindPick = useCallback((prefix: string) => {
+        setNewResumeUri(`${prefix}:`);
+    }, []);
+    const handleResumeKindClear = useCallback(() => {
+        setNewResumeUri(current => current.replace(/^@?[a-zA-Z_-]+:/, ''));
+    }, []);
 
     if (!workspace) return null;
 
@@ -312,13 +335,26 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                 </Button>
                             </div>
                         ))}
-                        <div className="flex items-center gap-2">
+                        <div className="relative flex items-center gap-2">
+                            <ReferencePicker
+                                open={resumePickerOpen && !/^alma:\/\//.test(newResumeUri.trim())}
+                                onOpenChange={setResumePickerOpen}
+                                searchValue={resumeSearchValue}
+                                onSelect={addResumeCandidate}
+                                onKindPick={handleResumeKindPick}
+                                onKindClear={handleResumeKindClear}
+                                workspaceId={wsId}
+                            />
                             <Input
                                 value={newResumeUri}
-                                onChange={e => setNewResumeUri(e.target.value)}
-                                placeholder="alma://thread/…"
-                                className="h-7 flex-1 font-mono text-xs"
-                                onKeyDown={e => e.key === 'Enter' && addResume()}
+                                onChange={e => {
+                                    setNewResumeUri(e.target.value);
+                                    setResumePickerOpen(true);
+                                }}
+                                onFocus={() => setResumePickerOpen(true)}
+                                placeholder={t('projectCard.resumeSearchPlaceholder')}
+                                className="h-7 flex-1 text-xs"
+                                onKeyDown={e => e.key === 'Enter' && /^alma:\/\//.test(newResumeUri.trim()) && addResume()}
                             />
                             <Button variant="outline" size="icon-xs" onClick={addResume} title={t('projectCard.addResume')}>
                                 <Plus size={12} />
