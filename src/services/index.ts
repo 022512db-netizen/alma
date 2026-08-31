@@ -26,6 +26,9 @@ export {
     type RemoteHostStatus,
     type SshConfigHost,
     type RemoteDirEntry,
+    type ProjectCard,
+    type ProjectConfig,
+    type ProjectResumePointer,
     type RemoteBrowseResult,
 } from './workspaceApiClient';
 export {

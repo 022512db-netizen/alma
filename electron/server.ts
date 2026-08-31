@@ -87,6 +87,7 @@ import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, 
 import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
 import { secretsService } from './services/secretsService';
+import { registerProjectCardRoutes, renderProjectContext, filterToolsByProjectBoundary, checkModelAgainstBoundary } from './projectCard';
 import { registerEmailRoutes } from './channels/email-api';
 import { registerSupportRoutes } from './support/support-api';
 import { rearview } from './rearview';
@@ -5931,6 +5932,7 @@ export class APIServer {
         this.app.post('/api/plan/archive', this.archivePlanApi.bind(this));
 
         // References (双链) — alma:// objects: search/resolve/backlinks (driven by the picker and `alma ref` CLI)
+        registerProjectCardRoutes(this.app, (type, data) => this.broadcastThreadSync(type, data));
         registerReferenceRoutes(this.app, {
             broadcast: (type, data) => this.broadcastThreadSync(type, data),
             generateSmallText: async (system, prompt) => {
@@ -10364,7 +10366,7 @@ export class APIServer {
      * This enables ToolSearch to dynamically activate tools discovered during execution.
      */
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    private resolveAllAvailableTools(_threadId?: string): Record<string, any> {
+    private resolveAllAvailableTools(threadId?: string): Record<string, any> {
         console.log('[Tools] resolveAllAvailableTools called');
 
         const toolEntries: [string, any][] = [];
@@ -10402,7 +10404,12 @@ export class APIServer {
         // PTC: expose the run_script executor so any model can call tools programmatically.
         this.injectPtcExecutor(allTools);
         console.log('[Tools] All available tools loaded:', Object.keys(allTools).length, 'tools');
-        return allTools;
+        // Project boundary ("仅限使用"): a thread in a restricted project only
+        // ever sees the allow-listed capabilities — this choke covers the main
+        // generation, /api/tools/invoke (PTC sandbox + ad-hoc) and everything
+        // else that assembles "all tools" for a thread. Subagents flowing
+        // through the same invoke path inherit it.
+        return filterToolsByProjectBoundary(allTools, threadId);
     }
 
     private async chatCompletions(req: express.Request, res: express.Response) {
@@ -10426,6 +10433,7 @@ export class APIServer {
 
             // Resolve tools first (used by both plugin and database providers)
             let selectedTools = this.resolveToolSelection(requestedToolKeys);
+            if (selectedTools && threadId) selectedTools = filterToolsByProjectBoundary(selectedTools, threadId);
 
             let aiModel: LanguageModel;
             let providerType: string | undefined;
@@ -16882,6 +16890,11 @@ ${memoryList}`;
             try {
                 // Parse model string to get provider ID and model name (needed before conversion for normalization)
                 console.log(`[Generation] Model string received: "${model}" (type: ${typeof model})`);
+                // Project boundary: a restricted project only runs its allow-listed models.
+                {
+                    const modelBoundaryError = checkModelAgainstBoundary(threadId, model);
+                    if (modelBoundaryError) throw new Error(modelBoundaryError);
+                }
                 let parsedModel = parseModelString(model);
                 if (!parsedModel) {
                     // Try to resolve unprefixed model ID by finding matching provider
@@ -18364,6 +18377,16 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 // active path, plus the project's pinned references (workspace-level
                 // scope every thread inherits). Empty string when the thread has
                 // neither, so the prompt (and its cache prefix) is untouched.
+                // Project card: the project's brief/focus/resume pointers, resident
+                // collaborators (delegation preference), defaults and boundary — every
+                // thread of the project carries it. Empty for cardless projects.
+                try {
+                    const projectContext = renderProjectContext(threadId);
+                    if (projectContext) systemPrompt = `${systemPrompt}\n\n${projectContext}`;
+                } catch (cardErr) {
+                    console.warn('[ProjectCard] context render failed:', cardErr instanceof Error ? cardErr.message : cardErr);
+                }
+
                 try {
                     let pinnedRefs: Array<{ uri: string; label: string }> = [];
                     try {
@@ -25379,6 +25402,11 @@ Never:
             // Pinned references have a dedicated, validated endpoint
             // (PUT /api/workspaces/:id/pinned-references) — never via generic update.
             delete updates.pinnedReferences;
+            // Project card/config likewise (PUT /api/workspaces/:id/project-card
+            // and /project-config): the confirmed card is the user's — the
+            // generic route must not become a side door for agents.
+            delete updates.projectCard;
+            delete updates.projectConfig;
 
             const workspace = databaseService.updateWorkspace(id, updates);
 

@@ -21,7 +21,7 @@ import { ReferenceOpenListener } from '@/components/references/ReferenceOpenList
 import { segmentUserText } from '@/lib/references/userText';
 import { ReferenceChip } from '@/components/references/ReferenceChip';
 import { ALL_TOOL_KEYS, AUTO_TOOL_SELECTION, type ExtendedToolSelectionMode } from '@/constants/tools';
-import { apiClient, chatApiClient } from '@/services';
+import { workspaceApiClient, apiClient, chatApiClient } from '@/services';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
 import { appshotHiddenContextsAtom, pendingAppshotAtom } from '@/atoms/appshot';
 import almaLogo from '@/../public/AppIcons/alma.png';
@@ -123,6 +123,17 @@ export function Main() {
         setWorkspaceId(id);
         // The worktree choice is per-workspace; a new workspace starts from its own default
         setUseWorktree(null);
+        // Project run defaults ("优先使用"): picking a project applies its default
+        // model/effort to the composer — visibly, and freely overridable this turn.
+        if (id) {
+            void workspaceApiClient
+                .getProjectCard(id)
+                .then(({ config }) => {
+                    if (config?.defaultModel) setSelectedModel(config.defaultModel);
+                    if (config?.defaultReasoningEffort) setReasoningEffort(config.defaultReasoningEffort as ReasoningEffort);
+                })
+                .catch(() => {});
+        }
     }, []);
 
     useEffect(() => {

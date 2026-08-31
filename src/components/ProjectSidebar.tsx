@@ -2,7 +2,7 @@ import * as React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { CheckSquare, ChevronRight, FolderPlus, MoreHorizontal, Pencil, Plus, Server, Star, Trash2, ArrowUpCircle, X } from 'lucide-react';
+import { CheckSquare, ChevronRight, FolderPlus, IdCard, MoreHorizontal, Pencil, Plus, Server, Star, Trash2, ArrowUpCircle, X } from 'lucide-react';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, usePendingToolApprovalsByThread, usePendingUserQuestionsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
@@ -12,6 +12,7 @@ import { useUnreadThreads } from '@/contexts/useUnreadThreads';
 import { UpdaterDialog } from '@/components/UpdaterDialog';
 import { PluginUpdatesBadge } from '@/components/PluginUpdatesBadge';
 import { CrystalDock } from '@/components/crystal/CrystalDock';
+import { ProjectCardDialog } from '@/components/projects/ProjectCardDialog';
 import type { AutoUpdateStatusPayload } from '@/types';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
@@ -247,6 +248,9 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     threadsRef.current = threads;
 
     // Collapsed state for project groups
+    // Project card dialog: the project's stable entry (brief/focus/resume…).
+    const [cardWorkspace, setCardWorkspace] = useState<Workspace | null>(null);
+
     const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(() => {
         // Initialize from settings or empty set
         const saved = settings?.ui?.projectSidebarSections;
@@ -1353,6 +1357,22 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                         {groupThreadCount}
                     </span>
                 </div>
+                {/* Project card: the stable entry (what it is / current focus / resume).
+                    Hover-revealed like the "+" so headers stay quiet at rest. */}
+                {workspace && (
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-[18px] w-[18px] rounded-md opacity-0 group-hover:opacity-100 transition-all duration-200 text-muted-foreground/70 hover:text-foreground hover:bg-transparent dark:hover:bg-transparent flex-shrink-0"
+                        onClick={e => {
+                            e.stopPropagation();
+                            setCardWorkspace(workspace);
+                        }}
+                        title={t('projectCard.open')}
+                    >
+                        <IdCard size={12} />
+                    </Button>
+                )}
                 {/* Fixed-width trailing slot shared by the working spinner (at rest) and
                     the new-thread "+" button (on hover). Because this slot sits at the same
                     far-right position on every header, multiple working spinners line up in
@@ -1968,6 +1988,12 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
 
                 {/* Updater Dialog */}
                 <UpdaterDialog open={isUpdaterOpen} onOpenChange={setIsUpdaterOpen} />
+                <ProjectCardDialog
+                    workspace={cardWorkspace}
+                    threads={threads.filter(th => th.workspaceId === cardWorkspace?.id)}
+                    open={!!cardWorkspace}
+                    onClose={() => setCardWorkspace(null)}
+                />
 
                 <AlertDialog open={!!deleteConfirmThread} onOpenChange={open => !open && setDeleteConfirmThread(null)}>
                     <AlertDialogContent>

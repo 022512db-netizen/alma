@@ -1,4 +1,6 @@
 import { tool, zodSchema } from 'ai';
+import { checkAgentAgainstBoundary } from '../projectCard';
+import { toolHooksContext } from './toolHooks';
 import { taskInputSchema, taskOutputSchema } from './taskSchema';
 import { createTask, resumeTask, getTask, updateTaskMetadata, updateTaskStatus, updateTaskResult, type SubagentType } from './taskManager';
 import { parseModelString } from '../model-utils';
@@ -152,6 +154,15 @@ export const taskTool = tool({
         const managedAgent = agent_id ? resolveManagedAgentProfile(agent_id) : null;
         if (agent_id && !managedAgent) {
             throw new Error(`Managed agent "${agent_id}" is unavailable or disabled.`);
+        }
+
+        // Project boundary ("仅限使用"): a restricted project only delegates to
+        // its allow-listed agents; subagents launching sub-subagents inherit
+        // the same check because they resolve the same thread context.
+        if (agent_id) {
+            const boundaryThreadId = toolHooksContext.getContext()?.threadId || subagentInfo?.threadId;
+            const boundaryError = checkAgentAgainstBoundary(boundaryThreadId, agent_id);
+            if (boundaryError) throw new Error(boundaryError);
         }
 
         const effectiveSubagentType = (managedAgent?.executionMode || subagent_type) as SubagentType;

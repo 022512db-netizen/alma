@@ -1797,6 +1797,13 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN pinned_references TEXT');
         } catch {}
+        // Migration: project card + config (project-as-resumable-work-scene)
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN project_card TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN project_config TEXT');
+        } catch {}
     }
 
     private migrateProvidersTableRemoveTypeConstraint(): void {

@@ -384,6 +384,12 @@ export const workspaces = sqliteTable('workspaces', {
     // this workspace inherits these objects into <referenced_objects>. Set only
     // at the project level (settings UI / user CLI) — never from inside a thread.
     pinnedReferences: text('pinned_references'),
+    // Project card (JSON, see electron/projectCard.ts): brief / current focus /
+    // resume pointers + a pending agent proposal. Confirmed state is the USER's.
+    projectCard: text('project_card'),
+    // Project run configuration (JSON): preferred agents/skills, default
+    // model/effort, restricted allow-lists, completion templates.
+    projectConfig: text('project_config'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });

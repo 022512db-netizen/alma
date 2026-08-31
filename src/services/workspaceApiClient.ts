@@ -31,6 +31,43 @@ export interface Workspace {
     createdAt: string;
     updatedAt: string;
     threadCount?: number;
+    /** Project card JSON (see ProjectCard) — present on the raw row; use getProjectCard() for the parsed form. */
+    projectCard?: string | null;
+    projectConfig?: string | null;
+}
+
+export interface ProjectResumePointer {
+    uri: string;
+    label: string;
+    note?: string;
+}
+
+export interface ProjectCardProposal {
+    brief?: string;
+    focus?: string;
+    resume?: ProjectResumePointer[];
+    reason: string;
+    proposedAt: string;
+    source?: string;
+}
+
+export interface ProjectCard {
+    brief: string;
+    focus: string;
+    resume: ProjectResumePointer[];
+    updatedAt?: string;
+    confirmedAt?: string;
+    proposal?: ProjectCardProposal;
+}
+
+export interface ProjectConfig {
+    preferredAgents?: string[];
+    preferredSkills?: string[];
+    defaultModel?: string;
+    defaultReasoningEffort?: string;
+    restricted?: { tools?: string[]; mcpServers?: string[]; models?: string[]; agents?: string[] };
+    completionTemplates?: Array<{ name: string; condition: string }>;
+    updatedAt?: string;
 }
 
 export interface PinnedReference {
@@ -263,6 +300,22 @@ class WorkspaceAPIClient {
     }
 
     /** Read text content of an arbitrary absolute file (agent outputs outside the workspace). */
+    async getProjectCard(workspaceId: string): Promise<{ card: ProjectCard | null; config: ProjectConfig | null }> {
+        return this.request(`/api/workspaces/${workspaceId}/project-card`);
+    }
+
+    async saveProjectCard(workspaceId: string, card: { brief: string; focus: string; resume: ProjectResumePointer[] }): Promise<{ card: ProjectCard }> {
+        return this.request(`/api/workspaces/${workspaceId}/project-card`, { method: 'PUT', body: JSON.stringify(card) });
+    }
+
+    async resolveProjectCardProposal(workspaceId: string, accept: boolean): Promise<{ card: ProjectCard }> {
+        return this.request(`/api/workspaces/${workspaceId}/project-card/resolve-proposal`, { method: 'POST', body: JSON.stringify({ accept }) });
+    }
+
+    async saveProjectConfig(workspaceId: string, config: ProjectConfig): Promise<{ config: ProjectConfig }> {
+        return this.request(`/api/workspaces/${workspaceId}/project-config`, { method: 'PUT', body: JSON.stringify(config) });
+    }
+
     async getExternalFileContent(absolutePath: string, options?: { maxBytes?: number }): Promise<FileContentResponse> {
         const maxBytesParam = options?.maxBytes !== undefined ? `&maxBytes=${options.maxBytes}` : '';
         return this.request(`/api/files-abs?path=${encodeURIComponent(absolutePath)}${maxBytesParam}`);

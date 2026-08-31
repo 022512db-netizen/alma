@@ -19,6 +19,7 @@ import { wfsReadTextFile, wfsStat } from '../remote/workspaceFs';
 import { messageBlocks, renderMessage, renderTranscript } from './transcript';
 import { resolveHostIdForPath } from '../remote/remoteHostService';
 import * as planWeave from '../plan-weave';
+import { parseProjectCard, parseProjectConfig } from '../projectCard';
 import os from 'os';
 import { readFileSync } from 'fs';
 import { parseArtifacts, getDisplayLanguage } from '../../src/lib/artifactParser';
@@ -464,6 +465,12 @@ const projectProvider: ReferenceProvider = {
                 return null;
             }
         })();
+        const card = parseProjectCard((ws as { projectCard?: string | null }).projectCard);
+        const config = parseProjectConfig((ws as { projectConfig?: string | null }).projectConfig);
+        const starred = databaseService
+            .getThreadsByWorkspaceId(ws.id)
+            .filter(t => (t as { isFavoritePinned?: boolean | null }).isFavoritePinned)
+            .slice(0, 8);
         return {
             uri: ref.uri,
             kind: 'project',
@@ -473,8 +480,13 @@ const projectProvider: ReferenceProvider = {
             subtitle: `${ws.path}${host !== 'local' ? ` @ ${host}` : ''}`,
             summary: [
                 `Workspace folder ${ws.path} on ${host}.`,
+                card?.brief ? `What it is: ${clip(card.brief, 160)}` : '',
+                card?.focus ? `Current focus: ${clip(card.focus, 160)}` : '',
+                card?.resume?.length ? `Resume from: ${card.resume.map(r => `${r.label} (${r.uri})`).join('; ')}.` : '',
+                starred.length ? `Starred threads: ${starred.map(t => `"${clip(t.title, 40)}"`).join(', ')}.` : '',
                 threads.length ? `Recent threads: ${threads.map(t => `"${clip(t.title, 40)}"`).join(', ')}.` : 'No threads yet.',
                 plan?.exists ? `Has a Plan Weave plan "${plan.title}" (${plan.progress.done}/${plan.progress.total} blocks done).` : '',
+                config?.preferredAgents?.length ? `Resident collaborators: ${config.preferredAgents.join(', ')}.` : '',
             ]
                 .filter(Boolean)
                 .join(' '),
@@ -485,11 +497,15 @@ const projectProvider: ReferenceProvider = {
                 remoteHostId: ws.remoteHostId ?? null,
                 host,
                 threads: threads.map(t => ({ id: t.id, title: t.title })),
+                starredThreads: starred.map(t => ({ id: t.id, title: t.title })),
                 plan: plan?.exists ? { title: plan.title, progress: plan.progress } : null,
+                card,
+                config,
             },
             actions: [
                 `To write results into this project: files under ${ws.path}${host !== 'local' ? ` (on ${host}, via ssh)` : ''}.`,
-                `alma project show ${ws.id}`,
+                `alma project card ${ws.id}`,
+                `To suggest a card update: alma project card propose ${ws.id} --focus "..." --reason "..." (the user confirms it in the project card UI).`,
             ],
             nav: threads[0] ? { route: `/chat/${threads[0].id}`, workspaceId: ws.id } : { settingsSection: 'workspace', workspaceId: ws.id },
             updatedAt: Date.parse(ws.updatedAt ?? '') || undefined,

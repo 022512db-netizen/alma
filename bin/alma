@@ -429,6 +429,11 @@ Usage:
   alma project show <id>               Show project details (path, thread count, etc.)
   alma project delete <id>             Delete an empty project
   alma project current                 Show current thread's project (uses $ALMA_THREAD_ID)
+  alma project card <id|current>       Show the project card (brief/focus/resume + config)
+  alma project card propose <id|current> --focus ".." --reason ".."  Suggest a card update (user confirms in UI)
+  alma project card set <id> ...       Confirmed card write (user only; refused from model shells)
+  alma project config <id|current>     Show project run configuration (defaults & boundary)
+  alma project config set <id> --json '{...}'  Set run configuration (user only)
   alma project switch <id> [title]     Create a new thread in <id> and switch the current chat to it
   alma project assign <threadId> <id>  Move a thread into a project (no new thread created)
                                        Tip: in an uncategorized thread, run
@@ -2483,6 +2488,157 @@ Environment:
             }
             const ws = await api('GET', `/api/workspaces/${id}`);
             prettyPrint(ws);
+            return;
+        }
+
+        // Resolve a project id argument, allowing "current" (from ALMA_THREAD_ID).
+        const resolveProjectId = async raw => {
+            if (raw && raw !== 'current') return raw;
+            const tid = process.env.ALMA_THREAD_ID;
+            if (!tid) {
+                console.error('Error: pass a project id, or run inside a thread (ALMA_THREAD_ID) and use "current".');
+                process.exit(1);
+            }
+            const thread = await api('GET', `/api/threads/${tid}`);
+            if (!thread?.workspaceId) {
+                console.error('Error: the current thread has no project.');
+                process.exit(1);
+            }
+            return thread.workspaceId;
+        };
+
+        if (subcmd === 'card') {
+            const action = args[2] && !args[2].startsWith('alma://') && ['propose', 'set'].includes(args[2]) ? args[2] : null;
+            if (!action) {
+                // alma project card <id|current> — show
+                const id = await resolveProjectId(args[2]);
+                const { card, config } = await api('GET', `/api/workspaces/${id}/project-card`);
+                const ws = await api('GET', `/api/workspaces/${id}`);
+                console.log(`Project: ${ws.name || '(unnamed)'}  (${ws.path})  [${id}]`);
+                if (!card && !config) {
+                    console.log('No project card yet. The user can create one in the sidebar project card UI,');
+                    console.log('or you can suggest one: alma project card propose <id> --brief "..." --focus "..." --reason "..."');
+                    return;
+                }
+                if (card?.brief) console.log(`What it is: ${card.brief}`);
+                if (card?.focus) console.log(`Current focus: ${card.focus}`);
+                if (card?.resume?.length) {
+                    console.log('Resume from:');
+                    for (const r of card.resume) console.log(`  - ${r.label} → ${r.uri}${r.note ? `  (${r.note})` : ''}`);
+                }
+                if (card?.proposal) {
+                    console.log('⏳ Pending proposal (awaiting user confirmation):');
+                    if (card.proposal.brief) console.log(`  brief → ${card.proposal.brief}`);
+                    if (card.proposal.focus) console.log(`  focus → ${card.proposal.focus}`);
+                    if (card.proposal.resume) console.log(`  resume → ${card.proposal.resume.map(r => r.uri).join(', ')}`);
+                    console.log(`  reason: ${card.proposal.reason}`);
+                }
+                if (config) {
+                    if (config.preferredAgents?.length) console.log(`Resident collaborators: ${config.preferredAgents.join(', ')}`);
+                    if (config.preferredSkills?.length) console.log(`Preferred skills: ${config.preferredSkills.join(', ')}`);
+                    if (config.defaultModel) console.log(`Default model: ${config.defaultModel}${config.defaultReasoningEffort ? ` · ${config.defaultReasoningEffort}` : ''}`);
+                    const r = config.restricted || {};
+                    const bits = [];
+                    if (r.tools?.length) bits.push(`tools: ${r.tools.join(', ')}`);
+                    if (r.mcpServers?.length) bits.push(`MCP: ${r.mcpServers.join(', ')}`);
+                    if (r.models?.length) bits.push(`models: ${r.models.join(', ')}`);
+                    if (r.agents?.length) bits.push(`agents: ${r.agents.join(', ')}`);
+                    if (bits.length) console.log(`Boundary (only these are allowed): ${bits.join(' | ')}`);
+                    if (config.completionTemplates?.length) console.log(`Completion templates: ${config.completionTemplates.map(t => t.name).join(', ')}`);
+                }
+                return;
+            }
+
+            if (action === 'propose') {
+                // Agent-allowed: writes a PROPOSAL the user confirms in the UI.
+                const id = await resolveProjectId(args[3]);
+                const body = { source: process.env.ALMA_THREAD_ID ? `thread:${process.env.ALMA_THREAD_ID}` : 'cli' };
+                const resume = [];
+                for (let i = 4; i < args.length; i++) {
+                    if (args[i] === '--brief' && args[i + 1]) body.brief = args[++i];
+                    else if (args[i] === '--focus' && args[i + 1]) body.focus = args[++i];
+                    else if (args[i] === '--reason' && args[i + 1]) body.reason = args[++i];
+                    else if (args[i] === '--resume' && args[i + 1]) {
+                        const uri = args[++i];
+                        const label = args[i + 1] && !args[i + 1].startsWith('--') && !args[i + 1].startsWith('alma://') ? args[++i] : uri;
+                        resume.push({ uri, label });
+                    }
+                }
+                if (resume.length) body.resume = resume;
+                if (!body.brief && !body.focus && !body.resume) {
+                    console.error('Usage: alma project card propose <id|current> [--brief "..."] [--focus "..."] [--resume alma://kind/id [label]]... --reason "..."');
+                    process.exit(1);
+                }
+                await api('POST', `/api/workspaces/${id}/project-card/propose`, body);
+                console.log('✅ Proposal recorded — pending the USER\'s confirmation in the project card UI.');
+                console.log('   Do not present it as applied; the confirmed card stays unchanged until the user accepts.');
+                return;
+            }
+
+            if (action === 'set') {
+                // Confirmed write — the user's act. Never from a model-driven shell.
+                if (process.env.ALMA_TOOL_CALL_ID) {
+                    console.error('Refused: the confirmed project card is the USER\'s. Use `alma project card propose` — the user confirms it in the project card UI.');
+                    process.exit(1);
+                }
+                const id = await resolveProjectId(args[3]);
+                const { card } = await api('GET', `/api/workspaces/${id}/project-card`);
+                const body = { brief: card?.brief || '', focus: card?.focus || '', resume: card?.resume || [] };
+                for (let i = 4; i < args.length; i++) {
+                    if (args[i] === '--brief' && args[i + 1]) body.brief = args[++i];
+                    else if (args[i] === '--focus' && args[i + 1]) body.focus = args[++i];
+                    else if (args[i] === '--resume' && args[i + 1]) {
+                        if (!Array.isArray(body._newResume)) body._newResume = [];
+                        const uri = args[++i];
+                        const label = args[i + 1] && !args[i + 1].startsWith('--') && !args[i + 1].startsWith('alma://') ? args[++i] : uri;
+                        body._newResume.push({ uri, label });
+                    } else if (args[i] === '--clear-resume') body.resume = [];
+                }
+                if (Array.isArray(body._newResume)) {
+                    body.resume = body._newResume;
+                    delete body._newResume;
+                }
+                const r = await api('PUT', `/api/workspaces/${id}/project-card`, body);
+                console.log('✅ Project card updated (confirmed).');
+                if (r.card?.focus) console.log(`   Current focus: ${r.card.focus}`);
+                return;
+            }
+        }
+
+        if (subcmd === 'config') {
+            const maybeAction = args[2] === 'set' ? 'set' : null;
+            if (!maybeAction) {
+                const id = await resolveProjectId(args[2]);
+                const { config } = await api('GET', `/api/workspaces/${id}/project-card`);
+                if (!config) {
+                    console.log('No project run configuration. The user can set one: alma project config set <id> --json \'{"preferredAgents":["researcher"],"defaultModel":"provider:model"}\'');
+                    return;
+                }
+                prettyPrint(config);
+                return;
+            }
+            // set — user-level: run defaults and boundaries are the user's decision.
+            if (process.env.ALMA_TOOL_CALL_ID) {
+                console.error('Refused: project run configuration (defaults & boundaries) is set by the user, not from inside a conversation.');
+                process.exit(1);
+            }
+            const id = await resolveProjectId(args[3]);
+            const jsonIdx = args.indexOf('--json');
+            if (jsonIdx === -1 || !args[jsonIdx + 1]) {
+                console.error('Usage: alma project config set <id|current> --json \'{...}\'');
+                console.error('Keys: preferredAgents[], preferredSkills[], defaultModel, defaultReasoningEffort,');
+                console.error('      restricted{tools[],mcpServers[],models[],agents[]}, completionTemplates[{name,condition}]');
+                process.exit(1);
+            }
+            let cfg;
+            try {
+                cfg = JSON.parse(args[jsonIdx + 1]);
+            } catch (e) {
+                console.error(`Invalid JSON: ${e.message}`);
+                process.exit(1);
+            }
+            await api('PUT', `/api/workspaces/${id}/project-config`, cfg);
+            console.log('✅ Project run configuration updated.');
             return;
         }
 
