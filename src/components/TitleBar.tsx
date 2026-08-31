@@ -348,15 +348,23 @@ export function TitleBar({
             {activeThreadId && (
                 <div
                     className={cn(
-                        'absolute inset-y-0 z-10 flex items-center',
-                        // Third case, and the reason this is not a plain isMac check: under the
-                        // retro themes the top-right corner is not empty on macOS. Classic
-                        // min/max/close occupy it, so ThreadResourcesButton ("Outputs & Sources")
-                        // moves to its own win98 slot at right:66 +8px padding — i.e. 74–102px in
-                        // from the edge. right-14 (56px) starts the pill at 56 and runs ~89px wide,
-                        // swallowing that slot whole: its blue count badge lands on top of the
-                        // "Crew" label. Sharing the Windows offset parks the pill's right edge at
-                        // 116px, clearing Outputs by ~14px.
+                        'z-10 flex items-center',
+                        // Retro themes: the whole title band is WINDOW furniture — the
+                        // breadcrumb is fixed-centered on the window (win98.css) and the
+                        // min/max/close cluster is a fixed host at the window's top-right.
+                        // The pill must be window-anchored too: pane-relative right-116px
+                        // walked into the centered breadcrumb whenever the artifact dock
+                        // squeezed the pane (user screenshot: "Crew" over "34 messages").
+                        // Same fixed-inside-TitleBar pattern as .win98-window-title;
+                        // h-[30px] centers it on the ~28px navy band like the controls.
+                        isWin98Theme ? 'fixed top-0 h-[30px] z-[55]' : 'absolute inset-y-0',
+                        // Second case: under the retro themes the top-right corner is not
+                        // empty even on macOS — classic min/max/close occupy it, and
+                        // ThreadResourcesButton ("Outputs & Sources") sits in its win98
+                        // slot at right:66 +8px padding, i.e. 74–102px in from the edge.
+                        // right-14 (56px) would swallow that slot; 116px clears it by
+                        // ~14px. On plain Windows/Linux the offset clears the pane's
+                        // window controls (3 × w-9 ≈ 108px).
                         isMac && !isWin98Theme ? 'right-14' : 'right-[116px]'
                     )}
                     style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
