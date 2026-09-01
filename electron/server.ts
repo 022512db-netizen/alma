@@ -1136,23 +1136,25 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
  * Cache control options for different providers.
  * Reference: opencode's implementation in transform.ts
  */
-const PROMPT_CACHE_PROVIDER_OPTIONS: Record<string, Record<string, any>> = {
-    anthropic: {
-        cacheControl: { type: 'ephemeral' },
-    },
-    openrouter: {
-        cacheControl: { type: 'ephemeral' },
-    },
-    bedrock: {
-        cachePoint: { type: 'default' },
-    },
-    openaiCompatible: {
-        cache_control: { type: 'ephemeral' },
-    },
-    copilot: {
-        copilot_cache_control: { type: 'ephemeral' },
-    },
-};
+const PROMPT_CACHE_PROVIDER_OPTIONS: Record<string, Record<string, any>> = (() => {
+    const opts: Record<string, Record<string, any>> = {
+        anthropic: { cacheControl: { type: 'ephemeral' } },
+        openrouter: { cacheControl: { type: 'ephemeral' } },
+        bedrock: { cachePoint: { type: 'default' } },
+        openaiCompatible: { cache_control: { type: 'ephemeral' } },
+        copilot: { copilot_cache_control: { type: 'ephemeral' } },
+    };
+    // `cache_control` is an Anthropic-proprietary field, not part of the OpenAI
+    // spec. Strict OpenAI-compatible endpoints (e.g. Fireworks) REJECT the whole
+    // request with "Extra inputs are not permitted, field: messages[].cache_control"
+    // — and such providers usually do automatic server-side prefix caching anyway,
+    // so the marker is unnecessary. This escape hatch drops the openai-compatible
+    // marker for those endpoints; anthropic/openrouter/bedrock/copilot are untouched.
+    if (process.env.ALMA_NO_OPENAI_CACHE_CONTROL === '1') {
+        delete opts.openaiCompatible;
+    }
+    return opts;
+})();
 
 /** Providers that support explicit prompt caching markers. */
 

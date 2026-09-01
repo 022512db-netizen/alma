@@ -160,7 +160,15 @@ async function setupAlma(task, container) {
         host = { host: existing };
     }
     const hostId = host.host?.id ?? host.id;
-    const ws = await api('POST', '/api/workspaces', { path: task.workdir || '/app', name: `${PREFIX}${task.id}`, remoteHostId: hostId });
+    // Idempotent for the same reason as the host above: an interrupted run can
+    // leave the workspace behind, and POST then 409s.
+    let ws = await api('POST', '/api/workspaces', { path: task.workdir || '/app', name: `${PREFIX}${task.id}`, remoteHostId: hostId }).catch(e => ({ __err: String(e) }));
+    if (ws.__err) {
+        const all = await api('GET', '/api/workspaces').catch(() => []);
+        const existing = Array.isArray(all) ? all.find(w => w.remoteHostId === hostId && w.path === (task.workdir || '/app')) : null;
+        if (!existing) throw new Error(ws.__err);
+        ws = { workspace: existing };
+    }
     const wsId = ws.workspace?.id ?? ws.id;
     const thread = await api('POST', '/api/threads', { title: `${PREFIX}${task.id}`, model: MODEL });
     await api('PUT', `/api/threads/${thread.id}`, { workspaceId: wsId });
