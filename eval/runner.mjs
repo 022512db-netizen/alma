@@ -60,7 +60,9 @@ if (!PORT || !MODEL || !MANIFEST) {
 }
 const BASE = `http://127.0.0.1:${PORT}`;
 const WORKDIR = path.resolve(arg('workdir', path.join(process.cwd(), '.runta-work')));
-const RESULTS_DIR = path.join(WORKDIR, arg('out', 'results'));
+// resolve, not join: an absolute --out must land where the caller said, not
+// get appended under the work dir (which silently created a nested mirror).
+const RESULTS_DIR = path.resolve(WORKDIR, arg('out', 'results'));
 const DOCKER_HOST = arg('docker-host', process.env.DOCKER_HOST || '');
 const PREFIX = arg('prefix', 'bench-');
 const CONC = Math.max(1, parseInt(arg('concurrency', '3'), 10));
@@ -192,17 +194,42 @@ const sendInstruction = (threadId, text) =>
     ws('generate_response', { threadId, model: MODEL, userMessage: { role: 'user', parts: [{ type: 'text', text }] }, source: 'bench-eval' });
 const stopGeneration = threadId => ws('stop_generation', { threadId }).catch(() => {});
 
+// Pull whatever the thread recorded about a failed turn, so a configuration
+// fault names itself instead of hiding behind a generic timeout.
+function describeThreadError(t) {
+    const msgs = t?.messages ?? t?.thread?.messages ?? [];
+    for (const m of [...msgs].reverse()) {
+        for (const p of m?.parts ?? []) {
+            const txt = p?.errorText || p?.text || '';
+            if (/error|unsupported|unauthorized|forbidden|not found|invalid/i.test(txt)) return txt.slice(0, 300);
+        }
+    }
+    return null;
+}
+
 async function waitForTurn(threadId, timeoutSec) {
     const deadline = Date.now() + timeoutSec * 1000;
+    // A turn that never *starts* is a configuration fault — wrong provider type,
+    // unusable model, dead socket — not a slow agent, and the two are not
+    // distinguishable from isGenerating alone. Polling until the task budget ran
+    // out reported those faults as "TIMED OUT" and silently burned the agent
+    // budget on every task in the suite. Give the turn a short window to begin,
+    // then fail loudly with whatever the thread recorded.
+    const startBy = Date.now() + Math.min(120_000, timeoutSec * 1000);
     let sawGenerating = false;
     while (Date.now() < deadline) {
         await sleep(5000);
+        let t;
         try {
-            const t = await api('GET', `/api/threads/${threadId}`);
-            if (t.isGenerating) sawGenerating = true;
-            else if (sawGenerating) return true;
+            t = await api('GET', `/api/threads/${threadId}`);
         } catch {
-            /* transient */
+            continue; /* transient */
+        }
+        if (t.isGenerating) sawGenerating = true;
+        else if (sawGenerating) return true;
+        else if (Date.now() > startBy) {
+            const why = describeThreadError(t) || 'no error recorded on the thread — check the Alma log and the provider config';
+            throw new Error(`generation never started: ${why}`);
         }
     }
     return false;
