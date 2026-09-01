@@ -1,0 +1,15 @@
+# Runner working dir (containers' node cache, per-task results, cloned repos)
+.runta-work/
+*-work/
+results*/
+node-cache/
+node-linux-*
+# Task repos are cloned locally, not vendored
+repos/
+runta-eval-results/
+terminal-bench-2-1/
+deep-swe/
+# Generated manifests and secrets
+tasks*.json
+*.key
+*.log
