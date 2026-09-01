@@ -103,9 +103,16 @@ const api = async (method, p, body) => {
 
 // ── static node for the in-container file daemon ─────────────────────────────
 const NODE_VERSION = 'v22.14.0';
-async function nodeBinaryFor(arch) {
-    if (NODE_BINARY_ARG) return NODE_BINARY_ARG;
+const nodeFetchInflight = new Map(); // tag → Promise<dest>, so concurrent workers share one download
+function nodeBinaryFor(arch) {
+    if (NODE_BINARY_ARG) return Promise.resolve(NODE_BINARY_ARG);
     const tag = arch === 'aarch64' || arch === 'arm64' ? 'arm64' : 'x64';
+    if (nodeFetchInflight.has(tag)) return nodeFetchInflight.get(tag);
+    const p = fetchNode(tag);
+    nodeFetchInflight.set(tag, p);
+    return p;
+}
+async function fetchNode(tag) {
     const cacheDir = path.join(WORKDIR, 'node-cache');
     fs.mkdirSync(cacheDir, { recursive: true });
     const dest = path.join(cacheDir, `node-linux-${tag}`);
@@ -310,7 +317,13 @@ async function runTask(task) {
 }
 
 // ── main ─────────────────────────────────────────────────────────────────────
-const tasks = JSON.parse(fs.readFileSync(path.resolve(MANIFEST), 'utf8')).filter(t => {
+const MANIFEST_DIR = path.dirname(path.resolve(MANIFEST));
+// Manifest paths (instruction, testsDir) may be relative — resolve them against
+// the manifest's own directory so the runner works from any CWD.
+const resolveRel = p => (p && !path.isAbsolute(p) ? path.join(MANIFEST_DIR, p) : p);
+const tasks = JSON.parse(fs.readFileSync(path.resolve(MANIFEST), 'utf8'))
+    .map(t => ({ ...t, instruction: resolveRel(t.instruction), testsDir: resolveRel(t.testsDir) }))
+    .filter(t => {
     if (ONLY) return ONLY.includes(t.id);
     if (FAMILY) return t.family === FAMILY || (FAMILY === 'tb' && t.family === 'terminal-bench') || (FAMILY === 'swe' && t.family === 'deep-swe');
     return true;
