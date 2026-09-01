@@ -61,6 +61,15 @@ export function getRemoteHost(hostId: string): RemoteHost {
  * fast with a classified error instead. accept-new keeps first contact from
  * hanging on the host-key question while still pinning known hosts.
  */
+/**
+ * The ssh binary to spawn. Override with ALMA_SSH_BIN (dev/eval only) — used
+ * by the Runta-Eval harness to point ssh at a docker-exec shim. Survives the
+ * startup PATH-fix (which a bare 'ssh' does not).
+ */
+export function sshBin(): string {
+    return process.env.ALMA_SSH_BIN || 'ssh';
+}
+
 export function buildSshArgs(host: RemoteHost, opts?: { forTty?: boolean }): string[] {
     const args: string[] = ['-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4', '-o', 'StrictHostKeyChecking=accept-new'];
     if (!opts?.forTty) {
@@ -104,7 +113,7 @@ export function resetControlMaster(hostId: string): Promise<void> {
         }
         const args: string[] = ['-o', `ControlPath=${path.join(controlSocketDir(), '%C')}`, '-O', 'exit'];
         if (host.port) args.push('-p', String(host.port));
-        const child = spawn('ssh', [...args, host.sshTarget], { stdio: 'ignore', windowsHide: true });
+        const child = spawn(sshBin(), [...args, host.sshTarget], { stdio: 'ignore', windowsHide: true });
         const timer = setTimeout(() => {
             child.kill('SIGKILL');
             resolve();
@@ -131,7 +140,7 @@ export function execOnHost(hostId: string, script: string, opts?: { stdin?: Buff
     const timeoutMs = opts?.timeoutMs ?? 30_000;
 
     return new Promise((resolve, reject) => {
-        const child = spawn('ssh', args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+        const child = spawn(sshBin(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
         const stdout: Buffer[] = [];
         const stderr: Buffer[] = [];
         let settled = false;
@@ -328,7 +337,7 @@ export function resolveHostIdForPath(workspacePath: string): string | null {
 export function buildRemoteGitArgs(hostId: string, cwd: string, gitArgs: string[]): { file: string; args: string[] } {
     const host = getRemoteHost(hostId);
     const script = `export GIT_TERMINAL_PROMPT=0; ${remoteCdExpr(cwd)} || exit 96; exec git ${gitArgs.map(shq).join(' ')}`;
-    return { file: 'ssh', args: [...buildSshArgs(host), host.sshTarget, `sh -c ${shq(script)}`] };
+    return { file: sshBin(), args: [...buildSshArgs(host), host.sshTarget, `sh -c ${shq(script)}`] };
 }
 
 /**
@@ -343,12 +352,12 @@ export function buildRemoteShellArgs(hostId: string, cwd: string, command: strin
         if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) exports.push(`${key}=${shq(value)}`);
     }
     const script = `export ${exports.join(' ')}; ${remoteCdExpr(cwd)} || { echo ${shq(`alma: remote working directory is missing: ${cwd}`)} >&2; exit 97; }; sh -lc ${shq(command)}`;
-    return { file: 'ssh', args: [...buildSshArgs(host), host.sshTarget, `sh -c ${shq(script)}`] };
+    return { file: sshBin(), args: [...buildSshArgs(host), host.sshTarget, `sh -c ${shq(script)}`] };
 }
 
 /** Build the argv for an interactive remote terminal (node-pty provides the local tty). */
 export function buildRemoteTerminalArgs(hostId: string, cwd: string): { file: string; args: string[] } {
     const host = getRemoteHost(hostId);
     const script = `${remoteCdExpr(cwd)} 2>/dev/null; exec "$SHELL" -l`;
-    return { file: 'ssh', args: [...buildSshArgs(host, { forTty: true }), '-t', host.sshTarget, `sh -c ${shq(script)}`] };
+    return { file: sshBin(), args: [...buildSshArgs(host, { forTty: true }), '-t', host.sshTarget, `sh -c ${shq(script)}`] };
 }

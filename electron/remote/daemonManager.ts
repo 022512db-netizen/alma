@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import readline from 'node:readline';
 import daemonSource from './alma-remote-daemon.mjs?raw';
-import { buildSshArgs, getRemoteHost, classifySshError, execOnHost, reportHostStatus, resetControlMaster } from './remoteHostService';
+import { buildSshArgs, sshBin, getRemoteHost, classifySshError, execOnHost, reportHostStatus, resetControlMaster } from './remoteHostService';
 import { shq } from './sshConfig';
 
 /**
@@ -102,7 +102,7 @@ class RemoteDaemon {
         await this.ensureUploaded();
         const host = getRemoteHost(this.hostId);
         const runScript = `RUNTIME=$(command -v node || command -v bun) || { echo __ALMA_NO_RUNTIME__ >&2; exit 95; }; exec "$RUNTIME" ${REMOTE_DAEMON_PATH} --stdio`;
-        const child = spawn('ssh', [...buildSshArgs(host), host.sshTarget, `sh -lc ${shq(runScript)}`], {
+        const child = spawn(sshBin(), [...buildSshArgs(host), host.sshTarget, `sh -lc ${shq(runScript)}`], {
             stdio: ['pipe', 'pipe', 'pipe'],
             windowsHide: true,
         });
