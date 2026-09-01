@@ -56,8 +56,20 @@ for (const id of fs.readdirSync(path.join(RUNTA, 'tasks')).sort()) {
     const image = str(toml, 'docker_image');
     const agentT = num(toml.split('[agent]')[1] || toml, 'timeout_sec') || 900;
     const verifierT = num(toml.split('[verifier]')[1] || toml, 'timeout_sec') || 900;
-    const netOff = bool(toml, 'allow_internet') === false || /network_mode\s*=\s*"no-network"/.test(toml);
-    const testsDir = family === 'terminal-bench' ? path.join(TB, 'tasks', id, 'tests') : path.join(SWE, 'tasks', id, 'tests');
+    const upstreamDir = family === 'terminal-bench' ? path.join(TB, 'tasks', id) : path.join(SWE, 'tasks', id);
+    const testsDir = path.join(upstreamDir, 'tests');
+    // Network policy comes from the ORIGINATING suite, not from the re-publication.
+    // runta-eval-results ships all 21 Terminal-Bench task.tomls with
+    // allow_internet = false, but upstream terminal-bench-2.1 declares
+    // allow_internet = true for every one of them, and their reference solve.sh
+    // scripts `git clone` / `pip install` to succeed — build-cython-ext, for one,
+    // is unsolvable offline (its image ships no pyknotid) yet 12/12 published
+    // harnesses passed it. Trusting the re-published flag therefore cuts the
+    // network on tasks the published run demonstrably had it for. DeepSWE is
+    // unaffected: both copies declare network_mode = "no-network".
+    const upstreamTomlPath = path.join(upstreamDir, 'task.toml');
+    const netToml = fs.existsSync(upstreamTomlPath) ? fs.readFileSync(upstreamTomlPath, 'utf8') : toml;
+    const netOff = bool(netToml, 'allow_internet') === false || /network_mode\s*=\s*"no-network"/.test(netToml);
     if (!fs.existsSync(testsDir)) {
         console.warn(`! ${id}: tests dir missing (${testsDir}) — skipped`);
         continue;
