@@ -15,6 +15,7 @@ import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 import { dockManualMaxWidth, resolveDockWidth } from './dockGeometry';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { chatApiClient } from '@/services/chatApiClient';
 import { FileExplorer } from './files/FileExplorer';
@@ -74,6 +75,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts } = useArtifactPanelContext();
     const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
     const isWin98Theme = useIsWin98Theme();
+    const { isMac, isIOS } = usePlatformContext();
     // The `@` page is not a fixture: it exists only while the composer has
     // something attached, and leaves with it. A permanent tab would claim there
     // is always something to inspect.
@@ -758,6 +760,11 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                     // When left sidebar is expanded, toolbar buttons move right with it
                                     // Toolbar area: traffic lights (~74px) + 3 buttons (~90px) = ~164px, add some margin = 175px
                                     paddingLeft: sidebarCollapsed ? Math.max(12, 175 - (windowWidth - effectiveWidth)) : 12,
+                                    // Windows/Linux: the window's min/max/close cluster is a
+                                    // fixed overlay at the window's top-right (Layout), and the
+                                    // dock always touches that corner — keep the tab strip and
+                                    // the × clear of it.
+                                    paddingRight: !isMac && !isIOS && !isWin98Theme ? 104 : undefined,
                                     WebkitAppRegion: 'drag',
                                 } as React.CSSProperties
                             }

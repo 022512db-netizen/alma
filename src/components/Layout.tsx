@@ -340,6 +340,27 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
             {/* Right panel (e.g., Artifacts) - renders from top of window */}
             <div className="relative z-10 h-screen flex">{rightPanel}</div>
 
+            {/* Windows/Linux window controls: fixed at the WINDOW's top-right,
+                above the artifact dock (z-100 > the dock's z-10). They used to be
+                pane-anchored inside TitleBar, so a dock taking the full row (focus
+                mode) slid them under the dock's tab strip — visible but dead to
+                clicks (user report; same failure the win98 cluster fixed earlier).
+                The dock header reserves this corner via padding (ArtifactSidebar). */}
+            {!isMac && !isIOS && !isWin98Theme && (
+                <div
+                    className={cn(
+                        'fixed top-1.5 right-2 flex items-center z-[100] pointer-events-none ease-out',
+                        !immediate && 'transition-opacity',
+                        buttonsVisible ? 'opacity-100' : 'opacity-0'
+                    )}
+                    style={{ transitionDuration: immediate ? '0ms' : `${fadeDuration}ms` }}
+                >
+                    <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                        <WindowControls />
+                    </div>
+                </div>
+            )}
+
             {/* Window controls fixed at top-left corner - macOS only (Windows/Linux has controls in TitleBar) */}
             {isMac && (
                 <div

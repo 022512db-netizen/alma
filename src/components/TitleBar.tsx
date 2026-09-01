@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Minus, X, Maximize2, Square, EyeOff, FolderOpen, GitBranch, Package } from 'lucide-react';
+import { EyeOff, FolderOpen, GitBranch, Package } from 'lucide-react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { workspaceDisplayName } from '@/lib/workspaceDisplay';
@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { ThreadTitle } from '@/components/ThreadTitle';
 import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
+import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { AgentCrewPanel } from '@/components/AgentCrewPanel';
 import almaIcon from '@/../public/AppIcons/alma.png';
 
@@ -46,8 +47,8 @@ export function TitleBar({
 }: TitleBarProps) {
     const { t } = useI18n();
     const { isMac, isIOS } = usePlatformContext();
+    const { isOpen: dockOpen } = useArtifactWorkspaceContext();
     const isWin98Theme = useIsWin98Theme();
-    const [isMaximized, setIsMaximized] = useState(false);
     const [visibleThreadInfo, setVisibleThreadInfo] = useState(chatThreadInfo);
     // Measured width of the crew pill (0 when the thread has no crew — the
     // wrapper renders but AgentCrewPanel is null). The centered thread info
@@ -58,25 +59,6 @@ export function TitleBar({
     // collide in narrow columns (user recording).
     const crewPillRef = React.useRef<HTMLDivElement | null>(null);
     const [crewPillWidth, setCrewPillWidth] = useState(0);
-
-    useEffect(() => {
-        const initializeWindow = async () => {
-            if (window.windowControls) {
-                setIsMaximized(await window.windowControls.isMaximized());
-            }
-        };
-
-        initializeWindow();
-
-        // Poll for maximize state changes (for Linux where we use custom buttons)
-        const interval = setInterval(async () => {
-            if (window.windowControls) {
-                setIsMaximized(await window.windowControls.isMaximized());
-            }
-        }, 1000);
-
-        return () => clearInterval(interval);
-    }, []);
 
     useEffect(() => {
         if (chatThreadInfo) {
@@ -92,25 +74,6 @@ export function TitleBar({
 
         return () => window.clearTimeout(clearTimer);
     }, [chatThreadInfo, activeThreadId]);
-
-    const handleMinimize = async () => {
-        if (window.windowControls) {
-            await window.windowControls.minimize();
-        }
-    };
-
-    const handleMaximize = async () => {
-        if (window.windowControls) {
-            const maximized = await window.windowControls.maximize();
-            setIsMaximized(maximized);
-        }
-    };
-
-    const handleClose = async () => {
-        if (window.windowControls) {
-            await window.windowControls.close();
-        }
-    };
 
     const displayThreadInfo = chatThreadInfo ?? visibleThreadInfo;
 
@@ -299,41 +262,15 @@ export function TitleBar({
                         )}
                     </div>
 
-                    {/* Windows/Linux: show custom window controls. Under the
-                        retro themes the fixed win98 cluster at the WINDOW's
-                        top-right replaces this pane-anchored one (which a
-                        full-row dock pushes to the window's left edge). */}
-                    {!isWin98Theme && (
-                        <div className="flex" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                            <button
-                                onClick={handleMinimize}
-                                className="flex items-center justify-center w-9 h-8 hover:bg-muted/60 transition-colors rounded"
-                                title={t('titlebar.minimize')}
-                            >
-                                <Minus size={14} className="text-muted-foreground" />
-                            </button>
-
-                            <button
-                                onClick={handleMaximize}
-                                className="flex items-center justify-center w-9 h-8 hover:bg-muted/60 transition-colors rounded"
-                                title={isMaximized ? t('titlebar.restore') : t('titlebar.maximize')}
-                            >
-                                {isMaximized ? (
-                                    <Square size={11} className="text-muted-foreground" />
-                                ) : (
-                                    <Maximize2 size={12} className="text-muted-foreground" />
-                                )}
-                            </button>
-
-                            <button
-                                onClick={handleClose}
-                                className="flex items-center justify-center w-9 h-8 hover:bg-destructive hover:text-destructive-foreground transition-colors rounded"
-                                title={t('titlebar.close')}
-                            >
-                                <X size={14} />
-                            </button>
-                        </div>
-                    )}
+                    {/* Windows/Linux window controls are WINDOW-anchored now
+                        (fixed top-right host in Layout, above the artifact dock)
+                        — the pane-anchored cluster that used to live here slid
+                        under a full-row dock and became unclickable. While the
+                        dock is closed the fixed cluster overlays this row's
+                        right end, so reserve its footprint to keep the layout
+                        identical; with the dock open the corner belongs to the
+                        dock header (which pads for it itself). */}
+                    {!isWin98Theme && !dockOpen && <div className="w-[104px] shrink-0" aria-hidden />}
                 </>
             )}
 
