@@ -2872,7 +2872,10 @@
         "filter": "ファイルを絞り込む",
         "filterPlaceholder": "名前またはパスで絞り込む…",
         "clearFilter": "絞り込みをクリア",
-        "noMatches": "一致するファイルはありません"
+        "noMatches": "一致するファイルはありません",
+        "collapseAll": "すべてのフォルダを折りたたむ",
+        "expandAll": "すべてのフォルダを展開",
+        "resultLimit": "最初の {{count}} 件を表示しています。検索語を追加して絞り込んでください。"
     },
     "projectCard": {
         "brief": "このプロジェクトとは",

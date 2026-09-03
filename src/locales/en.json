@@ -2977,7 +2977,10 @@
         "filter": "Filter files",
         "filterPlaceholder": "Filter by name or path…",
         "clearFilter": "Clear filter",
-        "noMatches": "No files match"
+        "noMatches": "No files match",
+        "collapseAll": "Collapse all folders",
+        "expandAll": "Expand all folders",
+        "resultLimit": "Showing the first {{count}} matches. Refine your search to narrow the results."
     },
     "projectCard": {
         "brief": "What this project is",

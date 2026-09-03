@@ -1,4 +1,4 @@
-import { memo, useState, useCallback, useMemo, useEffect, useRef, type ReactNode } from 'react';
+import { memo, useState, useCallback, useMemo, useEffect, useRef, useDeferredValue, type ReactNode } from 'react';
 import i18n from '@/lib/i18n';
 import {
     AtSign,
@@ -22,6 +22,8 @@ import {
     PanelLeftClose,
     Search,
     X,
+    FolderTree,
+    ListCollapse,
 } from 'lucide-react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useTranslation } from 'react-i18next';
@@ -38,6 +40,7 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
+import { collectDirectoryPaths, FILE_FILTER_RESULT_LIMIT, filterFileTree, parseFileFilterTokens } from './fileTreeFilter';
 
 // Clipboard state for copy/cut/paste operations
 interface ClipboardState {
@@ -463,57 +466,6 @@ const FileTreeItem = memo(function FileTreeItem({
     );
 });
 
-// --- Filter helpers ---------------------------------------------------------
-// Node paths come from the server's path.join(), so Windows workspaces carry
-// backslashes; matching always happens on the '/'-normalised, lower-cased path.
-function normalizePathForMatch(p: string): string {
-    return p.replace(/\\/g, '/').toLowerCase();
-}
-
-function parseFilterTokens(query: string): string[] {
-    return query
-        .trim()
-        .toLowerCase()
-        .split(/\s+/)
-        .map(tok => tok.replace(/\\/g, '/'))
-        .filter(Boolean);
-}
-
-/**
- * Keep a node when every token appears in its path, or when any descendant is
- * kept. Because a child's path starts with its parent's, a folder that matches
- * ("src") keeps its whole subtree, and multi-token queries ("src comp") narrow
- * by ancestry. Ancestors of a match are kept so the tree stays navigable.
- */
-function filterFileTree(nodes: FileTreeNode[], tokens: string[]): FileTreeNode[] {
-    const out: FileTreeNode[] = [];
-    for (const node of nodes) {
-        const p = normalizePathForMatch(node.path);
-        const selfMatch = tokens.every(tok => p.includes(tok));
-        if (node.type === 'directory') {
-            if (selfMatch) {
-                out.push(node);
-                continue;
-            }
-            const children = filterFileTree(node.children || [], tokens);
-            if (children.length > 0) out.push({ ...node, children });
-        } else if (selfMatch) {
-            out.push(node);
-        }
-    }
-    return out;
-}
-
-function collectDirectoryPaths(nodes: FileTreeNode[], into: Set<string> = new Set()): Set<string> {
-    for (const node of nodes) {
-        if (node.type === 'directory') {
-            into.add(node.path);
-            if (node.children) collectDirectoryPaths(node.children, into);
-        }
-    }
-    return into;
-}
-
 /** Wrap the first occurrence of each token in the name (case-insensitive); tokens that only hit the path leave the name untouched. */
 function renderHighlightedName(name: string, tokens: string[]) {
     const lower = name.toLowerCase();
@@ -679,14 +631,16 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
     // Track manually expanded/collapsed paths
     const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set());
 
-    // Filter: a query prunes the tree to matching names/paths (plus ancestors)
-    // and shows the result fully expanded. Folders the user collapses while
-    // filtering are remembered per query only.
+    // Filter work follows a deferred query so typing stays responsive. Search
+    // expands only the ancestor paths needed to reveal a match; explicit user
+    // expansion/collapse is kept separately and reset for each query.
     const [isFilterOpen, setIsFilterOpen] = useState(false);
     const [filterQuery, setFilterQuery] = useState('');
+    const deferredFilterQuery = useDeferredValue(filterQuery);
+    const [filterExpanded, setFilterExpanded] = useState<Set<string>>(() => new Set());
     const [filterCollapsed, setFilterCollapsed] = useState<Set<string>>(() => new Set());
     const filterInputRef = useRef<HTMLInputElement>(null);
-    const filterTokens = useMemo(() => parseFilterTokens(filterQuery), [filterQuery]);
+    const filterTokens = useMemo(() => parseFileFilterTokens(filterQuery.trim() ? deferredFilterQuery : ''), [deferredFilterQuery, filterQuery]);
     const isFiltering = filterTokens.length > 0;
 
     // Reveal request from outside (a directory resource card was clicked):
@@ -729,14 +683,16 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
         [fileTree, streamingFiles, workspacePath]
     );
 
-    const visibleTree = useMemo(() => (isFiltering ? filterFileTree(mergedTree, filterTokens) : mergedTree), [mergedTree, filterTokens, isFiltering]);
+    const filterResult = useMemo(() => (isFiltering ? filterFileTree(mergedTree, filterTokens) : null), [mergedTree, filterTokens, isFiltering]);
+    const visibleTree = filterResult?.nodes ?? mergedTree;
 
     const effectiveExpandedPaths = useMemo(() => {
         if (!isFiltering) return expandedPaths;
-        const all = collectDirectoryPaths(visibleTree);
-        for (const p of filterCollapsed) all.delete(p);
-        return all;
-    }, [isFiltering, expandedPaths, visibleTree, filterCollapsed]);
+        const next = new Set(filterResult?.autoExpandedPaths);
+        for (const path of filterExpanded) next.add(path);
+        for (const path of filterCollapsed) next.delete(path);
+        return next;
+    }, [isFiltering, expandedPaths, filterResult, filterExpanded, filterCollapsed]);
 
     const openFilter = useCallback(() => {
         setIsFilterOpen(true);
@@ -746,11 +702,13 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
     const closeFilter = useCallback(() => {
         setIsFilterOpen(false);
         setFilterQuery('');
+        setFilterExpanded(new Set());
         setFilterCollapsed(new Set());
     }, []);
 
     const handleFilterChange = useCallback((value: string) => {
         setFilterQuery(value);
+        setFilterExpanded(new Set());
         setFilterCollapsed(new Set());
     }, []);
 
@@ -791,10 +749,17 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
     const handleToggleExpand = useCallback(
         (path: string) => {
             if (isFiltering) {
+                const isExpanded = effectiveExpandedPaths.has(path);
+                setFilterExpanded(prev => {
+                    const next = new Set(prev);
+                    if (isExpanded) next.delete(path);
+                    else next.add(path);
+                    return next;
+                });
                 setFilterCollapsed(prev => {
                     const next = new Set(prev);
-                    if (next.has(path)) next.delete(path);
-                    else next.add(path);
+                    if (isExpanded) next.add(path);
+                    else next.delete(path);
                     return next;
                 });
                 return;
@@ -813,8 +778,28 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
                 return newSet;
             });
         },
-        [isStreaming, isFiltering]
+        [isStreaming, isFiltering, effectiveExpandedPaths]
     );
+
+    const handleExpandAll = useCallback(() => {
+        const allDirectories = collectDirectoryPaths(visibleTree);
+        if (isFiltering) {
+            setFilterExpanded(allDirectories);
+            setFilterCollapsed(new Set());
+            return;
+        }
+        setExpandedPaths(allDirectories);
+    }, [isFiltering, visibleTree]);
+
+    const handleCollapseAll = useCallback(() => {
+        if (isFiltering) {
+            setFilterExpanded(new Set());
+            setFilterCollapsed(collectDirectoryPaths(visibleTree));
+            return;
+        }
+        setExpandedPaths(new Set());
+        if (isStreaming) setUserCollapsedDuringStreaming(true);
+    }, [isFiltering, isStreaming, visibleTree]);
 
     // Check if a node is streaming
     const isNodeStreaming = useCallback(
@@ -875,6 +860,26 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
                         title={t('fileExplorer.filter', 'Filter files')}
                     >
                         <Search className="size-3" />
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-6 rounded-md"
+                        onClick={handleCollapseAll}
+                        title={t('fileExplorer.collapseAll')}
+                        aria-label={t('fileExplorer.collapseAll')}
+                    >
+                        <ListCollapse className="size-3" />
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-6 rounded-md"
+                        onClick={handleExpandAll}
+                        title={t('fileExplorer.expandAll')}
+                        aria-label={t('fileExplorer.expandAll')}
+                    >
+                        <FolderTree className="size-3" />
                     </Button>
                     <Button
                         variant="ghost"
@@ -941,6 +946,11 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
                             )}
                             {isFiltering && mergedTree.length > 0 && visibleTree.length === 0 && (
                                 <div className="px-4 py-8 text-center text-sm text-muted-foreground">{t('fileExplorer.noMatches', 'No files match')}</div>
+                            )}
+                            {isFiltering && filterResult?.isLimited && (
+                                <div className="px-3 py-1.5 text-xs text-muted-foreground" role="status">
+                                    {t('fileExplorer.resultLimit', { count: FILE_FILTER_RESULT_LIMIT })}
+                                </div>
                             )}
                             {visibleTree.map(node => (
                                 <FileTreeItem
