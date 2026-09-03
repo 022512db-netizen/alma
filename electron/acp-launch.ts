@@ -25,7 +25,7 @@
  */
 
 import { execSync } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveSpawnableCommand, type SpawnableCommand } from './windows-spawn-utils';
@@ -194,7 +194,88 @@ export const BUILTIN_ACP_AGENTS: Record<string, AcpAgentSetting> = {
         defaultArgs: ['--experimental-acp'],
         installHint: 'npm install -g @google/gemini-cli',
     },
+    // Antigravity CLI (`agy`) — Google's successor to Gemini CLI for personal Google
+    // accounts (Gemini CLI's "Sign in with Google" was retired for them in June 2026).
+    // `agy` has no native ACP mode, so we launch the community `agy-acp` adapter, which
+    // drives one interactive agy process per session over a PTY. The adapter resolves
+    // the agy binary itself (AGY_BIN → ~/.local/bin/agy → PATH → auto-download from the
+    // official GitHub releases), see agyLaunchOverrides(). Google sign-in has to be done
+    // once by the user in their own terminal (`agy`); the adapter only offers a
+    // terminal-type auth method, which Alma cannot drive headlessly.
+    'agy-acp': {
+        packageName: 'agy-acp',
+        binName: 'agy-acp',
+        defaultArgs: [],
+        installHint: 'npm install -g agy-acp',
+    },
 };
+
+/** True when this resolved launch (local bin or `npx -y agy-acp`) is the Antigravity adapter. */
+export function isAgyAcpLaunch(resolvedCommand: string, args: string[] = []): boolean {
+    const base = (resolvedCommand.split(/[\\/]/).pop() ?? '').replace(/\.(cmd|exe|ps1)$/i, '');
+    if (base === 'agy-acp') return true;
+    return isNpxCommand(resolvedCommand) && args.some(arg => arg === 'agy-acp' || arg.startsWith('agy-acp@'));
+}
+
+/** Where the official Antigravity CLI installer puts the `agy` binary. */
+export function defaultAgyBinaryPath(): string {
+    if (process.platform === 'win32') {
+        const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+        return path.join(localAppData, 'agy', 'bin', 'agy.exe');
+    }
+    return path.join(os.homedir(), '.local', 'bin', 'agy');
+}
+
+/** The real agy CLI is a Go binary; a `#!` file named agy is a shell shim (the IDE's). */
+function isShebangScript(file: string): boolean {
+    let fd: number | undefined;
+    try {
+        fd = openSync(file, 'r');
+        const head = Buffer.alloc(2);
+        const n = readSync(fd, head, 0, 2, 0);
+        return n === 2 && head.toString('latin1') === '#!';
+    } catch {
+        return false;
+    } finally {
+        if (fd !== undefined) closeSync(fd);
+    }
+}
+
+/**
+ * Extra env for the agy-acp adapter so it finds the *CLI* `agy`, not the IDE's shim.
+ *
+ * The Antigravity IDE (a VS Code fork) also installs a bash launcher named `agy`
+ * (~/.antigravity/antigravity/bin/agy) that opens the IDE window. agy-acp resolves its
+ * agy in the order AGY_BIN → ~/.local/bin/agy → first `agy` on PATH → auto-download, so
+ * on a machine with the IDE but without the CLI the PATH step would launch the IDE and
+ * hang the session. Precedence here:
+ *  1. a user-set AGY_BIN that exists is left alone;
+ *  2. else the official install location, when present, is pinned via AGY_BIN;
+ *  3. else PATH dirs whose `agy` is a `#!` script are dropped so the adapter falls
+ *     through to its own download of the real CLI.
+ */
+export function agyLaunchOverrides(pathValue: string, env: Record<string, string | undefined> = process.env): Record<string, string> {
+    const overrides: Record<string, string> = {};
+    if (env.AGY_BIN && existsSync(env.AGY_BIN)) {
+        return overrides;
+    }
+    const official = defaultAgyBinaryPath();
+    if (existsSync(official)) {
+        overrides.AGY_BIN = official;
+        return overrides;
+    }
+    const candidates = process.platform === 'win32' ? ['agy.exe', 'agy'] : ['agy'];
+    const parts = pathValue.split(path.delimiter);
+    const kept = parts.filter(dir => {
+        if (!dir) return true;
+        const found = candidates.map(name => path.join(dir, name)).find(file => existsSync(file));
+        return !(found && isShebangScript(found));
+    });
+    if (kept.length !== parts.length) {
+        overrides[pathEnvKey()] = kept.join(path.delimiter);
+    }
+    return overrides;
+}
 
 /** Isolated npm cache for `npx`-launched ACP agents (separate from the user's global cache). */
 export const ACP_NPM_CACHE_DIR = path.join(os.homedir(), '.alma', 'npm-cache');
@@ -321,7 +402,7 @@ export function resolveAcpLaunch(command: string, args: string[] = []): Resolved
  * @param resolvedCommand the resolved launch command (used to detect `npx`)
  * @param apiProviderEnv  external API-provider env vars (may contain undefined values)
  */
-export function buildAcpEnv(resolvedCommand: string, apiProviderEnv?: Record<string, string | undefined>): Record<string, string> {
+export function buildAcpEnv(resolvedCommand: string, apiProviderEnv?: Record<string, string | undefined>, resolvedArgs: string[] = []): Record<string, string> {
     const overrides: Record<string, string> = {};
 
     // PATH augmentation — prepend existing extra dirs not already present.
@@ -330,6 +411,11 @@ export function buildAcpEnv(resolvedCommand: string, apiProviderEnv?: Record<str
     const parts = currentPath.split(path.delimiter);
     const toAdd = acpExtraPathDirs().filter(dir => existsSync(dir) && !parts.includes(dir));
     overrides[key] = toAdd.length > 0 ? `${toAdd.join(path.delimiter)}${path.delimiter}${currentPath}` : currentPath;
+
+    // Antigravity adapter: make sure it resolves the CLI `agy`, never the IDE's shim.
+    if (isAgyAcpLaunch(resolvedCommand, resolvedArgs)) {
+        Object.assign(overrides, agyLaunchOverrides(overrides[key]));
+    }
 
     // Isolated npm cache so a corrupt global cache can't wedge npx cold starts.
     if (isNpxCommand(resolvedCommand)) {

@@ -118,6 +118,8 @@ interface ACPAuthMethod {
 const ACP_AUTH_METHODS: Record<string, ACPAuthMethod[]> = {
     // Claude Code ACP handles auth externally via `claude /login` - no ACP authenticate method needed
     'claude-code-acp': [],
+    // Antigravity CLI (agy-acp) only offers an interactive terminal Google sign-in (`agy`) - done outside Alma
+    'agy-acp': [],
     gemini: [
         { id: 'google-account', name: 'settings.providersUi.acpAuth.googleAccount', description: 'settings.providersUi.acpAuth.googleAccountDesc' },
         { id: 'gemini-api-key', name: 'settings.providersUi.acpAuth.geminiApiKey', description: 'settings.providersUi.acpAuth.geminiApiKeyDesc' },
@@ -456,6 +458,17 @@ const PREDEFINED_PROVIDERS = [
         baseURL: '',
         acpCommand: 'gemini',
         acpArgs: ['--experimental-acp'] as string[],
+        models: [],
+        isACP: true,
+    },
+    {
+        id: 'antigravity-acp',
+        name: 'Antigravity CLI (ACP)',
+        type: 'acp' as const,
+        descriptionKey: 'settings.providersUi.providerDescriptions.antigravityAcp',
+        baseURL: '',
+        acpCommand: 'agy-acp',
+        acpArgs: [] as string[],
         models: [],
         isACP: true,
     },
@@ -2414,6 +2427,16 @@ export function NewProvidersSettings() {
                                                                 );
                                                             })()}
 
+                                                            {/* Antigravity CLI (agy-acp): Google sign-in happens in the user's terminal */}
+                                                            {provider.acpCommand === 'agy-acp' && (
+                                                                <div className="space-y-1">
+                                                                    <p className="text-xs text-muted-foreground">
+                                                                        {i18n.t('settings.providersUi.runAgyLoginHint')}
+                                                                    </p>
+                                                                    <p className="text-xs text-amber-600">{i18n.t('settings.providersUi.agyTermsCaveat')}</p>
+                                                                </div>
+                                                            )}
+
                                                             {/* API Provider for Claude Code ACP (Anthropic-compatible) */}
                                                             {provider.acpCommand === 'claude-code-acp' && (
                                                                 <div>
@@ -2639,6 +2662,10 @@ export function NewProvidersSettings() {
                                                                     <li>
                                                                         <strong>Gemini CLI:</strong>{' '}
                                                                         <code className="bg-muted px-1 rounded">npm i -g @google/gemini-cli</code>
+                                                                    </li>
+                                                                    <li>
+                                                                        <strong>Antigravity CLI:</strong>{' '}
+                                                                        <code className="bg-muted px-1 rounded">npm i -g agy-acp</code>
                                                                     </li>
                                                                     <li>
                                                                         <strong>Codex CLI:</strong>{' '}
@@ -3533,6 +3560,14 @@ export function NewProvidersSettings() {
                                                     );
                                                 })()}
 
+                                                {/* Antigravity CLI (agy-acp): Google sign-in happens in the user's terminal */}
+                                                {provider.acpCommand === 'agy-acp' && (
+                                                    <div className="space-y-1">
+                                                        <p className="text-xs text-muted-foreground">{i18n.t('settings.providersUi.runAgyLoginHint')}</p>
+                                                        <p className="text-xs text-amber-600">{i18n.t('settings.providersUi.agyTermsCaveat')}</p>
+                                                    </div>
+                                                )}
+
                                                 {/* API Provider for Claude Code ACP (Anthropic-compatible) */}
                                                 {provider.acpCommand === 'claude-code-acp' && (
                                                     <div>
@@ -3833,6 +3868,9 @@ export function NewProvidersSettings() {
                                                         <li>
                                                             <strong>Gemini CLI:</strong>{' '}
                                                             <code className="bg-muted px-1 rounded">npm i -g @google/gemini-cli</code>
+                                                        </li>
+                                                        <li>
+                                                            <strong>Antigravity CLI:</strong> <code className="bg-muted px-1 rounded">npm i -g agy-acp</code>
                                                         </li>
                                                         <li>
                                                             <strong>Codex CLI:</strong>{' '}

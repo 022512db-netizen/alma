@@ -803,7 +803,7 @@ class ACPSessionManager {
         // API-provider env, and a scrub of conflicting inherited auth keys.
         // Applies to EVERY session (not just ones with a linked API provider),
         // which is what makes an un-installed agent (npx fallback) actually launch.
-        const env = buildAcpEnv(config.command, config.apiProviderEnv);
+        const env = buildAcpEnv(config.command, config.apiProviderEnv, config.args);
         (providerOptions as unknown as Record<string, unknown>).env = env;
         console.log(`[ACP] Launch env overrides: ${Object.keys(env).join(', ')}`);
 

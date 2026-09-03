@@ -2317,6 +2317,8 @@
             "noneUseAnthropicDirectly": "None (use Anthropic directly via claude login)",
             "usesProviderKeyClaudeCode": "Uses this provider's API key and base URL for Claude Code",
             "runClaudeLoginHint": "Run `claude login` to authenticate with Anthropic directly",
+            "runAgyLoginHint": "Run `agy` once in a terminal and sign in with Google (Antigravity CLI: https://antigravity.google/cli). Alma launches the agy-acp adapter, which reuses that login.",
+            "agyTermsCaveat": "Google's FAQ states that driving Antigravity through third-party tools may violate its Terms of Service. Use at your own risk.",
             "noCompatibleProvidersAnthropic": "No compatible providers configured. Add any provider (Anthropic, OpenAI, DeepSeek, OpenRouter, etc.) first.",
             "modelMapping": "Model Mapping",
             "mapClaudeTiers": "Map Claude model tiers to {{name}} models",
@@ -2475,6 +2477,7 @@
                 "claudeSubscription": "Access Claude models through your Anthropic Pro/Max subscription (requires OAuth)",
                 "claudeCodeAcp": "Claude Code agent via ACP protocol - spawns local Claude Code process",
                 "geminiAcp": "Gemini CLI agent via ACP protocol - spawns local Gemini process",
+                "antigravityAcp": "Antigravity CLI (agy) via the agy-acp ACP adapter - Google's successor to Gemini CLI for personal Google accounts",
                 "codexAcp": "OpenAI Codex CLI agent via ACP protocol - spawns local Codex process",
                 "ollama": "Run open-source LLMs locally with Ollama",
                 "cloudflareAiGateway": "Proxy AI providers through Cloudflare AI Gateway for caching, rate limiting & analytics"

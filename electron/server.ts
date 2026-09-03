@@ -114,6 +114,28 @@ import { getRemoteDaemon, disposeRemoteDaemon } from './remote/daemonManager';
 import { getSnapshotService } from './snapshotService';
 import { resolveAcpSpawn } from './acp-utils';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache } from './acp-launch';
+
+/**
+ * Apply an ACP `session/set_config_option` (configId/value) on a live provider session.
+ * `@mcpc-tech/acp-ai-provider` only wraps `session/set_model`; agents like agy-acp expose
+ * the model purely as a config option, so we reach the underlying SDK connection.
+ */
+async function setAcpSessionConfigOption(acpProvider: unknown, configId: string, value: string): Promise<void> {
+    const model = (
+        acpProvider as {
+            model?: {
+                connection?: { setSessionConfigOption?: (params: { sessionId: string; configId: string; value: string }) => Promise<unknown> } | null;
+                sessionId?: string | null;
+            } | null;
+        }
+    ).model;
+    const connection = model?.connection;
+    const sessionId = model?.sessionId;
+    if (!connection || typeof connection.setSessionConfigOption !== 'function' || !sessionId) {
+        throw new Error('ACP session/set_config_option unavailable: no live session connection');
+    }
+    await connection.setSessionConfigOption({ sessionId, configId, value });
+}
 import { ARTIFACTS_SYSTEM_PROMPT, ACP_WORKSPACE_PREVIEW_PROMPT } from './artifacts-prompt';
 import { performance } from 'node:perf_hooks';
 import fontList from 'font-list';
@@ -7042,7 +7064,8 @@ export class APIServer {
                     // on top of any auth env set above, so an un-installed agent still launches.
                     (acpOptions as unknown as Record<string, unknown>).env = buildAcpEnv(
                         resolvedSpawn.command,
-                        (acpOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined
+                        (acpOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined,
+                        resolvedSpawn.args
                     );
                     const tempProvider = createACPProvider(acpOptions);
 
@@ -7413,9 +7436,9 @@ export class APIServer {
                 return res.status(400).json({ error: 'ACP command is not configured' });
             }
 
-            // Gemini CLI doesn't support slash commands, return empty array immediately
-            if (provider.acpCommand === 'gemini') {
-                console.log(`[ACP] Gemini CLI doesn't support slash commands, returning empty array`);
+            // Gemini CLI / Antigravity (agy-acp) don't expose slash commands, return empty array immediately
+            if (provider.acpCommand === 'gemini' || provider.acpCommand === 'agy-acp') {
+                console.log(`[ACP] ${provider.acpCommand} doesn't support slash commands, returning empty array`);
                 return res.json({
                     commands: [],
                     threadId,
@@ -7448,8 +7471,9 @@ export class APIServer {
                     ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((s): s is NonNullable<typeof s> => s != null)
                     : [];
 
-                // Claude Code ACP handles auth externally via `claude /login` - don't pass authMethodId
-                const shouldSkipAuth = provider.acpCommand === 'claude-code-acp';
+                // Claude Code ACP handles auth externally via `claude /login`; agy-acp's only auth
+                // method is an interactive terminal Google sign-in (`agy`) - don't pass authMethodId
+                const shouldSkipAuth = provider.acpCommand === 'claude-code-acp' || provider.acpCommand === 'agy-acp';
                 const resolvedSpawn = resolveAcpSpawn(provider.acpCommand, provider.acpArgs || []);
                 const acpConfig: ACPSessionConfig = {
                     command: resolvedSpawn.command,
@@ -8658,7 +8682,8 @@ export class APIServer {
                         // on top of any auth env set above.
                         (acpDiscoverOptions as unknown as Record<string, unknown>).env = buildAcpEnv(
                             resolvedSpawn.command,
-                            (acpDiscoverOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined
+                            (acpDiscoverOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined,
+                            resolvedSpawn.args
                         );
 
                         // Helper to add timeout to promise
@@ -9624,8 +9649,11 @@ export class APIServer {
 
                 // Normalize model ID - handle cases where display name was used instead of actual ID
                 // e.g., "Default (recommended)" -> "default", "Opus" -> "opus"
+                // agy-acp is exempt: its model option *values* are display names ("Gemini 3 Pro"),
+                // and that exact string is what session/set_config_option expects back.
+                const isAgyAcp = provider.acpCommand === 'agy-acp';
                 let normalizedModelId = modelId;
-                if (modelId.includes('(') || /^[A-Z]/.test(modelId)) {
+                if (!isAgyAcp && (modelId.includes('(') || /^[A-Z]/.test(modelId))) {
                     // Extract the first word and lowercase it
                     normalizedModelId = modelId.split(/[\s(]/)[0].toLowerCase();
                     console.log(`[ACP] Normalized model ID: "${modelId}" -> "${normalizedModelId}"`);
@@ -9638,6 +9666,18 @@ export class APIServer {
                 if (normalizedModelId === 'default') {
                     console.log('[ACP] Using default model (no model ID passed)');
                     acpModel = acpProvider.languageModel();
+                } else if (isAgyAcp) {
+                    // agy-acp has no session/set_model; the model is a session config option
+                    // (configId "model") applied via session/set_config_option. Don't hand the id to
+                    // languageModel(): the provider would replay it through unstable_setSessionModel
+                    // on the next (re)connect and fail the whole session start.
+                    acpModel = acpProvider.languageModel();
+                    try {
+                        await setAcpSessionConfigOption(acpProvider, 'model', normalizedModelId);
+                        console.log(`[ACP] Applied agy-acp model config option: ${normalizedModelId}`);
+                    } catch (setOptionError) {
+                        console.warn(`[ACP] Could not set agy-acp model "${normalizedModelId}":`, setOptionError);
+                    }
                 } else {
                     acpModel = acpProvider.languageModel(normalizedModelId);
                     // Explicitly push the selected model to the agent. The ACP provider only applies a
