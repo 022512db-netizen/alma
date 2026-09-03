@@ -50,14 +50,24 @@ const CONFIG = {
     // otherwise Anthropic bills it against the pay-as-you-go bucket instead of
     // the subscription bucket and returns "out of extra usage" when the bucket is empty.
     // Versions must track a CURRENT genuine client and stay mutually consistent
-    // (UA semver == cc_version semver). Stale versions get down-classified.
-    CLI_VERSION: '2.1.183',
+    // (UA semver == cc_version semver). Stale versions get down-classified, and
+    // newer models are hard-gated on cc_version: Fable 5.1 rejects anything below
+    // 2.1.251 with "Claude Code X does not support this model; version 2.1.251 or
+    // newer is required" — a hard-coded version silently expires. So the claimed
+    // version FOLLOWS the locally installed `claude` binary (which auto-updates)
+    // and this floor is only what we claim when no newer CLI is installed.
+    // Bump the floor whenever a newer genuine release is verified.
+    CLI_VERSION_FLOOR: '2.1.259',
     CLI_ENTRYPOINT: 'cli',
-    STAINLESS_PACKAGE_VERSION: '0.94.0',
+    // @anthropic-ai/sdk version bundled in Claude Code 2.1.259 (`se="0.112.1"` in the binary).
+    STAINLESS_PACKAGE_VERSION: '0.112.1',
     STAINLESS_RUNTIME_VERSION: 'v22.13.0',
-    // Fingerprint salt — must match the Claude Code backend validator exactly.
+    // Fingerprint salt — must match the Claude Code backend validator exactly
+    // (unchanged in 2.1.259: `PGo="59cf53e54c78"`).
     FINGERPRINT_SALT: '59cf53e54c78',
-    USER_AGENT: 'claude-cli/2.1.183 (external, cli)',
+    // How long a `claude --version` probe stays fresh before we re-check (the CLI
+    // self-updates in place; picking that up without an Alma restart is the point).
+    CLI_VERSION_PROBE_TTL_MS: 10 * 60 * 1000,
     // CCH body-hash seed (Claude Code's anti-cloaking signature; see signBillingHeaderCCH).
     CCH_SEED: 0x6e52736ac806831en,
     // Session TTL window — each downstream "session" looks like one CLI process.
@@ -200,6 +210,17 @@ export interface ClaudeModel {
     maxOutputTokens?: number;
 }
 
+/** Numeric semver compare on the leading `major.minor.patch` triple. */
+function compareSemver(a: string, b: string): number {
+    const pa = a.split('.').map(n => parseInt(n, 10) || 0);
+    const pb = b.split('.').map(n => parseInt(n, 10) || 0);
+    for (let i = 0; i < 3; i++) {
+        const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+        if (d !== 0) return d;
+    }
+    return 0;
+}
+
 class ClaudeSubscriptionServiceError extends Error {
     constructor(
         message: string,
@@ -235,10 +256,62 @@ class ClaudeSubscriptionService {
     private pendingCodeVerifier: string | null = null;
     // One session ID per session key (e.g. per thread). Each looks like a separate CLI process to Anthropic.
     private sessionMap = new Map<string, SessionEntry>();
+    // Claude Code version we present as (see CONFIG.CLI_VERSION_FLOOR).
+    private claimedCliVersion: string = CONFIG.CLI_VERSION_FLOOR;
+    private cliVersionProbedAt = 0;
+    private cliVersionProbe: Promise<void> | null = null;
 
     constructor() {
         this.tokenFilePath = this.getTokenFilePath();
         this.deviceIdFilePath = path.join(app.getPath('userData'), CONFIG.DEVICE_ID_FILE_NAME);
+        // Warm the claimed CLI version so even the synchronous UA sites (token
+        // exchange/refresh, profile) present a current client from the start.
+        void this.refreshClaimedCliVersion();
+    }
+
+    /**
+     * The Claude Code version this install claims to be (UA + cc_version).
+     * max(installed `claude --version`, CONFIG.CLI_VERSION_FLOOR) — never older
+     * than the floor, never newer than a genuine release on this machine.
+     */
+    getClaimedCliVersion(): string {
+        return this.claimedCliVersion;
+    }
+
+    getUserAgent(): string {
+        return `claude-cli/${this.claimedCliVersion} (external, cli)`;
+    }
+
+    /** Re-probe the installed CLI version if the cached probe is stale. Deduplicated; never throws. */
+    private refreshClaimedCliVersion(): Promise<void> {
+        if (Date.now() - this.cliVersionProbedAt < CONFIG.CLI_VERSION_PROBE_TTL_MS) return Promise.resolve();
+        if (this.cliVersionProbe) return this.cliVersionProbe;
+        this.cliVersionProbe = (async () => {
+            try {
+                const binaryPath = findClaudeBinary();
+                if (!binaryPath) return;
+                const { stdout } = await execFileAsync(binaryPath, ['--version'], { timeout: 10_000 });
+                const installed = stdout.match(/(\d+)\.(\d+)\.(\d+)/)?.[0];
+                if (!installed) return;
+                const next = compareSemver(installed, CONFIG.CLI_VERSION_FLOOR) > 0 ? installed : CONFIG.CLI_VERSION_FLOOR;
+                if (next !== this.claimedCliVersion) {
+                    console.log(
+                        `[ClaudeSubscription] Claimed Claude Code version ${this.claimedCliVersion} → ${next} (installed ${installed}, floor ${CONFIG.CLI_VERSION_FLOOR})`
+                    );
+                    this.claimedCliVersion = next;
+                }
+            } catch (err) {
+                console.warn(
+                    '[ClaudeSubscription] Could not probe installed claude version; keeping',
+                    this.claimedCliVersion,
+                    err instanceof Error ? err.message : err
+                );
+            } finally {
+                this.cliVersionProbedAt = Date.now();
+                this.cliVersionProbe = null;
+            }
+        })();
+        return this.cliVersionProbe;
     }
 
     private getTokenFilePath(): string {
@@ -335,11 +408,12 @@ class ClaudeSubscriptionService {
      * Build the `x-anthropic-billing-header: ...` string used as the first system block.
      */
     private buildBillingHeader(messages: unknown): string {
-        const fp = this.computeFingerprint(this.extractFirstUserMessageText(messages), CONFIG.CLI_VERSION);
+        const version = this.getClaimedCliVersion();
+        const fp = this.computeFingerprint(this.extractFirstUserMessageText(messages), version);
         // `cch=00000` is a placeholder — signBillingHeaderCCH() rewrites it with the
         // body-hash AFTER the final request body is serialized. Without a valid cch,
         // Anthropic classifies the request as third-party and bills it to extra usage.
-        return `x-anthropic-billing-header: cc_version=${CONFIG.CLI_VERSION}.${fp}; cc_entrypoint=${CONFIG.CLI_ENTRYPOINT}; cch=00000;`;
+        return `x-anthropic-billing-header: cc_version=${version}.${fp}; cc_entrypoint=${CONFIG.CLI_ENTRYPOINT}; cch=00000;`;
     }
 
     /**
@@ -416,6 +490,8 @@ class ClaudeSubscriptionService {
     }): Promise<{ body: Record<string, unknown>; headers: Record<string, string> }> {
         const { body, model, sessionKey, streaming } = params;
         const timeoutMs = params.timeoutMs ?? 600_000;
+        // Pick up an in-place `claude` self-update before we stamp the version.
+        await this.refreshClaimedCliVersion();
         const deviceId = this.getDeviceId();
         const accountUuid = await this.getAccountUuid();
         const sessionId = this.getSessionId(sessionKey);
@@ -459,7 +535,7 @@ class ClaudeSubscriptionService {
 
         // --- headers ---
         const headers: Record<string, string> = {
-            'user-agent': CONFIG.USER_AGENT,
+            'user-agent': this.getUserAgent(),
             'X-Claude-Code-Session-Id': sessionId,
             'anthropic-beta': this.buildAnthropicBetaHeader(model),
             'anthropic-dangerous-direct-browser-access': 'true',
@@ -574,7 +650,7 @@ class ClaudeSubscriptionService {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'User-Agent': CONFIG.USER_AGENT,
+                'User-Agent': this.getUserAgent(),
             },
             body: JSON.stringify({
                 code: code,
@@ -635,7 +711,7 @@ class ClaudeSubscriptionService {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'User-Agent': CONFIG.USER_AGENT,
+                'User-Agent': this.getUserAgent(),
             },
             body: JSON.stringify({
                 grant_type: 'refresh_token',
@@ -867,7 +943,7 @@ class ClaudeSubscriptionService {
             authorization: `Bearer ${token}`,
             'content-type': 'application/json',
             'anthropic-beta': 'oauth-2025-04-20',
-            'user-agent': CONFIG.USER_AGENT,
+            'user-agent': this.getUserAgent(),
         };
     }
 
@@ -928,7 +1004,7 @@ class ClaudeSubscriptionService {
                 authorization: `Bearer ${token}`,
                 'content-type': 'application/json',
                 'anthropic-beta': 'oauth-2025-04-20',
-                'user-agent': CONFIG.USER_AGENT,
+                'user-agent': this.getUserAgent(),
             };
             let resp = await networkFetch('https://api.anthropic.com/api/oauth/usage', { headers });
 
@@ -997,10 +1073,9 @@ class ClaudeSubscriptionService {
     /**
      * Detect whether the local `claude` CLI is installed and logged in.
      *
-     * The Claude Subscription provider now drives the real `claude` binary (the
-     * only path that bills against the Pro/Max subscription since Anthropic blocked
-     * HTTP cloaking on 2026-04-04), so authentication is the CLI's own login state
-     * (`~/.claude` credentials / macOS keychain) rather than Alma's OAuth tokens.
+     * Used by the settings UI for the "Claude CLI" status row, and the same
+     * binary is what `refreshClaimedCliVersion()` probes so that the cloaked
+     * requests above always present the Claude Code version installed here.
      */
     async getCliStatus(): Promise<ClaudeCliStatus> {
         const binaryPath = findClaudeBinary();
