@@ -2970,7 +2970,11 @@
             "save": "Save"
         },
         "showHiddenFiles": "Show hidden files",
-        "hideHiddenFiles": "Hide hidden files"
+        "hideHiddenFiles": "Hide hidden files",
+        "filter": "Filter files",
+        "filterPlaceholder": "Filter by name or path…",
+        "clearFilter": "Clear filter",
+        "noMatches": "No files match"
     },
     "projectCard": {
         "brief": "What this project is",
