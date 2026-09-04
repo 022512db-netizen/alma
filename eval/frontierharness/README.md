@@ -137,3 +137,16 @@ node skills/frontierharness-eval/scripts/normalize-results.mjs results/alma-*/
    through the per-model `capabilityOverrides`, exactly what a user does in
    Settings for an unknown model; the tool-wrap decision honors that override
    since Alma commit `a23eb43c`.
+10. Runta wraps the container runtime (`/usr/local/sbin/runc -> /opt/runta/runta-runc`)
+    so that every container gets `/run/runta/runta-container-init` as PID 1, and that
+    init does not exit once its child has (checked 2026-09-05 on a restored trial
+    runtime: `docker run --rm <image> true` never returns, the container stays `Up`
+    with the init alone in it). Every Dockerfile `RUN` step therefore hangs, under
+    BuildKit and the classic builder alike. Pier verifies DeepSWE tasks in a separate
+    environment built from `tests/Dockerfile` (`RUN chmod +x /tests/test.sh`), so
+    the first DeepSWE trial spent 2 x 1800 s in that hang and scored no reward.
+    `run-task.sh` points the daemon's `runc` at `/usr/bin/runc` before the runner
+    starts (`docker build` of the same Dockerfile then takes 0.4 s). What the wrapper
+    otherwise did, mounting the egress CA into the container, is what the Harbor
+    compose overlay already provides, and DeepSWE containers run without network.
+    Nothing in the task corpus or in Pier/Harbor is changed.

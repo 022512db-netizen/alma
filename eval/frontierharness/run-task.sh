@@ -21,6 +21,18 @@ export ALMA_FH_NODE_BIN="${ALMA_FH_NODE_BIN:-/work/alma/node-linux-x64}"
 export ALMA_FH_LOG_DIR="${ALMA_FH_LOG_DIR:-/work/alma/logs}"
 mkdir -p "$JOBS"
 
+# Runta wraps runc (/usr/local/sbin/runc -> /opt/runta/runta-runc) to inject its own
+# PID 1 into every container, and that init never exits once its child has: any
+# short-lived container hangs (`docker run --rm img true` never returns), so every
+# Dockerfile RUN step hangs under BuildKit and the classic builder alike. Pier's
+# separate verifier environment builds tests/Dockerfile, which would sit in that
+# hang until the 1800 s verifier timeout (README deviation 10). Point the daemon's
+# runc at the real binary; the egress CA the wrapper used to mount is supplied by
+# /work/runta-ca-overlay.yaml for Harbor, and DeepSWE containers have no network.
+if [ "$(readlink /usr/local/sbin/runc 2>/dev/null)" = /opt/runta/runta-runc ]; then
+  ln -sfn /usr/bin/runc /usr/local/sbin/runc
+fi
+
 # Bring Alma up before the runner starts its clock (agent setup has its own,
 # shorter, timeout).
 node "$HERE/alma-drive.mjs" ensure-server --port "$ALMA_FH_PORT" >"$JOBS/alma-ensure.log" 2>&1 || {
