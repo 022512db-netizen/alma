@@ -38,6 +38,7 @@ import { apiClient } from '@/services';
 import type { ComposerReferenceToken } from '@/lib/references/core';
 import { referenceTokenAtCaret, segmentComposerOverlay } from '@/lib/references/composer';
 import { ReferenceKindIcon } from '@/components/references/referenceKindIcon';
+import { resolvePromptCaretPosition, shouldSnapPromptCaret } from './prompt-caret';
 
 /**
  * Compress an image File via canvas (max 1024x1024, JPEG q=0.8) and upload the
@@ -319,6 +320,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
         const [caretPlaced, setCaretPlaced] = useState(false);
         const lastCaretPositionRef = useRef<{ left: number; top: number } | null>(null);
         const caretUpdateRafRef = useRef<number | null>(null);
+        const caretTransitionRafRef = useRef<number | null>(null);
         const lastTrailAtRef = useRef<number>(0);
 
         // For input prediction to reduce perceived lag
@@ -634,8 +636,14 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                 const wrapperRect = wrapper.getBoundingClientRect();
                 const textareaRect = textarea.getBoundingClientRect();
 
-                left = textareaRect.left - wrapperRect.left + (rangeRect.left - mirrorRect.left);
-                top = textareaRect.top - wrapperRect.top + (rangeRect.top - mirrorRect.top) - textarea.scrollTop;
+                ({ left, top } = resolvePromptCaretPosition({
+                    textarea: textareaRect,
+                    wrapper: wrapperRect,
+                    mirror: mirrorRect,
+                    measuredCaret: rangeRect,
+                    scrollLeft: textarea.scrollLeft,
+                    scrollTop: textarea.scrollTop,
+                }));
             } else {
                 // Empty text - position at start
                 const wrapperRect = wrapper.getBoundingClientRect();
@@ -659,29 +667,30 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                 }
             }
 
-            // First placement of a freshly-mounted caret (e.g. the composer just
-            // re-mounted after the new-chat → thread hand-off) starts at
-            // translate3d(0,0) with a 0.12s transform transition, so a normal update
-            // would visibly SLIDE it from the wrapper's top-left corner to the real
-            // caret spot — the "caret jump" seen right after the landing animation.
-            // Place the first one instantly (transition suppressed), then restore the
-            // transition next frame so ongoing typing keeps its smooth glide.
             const isFirstPlacement = lastPos === null;
+            // Crossing a line or scrolling a long textarea changes the vertical
+            // coordinate. Animating that change leaves the custom caret chasing the
+            // text for 120ms, so it visibly floats above the real insertion point.
+            // Snap all vertical movement; keep the glide only for horizontal typing.
+            const shouldSnap = shouldSnapPromptCaret(lastPos, { left, top });
 
             // Update last position
             lastCaretPositionRef.current = { left, top };
 
-            if (isFirstPlacement) {
+            if (shouldSnap) {
+                if (caretTransitionRafRef.current !== null) {
+                    cancelAnimationFrame(caretTransitionRafRef.current);
+                }
                 caret.style.transition = 'none';
                 caret.style.transform = `translate3d(${left}px, ${top}px, 0)`;
-                // Reveal only now that it's correctly positioned (see caretPlaced) —
-                // the transform above is applied synchronously before this state
-                // change repaints, so the caret first appears already at the target,
-                // never at the (0,0) corner. Restore the transition next frame so
-                // typing keeps its smooth glide.
-                setCaretPlaced(true);
-                requestAnimationFrame(() => {
-                    if (caretRef.current) caretRef.current.style.transition = '';
+                if (isFirstPlacement) {
+                    // Reveal only after the first synchronous placement so the caret
+                    // never flashes at the wrapper's top-left corner.
+                    setCaretPlaced(true);
+                }
+                caretTransitionRafRef.current = requestAnimationFrame(() => {
+                    caretTransitionRafRef.current = null;
+                    if (caretRef.current === caret) caret.style.transition = '';
                 });
             } else {
                 caret.style.transform = `translate3d(${left}px, ${top}px, 0)`;
@@ -704,6 +713,9 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             return () => {
                 if (caretUpdateRafRef.current !== null) {
                     cancelAnimationFrame(caretUpdateRafRef.current);
+                }
+                if (caretTransitionRafRef.current !== null) {
+                    cancelAnimationFrame(caretTransitionRafRef.current);
                 }
                 caretMirrorRef.current?.remove();
                 caretMirrorRef.current = null;
