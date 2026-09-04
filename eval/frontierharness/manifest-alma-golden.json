@@ -1,0 +1,24 @@
+{
+  "harness": "alma",
+  "harness_repo": "https://github.com/yetone/alma",
+  "harness_source": "git bundle uploaded from the operator machine",
+  "install_egress": "registry.npmjs.org,nodejs.org,github.com,codeload.github.com,raw.githubusercontent.com,objects.githubusercontent.com,deb.debian.org,archive.ubuntu.com,security.ubuntu.com,download.docker.com,dl.google.com,astral.sh,releases.astral.sh,pypi.org,files.pythonhosted.org,registry-1.docker.io,auth.docker.io,index.docker.io,production.cloudflare.docker.com,production.cloudfront.docker.com,public.ecr.aws,d5l0dvt14r5h8.cloudfront.net,d2glxqk2uabbnd.cloudfront.net,hlqxxzsirfrgeqasvaps.supabase.co",
+  "harness_commit": "a23eb43c6a90046089a2663619fb70bf7db31ba4",
+  "harness_describe": "a23eb43c",
+  "model": "fireworks_ai/accounts/fireworks/models/kimi-k3",
+  "provider": "fireworks",
+  "provider_host": "api.fireworks.ai",
+  "checkpoint": "alma-golden-v2",
+  "cpus": 4,
+  "memory_mib": 8192,
+  "disk_size_gib": 100,
+  "deep_swe_commit": "435ee89ec2f2e2289f33b0da4f992f0b7b7266b9",
+  "deep_swe_ref": "435ee89",
+  "harbor_pin": "harbor==0.22.0",
+  "pier_pin": "datacurve-pier==0.3.1",
+  "harbor_version": "0.22.0",
+  "pier_version": "0.3.1",
+  "python_version": "Python 3.12.3",
+  "created_at": "2026-09-04T20:14:52Z"
+}
+

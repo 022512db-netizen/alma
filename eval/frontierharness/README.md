@@ -34,7 +34,7 @@ real key. The key never enters the runtime or the checkpoint.
 | `alma_harbor_agent.py` | Harbor `BaseAgent` (`-a alma_harbor_agent:AlmaAgent`). |
 | `alma_pier_agent.py` | Pier `BaseAgent` (`--agent-import-path alma_pier_agent:AlmaAgent`). |
 | `run-task.sh` | the `--cmd` template for `run-trials.sh`: dispatches to Harbor or Pier with the adapter, then summarizes. |
-| `provision-golden-checkpoint.patch` | adds `--repo-bundle` (private repo → git bundle uploaded with `runta cp`), `--install-egress` (wider allowlist during install and image pre-pull), `--deep-swe-ref`, and a readiness wait before `runta cp` to the official provisioning script. |
+| `provision-golden-checkpoint.patch` | adds `--repo-bundle` (private repo → git bundle uploaded with `runta cp`), `--install-egress` (wider allowlist during install and image pre-pull), `--deep-swe-ref`, a readiness wait plus retries around `runta cp`, and a page-cache drop before the checkpoint to the official provisioning script. |
 | `providers.patch` | lets `apply_provider_egress` (used by both official scripts) add the hosts named in `FH_EXTRA_EGRESS` to the trial-time allowlist (deviation 7). |
 
 ## Running it
@@ -44,18 +44,18 @@ real key. The key never enters the runtime or the checkpoint.
 patch -p1 < $ALMA/eval/frontierharness/provision-golden-checkpoint.patch
 patch -p1 < $ALMA/eval/frontierharness/providers.patch
 export FIREWORKS_API_KEY=...            # stored as a Runta secret stub only
-# hosts the verifiers / Harbor registry fetch need at trial time (deviation 7)
-export FH_EXTRA_EGRESS=releases.astral.sh,github.com,raw.githubusercontent.com,objects.githubusercontent.com,hlqxxzsirfrgeqasvaps.supabase.co,pypi.org,files.pythonhosted.org,registry.npmjs.org
+# hosts the verifiers, the Harbor registry fetch and the trial-time image pull need (deviations 7, 8)
+export FH_EXTRA_EGRESS=releases.astral.sh,astral.sh,github.com,codeload.github.com,raw.githubusercontent.com,objects.githubusercontent.com,release-assets.githubusercontent.com,hlqxxzsirfrgeqasvaps.supabase.co,pypi.org,files.pythonhosted.org,registry.npmjs.org,archive.ubuntu.com,security.ubuntu.com,ports.ubuntu.com,deb.debian.org,security.debian.org,download.pytorch.org,registry-1.docker.io,auth.docker.io,index.docker.io,production.cloudflare.docker.com,production.cloudfront.docker.com,public.ecr.aws,d5l0dvt14r5h8.cloudfront.net,d2glxqk2uabbnd.cloudfront.net
 git -C $ALMA bundle create /tmp/alma.bundle main
 
 skills/frontierharness-eval/scripts/provision-golden-checkpoint.sh \
   --runtime alma-build --checkpoint alma-golden --harness alma \
   --repo https://github.com/yetone/alma --commit $(git -C $ALMA rev-parse HEAD) \
   --repo-bundle /tmp/alma.bundle \
-  --install-egress registry.npmjs.org,nodejs.org,github.com,codeload.github.com,raw.githubusercontent.com,objects.githubusercontent.com,deb.debian.org,archive.ubuntu.com,security.ubuntu.com,download.docker.com,dl.google.com,astral.sh,releases.astral.sh,pypi.org,files.pythonhosted.org,registry-1.docker.io,auth.docker.io,index.docker.io,production.cloudflare.docker.com,production.cloudfront.docker.com,public.ecr.aws,d5l0dvt14r5h8.cloudfront.net,hlqxxzsirfrgeqasvaps.supabase.co \
+  --install-egress registry.npmjs.org,nodejs.org,github.com,codeload.github.com,raw.githubusercontent.com,objects.githubusercontent.com,deb.debian.org,archive.ubuntu.com,security.ubuntu.com,download.docker.com,dl.google.com,astral.sh,releases.astral.sh,pypi.org,files.pythonhosted.org,registry-1.docker.io,auth.docker.io,index.docker.io,production.cloudflare.docker.com,production.cloudfront.docker.com,public.ecr.aws,d5l0dvt14r5h8.cloudfront.net,d2glxqk2uabbnd.cloudfront.net,hlqxxzsirfrgeqasvaps.supabase.co \
   --install-script $ALMA/eval/frontierharness/install-alma.sh \
   --deep-swe-ref 435ee89 \
-  --prepull-tasks tasks --cpus 4 --memory 8192 --disk-size-gib 100 --provider fireworks
+  --cpus 4 --memory 8192 --disk-size-gib 100 --provider fireworks   # no --prepull-tasks, see deviation 8
 
 skills/frontierharness-eval/scripts/run-trials.sh \
   --checkpoint alma-golden --harness alma --run-id alma-$(date +%Y%m%d) \
@@ -105,14 +105,35 @@ node skills/frontierharness-eval/scripts/normalize-results.mjs results/alma-*/
    `releases.astral.sh`, `uv tool install` needs `pypi.org`/`files.pythonhosted.org`,
    the runtime image ships apt sources for `download.docker.com`/`dl.google.com`,
    and the image pre-pull needs Docker Hub, public ECR and their CDNs
-   (`production.cloudfront.docker.com`, `d5l0dvt14r5h8.cloudfront.net`). The
+   (`production.cloudfront.docker.com`, `d5l0dvt14r5h8.cloudfront.net`,
+   `d2glxqk2uabbnd.cloudfront.net`). The
    `--install-egress` list above is the empirically complete set, and the patched
    script restores the provider-only allowlist after the pre-pull and warm-up
    (step 8b) instead of before them (6b), since those pulls are 403 otherwise.
 7. Trial-time allowlist (`FH_EXTRA_EGRESS`): with the official provider-plus-astral.sh
    policy, Harbor cannot fetch the `terminal-bench@2.0` registry (GitHub raw/objects
-   and the Supabase index) and the Terminal-Bench verifiers cannot download uv, so
-   every trial would score 0 for reasons unrelated to the harness. The trials run
-   with the registry, uv, PyPI, and npm hosts added. The agent could reach those
-   hosts too, which the published runs must also have had for their verifiers to
-   pass; nothing else is opened.
+   and the Supabase index) and the Terminal-Bench verifiers cannot download uv
+   (`github.com/astral-sh/uv/releases/...` now redirects to
+   `release-assets.githubusercontent.com`; checked 2026-09-05), so
+   every trial would score 0 for reasons unrelated to the harness. Likewise 166 of
+   the Terminal-Bench `tests/test.sh` scripts run `apt-get install`, seven run `pip`,
+   two fetch from `download.pytorch.org`, so the apt mirrors of the task images
+   (`archive.ubuntu.com`, `security.ubuntu.com`, `ports.ubuntu.com`, `deb.debian.org`,
+   `security.debian.org`), PyPI, `download.pytorch.org` and `codeload.github.com` are
+   in the list. The agent could reach those hosts too, which the published runs
+   must also have had for their verifiers to pass; nothing else is opened.
+8. The golden checkpoint carries no pre-pulled task images. Runta's checkpoint
+   creation never completes once the runtime's disk delta is large: measured on
+   2026-09-05, a clean runtime checkpoints in ~30 s, +5 GiB in ~90 s, and +10 GiB or
+   +20 GiB (the 30 pre-pulled images are ~22 GiB) never leave `creating`, with the
+   page cache dropped or not. Provisioning therefore skips `--prepull-tasks` (golden
+   delta ~6 GiB, ready in ~2 min) and every trial pulls its task image from Docker
+   Hub / public ECR during Harbor's or Pier's environment setup, ahead of the agent
+   timeout. That is why the registry hosts and their CDNs are in `FH_EXTRA_EGRESS`.
+9. The runtime cannot reach `models.dev`, Alma's model-capability catalog, so a
+   custom-provider model resolves to no capabilities and Alma would wrap it in its
+   text-based tool protocol (the smoke run scored 0/2 that way: one step, no tool
+   calls). The eval profile declares `functionCalling` for the benchmark model
+   through the per-model `capabilityOverrides`, exactly what a user does in
+   Settings for an unknown model; the tool-wrap decision honors that override
+   since Alma commit `a23eb43c`.
