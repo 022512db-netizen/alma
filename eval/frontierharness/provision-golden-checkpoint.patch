@@ -1,0 +1,83 @@
+--- a/skills/frontierharness-eval/scripts/provision-golden-checkpoint.sh
++++ b/skills/frontierharness-eval/scripts/provision-golden-checkpoint.sh
+@@ -18,6 +18,8 @@
+ MODEL=""
+ SECRET_NAME=""
+ INSTALL_SCRIPT=""
++REPO_BUNDLE=""
++INSTALL_EGRESS=""
+ PREPULL_TASKS=""
+ CPUS=4
+ MEMORY=8192
+@@ -49,6 +51,12 @@
+   --secret-name NAME    Env var holding the provider key, stored as a Runta secret stub.
+                         Defaults to the provider preset, required with custom.
+   --install-script PATH Local script uploaded and run inside /work/harness to build it
++  --repo-bundle PATH    Local `git bundle` of the harness repo, uploaded to the runtime and
++                        cloned instead of fetching --repo over the network (private repos;
++                        no credentials ever enter the runtime). --repo is still recorded.
++  --install-egress HOSTS Comma-separated extra hosts allowed on egress only while the
++                        base tooling, clone and install script run (e.g. registry.npmjs.org,
++                        nodejs.org); the provider-only allowlist is restored afterwards.
+   --prepull-tasks DIR   Directory of <task>/task.toml files whose images are pre-pulled
+   --cpus N              vCPUs (default 4)
+   --memory MIB          Memory in MiB (default 8192)
+@@ -71,6 +79,8 @@
+     --model) MODEL=$2; shift 2 ;;
+     --secret-name) SECRET_NAME=$2; shift 2 ;;
+     --install-script) INSTALL_SCRIPT=$2; shift 2 ;;
++    --repo-bundle) REPO_BUNDLE=$2; shift 2 ;;
++    --install-egress) INSTALL_EGRESS=$2; shift 2 ;;
+     --prepull-tasks) PREPULL_TASKS=$2; shift 2 ;;
+     --cpus) CPUS=$2; shift 2 ;;
+     --memory) MEMORY=$2; shift 2 ;;
+@@ -144,6 +154,19 @@
+   || echo "warning: $SECRET_NAME is not exposed as a stub inside the runtime" >&2
+ if [ -n "$PROVIDER_HOST" ]; then
+   apply_provider_egress "$RUNTIME" "$PROVIDER_HOST" || true
++fi
++if [ -n "$INSTALL_EGRESS" ] && [ -n "$PROVIDER_HOST" ]; then
++  step "2b/9 widening egress for the install phase: $INSTALL_EGRESS"
++  set -- --allow "$PROVIDER_HOST" --allow astral.sh
++  for h in $(echo "$INSTALL_EGRESS" | tr ',' ' '); do set -- "$@" --allow "$h"; done
++  runta egress set "$RUNTIME" --mode allowlist "$@" || echo "warning: could not widen egress" >&2
++fi
++CLONE_SRC=$REPO
++if [ -n "$REPO_BUNDLE" ]; then
++  [ -f "$REPO_BUNDLE" ] || { echo "repo bundle not found: $REPO_BUNDLE" >&2; exit 1; }
++  step "2c/9 uploading harness bundle $(basename "$REPO_BUNDLE")"
++  runta cp "$REPO_BUNDLE" "$RUNTIME:/work/harness.bundle"
++  CLONE_SRC=/work/harness.bundle
+ fi
+ 
+ step "3/9 installing base tooling"
+@@ -160,7 +183,7 @@
+ rexec "set -eu
+   export PATH=\"\$HOME/.local/bin:\$PATH\"
+   rm -rf /work/harness
+-  git clone --quiet '$REPO' /work/harness
++  git clone --quiet '$CLONE_SRC' /work/harness
+   cd /work/harness
+   git checkout --quiet '$COMMIT'
+   git rev-parse HEAD"
+@@ -188,6 +211,11 @@
+ else
+   step "6/9 skipping harness install (no --install-script)"
+ fi
++if [ -n "$INSTALL_EGRESS" ] && [ -n "$PROVIDER_HOST" ]; then
++  step "6b/9 restoring the provider-only egress allowlist"
++  apply_provider_egress "$RUNTIME" "$PROVIDER_HOST" || true
++  rexec "rm -f /work/harness.bundle"
++fi
+ 
+ step "7/9 installing the egress CA overlay"
+ # Runta terminates TLS on egress. The runtime host trusts the proxy CA but task
+@@ -241,6 +269,8 @@
+ {
+   \"harness\": \"$HARNESS\",
+   \"harness_repo\": \"$REPO\",
++  \"harness_source\": \"$( [ -n "$REPO_BUNDLE" ] && echo "git bundle uploaded from the operator machine" || echo "git clone over the network" )\",
++  \"install_egress\": \"$INSTALL_EGRESS\",
+   \"harness_commit\": \"\$(git rev-parse HEAD)\",
+   \"harness_describe\": \"\$(git describe --tags --always 2>/dev/null || echo unknown)\",
+   \"model\": \"$MODEL\",

@@ -166,11 +166,19 @@ class AgentTracingService {
             const usage = stepResult?.usage ?? {};
             const inputTokens = num(usage.inputTokens);
             const outputTokens = num(usage.outputTokens);
-            const cachedInputTokens = num(usage.cachedInputTokens);
-            const reasoningTokens = num(usage.reasoningTokens);
+            // AI SDK 7 nests cache/reasoning counts under inputTokenDetails /
+            // outputTokenDetails; the flat cachedInputTokens/reasoningTokens
+            // fields are the pre-7 shape. Reading only the flat fields recorded
+            // 0 cached tokens for every openai-compatible step (the chat path's
+            // message metadata already reads the nested shape, so the trace
+            // ledger disagreed with it).
+            const cachedInputTokens = num(usage.cachedInputTokens) || num(usage.inputTokenDetails?.cacheReadTokens);
+            const reasoningTokens = num(usage.reasoningTokens) || num(usage.outputTokenDetails?.reasoningTokens);
             const totalTokens = num(usage.totalTokens) || inputTokens + outputTokens;
-            // Anthropic cache-write tokens live in provider metadata (best-effort).
-            const cacheWriteInputTokens = num(stepResult?.providerMetadata?.anthropic?.cacheCreationInputTokens);
+            // Anthropic cache-write tokens live in provider metadata (best-effort);
+            // AI SDK 7 also surfaces them as inputTokenDetails.cacheWriteTokens.
+            const cacheWriteInputTokens =
+                num(stepResult?.providerMetadata?.anthropic?.cacheCreationInputTokens) || num(usage.inputTokenDetails?.cacheWriteTokens);
 
             const toolCalls: any[] = Array.isArray(stepResult?.toolCalls) ? stepResult.toolCalls : [];
             const toolNames = toolCalls.map(tc => tc?.toolName).filter((n: unknown): n is string => typeof n === 'string');

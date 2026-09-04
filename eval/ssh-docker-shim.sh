@@ -13,7 +13,10 @@
 #   DOCKER_HOST=ssh://macmini            # optional; default = local docker
 #   BENCH_PREFIX=bench-                  # must match the runner's --prefix
 REAL_SSH="${BENCH_REAL_SSH:-/usr/bin/ssh}"
-PREFIX="${BENCH_PREFIX:-bench-}"
+# An explicitly EMPTY prefix means "every ssh target is a container" (the
+# FrontierHarness adapter runs Alma on a host whose only ssh targets are
+# Harbor/Pier task containers); only an unset variable falls back to bench-.
+PREFIX="${BENCH_PREFIX-bench-}"
 args=("$@"); target=""; cmd=(); i=0; n=${#args[@]}
 while [ $i -lt $n ]; do
   a="${args[$i]}"
