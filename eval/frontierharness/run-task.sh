@@ -38,8 +38,10 @@ case "$SUITE" in
       --jobs-dir "$JOBS" $OVERLAY -r 2 -y
     rc=$? ;;
   datacurve)
+    # The official template passes --output-dir, which datacurve-pier 0.3.1 does not
+    # have (its flag is --jobs-dir / -o).
     pier run -p "/work/deep-swe/tasks/$TASK" --agent-import-path alma_pier_agent:AlmaAgent --model "$MODEL" \
-      --output-dir "$JOBS"
+      --jobs-dir "$JOBS" -y
     rc=$? ;;
   *)
     echo "unknown suite: $SUITE" >&2

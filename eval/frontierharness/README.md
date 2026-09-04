@@ -50,6 +50,7 @@ skills/frontierharness-eval/scripts/provision-golden-checkpoint.sh \
   --repo-bundle /tmp/alma.bundle \
   --install-egress registry.npmjs.org,nodejs.org,github.com,objects.githubusercontent.com,deb.debian.org,archive.ubuntu.com,security.ubuntu.com \
   --install-script $ALMA/eval/frontierharness/install-alma.sh \
+  --deep-swe-ref 435ee89 \
   --prepull-tasks tasks --cpus 4 --memory 8192 --disk-size-gib 100 --provider fireworks
 
 skills/frontierharness-eval/scripts/run-trials.sh \
@@ -83,3 +84,12 @@ node skills/frontierharness-eval/scripts/normalize-results.mjs results/alma-*/
    adapter, which stops the Alma generation and still exports usage.
 3. A retry (`-r 2`) only happens when the driver fails before a thread exists
    (provider/config/infra); an agent that simply gets the task wrong is not retried.
+4. `--deep-swe-ref 435ee89`: the official script checks out `v1.1` of
+   `datacurve-ai/deep-swe`, but that repository only carries a `v1.0.0` tag
+   (checked 2026-09-04), so step 5 of provisioning cannot succeed as written.
+   `435ee89` (2026-08-06) is the last commit before the agent timeout was raised
+   to 10800 s and is the commit whose task definitions match the ones shipped in
+   the eval repo's `tasks/` (the DeepSWE images are tagged `-v1.1` either way).
+5. The official DeepSWE command template passes `--output-dir` to Pier, but
+   `datacurve-pier==0.3.1` (the pinned version) only knows `--jobs-dir`;
+   `run-task.sh` uses `--jobs-dir`.
