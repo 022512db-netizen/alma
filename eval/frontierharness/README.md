@@ -34,21 +34,25 @@ real key. The key never enters the runtime or the checkpoint.
 | `alma_harbor_agent.py` | Harbor `BaseAgent` (`-a alma_harbor_agent:AlmaAgent`). |
 | `alma_pier_agent.py` | Pier `BaseAgent` (`--agent-import-path alma_pier_agent:AlmaAgent`). |
 | `run-task.sh` | the `--cmd` template for `run-trials.sh`: dispatches to Harbor or Pier with the adapter, then summarizes. |
-| `provision-golden-checkpoint.patch` | adds `--repo-bundle` (private repo → git bundle uploaded with `runta cp`) and `--install-egress` (wider allowlist only during install) to the official provisioning script. |
+| `provision-golden-checkpoint.patch` | adds `--repo-bundle` (private repo → git bundle uploaded with `runta cp`), `--install-egress` (wider allowlist during install and image pre-pull), `--deep-swe-ref`, and a readiness wait before `runta cp` to the official provisioning script. |
+| `providers.patch` | lets `apply_provider_egress` (used by both official scripts) add the hosts named in `FH_EXTRA_EGRESS` to the trial-time allowlist (deviation 7). |
 
 ## Running it
 
 ```sh
 # operator machine, in a clone of github.com/frontier-harness-eval/eval
 patch -p1 < $ALMA/eval/frontierharness/provision-golden-checkpoint.patch
+patch -p1 < $ALMA/eval/frontierharness/providers.patch
 export FIREWORKS_API_KEY=...            # stored as a Runta secret stub only
+# hosts the verifiers / Harbor registry fetch need at trial time (deviation 7)
+export FH_EXTRA_EGRESS=releases.astral.sh,github.com,raw.githubusercontent.com,objects.githubusercontent.com,hlqxxzsirfrgeqasvaps.supabase.co,pypi.org,files.pythonhosted.org,registry.npmjs.org
 git -C $ALMA bundle create /tmp/alma.bundle main
 
 skills/frontierharness-eval/scripts/provision-golden-checkpoint.sh \
   --runtime alma-build --checkpoint alma-golden --harness alma \
   --repo https://github.com/yetone/alma --commit $(git -C $ALMA rev-parse HEAD) \
   --repo-bundle /tmp/alma.bundle \
-  --install-egress registry.npmjs.org,nodejs.org,github.com,objects.githubusercontent.com,deb.debian.org,archive.ubuntu.com,security.ubuntu.com \
+  --install-egress registry.npmjs.org,nodejs.org,github.com,raw.githubusercontent.com,objects.githubusercontent.com,deb.debian.org,archive.ubuntu.com,security.ubuntu.com,download.docker.com,dl.google.com,astral.sh,releases.astral.sh,pypi.org,files.pythonhosted.org,registry-1.docker.io,auth.docker.io,index.docker.io,production.cloudflare.docker.com,production.cloudfront.docker.com,public.ecr.aws,d5l0dvt14r5h8.cloudfront.net,hlqxxzsirfrgeqasvaps.supabase.co \
   --install-script $ALMA/eval/frontierharness/install-alma.sh \
   --deep-swe-ref 435ee89 \
   --prepull-tasks tasks --cpus 4 --memory 8192 --disk-size-gib 100 --provider fireworks
@@ -93,3 +97,22 @@ node skills/frontierharness-eval/scripts/normalize-results.mjs results/alma-*/
 5. The official DeepSWE command template passes `--output-dir` to Pier, but
    `datacurve-pier==0.3.1` (the pinned version) only knows `--jobs-dir`;
    `run-task.sh` uses `--jobs-dir`.
+6. Under Runta's `allowlist` egress mode every host not listed answers 403, and an
+   entry does not cover its subdomains (`astral.sh` does not admit
+   `releases.astral.sh`, `github.com` does not admit `api.github.com`; checked
+   2026-09-04). The official script allows only the provider host and `astral.sh`,
+   which is not enough for its own steps: the uv installer redirects to
+   `releases.astral.sh`, `uv tool install` needs `pypi.org`/`files.pythonhosted.org`,
+   the runtime image ships apt sources for `download.docker.com`/`dl.google.com`,
+   and the image pre-pull needs Docker Hub, public ECR and their CDNs
+   (`production.cloudfront.docker.com`, `d5l0dvt14r5h8.cloudfront.net`). The
+   `--install-egress` list above is the empirically complete set, and the patched
+   script restores the provider-only allowlist after the pre-pull and warm-up
+   (step 8b) instead of before them (6b), since those pulls are 403 otherwise.
+7. Trial-time allowlist (`FH_EXTRA_EGRESS`): with the official provider-plus-astral.sh
+   policy, Harbor cannot fetch the `terminal-bench@2.0` registry (GitHub raw/objects
+   and the Supabase index) and the Terminal-Bench verifiers cannot download uv, so
+   every trial would score 0 for reasons unrelated to the harness. The trials run
+   with the registry, uv, PyPI, and npm hosts added. The agent could reach those
+   hosts too, which the published runs must also have had for their verifiers to
+   pass; nothing else is opened.

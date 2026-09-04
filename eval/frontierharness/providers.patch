@@ -1,0 +1,18 @@
+diff --git a/skills/frontierharness-eval/scripts/providers.sh b/skills/frontierharness-eval/scripts/providers.sh
+index 7c7fd55..24aa8c3 100644
+--- a/skills/frontierharness-eval/scripts/providers.sh
++++ b/skills/frontierharness-eval/scripts/providers.sh
+@@ -72,7 +72,12 @@ warn_unless_kimi_k3() {
+ apply_provider_egress() {
+   local runtime=$1 host=$2
+   [ -n "$runtime" ] && [ -n "$host" ] || return 0
+-  if runta egress set "$runtime" --mode allowlist --allow "$host" --allow astral.sh; then
++  # FH_EXTRA_EGRESS: comma-separated hosts the task verifiers and the Harbor registry
++  # fetch need at trial time (releases.astral.sh, GitHub raw/objects, PyPI). Empty by
++  # default, which is the original provider-plus-astral.sh policy.
++  set -- --allow "$host" --allow astral.sh
++  for h in $(echo "${FH_EXTRA_EGRESS:-}" | tr ',' ' '); do set -- "$@" --allow "$h"; done
++  if runta egress set "$runtime" --mode allowlist "$@"; then
+     return 0
+   fi
+   echo "warning: could not add astral.sh to the egress allowlist on $runtime; trying provider host only" >&2

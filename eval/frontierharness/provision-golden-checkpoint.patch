@@ -1,6 +1,8 @@
+diff --git a/skills/frontierharness-eval/scripts/provision-golden-checkpoint.sh b/skills/frontierharness-eval/scripts/provision-golden-checkpoint.sh
+index 3bacf8f..597eed5 100755
 --- a/skills/frontierharness-eval/scripts/provision-golden-checkpoint.sh
 +++ b/skills/frontierharness-eval/scripts/provision-golden-checkpoint.sh
-@@ -18,6 +18,8 @@
+@@ -18,6 +18,8 @@ COMMIT=""
  MODEL=""
  SECRET_NAME=""
  INSTALL_SCRIPT=""
@@ -9,7 +11,7 @@
  PREPULL_TASKS=""
  CPUS=4
  MEMORY=8192
-@@ -49,6 +51,12 @@
+@@ -49,6 +51,12 @@ Options:
    --secret-name NAME    Env var holding the provider key, stored as a Runta secret stub.
                          Defaults to the provider preset, required with custom.
    --install-script PATH Local script uploaded and run inside /work/harness to build it
@@ -22,7 +24,7 @@
    --prepull-tasks DIR   Directory of <task>/task.toml files whose images are pre-pulled
    --cpus N              vCPUs (default 4)
    --memory MIB          Memory in MiB (default 8192)
-@@ -71,6 +79,8 @@
+@@ -71,6 +79,8 @@ while [ $# -gt 0 ]; do
      --model) MODEL=$2; shift 2 ;;
      --secret-name) SECRET_NAME=$2; shift 2 ;;
      --install-script) INSTALL_SCRIPT=$2; shift 2 ;;
@@ -31,11 +33,10 @@
      --prepull-tasks) PREPULL_TASKS=$2; shift 2 ;;
      --cpus) CPUS=$2; shift 2 ;;
      --memory) MEMORY=$2; shift 2 ;;
-@@ -144,6 +154,19 @@
-   || echo "warning: $SECRET_NAME is not exposed as a stub inside the runtime" >&2
+@@ -145,6 +155,27 @@ rexec "test \"\$$SECRET_NAME\" = runta-secret-stub" \
  if [ -n "$PROVIDER_HOST" ]; then
    apply_provider_egress "$RUNTIME" "$PROVIDER_HOST" || true
-+fi
+ fi
 +if [ -n "$INSTALL_EGRESS" ] && [ -n "$PROVIDER_HOST" ]; then
 +  step "2b/9 widening egress for the install phase: $INSTALL_EGRESS"
 +  set -- --allow "$PROVIDER_HOST" --allow astral.sh
@@ -46,12 +47,21 @@
 +if [ -n "$REPO_BUNDLE" ]; then
 +  [ -f "$REPO_BUNDLE" ] || { echo "repo bundle not found: $REPO_BUNDLE" >&2; exit 1; }
 +  step "2c/9 uploading harness bundle $(basename "$REPO_BUNDLE")"
++  # `runta run` returns while the runtime is still creating; cp streams over an exec
++  # session and fails with "channel closed" until the runtime accepts exec.
++  tries=0
++  until runta exec "$RUNTIME" -- sh -c 'mkdir -p /work' >/dev/null 2>&1; do
++    tries=$((tries + 1))
++    [ "$tries" -lt 60 ] || { echo "runtime $RUNTIME did not become ready for exec" >&2; exit 1; }
++    sleep 5
++  done
 +  runta cp "$REPO_BUNDLE" "$RUNTIME:/work/harness.bundle"
 +  CLONE_SRC=/work/harness.bundle
- fi
++fi
  
  step "3/9 installing base tooling"
-@@ -160,7 +183,7 @@
+ rexec 'set -eu
+@@ -160,7 +191,7 @@ step "4/9 cloning $REPO at $COMMIT"
  rexec "set -eu
    export PATH=\"\$HOME/.local/bin:\$PATH\"
    rm -rf /work/harness
@@ -60,19 +70,31 @@
    cd /work/harness
    git checkout --quiet '$COMMIT'
    git rev-parse HEAD"
-@@ -188,6 +211,11 @@
+@@ -188,7 +219,6 @@ if [ -n "$INSTALL_SCRIPT" ]; then
  else
    step "6/9 skipping harness install (no --install-script)"
  fi
+-
+ step "7/9 installing the egress CA overlay"
+ # Runta terminates TLS on egress. The runtime host trusts the proxy CA but task
+ # containers do not, so every HTTPS download inside a task fails cert validation. That
+@@ -233,6 +263,15 @@ rexec 'set -eu
+     >/work/evidence/warmup.log 2>&1 || echo "warmup run failed; see /work/evidence/warmup.log" >&2
+   rm -rf /work/warmup'
+ 
++# Restored only now: the image pre-pull and the sample warm-up in step 8 need the
++# registries (Docker Hub, public ECR and their CDNs) and the uv/PyPI hosts, and under
++# Runta's allowlist mode anything not listed is a 403.
 +if [ -n "$INSTALL_EGRESS" ] && [ -n "$PROVIDER_HOST" ]; then
-+  step "6b/9 restoring the provider-only egress allowlist"
++  step "8b/9 restoring the provider-only egress allowlist"
 +  apply_provider_egress "$RUNTIME" "$PROVIDER_HOST" || true
 +  rexec "rm -f /work/harness.bundle"
 +fi
- 
- step "7/9 installing the egress CA overlay"
- # Runta terminates TLS on egress. The runtime host trusts the proxy CA but task
-@@ -241,6 +269,8 @@
++
+ step "9/9 writing manifest and creating golden checkpoint $CHECKPOINT"
+ rexec "set -eu
+   export PATH=\"\$HOME/.local/bin:\$PATH\"
+@@ -241,6 +280,8 @@ rexec "set -eu
  {
    \"harness\": \"$HARNESS\",
    \"harness_repo\": \"$REPO\",
