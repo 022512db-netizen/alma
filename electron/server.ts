@@ -165,7 +165,6 @@ import {
     getModelCapabilitiesWithOverridesSync,
     supportsImageOutput,
     supportsReasoning,
-    supportsFunctionCalling,
     initializeCapabilitiesCache,
     isCapabilitiesCacheReady,
     calculateCost,
@@ -9687,7 +9686,11 @@ export class APIServer {
         // If tools are being used but model doesn't support function calling natively,
         // wrap it with tool call middleware to enable tool support
         if (options?.withTools) {
-            const hasFunctionCalling = await supportsFunctionCalling(modelId, provider.type);
+            // Honor the per-model capabilityOverrides (the user's explicit
+            // "this model can call tools") instead of only the auto-detected
+            // catalog value, which is empty when models.dev is unreachable.
+            const resolvedCapabilities = await resolveModelCapabilities(provider.id, modelId);
+            const hasFunctionCalling = resolvedCapabilities.functionCalling === true;
             if (!hasFunctionCalling) {
                 console.log(`[Server] Model ${modelId} doesn't support function calling natively, wrapping with tool middleware`);
                 model = wrapLanguageModel({

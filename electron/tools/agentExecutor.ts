@@ -58,8 +58,8 @@ function resolveLocalAgentCwd(workspacePath: string | undefined): string {
 import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt } from './managedAgents';
 import { parseModelString } from '../model-utils';
 import { pluginHooks } from '../plugins/hooks';
-import { getAIModelByProviderId, getUnifiedProvider, getStatelessResponsesProviderOptions } from '../ai-model';
-import { supportsFunctionCalling } from '../model-capabilities';
+import { getAIModelByProviderId, getStatelessResponsesProviderOptions } from '../ai-model';
+import { resolveModelCapabilities } from '../resolve-model-capabilities';
 import { injectPtcExecutor } from './ptcExecutorTool';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -145,8 +145,8 @@ async function resolvePreferredBuiltinModel(task: TaskRecord): Promise<LanguageM
             return null;
         }
 
-        const preferredProvider = await getUnifiedProvider(parsedModel.providerId);
-        const supportsTools = await supportsFunctionCalling(parsedModel.modelId, preferredProvider?.type);
+        const preferredCapabilities = await resolveModelCapabilities(parsedModel.providerId, parsedModel.modelId);
+        const supportsTools = preferredCapabilities.functionCalling === true;
         if (!supportsTools) {
             preferredModel = wrapLanguageModel({
                 model: preferredModel as Parameters<typeof wrapLanguageModel>[0]['model'],

@@ -176,7 +176,14 @@ async function configure() {
         log(`created provider ${providerId}`);
     }
     // The model list of a custom provider is whatever the operator declares.
-    await api('PUT', `/api/providers/${providerId}/models`, { models: [modelId] }).catch(e => log(`models update skipped: ${e.message}`));
+    // The eval runtime cannot reach models.dev (egress allowlist), so Alma's
+    // auto-detected capabilities for the model are empty; declare function
+    // calling explicitly the same way a user would in Settings, otherwise the
+    // server falls back to the text-based tool middleware.
+    await api('PUT', `/api/providers/${providerId}/models`, {
+        models: [modelId],
+        availableModels: [{ id: modelId, name: modelId, isManual: true, capabilityOverrides: { functionCalling: true } }],
+    }).catch(e => log(`models update skipped: ${e.message}`));
 
     const settings = await api('GET', '/api/settings');
     const set = (obj, keyPath, value) => {
