@@ -52,7 +52,7 @@ skills/frontierharness-eval/scripts/provision-golden-checkpoint.sh \
   --runtime alma-build --checkpoint alma-golden --harness alma \
   --repo https://github.com/yetone/alma --commit $(git -C $ALMA rev-parse HEAD) \
   --repo-bundle /tmp/alma.bundle \
-  --install-egress registry.npmjs.org,nodejs.org,github.com,raw.githubusercontent.com,objects.githubusercontent.com,deb.debian.org,archive.ubuntu.com,security.ubuntu.com,download.docker.com,dl.google.com,astral.sh,releases.astral.sh,pypi.org,files.pythonhosted.org,registry-1.docker.io,auth.docker.io,index.docker.io,production.cloudflare.docker.com,production.cloudfront.docker.com,public.ecr.aws,d5l0dvt14r5h8.cloudfront.net,hlqxxzsirfrgeqasvaps.supabase.co \
+  --install-egress registry.npmjs.org,nodejs.org,github.com,codeload.github.com,raw.githubusercontent.com,objects.githubusercontent.com,deb.debian.org,archive.ubuntu.com,security.ubuntu.com,download.docker.com,dl.google.com,astral.sh,releases.astral.sh,pypi.org,files.pythonhosted.org,registry-1.docker.io,auth.docker.io,index.docker.io,production.cloudflare.docker.com,production.cloudfront.docker.com,public.ecr.aws,d5l0dvt14r5h8.cloudfront.net,hlqxxzsirfrgeqasvaps.supabase.co \
   --install-script $ALMA/eval/frontierharness/install-alma.sh \
   --deep-swe-ref 435ee89 \
   --prepull-tasks tasks --cpus 4 --memory 8192 --disk-size-gib 100 --provider fireworks
