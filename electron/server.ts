@@ -172,6 +172,8 @@ import {
     findUserCapabilities,
     type ModelCapabilities,
 } from './model-capabilities';
+import { fetchOpenRouterModelCatalog, getOpenRouterApiCapabilities, buildOpenRouterImageRequest, openRouterImageResponseToDataUrl } from './openrouter-images';
+import { isImageModelForPicker } from './image-model-selection';
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection } from './contextLimits';
@@ -7885,53 +7887,32 @@ export class APIServer {
                 case 'openrouter': {
                     try {
                         const openrouterBaseURL = provider.baseURL || 'https://openrouter.ai/api/v1';
-                        const response = await networkFetch(`${openrouterBaseURL}/models`, {
-                            headers: {
-                                Authorization: `Bearer ${provider.apiKey}`,
-                                'Content-Type': 'application/json',
-                                ...(provider.customHeaders || {}),
-                            },
-                        });
-
-                        if (response.ok) {
-                            const data = await response.json();
-                            // OpenRouter returns detailed model info
-                            interface OpenRouterModel {
-                                id: string;
-                                name?: string;
-                                context_length?: number;
-                                architecture?: {
-                                    modality?: string;
-                                    input_modalities?: string[];
-                                    output_modalities?: string[];
-                                };
+                        let customHeaders: Record<string, string> = {};
+                        if (provider.customHeaders) {
+                            try {
+                                customHeaders = JSON.parse(provider.customHeaders) as Record<string, string>;
+                            } catch (error) {
+                                console.warn('[OpenRouter] Ignoring invalid custom headers:', error);
                             }
-                            modelsWithCapabilities = await Promise.all(
-                                (data.data || []).map(async (model: OpenRouterModel) => {
-                                    const baseCapabilities = await getModelCapabilitiesForApi(model.id, 'openrouter');
-                                    // Enhance with OpenRouter API data
-                                    const apiCapabilities: Partial<ModelCapabilities> = {};
-                                    if (model.context_length) {
-                                        apiCapabilities.contextWindow = model.context_length;
-                                    }
-                                    if (model.architecture) {
-                                        if (model.architecture.input_modalities?.includes('image')) {
-                                            apiCapabilities.vision = true;
-                                        }
-                                        if (model.architecture.output_modalities?.includes('image')) {
-                                            apiCapabilities.imageOutput = true;
-                                        }
-                                    }
-                                    return {
-                                        id: model.id,
-                                        name: model.name || model.id,
-                                        capabilities: { ...baseCapabilities, ...apiCapabilities },
-                                    };
-                                })
-                            );
-                        } else {
-                            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
+                        const { models, warnings } = await fetchOpenRouterModelCatalog(networkFetch, openrouterBaseURL, {
+                            Authorization: `Bearer ${provider.apiKey}`,
+                            'Content-Type': 'application/json',
+                            ...customHeaders,
+                        });
+                        if (warnings.length > 0) {
+                            console.warn(`[OpenRouter] Partial model catalog: ${warnings.join('; ')}`);
+                        }
+                        modelsWithCapabilities = await Promise.all(
+                            models.map(async model => ({
+                                id: model.id,
+                                name: model.name || model.id,
+                                capabilities: {
+                                    ...(await getModelCapabilitiesForApi(model.id, 'openrouter')),
+                                    ...getOpenRouterApiCapabilities(model),
+                                },
+                            }))
+                        );
                     } catch (error) {
                         console.error('Error fetching OpenRouter models:', error);
                         const fallbackModels = ['openai/gpt-4o-mini', 'openai/gpt-4o', 'anthropic/claude-3.5-sonnet', 'google/gemini-pro-1.5'];
@@ -19014,8 +18995,13 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 // This handles dedicated image generation models (xAI grok-imagine-image, OpenAI
                 // gpt-image-*/chatgpt-image-*, AiHubMix proxied OpenAI image models, etc.) that
                 // require /v1/images/generations instead of /v1/chat/completions.
-                const imageGenProviderTypes = new Set(['custom', 'volcengine', 'openai', 'aihubmix']);
-                if (modelSupportsImageOutput && provider?.type && imageGenProviderTypes.has(provider.type) && provider.baseURL) {
+                const imageGenProviderTypes = new Set(['custom', 'volcengine', 'openai', 'aihubmix', 'openrouter']);
+                if (
+                    modelSupportsImageOutput &&
+                    provider?.type &&
+                    imageGenProviderTypes.has(provider.type) &&
+                    (provider.baseURL || provider.type === 'openrouter')
+                ) {
                     return await this.handleImageGenerationRequest(threadId, modelId, provider, messagesWithMemory, insertOptions, opts);
                 }
                 // Plugin providers (e.g. xAI grok-imagine via SuperGrok OAuth) expose baseURL and
@@ -22121,10 +22107,11 @@ Never:
             // User's aspect-ratio choice (composer control) → OpenAI `size` bucket. gpt-image only
             // accepts fixed sizes, so bucket by orientation; empty/auto leaves it to the model.
             let imgSize = '';
+            let rawAspect = '';
             try {
                 const r = databaseService.getSettings();
-                const a = r?.settingsData ? JSON.parse(r.settingsData)?.imageGen?.aspectRatio : '';
-                const m = a && a !== 'auto' ? String(a).match(/^(\d+)\s*[:x]\s*(\d+)$/) : null;
+                rawAspect = r?.settingsData ? JSON.parse(r.settingsData)?.imageGen?.aspectRatio || '' : '';
+                const m = rawAspect && rawAspect !== 'auto' ? String(rawAspect).match(/^(\d+)\s*[:x]\s*(\d+)$/) : null;
                 if (m) {
                     const w = +m[1];
                     const h = +m[2];
@@ -22141,13 +22128,6 @@ Never:
                 // Grok CLI's image_gen / image_edit tools — see
                 // generateImageViaPluginProvider for the endpoint/param mapping.
                 const pluginProviderId = (provider as unknown as { id: string }).id;
-                let rawAspect = '';
-                try {
-                    const r = databaseService.getSettings();
-                    rawAspect = (r?.settingsData ? JSON.parse(r.settingsData)?.imageGen?.aspectRatio : '') || '';
-                } catch {
-                    /* settings unavailable — model default */
-                }
                 imageDataUrl = await this.generateImageViaPluginProvider(pluginProviderId, modelId, prompt, referenceImages, rawAspect);
             } else if (provider.type === 'volcengine') {
                 // Volcengine returns image URLs (not b64_json), call API directly
@@ -22198,6 +22178,40 @@ Never:
                 } else {
                     throw new Error('Volcengine API returned no image data (no url or b64_json)');
                 }
+            } else if (provider.type === 'openrouter') {
+                const baseURL = (provider.baseURL || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
+                let customHeaders: Record<string, string> = {};
+                if (provider.customHeaders) {
+                    try {
+                        customHeaders = JSON.parse(provider.customHeaders) as Record<string, string>;
+                    } catch (error) {
+                        console.warn('[OpenRouter] Ignoring invalid custom headers:', error);
+                    }
+                }
+                const response = await openaiNetworkFetch(`${baseURL}/images`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${provider.apiKey}`,
+                        ...customHeaders,
+                    },
+                    body: JSON.stringify(
+                        buildOpenRouterImageRequest({
+                            model: modelId,
+                            prompt,
+                            referenceImages,
+                            aspectRatio: rawAspect,
+                        })
+                    ),
+                    almaTimeoutMs: 3 * 60_000,
+                    almaRetryAttempts: 0,
+                } as RequestInit);
+
+                if (!response.ok) {
+                    const errorBody = await response.text().catch(() => response.statusText);
+                    throw new Error(`OpenRouter image generation failed: ${response.status} ${errorBody}`);
+                }
+                imageDataUrl = openRouterImageResponseToDataUrl(await response.json());
             } else if (/^(?:chatgpt-image|gpt-image)/i.test(modelId)) {
                 // OpenAI's gpt-image-* / chatgpt-image-* models reject `response_format`
                 // (they always return base64 by default). @ai-sdk/openai-compatible
@@ -24039,7 +24053,6 @@ Never:
     // (as `providerId:modelId`, matching `bin/alma`'s --model routing). UI and CLI agree.
     private async getImageModels(_req: express.Request, res: express.Response) {
         const IMAGE_MODEL_PRIORITY = ['nano-banana-2', 'nano-banana-pro', 'nano-banana', 'gemini-3-pro-image', 'gemini-2.5-flash-image', 'gemini-2.0-flash'];
-        const IMAGE_NAME_RE = /gpt-image|chatgpt-image|dall[\s.-]?e|stable[\s-]?diffusion|\bsdxl\b|\bflux\b|imagen|nano-banana|grok.*imag/i;
         const out: Array<{ value: string; label: string; provider: string }> = [];
         let best: string | null = null;
         try {
@@ -24051,6 +24064,7 @@ Never:
                 baseURL?: string;
                 enabled?: boolean;
                 models?: string[];
+                availableModels?: StoredProviderModel[];
             }>;
 
             // 1) Gemini — dynamic list (plain ids; the CLI's Google path matches by plain id).
@@ -24097,8 +24111,18 @@ Never:
             for (const p of providers) {
                 if (!p.id || p.type === 'google' || p.enabled === false) continue;
                 const enabled = Array.isArray(p.models) ? p.models : [];
+                const availableById = new Map((p.availableModels || []).map(model => [model.id, model]));
                 for (const id of enabled) {
-                    if (IMAGE_NAME_RE.test(id)) {
+                    const storedModel = availableById.get(id);
+                    const storedCapabilities = storedModel?.capabilities;
+                    const hasStoredCapabilities = storedCapabilities && Object.keys(storedCapabilities).length > 0;
+                    const capabilityProviderType = p.type === 'opencode-go' ? (storedModel?.apiFormat === 'anthropic' ? 'anthropic' : 'custom') : p.type;
+                    const effectiveCapabilities = getModelCapabilitiesWithOverridesSync(id, capabilityProviderType, {
+                        userCapabilities: storedModel?.capabilityOverrides,
+                        forApiResponse: true,
+                        autoCapabilities: hasStoredCapabilities ? storedCapabilities : undefined,
+                    });
+                    if (isImageModelForPicker(id, effectiveCapabilities)) {
                         out.push({ value: `${p.id}:${id}`, label: `${id} · ${p.name || p.type}`, provider: p.name || p.type || '' });
                     }
                 }
