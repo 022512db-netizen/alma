@@ -36,6 +36,8 @@ real key. The key never enters the runtime or the checkpoint.
 | `run-task.sh` | the `--cmd` template for `run-trials.sh`: dispatches to Harbor or Pier with the adapter, then summarizes. |
 | `provision-golden-checkpoint.patch` | adds `--repo-bundle` (private repo → git bundle uploaded with `runta cp`), `--install-egress` (wider allowlist during install and image pre-pull), `--deep-swe-ref`, a readiness wait plus retries around `runta cp`, and a page-cache drop before the checkpoint to the official provisioning script. |
 | `providers.patch` | lets `apply_provider_egress` (used by both official scripts) add the hosts named in `FH_EXTRA_EGRESS` to the trial-time allowlist (deviation 7). |
+| `run-trials.patch` | transport-only hardening of the official `run-trials.sh` against two Runta faults: retries around `runta cp` when collecting artifacts (deviation 11) and running the trial under `systemd-run` instead of inside a long-lived `runta exec` session (deviation 12). The command, the 5400 s timeout, the extractor and the status rules are untouched. |
+| `results/<run-id>/` | what a full run leaves behind: `REPORT.md` + `chart.svg` from the official `build-report.mjs`/`generate-chart.mjs`, `candidate.json` from `normalize-results.mjs`, `run.json`, and per trial the official `trial.json`, the `00-summary/result.json` the extractor read, the verifier's `reward.json` and any `exception.txt`. |
 
 ## Running it
 
@@ -43,6 +45,7 @@ real key. The key never enters the runtime or the checkpoint.
 # operator machine, in a clone of github.com/frontier-harness-eval/eval
 patch -p1 < $ALMA/eval/frontierharness/provision-golden-checkpoint.patch
 patch -p1 < $ALMA/eval/frontierharness/providers.patch
+patch -p1 < $ALMA/eval/frontierharness/run-trials.patch   # deviations 11, 12
 export FIREWORKS_API_KEY=...            # stored as a Runta secret stub only
 # hosts the verifiers, the Harbor registry fetch and the trial-time image pull need (deviations 7, 8)
 export FH_EXTRA_EGRESS=releases.astral.sh,astral.sh,github.com,codeload.github.com,raw.githubusercontent.com,objects.githubusercontent.com,release-assets.githubusercontent.com,hlqxxzsirfrgeqasvaps.supabase.co,pypi.org,files.pythonhosted.org,registry.npmjs.org,archive.ubuntu.com,security.ubuntu.com,ports.ubuntu.com,deb.debian.org,security.debian.org,download.pytorch.org,registry-1.docker.io,auth.docker.io,index.docker.io,production.cloudflare.docker.com,production.cloudfront.docker.com,public.ecr.aws,d5l0dvt14r5h8.cloudfront.net,d2glxqk2uabbnd.cloudfront.net
@@ -62,8 +65,15 @@ skills/frontierharness-eval/scripts/run-trials.sh \
   --tasks tasks --provider fireworks \
   --cmd '/work/harness/eval/frontierharness/run-task.sh {suite} {task} {model} {jobs}'
 
-node skills/frontierharness-eval/scripts/normalize-results.mjs results/alma-*/
+node skills/frontierharness-eval/scripts/normalize-results.mjs --run runs/alma-<date> --label Alma
+node skills/frontierharness-eval/scripts/generate-chart.mjs   --run runs/alma-<date>
+node skills/frontierharness-eval/scripts/build-report.mjs     --run runs/alma-<date>
 ```
+
+If the golden checkpoint predates the commit that put the `runc` fix into
+`run-task.sh` (deviation 10), pass the fix through the command template instead:
+`--cmd "sh -c 'ln -sfn /usr/bin/runc /usr/local/sbin/runc && exec /work/harness/eval/frontierharness/run-task.sh {suite} {task} {model} {jobs}'"`.
+That is how the 2026-09-05 run below was executed against `alma-golden-v2`.
 
 ## What the numbers mean
 
@@ -150,3 +160,64 @@ node skills/frontierharness-eval/scripts/normalize-results.mjs results/alma-*/
     otherwise did, mounting the egress CA into the container, is what the Harbor
     compose overlay already provides, and DeepSWE containers run without network.
     Nothing in the task corpus or in Pier/Harbor is changed.
+11. `runta cp` out of a runtime sporadically fails (`probe failed (exit -1)`, no
+    retry inside the CLI). The official script sends that error to `/dev/null`,
+    scores the trial as `failure` because no `result.json` arrived, and its EXIT trap
+    deletes the runtime, so the evidence is gone. The first
+    `httpx-multipart-response-parsing` trial of the 2026-09-05 run ended that way
+    with the verifier already at reward 1.0 (F2P 122/122, P2P 1272/1272, 61 steps,
+    seen live in the runtime before it was deleted). `run-trials.patch` retries each
+    `runta cp` up to five times, ten seconds apart. The task was re-run from the
+    golden checkpoint exactly as the official script re-runs a listed task, and the
+    reported number is the re-run's (F2P 117/122, failure), not the lost pass.
+12. A long-lived `runta exec` session can drop after some minutes (exit 1, no
+    output) while the process it started is still running, and the guest agent kills
+    every process of the session when it ends, so `nohup`/`setsid` do not help. The
+    official script runs the whole trial inside one such session, treats the dropped
+    exec as the end of the trial and deletes the runtime; the first
+    `scc-bounded-memory-spilling` trial was lost that way 1042 s in, with Pier still
+    reporting one running trial. `run-trials.patch` launches the identical
+    `timeout $TIMEOUT $command` as a transient systemd unit (`systemd-run
+    --unit=fh-trial`) that survives the session, with the exec session's
+    environment captured by `declare -px` (it is where Runta injects the egress CA
+    variables), and then polls the exit code file every 30 s over short execs, with
+    a hard deadline of `TIMEOUT + 1800` s that is scored as `timeout`. Same command,
+    same `TIMEOUT=5400`, same extractor, same status rules.
+13. `arktype-json-schema-refs-dependencies` and
+    `meriyah-explicit-resource-declarations` hit the official script's outer
+    `timeout 5400` (exit 124, status `timeout`). That timer starts before the
+    checkpoint restore and the environment build, so it fires before Pier's own
+    `agent_timeout_sec = 5400` (the published configurations contain no `timeout`
+    status at all; their agents stopped earlier). Pier was killed before
+    `alma_fh_common` could write `00-summary/result.json`, so `cost_first_cold_usd`,
+    `turns` and `cache_hit_rate_normalized` for those two trials were filled in
+    afterwards from the final `[alma-drive] done:` line of the agent's own
+    `alma-drive.log` (the same fw-proxy counters and prices as every other trial);
+    the trial.json files carry a `cost_backfilled_from` field saying so. Both count
+    as non-passes either way; the backfill only keeps the cost columns complete.
+
+## Results
+
+Full run of 2026-09-05 (`results/alma-full-20260905-0431/`, Alma `a23eb43c`,
+golden checkpoint `alma-golden-v2`, Kimi K3 via Fireworks, 4 vCPU / 8 GiB, one
+trial per task from a fresh checkpoint restore, scored by the unmodified official
+verifiers and extractor):
+
+| | Alma | best published (Codex) |
+| --- | --- | --- |
+| Pass rate | **70.0 % (21/30)** | 66.7 % (20/30) |
+| Terminal-Bench (21 tasks) | 17 pass / 4 fail | 15 pass / 6 fail |
+| DeepSWE (9 tasks) | 4 pass / 3 fail / 2 timeout | 5 pass / 4 fail |
+| Cost per pass (`effective_cost_per_pass`) | $2.26 | $3.47 |
+| Median cost per passed task | $0.20 | $0.12 |
+| Median time per passed task | 3 m 26 s | 6 m 43 s |
+| Median cache hit rate | 85.8 % | 88.0 % |
+
+Alma ranks 1 of 13 on pass rate against the twelve published configurations.
+Per-task results, costs, turns and links to the evidence are in
+[`results/alma-full-20260905-0431/REPORT.md`](results/alma-full-20260905-0431/REPORT.md).
+Failures worth knowing about: `polyglot-c-py` (correct program, left a stray build
+binary next to it), `gcode-to-text` (the task's own 900 s agent timeout),
+`dna-insert`, `build-cython-ext` (10/11 tests), `katex` (F2P 92/94), `httpx`
+(F2P 117/122 on the re-run, see deviation 11), `expr` (F2P 38/79), and the two
+5400 s timeouts of deviation 13.
