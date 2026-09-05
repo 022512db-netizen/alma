@@ -37,6 +37,7 @@ real key. The key never enters the runtime or the checkpoint.
 | `provision-golden-checkpoint.patch` | adds `--repo-bundle` (private repo → git bundle uploaded with `runta cp`), `--install-egress` (wider allowlist during install and image pre-pull), `--deep-swe-ref`, a readiness wait plus retries around `runta cp`, and a page-cache drop before the checkpoint to the official provisioning script. |
 | `providers.patch` | lets `apply_provider_egress` (used by both official scripts) add the hosts named in `FH_EXTRA_EGRESS` to the trial-time allowlist (deviation 7). |
 | `run-trials.patch` | transport-only hardening of the official `run-trials.sh` against two Runta faults: retries around `runta cp` when collecting artifacts (deviation 11) and running the trial under `systemd-run` instead of inside a long-lived `runta exec` session (deviation 12). The command, the 5400 s timeout, the extractor and the status rules are untouched. |
+| `control-pi/` | the Pi control run (results below): `run-task-pi.sh` (`--cmd` template: Harbor's built-in `pi` agent for Terminal-Bench, Pier + `pi_pier_agent.py` for DeepSWE), `pi_pier_agent.py` (Pier twin of Harbor's `pi.py`, deviation 14), `fh_summarize.py` (flattens the runner's `result.json` for the official extractor, deviation 16), `make-install-pi.sh` (emits the `--install-script` that unpacks the three files to `/work/pi-control` on the checkpoint). |
 | `results/<run-id>/` | what a full run leaves behind: `REPORT.md` + `chart.svg` from the official `build-report.mjs`/`generate-chart.mjs`, `candidate.json` from `normalize-results.mjs`, `run.json`, and per trial the official `trial.json`, the `00-summary/result.json` the extractor read, the verifier's `reward.json` and any `exception.txt`. |
 
 ## Running it
@@ -74,6 +75,32 @@ If the golden checkpoint predates the commit that put the `runc` fix into
 `run-task.sh` (deviation 10), pass the fix through the command template instead:
 `--cmd "sh -c 'ln -sfn /usr/bin/runc /usr/local/sbin/runc && exec /work/harness/eval/frontierharness/run-task.sh {suite} {task} {model} {jobs}'"`.
 That is how the 2026-09-05 run below was executed against `alma-golden-v2`.
+
+### Pi control run
+
+Same operator checkout, same patches, same `FH_EXTRA_EGRESS`. The checkpoint is
+provisioned from the Pi repository at the published version (`v0.84.2`,
+`914cf1472e715297caa30db4b9535d534a9eb718`) with the generated install script;
+Pi itself is still installed inside each task container at trial time, exactly
+as Harbor's built-in agent does it.
+
+```sh
+$ALMA/eval/frontierharness/control-pi/make-install-pi.sh > /tmp/install-pi.sh
+skills/frontierharness-eval/scripts/provision-golden-checkpoint.sh \
+  --runtime pi-build --checkpoint pi-golden --harness pi-responses \
+  --repo https://github.com/earendil-works/pi-mono --commit 914cf1472e715297caa30db4b9535d534a9eb718 \
+  --install-egress <same list as above> --install-script /tmp/install-pi.sh \
+  --deep-swe-ref 435ee89 --cpus 4 --memory 8192 --disk-size-gib 100 --provider fireworks
+
+skills/frontierharness-eval/scripts/run-trials.sh \
+  --checkpoint pi-golden --harness pi-responses --run-id pi-$(date +%Y%m%d) \
+  --tasks tasks --provider fireworks \
+  --cmd "sh -c 'ln -sfn /usr/bin/runc /usr/local/sbin/runc && exec /work/pi-control/run-task-pi.sh {suite} {task} {model} {jobs}'"
+
+node skills/frontierharness-eval/scripts/normalize-results.mjs --run runs/pi-<date> --label "Pi (control run)" --name pi-control
+node skills/frontierharness-eval/scripts/generate-chart.mjs   --run runs/pi-<date>
+node skills/frontierharness-eval/scripts/build-report.mjs     --run runs/pi-<date>
+```
 
 ## What the numbers mean
 
@@ -196,6 +223,41 @@ That is how the 2026-09-05 run below was executed against `alma-golden-v2`.
     the trial.json files carry a `cost_backfilled_from` field saying so. Both count
     as non-passes either way; the backfill only keeps the cost columns complete.
 
+The Pi control run (results below) shares deviations 4 to 13 and adds these:
+
+14. `datacurve-pier==0.3.1` ships no Pi agent, so DeepSWE trials use
+    `control-pi/pi_pier_agent.py`, a line-for-line Pier port of Harbor 0.22.0's
+    built-in `pi.py` (same nvm + Node 22 install, same `models.json` custom
+    provider `harbor-endpoint`, same `pi --print --mode json` command, same usage
+    parser). Terminal-Bench trials use Harbor's built-in `pi` agent unchanged.
+    How the published DeepSWE numbers for Pi were produced is not recorded in the
+    eval repo (no Pier agent is published for it), so this is a reconstruction.
+15. Pier bakes the agent's install steps into the task image at `docker build`
+    time, so the Runta egress CA cannot be mounted the way `runta-ca-overlay.yaml`
+    does it for Harbor; the root install step of `pi_pier_agent.py` carries the
+    CA PEM inline and installs it into the system trust store, and the agent runs
+    with `NODE_EXTRA_CA_CERTS` pointing at it. DeepSWE tasks are air-gapped, so
+    inference goes through Pier's own squid egress sidecar (`network_allowlist`:
+    the three install hosts plus `api.fireworks.ai`), which needs
+    `NODE_USE_ENV_PROXY=1` for Node's global `fetch` to honour `HTTPS_PROXY`, and
+    needs the Ubuntu apt mirrors on the runtime allowlist to build the sidecar
+    image (already in `FH_EXTRA_EGRESS`).
+16. Pi prices a run from its model catalog; a `models.json` custom provider
+    carries no prices, so Pi reports `cost: 0` and Harbor/Pier store
+    `cost_usd: null`. The official extractor has no token fallback and would
+    record every trial at $0, so `control-pi/fh_summarize.py` prices the runner's
+    own token counts at the same Kimi K3 list prices as Alma's runs
+    (`FH_PRICES`, default `3,0.30,15`) and marks each summary with
+    `cost_source: "tokens x list price"`. Turns and cache hit rate are Pi's own
+    `message_end` usage events, as in the published extractor. Whether the
+    published Pi costs were computed the same way is not documented.
+17. Pi has no turn cap; the only bounds are the task's `agent_timeout_sec`
+    (Harbor, 900 s on `gcode-to-text` and `largest-eigenval`, both hit; the
+    first failed, the second still passed the verifier, both carry
+    `AgentTimeoutError` in `exception_info`) and the official 5400 s trial
+    timeout, which no trial reached. The control run took 9 h 11 m of wall clock
+    on one runtime (2026-09-05 12:10 to 2026-09-05 21:21 UTC).
+
 ## Results
 
 Full run of 2026-09-05 (`results/alma-full-20260905-0431/`, Alma `a23eb43c`,
@@ -221,3 +283,53 @@ binary next to it), `gcode-to-text` (the task's own 900 s agent timeout),
 `dna-insert`, `build-cython-ext` (10/11 tests), `katex` (F2P 92/94), `httpx`
 (F2P 117/122 on the re-run, see deviation 11), `expr` (F2P 38/79), and the two
 5400 s timeouts of deviation 13.
+
+### Pi control run: the published baseline through the same pipeline
+
+To check that the environment built here is comparable with the one behind the
+published table, the published `pi-responses` configuration (Pi `0.84.2`, the
+version in the eval repo's `metadata/harness-versions.json`) was re-run on
+2026-09-05 through the identical patched pipeline: same checkpoint recipe
+(`pi-golden-v2`, manifest in the results directory), same 4 vCPU / 8 GiB, same
+egress policy, same model route, same official verifiers, extractor and
+aggregation scripts (`results/pi-control-20260905-2010/`). Published Pi scored
+18/30; the control run scored 23/30.
+
+| | Pi, published (2026-08-22) | Pi, control run (2026-09-05) | Alma (2026-09-05) |
+| --- | --- | --- | --- |
+| Pass rate | 60.0 % (18/30) | **76.7 % (23/30)** | 70.0 % (21/30) |
+| Terminal-Bench (21 tasks) | 16 pass | 18 pass | 17 pass |
+| DeepSWE (9 tasks) | 2 pass | 5 pass | 4 pass |
+| Cost per pass | $2.43 | $1.98 | $2.26 |
+| Total cost | $43.79 | $45.50 | $47.37 |
+| Median time per passed task | 7 m 33 s | 3 m 44 s | 3 m 26 s |
+| Median cache hit rate | 79.4 % | 84.1 % | 85.8 % |
+| Mean turns | 18.7 | 40.2 | 31.9 |
+
+Per task, the control run passes seven tasks the published run failed
+(`chess-best-move`, `code-from-image`, `kv-store-grpc`, `largest-eigenval`,
+`fastapi-deprecation-response-headers`, `expr-try-catch-errors`,
+`katex-multicolumn-array-spans`) and fails two it passed (`dna-insert`,
+`extract-elf`). The published `expr` attempt gave up after 12 turns and $0.56;
+the control attempt passed after 262 turns and $8.81. The published
+`kv-store-grpc` attempt failed after 72 turns; the control attempt passed in 9.
+
+What this means for the table above:
+
+- The environment is not the explanation for Alma's number. The published Pi
+  gains five tasks in it, more than the three Alma has over the published Pi.
+- With harness version, prompts and task corpus pinned, what is left is the
+  model behind `accounts/fireworks/models/kimi-k3` on the two dates (the control
+  takes twice the turns and half the wall clock per passed task, a serving-side
+  signature rather than a harness one) and single-attempt variance (one trial
+  per task, both here and in the published "first valid attempt" data). Neither
+  can be separated without re-running the published configurations again.
+- The like-for-like comparison is therefore the one within 2026-09-05, and on
+  it Alma is second to Pi: 21 versus 23, at $2.26 versus $1.98 per pass, with a
+  faster median. Pi passes `polyglot-c-py`, `build-cython-ext`, `expr` and
+  `katex` where Alma fails; Alma passes `extract-elf` and
+  `scc-bounded-memory-spilling` where Pi fails. "Rank 1 of 13" holds only
+  against the published numbers, and should be read that way.
+
+Per-task results and evidence for the control are in
+[`results/pi-control-20260905-2010/REPORT.md`](results/pi-control-20260905-2010/REPORT.md).
