@@ -258,6 +258,40 @@ The Pi control run (results below) shares deviations 4 to 13 and adds these:
     timeout, which no trial reached. The control run took 9 h 11 m of wall clock
     on one runtime (2026-09-05 12:10 to 2026-09-05 21:21 UTC).
 
+## Upstream status (checked 2026-09-06)
+
+The official `main` (8f11b13, 2026-09-03) is the version this directory was
+built against; its "Evaluate your own harness" section has not changed. The
+repository's newer `pushed_at` comes from draft PR #11
+(`fix/eval-pipeline-reliability`, last commit fd0cec0, 2026-09-06 02:34 UTC,
+not merged). It addresses the same faults recorded above: DeepSWE pinned to
+435ee89 (deviation 4), Pier `--jobs-dir` (5), verifier download egress (7), a
+scoped system-runc restore (10), detached trial execution with transport
+retries and SHA-256 evidence checks (11, 12), per-trial image pulls instead of
+a pre-pulled checkpoint (8). Its README replaces the claim that a new harness
+can be "placed directly next to the twelve baseline configurations" with "a
+matched control run is needed to establish comparability", which is what the
+Pi control run above does. The PR states that no live Runta evaluation was
+performed for it.
+
+Its trial-time allowlist is the provider host plus `astral.sh`,
+`releases.astral.sh`, `github.com` and `release-assets.githubusercontent.com`.
+Probed on a restore of `alma-golden-v2` with exactly that policy
+(2026-09-06, no agent run): the uv installer and the uv release tarball now
+resolve (200), but `archive.ubuntu.com`, `deb.debian.org`, `pypi.org`,
+`files.pythonhosted.org`, `raw.githubusercontent.com`, the Supabase registry
+index and `registry-1.docker.io` all return 403. Every one of the 21
+Terminal-Bench verifiers in the Alma run downloaded packages from apt (18
+tasks) or PyPI (build-cython-ext, kv-store-grpc, largest-eigenval) during
+`tests/test.sh`, so under PR #11's policy as written they would fail to set up
+and the Terminal-Bench half of the suite would score 0 regardless of harness;
+Harbor's `terminal-bench@2.0` registry fetch would fail too. The
+`FH_EXTRA_EGRESS` list in this directory (deviation 7) is therefore still
+required on Runta, with the consequence recorded in the results section: the
+agent shares that egress. A rerun on PR #11 once it is merged and runnable
+would still need either those hosts or verifier dependencies baked into the
+task images.
+
 ## Results
 
 Full run of 2026-09-05 (`results/alma-full-20260905-0431/`, Alma `a23eb43c`,
