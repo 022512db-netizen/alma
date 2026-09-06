@@ -318,12 +318,21 @@ What this means for the table above:
 
 - The environment is not the explanation for Alma's number. The published Pi
   gains five tasks in it, more than the three Alma has over the published Pi.
-- With harness version, prompts and task corpus pinned, what is left is the
-  model behind `accounts/fireworks/models/kimi-k3` on the two dates (the control
-  takes twice the turns and half the wall clock per passed task, a serving-side
-  signature rather than a harness one) and single-attempt variance (one trial
-  per task, both here and in the published "first valid attempt" data). Neither
-  can be separated without re-running the published configurations again.
+- The most likely cause is deviation 7, the trial-time egress allowlist, and
+  it acts on the agent, not only on the verifiers. The trajectories show it: in
+  the control run Pi passes `kv-store-grpc` after `pip install grpcio` succeeds,
+  `code-from-image` after `apt-get install tesseract-ocr`, `largest-eigenval`
+  after `apt-get install gcc`; Alma's passes on `kv-store-grpc`,
+  `code-from-image` and `chess-best-move` rest on the same kind of install.
+  The published `kv-store-grpc` attempt failed after 72 turns where the control
+  passed in 9, which is what an agent that cannot reach PyPI looks like. What
+  egress the published runs actually had is not recorded (the policy in the
+  official script would block their own verifiers, so it was not that one
+  either). Model-side drift between the two dates and single-attempt variance
+  remain on the list, but behind this one.
+- Because the allowlist is the same for both 2026-09-05 runs, it does not
+  favour Alma over Pi or the reverse; it only breaks the comparison with the
+  published table.
 - The like-for-like comparison is therefore the one within 2026-09-05, and on
   it Alma is second to Pi: 21 versus 23, at $2.26 versus $1.98 per pass, with a
   faster median. Pi passes `polyglot-c-py`, `build-cython-ext`, `expr` and
