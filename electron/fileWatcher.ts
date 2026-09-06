@@ -473,10 +473,15 @@ export async function touchFile(workspacePath: string, relativePath: string): Pr
         if (remotePath !== remoteRoot && !remotePath.startsWith(remoteRoot + '/')) {
             throw new Error('Path traversal detected');
         }
-        const check = await daemon.call<{ exists: boolean }>('exists', { path: remotePath });
-        if (check.exists) return { created: false };
-        await daemon.call('writeFile', { path: remotePath, b64: '', mkdirp: true });
-        return { created: true };
+        // One exclusive create (`wx` on the daemon side), not exists-then-write:
+        // the streaming Write tracker calls this while the Write tool itself
+        // may already be executing, and a separate exists check followed by a
+        // plain writeFile truncated the freshly written file to zero bytes
+        // (observed through the docker-exec shim: exists → Write's writeFile →
+        // this writeFile('') in that order). The local branch below has used
+        // an exclusive create for the same reason.
+        const res = await daemon.call<{ created?: boolean }>('writeFile', { path: remotePath, b64: '', mkdirp: true, exclusive: true });
+        return { created: res.created !== false };
     }
 
     // An absolute argument is its own location. path.join() would have folded

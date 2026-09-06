@@ -865,6 +865,28 @@ const withTimeout = <T>(promiseLike: PromiseLike<T>, timeoutMs: number): Promise
 };
 
 /**
+ * Every model message a streamText call produced, across ALL of its steps.
+ *
+ * AI SDK 7 changed `result.response` to the LAST step's response, so its
+ * `.messages` is only that step's assistant/tool pair; the accumulated list
+ * moved to `result.responseMessages`. The continuations that re-enter the
+ * generation loop (steer fold-in, AttemptCompletion retry, AutoContinue)
+ * rebuild the next prompt as `previous messages + response messages + nudge`,
+ * and with the per-step list a turn that hit the 100-step cap continued with
+ * one step of memory: the model re-explored the repository from scratch
+ * (seen as the prompt collapsing from ~88k to ~10k tokens right after
+ * `[AutoContinue] … continuing 1/10`). Prefer the accumulated getter and keep
+ * the old shape as the fallback.
+ */
+const turnResponseMessages = (result: {
+    responseMessages?: PromiseLike<ModelMessage[]>;
+    response: PromiseLike<{ messages: ModelMessage[] }>;
+}): Promise<{ messages: ModelMessage[] }> => {
+    const all: PromiseLike<ModelMessage[]> = result.responseMessages ?? Promise.resolve(result.response).then(r => r.messages);
+    return Promise.resolve(all).then(messages => ({ messages }));
+};
+
+/**
  * Normalizes UIMessage tool parts for conversion to model messages.
  * The AI SDK's convertToModelMessages doesn't support 'input-streaming' or 'input-available' states.
  * These states occur when tool input is incomplete or ready but the tool hasn't executed yet.
@@ -20759,7 +20781,7 @@ Never:
                     const pendingSteers = this.pendingSteeringMessages.get(threadId);
                     if (pendingSteers && pendingSteers.length > 0 && !abortController.signal.aborted) {
                         try {
-                            const responseMessages = await withTimeout(result.response, USAGE_METRICS_TIMEOUT_MS);
+                            const responseMessages = await withTimeout(turnResponseMessages(result), USAGE_METRICS_TIMEOUT_MS);
                             if (responseMessages?.messages) {
                                 const steers = this.pendingSteeringMessages.get(threadId) ?? [];
                                 this.pendingSteeringMessages.delete(threadId);
@@ -20822,7 +20844,7 @@ Never:
 
                             // Get the response messages from the current stream result
                             try {
-                                const responseMessages = await withTimeout(result.response, USAGE_METRICS_TIMEOUT_MS);
+                                const responseMessages = await withTimeout(turnResponseMessages(result), USAGE_METRICS_TIMEOUT_MS);
                                 if (responseMessages?.messages) {
                                     // Build updated messages: original + response + reminder
                                     const reminderMessage: ModelMessage = {
@@ -20962,7 +20984,7 @@ Never:
                                 );
                             }
                             try {
-                                const responseMessages = await withTimeout(result.response, USAGE_METRICS_TIMEOUT_MS);
+                                const responseMessages = await withTimeout(turnResponseMessages(result), USAGE_METRICS_TIMEOUT_MS);
                                 if (responseMessages?.messages) {
                                     autoContinueCount++;
                                     const nudge = truncated

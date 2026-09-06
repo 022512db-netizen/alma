@@ -35,7 +35,12 @@ PRICE_INPUT, PRICE_CACHED, PRICE_OUTPUT = (float(x) for x in _prices)
 PORT = os.environ.get("ALMA_FH_PORT", "23100")
 PROVIDER_ID = os.environ.get("ALMA_FH_PROVIDER_ID", "fireworks")
 NODE_BIN_FOR_CONTAINERS = os.environ.get("ALMA_FH_NODE_BIN", "/work/alma/node-linux-x64")
-AGENT_TIMEOUT_SEC = os.environ.get("ALMA_FH_TIMEOUT_SEC", "5400")
+# Agent budget inside the official 5400 s wrapper (`timeout 5400 pier run`).
+# That wrapper starts before the checkpoint restore/build and also covers the
+# verifier and artifact export, so an agent allowed the full 5400 s is killed
+# mid-work and never scored (README deviation 13). Observed non-agent overhead
+# per trial in the first two full runs: 84-175 s. 5000 leaves 400 s.
+AGENT_TIMEOUT_SEC = os.environ.get("ALMA_FH_TIMEOUT_SEC", "5000")
 
 
 def node_executable() -> str:

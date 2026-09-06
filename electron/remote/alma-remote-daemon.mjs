@@ -203,10 +203,23 @@ const methods = {
         const buf = await fs.readFile(resolved);
         return { b64: buf.toString('base64'), size: st.size, mtimeMs: st.mtimeMs };
     },
-    async writeFile({ path: p, b64, mkdirp }) {
+    async writeFile({ path: p, b64, mkdirp, exclusive }) {
         const resolved = expandHome(p);
         if (mkdirp) await fs.mkdir(path.dirname(resolved), { recursive: true });
-        await fs.writeFile(resolved, Buffer.from(b64 || '', 'base64'));
+        const data = Buffer.from(b64 || '', 'base64');
+        if (exclusive) {
+            // Create-only (`wx`): never truncates a file that already exists,
+            // so a placeholder touch cannot wipe content written a moment
+            // earlier by the Write tool. Mirrors the local touchFile path.
+            try {
+                await fs.writeFile(resolved, data, { flag: 'wx' });
+                return { created: true };
+            } catch (err) {
+                if (err && err.code === 'EEXIST') return { created: false };
+                throw err;
+            }
+        }
+        await fs.writeFile(resolved, data);
         return {};
     },
     async mkdir({ path: p, recursive = true }) {

@@ -165,6 +165,12 @@ async function configure() {
     const modelId = arg('model-id', 'accounts/fireworks/models/kimi-k3');
     const baseURL = arg('base-url', `http://127.0.0.1:${PROXY_PORT}/inference/v1`);
     const apiKey = arg('api-key', 'runta-secret-stub');
+    // Kimi K3's context window as Fireworks reports it (`context_length` in
+    // GET /inference/v1/models, read 2026-09-06: 1048576). Without a declared
+    // window Alma assumes 128k for a manual model and starts compacting at
+    // 80% of that, so trials lost history to summaries long before the model
+    // was anywhere near its limit.
+    const contextWindow = parseInt(arg('context-window', process.env.ALMA_FH_CONTEXT_WINDOW || '1048576'), 10);
     const providers = await api('GET', '/api/providers');
     const body = { id: providerId, name: providerId, type: 'custom', apiKey, baseURL, enabled: true, models: [modelId] };
     const existing = Array.isArray(providers) ? providers.find(p => p.id === providerId) : null;
@@ -179,10 +185,17 @@ async function configure() {
     // The eval runtime cannot reach models.dev (egress allowlist), so Alma's
     // auto-detected capabilities for the model are empty; declare function
     // calling explicitly the same way a user would in Settings, otherwise the
-    // server falls back to the text-based tool middleware.
+    // server falls back to the text-based tool middleware. The context window
+    // is declared for the same reason (see contextWindow above).
+    //
+    // Deliberately NOT set: settings.toolModel. Alma's BashAnalyzer sends every
+    // command it cannot classify locally to the tool model, so configuring one
+    // would spend an extra model call per Bash invocation (922 of them in the
+    // first full run). The eval selects the tool set explicitly instead (see
+    // run()), which needs no tool model.
     await api('PUT', `/api/providers/${providerId}/models`, {
         models: [modelId],
-        availableModels: [{ id: modelId, name: modelId, isManual: true, capabilityOverrides: { functionCalling: true } }],
+        availableModels: [{ id: modelId, name: modelId, isManual: true, capabilityOverrides: { functionCalling: true, contextWindow } }],
     }).catch(e => log(`models update skipped: ${e.message}`));
 
     const settings = await api('GET', '/api/settings');
@@ -213,7 +226,7 @@ async function configure() {
     const check = await api('GET', '/api/providers');
     const p = Array.isArray(check) ? check.find(x => x.id === providerId) : null;
     if (!p) throw new Error('provider not visible after configure');
-    console.log(JSON.stringify({ providerId, modelId, baseURL, type: p.type, models: p.models }, null, 1));
+    console.log(JSON.stringify({ providerId, modelId, baseURL, contextWindow, type: p.type, models: p.models }, null, 1));
 }
 
 // ── run ──────────────────────────────────────────────────────────────────────
@@ -298,10 +311,12 @@ function describeThreadError(t) {
 }
 
 let stopRequested = false;
-async function waitForTurn(threadId, timeoutSec) {
+async function waitForTurn(threadId, timeoutSec, opts = {}) {
     const deadline = Date.now() + timeoutSec * 1000;
     const startBy = Date.now() + Math.min(120_000, timeoutSec * 1000);
+    const steerAt = opts.steerLeadSec > 0 && opts.onSteer ? deadline - opts.steerLeadSec * 1000 : Infinity;
     let sawGenerating = false;
+    let steered = false;
     while (Date.now() < deadline && !stopRequested) {
         await sleep(5000);
         let t;
@@ -315,6 +330,16 @@ async function waitForTurn(threadId, timeoutSec) {
         else if (Date.now() > startBy) {
             const why = describeThreadError(t) || 'no error recorded on the thread — check alma-server.log and the provider config';
             throw new Error(`generation never started: ${why}`);
+        }
+        // Steer only into a turn that is live right now; if it has already
+        // ended the loop returns above and no new turn is ever started.
+        if (!steered && t.isGenerating && Date.now() >= steerAt) {
+            steered = true;
+            try {
+                await opts.onSteer(Math.round((deadline - Date.now()) / 1000));
+            } catch (e) {
+                log(`steer failed: ${e?.message || e}`);
+            }
         }
     }
     return { finished: false, timedOut: !stopRequested };
@@ -387,6 +412,25 @@ async function run() {
     const timeoutSec = parseInt(arg('timeout-sec', '5400'), 10);
     const nodeBin = arg('node-bin', process.env.ALMA_FH_NODE_BIN || '');
     const label = arg('label', `fh:${container}`);
+    // Tool selection. Alma's composer sends either `['__auto__']` (the model
+    // picks tools per message through the configured tool model) or the
+    // explicit list the user ticked. The first full run sent neither, which the
+    // server treats as an empty selection: only the skill-required Bash/Skill
+    // pair (plus the always-on ToolSearch/AskUserQuestion/widgets) reached the
+    // model, and ToolSearch itself was dead without a tool model — 922 Bash
+    // calls, zero Read/Write/Edit/Grep/Glob, in 30 trials. Auto mode would
+    // need a tool model (see configure()); the explicit list is the other
+    // first-class path and is what a user doing coding work ticks.
+    const toolKeys = arg('tools', process.env.ALMA_FH_TOOLS || 'Bash,BashOutput,KillShell,Read,Write,Edit,Glob,Grep')
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean);
+    // Wrap-up steer: `steerLeadSec` before the agent deadline, fold one user
+    // message into the running turn telling the model how much time is left.
+    // Two trials of the first run were killed by the official 5400 s wrapper
+    // mid-work (one ~10 min from a plausible pass) and never reached the
+    // verifier. 0 disables.
+    const steerLeadSec = parseInt(arg('steer-lead-sec', process.env.ALMA_FH_STEER_LEAD_SEC || '600'), 10);
     if (!model || !container || !instructionFile || !out) throw new Error('run needs --model --container --instruction-file --out');
     const result = {
         container,
@@ -399,6 +443,8 @@ async function run() {
         timedOut: false,
         error: null,
         threadId: null,
+        tools: toolKeys,
+        steeredAt: null,
         tokens: null,
         steps: null,
         proxyUsage: null,
@@ -430,8 +476,22 @@ async function run() {
     process.on('SIGINT', onStop);
 
     try {
-        await wsSend('generate_response', { threadId: ids.threadId, model, userMessage: { role: 'user', parts: [{ type: 'text', text: instruction }] }, source: 'frontierharness-eval' });
-        const turn = await waitForTurn(ids.threadId, timeoutSec);
+        await wsSend('generate_response', { threadId: ids.threadId, model, tools: toolKeys, userMessage: { role: 'user', parts: [{ type: 'text', text: instruction }] }, source: 'frontierharness-eval' });
+        const turn = await waitForTurn(ids.threadId, timeoutSec, {
+            steerLeadSec,
+            onSteer: async remainingSec => {
+                const minutes = Math.max(1, Math.round(remainingSec / 60));
+                const text =
+                    `<system-reminder>Time check: about ${minutes} minutes remain before this session is terminated and the work is evaluated as-is. ` +
+                    'Do not start new investigations. Make sure the required changes are in place, run the relevant tests once, ' +
+                    'clean up any temporary files you created, and finish (commit if the task asked for it). ' +
+                    'No reply to this reminder is needed.</system-reminder>';
+                await wsSend('steer_generation', { threadId: ids.threadId, model, userMessage: { role: 'user', parts: [{ type: 'text', text }] }, source: 'frontierharness-eval' });
+                result.steeredAt = new Date().toISOString();
+                writeOut();
+                log(`steer sent with ~${minutes} min left`);
+            },
+        });
         result.finished = turn.finished;
         result.timedOut = Boolean(turn.timedOut);
         result.stopped = stopRequested;

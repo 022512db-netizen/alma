@@ -28,7 +28,7 @@ real key. The key never enters the runtime or the checkpoint.
 | file | role |
 | --- | --- |
 | `install-alma.sh` | `--install-script` for `provision-golden-checkpoint.sh`. Installs Node 22 + pnpm, builds `bin/server.mjs` with node-native `better-sqlite3`/`node-pty`, starts Alma once to write the provider + eval settings into `/work/alma-data`, stops it, writes `/work/alma/alma-manifest.json`. |
-| `alma-drive.mjs` | REST/WS driver: `ensure-server`, `configure`, `run`, `stop-server`. |
+| `alma-drive.mjs` | REST/WS driver: `ensure-server`, `configure` (provider, model, context window), `run` (explicit tool list, mid-turn time-check steer), `stop-server`. |
 | `fw-proxy.mjs` | usage-logging proxy in front of the provider. |
 | `alma_fh_common.py` | container discovery, driver subprocess, cost, `summarize` (flattens the runner's nested `result.json` into `00-summary/result.json` with the top-level keys the official extractor reads). |
 | `alma_harbor_agent.py` | Harbor `BaseAgent` (`-a alma_harbor_agent:AlmaAgent`). |
@@ -291,6 +291,64 @@ required on Runta, with the consequence recorded in the results section: the
 agent shares that egress. A rerun on PR #11 once it is merged and runnable
 would still need either those hosts or verifier dependencies baked into the
 task images.
+
+## Changes after the 2026-09-05 runs (not yet re-run)
+
+Reviewing the 30 Alma trajectories against the 30 Pi control trajectories
+turned up four harness-side problems that cost trials without any bearing on
+the model. They are fixed in the driver and in two places in Alma's core; a
+run with these changes has **not** been made yet, so the results below still
+describe the code as it was. Because `electron/` changed, the golden checkpoint
+has to be rebuilt (`install-alma.sh` at the new commit) before the next run;
+the checkpoint restore rules of the official scripts make an in-place update
+impossible.
+
+- **Explicit tool list.** The driver used to leave the thread's tool set unset
+  (`tools: null` in all 30 trial threads); the model never got a file tool and
+  did everything through `Bash` (922 of the 925 tool calls in the run, the rest
+  `ToolSearch` and `AskUserQuestion`): files read with `cat`/`sed`, written
+  with heredocs and `python -c` inside `docker exec`. `alma-drive.mjs run` now passes `--tools` (default
+  `Bash,BashOutput,KillShell,Read,Write,Edit,Glob,Grep`, env `ALMA_FH_TOOLS`);
+  the file tools reach the container through Alma's remote daemon over the
+  same `docker exec` shim.
+- **Remote `Write` could leave an empty file** (Alma core,
+  `electron/fileWatcher.ts` + `electron/remote/alma-remote-daemon.mjs`). While a
+  `Write` tool call streams, the server touches the target path so the UI can
+  show it; on a remote host that touch was "exists? then write empty", and the
+  exists check raced the real write over the daemon RPC, so the placeholder's
+  empty write landed *after* the file's content and truncated it to 0 bytes
+  while the tool reported success. The daemon now supports an exclusive
+  create (`wx`, the same semantics the local path already had) and the touch
+  uses it. Reproduced and verified on a local docker container with a scripted
+  mock model.
+- **AutoContinue dropped the turn's history** (Alma core,
+  `electron/server.ts`). When a turn stops at the step cap and the server
+  continues it with a nudge, the messages folded back into the thread came from
+  `result.response`, which under AI SDK 7 is the *last step's* response only;
+  the continued turn saw the system prompt, the task, the last tool exchange
+  and the nudge (5 messages instead of ~200). The same accessor served the
+  steer fold-in and the AttemptCompletion retry. All three now use the SDK's
+  accumulated `responseMessages`. Verified with a 105-step scripted turn:
+  request 101 carries 203 messages.
+- **Time budget.** `alma_fh_common.AGENT_TIMEOUT_SEC` is now 5000 s (env
+  `ALMA_FH_TIMEOUT_SEC`) instead of 5400 s, so the agent stops before the
+  official `timeout 5400` wrapper, which also covers the checkpoint restore
+  and environment build (observed non-agent overhead 84 to 175 s; deviation
+  13 shows what happens otherwise). `--steer-lead-sec` (default 600, env
+  `ALMA_FH_STEER_LEAD_SEC`) makes the driver send one mid-turn steer message
+  when that much of the budget is left, a `<system-reminder>` time check
+  telling the agent to stop investigating, run the tests once, clean up and
+  finish. The message is a user-role message in the thread and is visible in
+  the trajectory.
+- **Context window.** `configure` now sets
+  `capabilityOverrides.contextWindow` (default 1048576, `--context-window` /
+  `ALMA_FH_CONTEXT_WINDOW`; Fireworks reports `context_length: 1048576` for
+  `kimi-k3`, read 2026-09-06). Without it Alma assumed 128k and started
+  compacting at 80% of that.
+
+Nothing in the task images, verifiers, extractor, model, prices or egress
+policy changed; a rerun is directly comparable to the 2026-09-05 runs above
+except for these harness fixes.
 
 ## Results
 
