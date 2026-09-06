@@ -19,7 +19,7 @@ import { SupportDialog } from '@/components/support/SupportDialog';
 import type { AppInfo, AppSettings, AutoUpdateStatus, AutoUpdateStatusPayload } from '@/types';
 import fable5VerifiedBadge from '@/../public/fable-5-verified-badge.png';
 
-const FEEDBACK_URL = 'https://feedback.alma.now';
+const FEEDBACK_URL = 'https://github.com/yetone/alma-releases/issues/new';
 const DISCORD_URL = 'https://discord.gg/h5brCvjVDM';
 
 interface AboutSettingsProps {
@@ -345,7 +345,7 @@ export function AboutSettings(props: AboutSettingsProps) {
                     <CardDescription>{t('settings.about.feedbackDesc')}</CardDescription>
                 </CardHeader>
                 <CardFooter>
-                    <Button variant="outline" className="w-full" onClick={() => window.systemFile?.openInPreview(FEEDBACK_URL)}>
+                    <Button variant="outline" className="w-full" onClick={() => window.systemFile?.openExternal(FEEDBACK_URL)}>
                         {t('settings.about.feedback')}
                     </Button>
                 </CardFooter>

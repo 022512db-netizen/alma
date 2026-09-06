@@ -16,7 +16,9 @@ Use the `alma image` command to generate or edit images. It handles API keys, mo
 alma image models
 ```
 
-This lists all available Gemini image models. The line prefixed with `*` is the current auto-selected best model.
+This lists enabled image models from every configured provider. Use the exact
+`provider:model` value shown under a provider model when passing `--model`. The
+line prefixed with `*` is the current auto-selected Gemini model, when present.
 
 ## Generate an Image
 
@@ -70,7 +72,7 @@ For selfies, use the **selfie** skill instead — it handles face consistency, a
 - Always write detailed prompts: style, setting, lighting, composition
 - After generating, send the image with `alma send photo <path>` — do NOT just paste the path in text
 - If you get rate limit errors, wait a moment and retry
-- The command auto-selects the best available Gemini image model, but you can override with `--model`
+- The command auto-selects the best available Gemini image model, but you can override it with any exact model value shown by `alma image models`
 - **Always save selfies** to build up your album for better face consistency over time
 - The `--reference` flag works with `generate` to inject a reference image for the AI to maintain appearance
 - **NEVER assume the API is broken based on past errors.** API errors (rate limits, temporary failures) are transient. ALWAYS try the command — never tell the user "the API is down" or "the key is invalid" without actually running the command first. Each attempt is independent.

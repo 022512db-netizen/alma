@@ -269,12 +269,10 @@ function mimeForImagePath(p) {
     return 'image/jpeg';
 }
 
-// Generate an image via an OpenAI-compatible provider's /v1/images endpoints.
-// Used when `--model provider:modelId` resolves to a non-Google provider
-// (openai, custom, aihubmix, openrouter, volcengine, …). Mirrors the server's
-// image-generation path: /images/edits (multipart) when input images are
-// present, /images/generations (JSON) otherwise. Writes the result to a temp
-// file, prints its path on stdout, and exits the process.
+// Generate an image via a non-Google provider. OpenRouter has its own unified
+// /images JSON endpoint (including input_references); the other compatible
+// providers use /images/edits or /images/generations. Writes the result to a
+// temp file, prints its path on stdout, and exits the process.
 // Map an aspect-ratio string to an OpenAI /v1/images `size` value. gpt-image-1 only accepts
 // 1024x1024 / 1536x1024 / 1024x1536 / auto, so we bucket by orientation. Empty/"auto" → auto.
 function aspectToOpenAISize(aspect) {
@@ -321,18 +319,45 @@ async function generateImageViaPlugin(model, { sub, prompt, editPath, referenceP
     process.exit(0);
 }
 
-async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath, referencePaths, size }) {
-    const baseURL = (provider.baseURL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath, referencePaths, size, aspect }) {
+    const defaultBaseURL = provider.type === 'openrouter' ? 'https://openrouter.ai/api/v1' : 'https://api.openai.com/v1';
+    const baseURL = (provider.baseURL || defaultBaseURL).replace(/\/+$/, '');
     // Edit mode: the source image is the input. Generate mode: any --reference images.
     const inputPaths = sub === 'edit' ? [editPath] : (referencePaths || []).filter(p => _fs.existsSync(p));
     const headers = {};
     if (provider.apiKey) headers['Authorization'] = `Bearer ${provider.apiKey}`;
+    if (provider.customHeaders) {
+        try {
+            Object.assign(headers, JSON.parse(provider.customHeaders));
+        } catch {
+            console.error('[Image] Ignoring invalid provider custom headers');
+        }
+    }
 
     console.error(`[Image] Using ${provider.name || provider.type} model: ${modelId} (OpenAI-compatible)`);
 
     let resp;
     try {
-        if (inputPaths.length > 0) {
+        if (provider.type === 'openrouter') {
+            const inputReferences = inputPaths.map(p => {
+                const mime = mimeForImagePath(p);
+                return {
+                    type: 'image_url',
+                    image_url: { url: `data:${mime};base64,${_fs.readFileSync(p).toString('base64')}` },
+                };
+            });
+            console.error(`Generating via ${baseURL}/images${inputReferences.length ? ` with ${inputReferences.length} input image(s)` : ''}...`);
+            resp = await fetch(`${baseURL}/images`, {
+                method: 'POST',
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    model: modelId,
+                    prompt,
+                    ...(inputReferences.length ? { input_references: inputReferences } : {}),
+                    ...(aspect && aspect !== 'auto' ? { aspect_ratio: aspect } : {}),
+                }),
+            });
+        } else if (inputPaths.length > 0) {
             const formData = new FormData();
             formData.append('model', modelId);
             formData.append('prompt', prompt);
@@ -376,6 +401,7 @@ async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath
     }
 
     let buffer;
+    let mediaType = item.media_type || 'image/png';
     if (item.b64_json) {
         buffer = Buffer.from(item.b64_json, 'base64');
     } else if (item.url) {
@@ -385,12 +411,14 @@ async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath
             process.exit(1);
         }
         buffer = Buffer.from(await imgResp.arrayBuffer());
+        mediaType = imgResp.headers.get('content-type') || mediaType;
     } else {
         console.error('❌ API returned no image data (no url or b64_json)');
         process.exit(1);
     }
 
-    const outPath = _path.join(_os.tmpdir(), `alma-gen-${Date.now()}-0.png`);
+    const ext = (mediaType.split('/')[1] || 'png').split(';')[0].replace('jpeg', 'jpg');
+    const outPath = _path.join(_os.tmpdir(), `alma-gen-${Date.now()}-0.${ext}`);
     _fs.writeFileSync(outPath, buffer);
     console.log(outPath);
     process.exit(0);
@@ -1745,27 +1773,23 @@ Environment:
     if (cmd === 'image') {
         const sub = args[1];
         if (sub === 'models' || sub === 'list-models' || sub === 'ls-models') {
-            const googleProvider = await getEnabledGoogleProvider();
-            if (!googleProvider) {
-                console.error('❌ No enabled Google provider with API key found');
-                process.exit(1);
-            }
-            let modelIds = [];
+            let result;
             try {
-                modelIds = await fetchGeminiImageModelIds(googleProvider);
+                result = await api('GET', '/api/image/models');
             } catch (err) {
                 console.error(`❌ Failed to list image models: ${err.message || err}`);
                 process.exit(1);
             }
-            if (modelIds.length === 0) {
+            const models = Array.isArray(result?.models) ? result.models : [];
+            if (models.length === 0) {
                 console.error('❌ No image generation model found');
                 process.exit(1);
             }
-            const best = pickBestImageModel(modelIds);
             console.log('Available image generation models:');
-            for (const modelId of modelIds) {
-                const mark = modelId === best ? '*' : ' ';
-                console.log(`${mark} ${modelId}`);
+            for (const model of models) {
+                const mark = model.value === result.best ? '*' : ' ';
+                console.log(`${mark} ${model.label || model.value}`);
+                if (model.label && model.label !== model.value) console.log(`    ${model.value}`);
             }
             console.error('\nTip: use `alma image generate --model <model-id> "prompt"` to force a model');
             process.exit(0);
@@ -1866,10 +1890,10 @@ Environment:
             if (aspect) console.error(`[Image] Aspect ratio: ${aspect}`);
 
             // Provider routing: when --model is given as `provider:modelId`, resolve
-            // that provider instead of assuming Google. Non-Google providers
-            // (openai/custom/aihubmix/openrouter/volcengine, …) use the OpenAI
-            // /v1/images endpoints; an explicit Google provider falls through to
-            // the Gemini path below with its prefix stripped so model matching works.
+            // that provider instead of assuming Google. OpenRouter uses its unified
+            // /images JSON endpoint; other non-Google providers use OpenAI-compatible
+            // image endpoints. An explicit Google provider falls through to the Gemini
+            // path below with its prefix stripped so model matching works.
             // Plugin provider models are `plugin:<pluginId>:<providerId>:<modelId>`
             // (e.g. plugin:xai-grok-auth:xai-grok:grok-imagine-image) and must be
             // handled before the generic first-colon split below mangles them.
@@ -1893,7 +1917,7 @@ Environment:
                 if (ovProvider && ovProvider.type === 'google') {
                     modelOverride = ovModelId; // strip prefix, let the Gemini path handle it
                 } else if (ovProvider) {
-                    await generateImageViaOpenAI(ovProvider, ovModelId, { sub, prompt, editPath, referencePaths, size: openaiSize });
+                    await generateImageViaOpenAI(ovProvider, ovModelId, { sub, prompt, editPath, referencePaths, size: openaiSize, aspect });
                     // generateImageViaOpenAI always exits; the line below is unreachable.
                 } else if (modelFromConfig) {
                     modelOverride = ''; // configured provider gone — fall back to auto Google
