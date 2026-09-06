@@ -59,7 +59,8 @@ skills/frontierharness-eval/scripts/provision-golden-checkpoint.sh \
   --install-egress registry.npmjs.org,nodejs.org,github.com,codeload.github.com,raw.githubusercontent.com,objects.githubusercontent.com,deb.debian.org,archive.ubuntu.com,security.ubuntu.com,download.docker.com,dl.google.com,astral.sh,releases.astral.sh,pypi.org,files.pythonhosted.org,registry-1.docker.io,auth.docker.io,index.docker.io,production.cloudflare.docker.com,production.cloudfront.docker.com,public.ecr.aws,d5l0dvt14r5h8.cloudfront.net,d2glxqk2uabbnd.cloudfront.net,hlqxxzsirfrgeqasvaps.supabase.co \
   --install-script $ALMA/eval/frontierharness/install-alma.sh \
   --deep-swe-ref 435ee89 \
-  --cpus 4 --memory 8192 --disk-size-gib 100 --provider fireworks   # no --prepull-tasks, see deviation 8
+  --cpus 4 --memory 8192 --disk-size-gib 100 --provider fireworks \
+  --keep-runtime   # no --prepull-tasks, see deviation 8; keep the build runtime until the checkpoint is ready, see deviation 18
 
 skills/frontierharness-eval/scripts/run-trials.sh \
   --checkpoint alma-golden --harness alma --run-id alma-$(date +%Y%m%d) \
@@ -90,7 +91,7 @@ skills/frontierharness-eval/scripts/provision-golden-checkpoint.sh \
   --runtime pi-build --checkpoint pi-golden --harness pi-responses \
   --repo https://github.com/earendil-works/pi-mono --commit 914cf1472e715297caa30db4b9535d534a9eb718 \
   --install-egress <same list as above> --install-script /tmp/install-pi.sh \
-  --deep-swe-ref 435ee89 --cpus 4 --memory 8192 --disk-size-gib 100 --provider fireworks
+  --deep-swe-ref 435ee89 --cpus 4 --memory 8192 --disk-size-gib 100 --provider fireworks --keep-runtime
 
 skills/frontierharness-eval/scripts/run-trials.sh \
   --checkpoint pi-golden --harness pi-responses --run-id pi-$(date +%Y%m%d) \
@@ -257,6 +258,13 @@ The Pi control run (results below) shares deviations 4 to 13 and adds these:
     `AgentTimeoutError` in `exception_info`) and the official 5400 s trial
     timeout, which no trial reached. The control run took 9 h 11 m of wall clock
     on one runtime (2026-09-05 12:10 to 2026-09-05 21:21 UTC).
+18. The golden checkpoint is provisioned with `--keep-runtime`. The official
+    script deletes the build runtime right after `runta checkpoint create`; on
+    Runta a checkpoint whose source runtime disappears before it reaches
+    `ready` never leaves `creating` (observed twice on 2026-09-07, 90 min
+    each). With the runtime kept the checkpoint is ready in about two minutes,
+    after which the build runtime is removed by hand (`runta rm`). The
+    checkpoint contents are unchanged.
 
 ## Upstream status (checked 2026-09-06)
 
@@ -297,11 +305,23 @@ task images.
 Reviewing the 30 Alma trajectories against the 30 Pi control trajectories
 turned up four harness-side problems that cost trials without any bearing on
 the model. They are fixed in the driver and in two places in Alma's core; a
-run with these changes has **not** been made yet, so the results below still
-describe the code as it was. Because `electron/` changed, the golden checkpoint
-has to be rebuilt (`install-alma.sh` at the new commit) before the next run;
-the checkpoint restore rules of the official scripts make an in-place update
-impossible.
+full run with these changes has **not** been made yet, so the results below
+still describe the code as it was. Because `electron/` changed, the golden
+checkpoint has to be rebuilt (`install-alma.sh` at the new commit) before the
+next run; the checkpoint restore rules of the official scripts make an
+in-place update impossible.
+
+A two-task validation (2026-09-07, Alma `f8be90ae`, checkpoint
+`alma-golden-v3c`, same pipeline, one trial each of the two worst 2026-09-05
+DeepSWE trials) confirmed the fixes work end to end but did not flip either
+verdict: `expr` F2P 78/79 in 93 steps / 34 min / $3.58 (was 38/79, 411 turns,
+62 min, $7.46), `arktype` F2P 23/25 in 137 steps / 41 min / $4.43 (was a
+5400 s timeout at 283 turns, $8.22); P2P all green in both; both turns ended on
+their own well inside the budget, so the steer message never fired. The file
+tools were used (`Read` 12, `Edit` 25, `Write` 2 next to 56 `Bash` calls in
+`expr`), no zero-byte writes, and the prompt size grew monotonically across the
+whole turn including after an AutoContinue. Those two trials are not part of
+any scored result. The validation also exposed one more problem, fixed below.
 
 - **Explicit tool list.** The driver used to leave the thread's tool set unset
   (`tools: null` in all 30 trial threads); the model never got a file tool and
@@ -345,6 +365,25 @@ impossible.
   `ALMA_FH_CONTEXT_WINDOW`; Fireworks reports `context_length: 1048576` for
   `kimi-k3`, read 2026-09-06). Without it Alma assumed 128k and started
   compacting at 80% of that.
+- **Continued turns overwrote the persisted trajectory** (Alma core,
+  `electron/server.ts`; evidence only, no effect on scoring). An AutoContinue
+  (and the AttemptCompletion reminder retry) streams into the same assistant
+  message, but the SDK's `readUIMessageStream` started from an empty message,
+  so the throttled DB writes of the continued iteration replaced every part
+  the earlier iteration had persisted: the `arktype` validation thread holds
+  the last 24 of its 91 `Bash` calls (the server log has all 91). The
+  continuation now seeds the stream with the persisted message
+  (`readUIMessageStream({ message })`) and the SDK appends to it. Verified
+  with the 105-step scripted turn: 105 of 105 tool parts persisted, all
+  `output-available`, no duplicate tool-call ids (before: 5 of 105).
+- **Provisioning: `--keep-runtime`.** `provision-golden-checkpoint.sh` runs
+  `runta rm` on the build runtime right after `runta checkpoint create`, and a
+  checkpoint whose source runtime is deleted before it is ready stays in
+  `creating` forever (`alma-golden-v3` and `-v3b`, 90 min each, ~6 GiB delta).
+  With `--keep-runtime` the same checkpoint was ready in ~2 min; the runtime
+  is removed by hand afterwards (deviation 18). Deviation 8's size
+  measurements were taken before this was understood and have not been
+  repeated with the runtime kept.
 
 Nothing in the task images, verifiers, extractor, model, prices or egress
 policy changed; a rerun is directly comparable to the 2026-09-05 runs above

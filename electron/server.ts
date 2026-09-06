@@ -19673,6 +19673,23 @@ Never:
                 // output was truncated at the max-token limit. In those cases we feed the
                 // conversation back and keep going, bounded to avoid a true runaway.
                 let autoContinueCount = 0;
+                // When a continuation (AutoContinue / AttemptCompletion reminder) re-enters
+                // the loop it streams into the SAME assistant bubble (same uiMessageId), but
+                // readUIMessageStream starts from an empty message, so the throttled DB
+                // writes of the new iteration overwrote every part persisted by the earlier
+                // ones (the FrontierHarness arktype trajectory kept only the last ~24 of 91
+                // tool calls). Seed the next stream with the persisted message instead so
+                // the SDK appends to it.
+                let sameBubbleContinuation: UIMessage | undefined;
+                const captureSameBubbleContinuation = (): void => {
+                    try {
+                        const stored = messageStorageId ? databaseService.getMessageById(messageStorageId)?.message : undefined;
+                        sameBubbleContinuation = stored && stored.role === 'assistant' ? (structuredClone(stored) as UIMessage) : undefined;
+                    } catch (err) {
+                        console.warn('[Continuation] failed to load the persisted assistant message, restarting from empty parts:', err);
+                        sameBubbleContinuation = undefined;
+                    }
+                };
                 const MAX_AUTO_CONTINUE = (() => {
                     const n = parseInt(process.env.ALMA_MAX_AUTO_CONTINUE || '', 10);
                     return Number.isFinite(n) && n >= 0 ? n : 10;
@@ -20267,6 +20284,9 @@ Never:
                               },
                           })
                         : readUIMessageStream({
+                              // Resume the persisted bubble on same-message continuations (see
+                              // sameBubbleContinuation); undefined = fresh message.
+                              message: sameBubbleContinuation,
                               stream: toUIMessageStream({
                                   stream: result.stream,
                                   tools: selectedTools,
@@ -20285,6 +20305,8 @@ Never:
                                   }
                               },
                           });
+                    // One-shot: every other path that re-enters the loop starts a new bubble.
+                    sameBubbleContinuation = undefined;
 
                     let streamLoopIterationCount = 0;
 
@@ -20864,7 +20886,8 @@ Never:
                                         `[AttemptCompletion] Retrying with ${currentModelMessages.length} messages (added ${responseMessages.messages.length} response messages + 1 reminder)`
                                     );
 
-                                    // Continue to next iteration of the retry loop
+                                    // Continue to next iteration of the retry loop, appending to the same bubble
+                                    captureSameBubbleContinuation();
                                     continue;
                                 }
                             } catch (responseError) {
@@ -20999,6 +21022,7 @@ Never:
                                     console.log(
                                         `[AutoContinue] turn stopped (${lastFinish}) but not done — continuing ${autoContinueCount}/${MAX_AUTO_CONTINUE} for thread ${threadId}`
                                     );
+                                    captureSameBubbleContinuation();
                                     continue;
                                 }
                             } catch (autoContinueError) {
