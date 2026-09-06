@@ -55,6 +55,8 @@ export interface PlanTask {
 
 export interface PlanManifest {
     version: 'alma-plan/v1';
+    /** Thread that created this plan. Internal metadata; never accepted from plan input. */
+    ownerThreadId?: string;
     title: string;
     goal: string;
     createdAt: string;
@@ -126,6 +128,7 @@ export interface PlanSnapshotTask {
 export interface PlanSnapshot {
     exists: boolean;
     workspacePath: string;
+    ownerThreadId?: string;
     title?: string;
     goal?: string;
     tasks: PlanSnapshotTask[];
@@ -474,6 +477,7 @@ export function getSnapshot(rootDir: string): PlanSnapshot {
     return {
         exists: true,
         workspacePath: rootDir,
+        ownerThreadId: manifest.ownerThreadId,
         title: manifest.title,
         goal: manifest.goal,
         tasks,
@@ -489,7 +493,7 @@ export function getSnapshot(rootDir: string): PlanSnapshot {
 
 const DEFAULT_MAX_REVIEW_CYCLES = 3;
 
-export function setPlan(rootDir: string, input: unknown, options?: { force?: boolean }): PlanSnapshot {
+export function setPlan(rootDir: string, input: unknown, options?: { force?: boolean; ownerThreadId?: string }): PlanSnapshot {
     const manifest = validateManifest(input);
     const existing = loadManifest(rootDir);
     if (existing && !options?.force) {
@@ -505,6 +509,10 @@ export function setPlan(rootDir: string, input: unknown, options?: { force?: boo
         }
     }
     if (existing) archivePlan(rootDir);
+    // The owner comes from Alma's authenticated thread context, never from the
+    // user-authored manifest. This keeps a workspace plan visually scoped to
+    // the conversation that started it.
+    manifest.ownerThreadId = options?.ownerThreadId?.trim() || undefined;
     manifest.createdAt = new Date().toISOString();
     writeJson(manifestPath(rootDir), manifest);
     const state: PlanState = { blocks: {}, current: null, feedback: [], updatedAt: manifest.createdAt };
@@ -512,6 +520,39 @@ export function setPlan(rootDir: string, input: unknown, options?: { force?: boo
     saveState(rootDir, state);
     notifyChange(rootDir);
     return getSnapshot(rootDir);
+}
+
+/**
+ * Return the plan only to its originating thread. Legacy plans deliberately
+ * remain hidden until their next mutation claims an owner; showing them in
+ * every sibling thread is the bug this boundary prevents.
+ */
+export function getSnapshotForThread(rootDir: string, threadId: string): PlanSnapshot {
+    const snapshot = getSnapshot(rootDir);
+    if (!snapshot.exists || snapshot.ownerThreadId === threadId) return snapshot;
+    return {
+        exists: false,
+        workspacePath: rootDir,
+        tasks: [],
+        current: null,
+        openFeedback: null,
+        progress: { done: 0, total: 0 },
+    };
+}
+
+/** Claim a legacy unowned plan on its next thread-bound mutation. */
+export function claimPlanOwnership(rootDir: string, threadId?: string): void {
+    const ownerThreadId = threadId?.trim();
+    if (!ownerThreadId) return;
+    const manifest = loadManifest(rootDir);
+    if (!manifest) return;
+    if (manifest.ownerThreadId && manifest.ownerThreadId !== ownerThreadId) {
+        throw new PlanWeaveError('This plan belongs to another thread.', 409);
+    }
+    if (!manifest.ownerThreadId) {
+        manifest.ownerThreadId = ownerThreadId;
+        writeJson(manifestPath(rootDir), manifest);
+    }
 }
 
 export function resetPlan(rootDir: string): PlanSnapshot {

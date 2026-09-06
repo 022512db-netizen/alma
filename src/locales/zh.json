@@ -3827,6 +3827,18 @@
             "create": "创建",
             "created": "片段「{{title}}」已创建 — 引用已放入输入框"
         },
+        "selectionSnippet": {
+            "title": "创建文字片段",
+            "namePlaceholder": "可选，例如：陪我读",
+            "hint": "名称用于 @ 搜索和简短显示；实际引用仍会带入完整原文。"
+        },
+        "renameSnippet": {
+            "action": "修改片段名称",
+            "title": "修改片段名称",
+            "placeholder": "留空则恢复为正文摘要",
+            "hint": "只修改名称，不会改动片段原文、来源或已有引用。",
+            "saved": "片段名称已更新"
+        },
         "recipes": {
             "ready": "「{{title}}」— 这些材料现在可以提取成一个可重复任务",
             "extract": "提取",

@@ -143,6 +143,7 @@ export interface BroadcastMessage {
         | 'tool_group_summary'
         | 'reference_open'
         | 'reference_snippet_created'
+        | 'reference_snippet_updated'
         | 'reference_link_changed'
         | 'recipe_ready'
         | 'crystal_contour_changed'

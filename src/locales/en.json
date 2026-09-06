@@ -3835,6 +3835,18 @@
             "create": "Create",
             "created": "Snippet “{{title}}” created — token added to composer"
         },
+        "selectionSnippet": {
+            "title": "Create text snippet",
+            "namePlaceholder": "Optional, e.g. Read with me",
+            "hint": "The name is used for @ search and compact display; the full original text is still referenced."
+        },
+        "renameSnippet": {
+            "action": "Rename snippet",
+            "title": "Rename snippet",
+            "placeholder": "Leave empty to use a text preview",
+            "hint": "This changes only the name, not the original text, source, or existing references.",
+            "saved": "Snippet name updated"
+        },
         "recipes": {
             "ready": "“{{title}}” — these materials can be extracted into a repeatable task",
             "extract": "Extract",

@@ -2,6 +2,10 @@ import { useCallback } from 'react';
 import useSWR from 'swr';
 import { planApiClient, type PlanSnapshot, type PlanUpdateBroadcast } from '@/services/planApiClient';
 
+export function isPlanUpdateForThread(update: PlanUpdateBroadcast, threadId?: string): boolean {
+    return Boolean(threadId && update.threadId === threadId && (!update.snapshot.exists || update.snapshot.ownerThreadId === threadId));
+}
+
 /**
  * Live view of the workspace plan (Plan Weave) for a thread.
  * Fetches once via SWR and then applies `plan_update` WebSocket broadcasts
@@ -16,15 +20,13 @@ export function usePlanWeave(threadId?: string) {
     const handlePlanUpdate = useCallback(
         (update: PlanUpdateBroadcast) => {
             if (!update?.snapshot) return;
-            // Apply if the broadcast targets this thread, or the same workspace
-            // (plans are workspace-scoped; sibling threads share them).
-            const matchesThread = !!threadId && update.threadId === threadId;
-            const matchesWorkspace = !!data?.workspacePath && update.workspacePath === data.workspacePath;
-            if (matchesThread || matchesWorkspace) {
+            // A plan is stored in the workspace, but its progress belongs only
+            // to the thread that created it. Never mirror it into siblings.
+            if (isPlanUpdateForThread(update, threadId)) {
                 void mutate(update.snapshot, { revalidate: false });
             }
         },
-        [threadId, data?.workspacePath, mutate]
+        [threadId, mutate]
     );
 
     return {

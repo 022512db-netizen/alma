@@ -50,6 +50,7 @@ export interface PlanCurrent {
 export interface PlanSnapshot {
     exists: boolean;
     workspacePath: string;
+    ownerThreadId?: string;
     title?: string;
     goal?: string;
     tasks: PlanSnapshotTask[];

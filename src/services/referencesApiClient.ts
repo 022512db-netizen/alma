@@ -16,6 +16,10 @@ export interface ReferenceSnippetCreated {
     id: string;
 }
 
+export interface ReferenceSnippetRenamed extends ReferenceSnippetCreated {
+    title: string | null;
+}
+
 export interface SnippetFromTurnsResult {
     uri: string;
     id: string;
@@ -174,6 +178,13 @@ class ReferencesAPIClient {
         aiSummary?: boolean;
     }): Promise<SnippetFromTurnsResult> {
         return this.request<SnippetFromTurnsResult>('/api/refs/snippets/from-turns', { method: 'POST', body: JSON.stringify(input) });
+    }
+
+    async renameSnippet(id: string, title: string | null): Promise<ReferenceSnippetRenamed> {
+        return this.request<ReferenceSnippetRenamed>(`/api/refs/snippets/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ title }),
+        });
     }
 
     async getRecipes(threadId: string): Promise<{ open: ReadyRecipe[]; all: Array<{ id: string; title: string; slots: RecipeSlot[] }> }> {

@@ -131,6 +131,14 @@ describe('snippets', () => {
         expect(db.deleteReferenceSnippet('snip-1')).toBe(true);
         expect(db.getReferenceSnippet('snip-1')).toBeUndefined();
     });
+
+    it('renames snippets without changing their text or id and searches the new name', () => {
+        db.createReferenceSnippet({ id: 'snip-rename', threadId, text: 'original reading workflow', textHash: 'h', title: null });
+        const renamed = db.updateReferenceSnippetTitle('snip-rename', '陪我读');
+
+        expect(renamed).toMatchObject({ id: 'snip-rename', title: '陪我读', text: 'original reading workflow' });
+        expect(db.listReferenceSnippets({ query: '陪我读' }).map(s => s.id)).toEqual(['snip-rename']);
+    });
 });
 
 describe('object body edges (prompt/snippet author outgoing links)', () => {

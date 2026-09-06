@@ -17,7 +17,7 @@ import {
     reindexThreadReferences,
     removeManualLink,
 } from './links';
-import { createSnippetReference, invalidateFileTreeCache, registerBuiltinReferenceProviders } from './providers';
+import { createSnippetReference, invalidateFileTreeCache, registerBuiltinReferenceProviders, renameSnippetReference } from './providers';
 import { invalidateResolveCache, listReferenceKinds, resolveReference, resolveReferences, searchReferences } from './registry';
 import { buildReferencedObjectsContext } from './context';
 import { createSnippetFromTurns, type SmallTextGenerator } from './extraction';
@@ -191,6 +191,22 @@ export function registerReferenceRoutes(app: Express, deps: ReferenceApiDeps): v
             return res.json(result);
         } catch (err) {
             return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    app.patch('/api/refs/snippets/:id', (req: Request, res: Response) => {
+        const id = req.params.id;
+        if (!Object.prototype.hasOwnProperty.call(req.body ?? {}, 'title')) {
+            return res.status(400).json({ error: 'title is required' });
+        }
+        try {
+            const result = renameSnippetReference(id, typeof req.body.title === 'string' ? req.body.title : null);
+            invalidateResolveCache(result.uri);
+            deps.broadcast('reference_snippet_updated', result);
+            return res.json(result);
+        } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            return res.status(message === 'Snippet not found' ? 404 : 400).json({ error: message });
         }
     });
 

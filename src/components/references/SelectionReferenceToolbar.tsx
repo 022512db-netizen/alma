@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSetAtom } from 'jotai';
-import { AtSign, Loader2 } from 'lucide-react';
+import { AtSign, Loader2, Quote } from 'lucide-react';
 import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { useI18n } from '@/hooks';
 import { referencesApiClient } from '@/services';
 import { makeReferenceInsert, pendingReferenceInsertAtom } from '@/atoms/references';
@@ -37,9 +40,12 @@ function findMessageId(node: Node | null): string | null {
 export function SelectionReferenceToolbar({ threadId }: { threadId: string | null | undefined }) {
     const { t } = useI18n();
     const [state, setState] = useState<SelectionState | null>(null);
+    const [pendingSelection, setPendingSelection] = useState<SelectionState | null>(null);
+    const [title, setTitle] = useState('');
     const [busy, setBusy] = useState(false);
     const setPendingInsert = useSetAtom(pendingReferenceInsertAtom);
     const buttonRef = useRef<HTMLButtonElement>(null);
+    const inputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
         if (!threadId) return;
@@ -100,40 +106,98 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
         };
     }, [threadId]);
 
-    const handleCapture = useCallback(async () => {
-        if (!state || !threadId || busy) return;
+    const handleOpenDialog = useCallback(() => {
+        if (!state || !threadId) return;
+        setPendingSelection(state);
+        setTitle('');
+        setState(null);
+        window.getSelection()?.removeAllRanges();
+        setTimeout(() => inputRef.current?.focus(), 60);
+    }, [state, threadId]);
+
+    const handleCreate = useCallback(async () => {
+        if (!pendingSelection || !threadId || busy) return;
         setBusy(true);
         try {
-            const created = await referencesApiClient.createSnippet({ threadId, messageId: state.messageId, text: state.text });
-            const label = sanitizeReferenceLabel(state.text.split('\n')[0].slice(0, 40));
+            const name = title.trim();
+            const created = await referencesApiClient.createSnippet({
+                threadId,
+                messageId: pendingSelection.messageId,
+                text: pendingSelection.text,
+                title: name || null,
+            });
+            const label = sanitizeReferenceLabel(name || pendingSelection.text.split('\n')[0].slice(0, 40));
             setPendingInsert(makeReferenceInsert({ label, uri: created.uri, kind: 'snippet' }));
-            window.getSelection()?.removeAllRanges();
-            setState(null);
+            setPendingSelection(null);
             toast.success(t('references.actions.snippetCaptured'));
         } catch (err) {
             toast.error(err instanceof Error ? err.message : String(err));
         } finally {
             setBusy(false);
         }
-    }, [state, threadId, busy, setPendingInsert, t]);
+    }, [pendingSelection, threadId, busy, title, setPendingInsert, t]);
 
-    if (!state) return null;
-
-    const top = Math.max(8, state.top - 36);
-    const left = Math.min(Math.max(60, state.left), window.innerWidth - 60);
+    const top = state ? Math.max(8, state.top - 36) : 0;
+    const left = state ? Math.min(Math.max(60, state.left), window.innerWidth - 60) : 0;
 
     return (
-        <button
-            ref={buttonRef}
-            type="button"
-            onMouseDown={e => e.preventDefault()}
-            onClick={handleCapture}
-            style={{ position: 'fixed', top, left, transform: 'translateX(-50%)', zIndex: 60 }}
-            className="flex items-center gap-1.5 rounded-md border border-border bg-popover px-2 py-1 text-xs font-medium text-popover-foreground shadow-md transition-colors hover:bg-muted"
-            aria-label={t('references.actions.referenceSelection')}
-        >
-            {busy ? <Loader2 size={12} className="animate-spin" /> : <AtSign size={12} />}
-            {t('references.actions.referenceSelection')}
-        </button>
+        <>
+            {state ? (
+                <button
+                    ref={buttonRef}
+                    type="button"
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={handleOpenDialog}
+                    style={{ position: 'fixed', top, left, transform: 'translateX(-50%)', zIndex: 60 }}
+                    className="flex items-center gap-1.5 rounded-md border border-border bg-popover px-2 py-1 text-xs font-medium text-popover-foreground shadow-md transition-colors hover:bg-muted"
+                    aria-label={t('references.actions.referenceSelection')}
+                >
+                    <AtSign size={12} />
+                    {t('references.actions.referenceSelection')}
+                </button>
+            ) : null}
+
+            <Dialog
+                open={Boolean(pendingSelection)}
+                onOpenChange={open => {
+                    if (!open && !busy) setPendingSelection(null);
+                }}
+            >
+                <DialogContent className="max-w-[440px]">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2 text-sm font-medium">
+                            <Quote size={15} />
+                            {t('references.selectionSnippet.title')}
+                        </DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-3 px-6 py-2">
+                        <div className="space-y-1.5">
+                            <label className="text-xs font-medium text-muted-foreground">{t('references.snippetDialog.nameLabel')}</label>
+                            <Input
+                                ref={inputRef}
+                                value={title}
+                                maxLength={80}
+                                onChange={e => setTitle(e.target.value)}
+                                placeholder={t('references.selectionSnippet.namePlaceholder')}
+                                onKeyDown={e => {
+                                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handleCreate();
+                                }}
+                            />
+                        </div>
+                        <p className="line-clamp-3 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{pendingSelection?.text}</p>
+                        <p className="text-xs text-muted-foreground">{t('references.selectionSnippet.hint')}</p>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="ghost" onClick={() => setPendingSelection(null)} disabled={busy}>
+                            {t('common.cancel')}
+                        </Button>
+                        <Button onClick={() => void handleCreate()} disabled={busy}>
+                            {busy ? <Loader2 size={14} className="mr-1 animate-spin" /> : null}
+                            {t('references.snippetDialog.create')}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+        </>
     );
 }

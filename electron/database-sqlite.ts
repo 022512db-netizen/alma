@@ -4888,6 +4888,14 @@ export class DatabaseService {
         return this.sqlite.prepare(`SELECT * FROM reference_snippets ${where} ORDER BY created_at DESC LIMIT ?`).all(...params) as ReferenceSnippetRow[];
     }
 
+    updateReferenceSnippetTitle(id: string, title: string | null): ReferenceSnippetRow | undefined {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        const changed = this.sqlite.prepare('UPDATE reference_snippets SET title = ? WHERE id = ?').run(title, id).changes > 0;
+        return changed ? this.getReferenceSnippet(id) : undefined;
+    }
+
     deleteReferenceSnippet(id: string): boolean {
         if (!this.sqlite) {
             throw new Error('Database not initialized');

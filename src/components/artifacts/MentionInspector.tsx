@@ -13,15 +13,20 @@
  */
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useAtom } from 'jotai';
-import { ArrowRight, FileText, Globe, Loader2, Pin, PinOff, Settings2, SquareTerminal, X } from 'lucide-react';
+import { ArrowRight, FileText, Globe, Loader2, Pencil, Pin, PinOff, Settings2, SquareTerminal, X } from 'lucide-react';
+import { useSWRConfig } from 'swr';
 import i18n from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { activeMentionUriAtom, ephemeralMentionAtom, mentionTabsAtom } from '@/atoms/references';
 import { resolveActiveMention } from '@/lib/mentionInspector';
 import { referencesApiClient } from '@/services';
 import type { ReferenceSurfaceAction, ResolvedReference } from '@/lib/references/core';
 import { kindTutorial } from '@/lib/references/tutorials';
 import { Streamdown } from 'streamdown';
+import { toast } from 'sonner';
 import { useSurfaceAction } from '@/components/references/useSurfaceAction';
 
 const SURFACE_ICONS: Record<ReferenceSurfaceAction['surface'], typeof Globe> = {
@@ -53,6 +58,10 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
     const [resolved, setResolved] = useState<ResolvedReference | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [renameOpen, setRenameOpen] = useState(false);
+    const [renameValue, setRenameValue] = useState('');
+    const [renaming, setRenaming] = useState(false);
+    const { mutate } = useSWRConfig();
 
     useEffect(() => {
         if (!activeUri) {
@@ -85,6 +94,30 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
     }
 
     const tutorial = active ? kindTutorial(active.token.kind) : null;
+
+    const handleRename = async () => {
+        if (!activeUri || resolved?.kind !== 'snippet' || renaming) return;
+        setRenaming(true);
+        setError(null);
+        try {
+            await referencesApiClient.renameSnippet(resolved.id, renameValue.trim() || null);
+            const fresh = await referencesApiClient.resolve(activeUri, { full: true, threadId });
+            setResolved(fresh);
+            setTabs(prev => prev.map(tab => (tab.token.uri === activeUri ? { ...tab, token: { ...tab.token, label: fresh.title } } : tab)));
+            setEphemeral(prev => (prev?.uri === activeUri ? { ...prev, label: fresh.title } : prev));
+            void mutate(key => Array.isArray(key) && (key[0] === 'reference-picker' || (key[0] === 'reference-resolve' && key[1] === activeUri)), undefined, {
+                revalidate: true,
+            });
+            setRenameOpen(false);
+            toast.success(i18n.t('references.renameSnippet.saved'));
+        } catch (e) {
+            const message = e instanceof Error ? e.message : String(e);
+            setError(message);
+            toast.error(message);
+        } finally {
+            setRenaming(false);
+        }
+    };
 
     return (
         <div className="flex h-full flex-col">
@@ -152,7 +185,23 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
                 {resolved && !loading && (
                     <div className="space-y-3">
                         <div>
-                            <h3 className="text-sm font-semibold text-foreground">{resolved.title}</h3>
+                            <div className="flex items-center gap-1.5">
+                                <h3 className="min-w-0 truncate text-sm font-semibold text-foreground">{resolved.title}</h3>
+                                {resolved.kind === 'snippet' ? (
+                                    <button
+                                        type="button"
+                                        className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                        aria-label={i18n.t('references.renameSnippet.action')}
+                                        title={i18n.t('references.renameSnippet.action')}
+                                        onClick={() => {
+                                            setRenameValue(resolved.title);
+                                            setRenameOpen(true);
+                                        }}
+                                    >
+                                        <Pencil className="size-3.5" />
+                                    </button>
+                                ) : null}
+                            </div>
                             {resolved.subtitle && <p className="mt-0.5 text-xs text-muted-foreground">{resolved.subtitle}</p>}
                         </div>
 
@@ -184,6 +233,37 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
                     </div>
                 )}
             </div>
+
+            <Dialog open={renameOpen} onOpenChange={open => !renaming && setRenameOpen(open)}>
+                <DialogContent className="max-w-[420px]">
+                    <DialogHeader>
+                        <DialogTitle>{i18n.t('references.renameSnippet.title')}</DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-1.5 px-6 py-2">
+                        <label className="text-xs font-medium text-muted-foreground">{i18n.t('references.snippetDialog.nameLabel')}</label>
+                        <Input
+                            autoFocus
+                            value={renameValue}
+                            maxLength={80}
+                            onChange={event => setRenameValue(event.target.value)}
+                            placeholder={i18n.t('references.renameSnippet.placeholder')}
+                            onKeyDown={event => {
+                                if (event.key === 'Enter' && !event.nativeEvent.isComposing) void handleRename();
+                            }}
+                        />
+                        <p className="text-xs text-muted-foreground">{i18n.t('references.renameSnippet.hint')}</p>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="ghost" disabled={renaming} onClick={() => setRenameOpen(false)}>
+                            {i18n.t('common.cancel')}
+                        </Button>
+                        <Button disabled={renaming} onClick={() => void handleRename()}>
+                            {renaming ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : null}
+                            {i18n.t('common.save')}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 });

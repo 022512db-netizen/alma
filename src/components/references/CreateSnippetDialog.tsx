@@ -80,6 +80,7 @@ export function CreateSnippetDialog({ open, onOpenChange, threadId, anchorIds, o
                         <Input
                             ref={inputRef}
                             value={title}
+                            maxLength={80}
                             onChange={e => setTitle(e.target.value)}
                             placeholder={t('references.snippetDialog.namePlaceholder')}
                             onKeyDown={e => {

@@ -1969,9 +1969,29 @@ export function createSnippetReference(input: { threadId: string; messageId?: st
         slotId,
         text,
         textHash: sha1(text),
-        title: input.title ?? null,
+        title: normalizeSnippetTitle(input.title),
     });
     return { uri: formatReferenceUri('snippet', id), id, row };
+}
+
+const MAX_SNIPPET_TITLE_CHARS = 80;
+
+export function normalizeSnippetTitle(value?: string | null): string | null {
+    if (value == null) return null;
+    const title = value.replace(/\s+/g, ' ').trim();
+    if (!title) return null;
+    if (title.length > MAX_SNIPPET_TITLE_CHARS) {
+        throw new Error(`Snippet name too long (max ${MAX_SNIPPET_TITLE_CHARS} chars)`);
+    }
+    return title;
+}
+
+/** Rename a snippet without changing its stable URI or original body. */
+export function renameSnippetReference(id: string, title?: string | null): { uri: string; id: string; title: string | null } {
+    const normalized = normalizeSnippetTitle(title);
+    const row = databaseService.updateReferenceSnippetTitle(id, normalized);
+    if (!row) throw new Error('Snippet not found');
+    return { uri: formatReferenceUri('snippet', id), id, title: row.title };
 }
 
 /** Sanity helper used by tests: make sure a path lives under a workspace. */

@@ -29854,14 +29854,21 @@ Return a JSON array of 4-5 suggestion strings.`;
         }
     }
 
-    private handlePlanApi(req: express.Request, res: express.Response, action: (rootDir: string) => unknown, options?: { broadcast?: boolean }) {
+    private handlePlanApi(
+        req: express.Request,
+        res: express.Response,
+        action: (rootDir: string, threadId?: string) => unknown,
+        options?: { broadcast?: boolean; claimOwner?: boolean }
+    ) {
         const params = { ...req.query, ...(req.body ?? {}) } as Record<string, unknown>;
         try {
             const rootDir = this.resolvePlanRoot(params.dir, params.threadId);
             if (!rootDir) {
                 return res.status(400).json({ error: 'Cannot resolve a workspace — pass "dir" (workspace path) or "threadId".' });
             }
-            const result = action(rootDir);
+            const threadId = typeof params.threadId === 'string' && params.threadId.trim() ? params.threadId : undefined;
+            if (options?.claimOwner) planWeave.claimPlanOwnership(rootDir, threadId);
+            const result = action(rootDir, threadId);
             if (options?.broadcast !== false) this.broadcastPlanUpdate(rootDir, params.threadId);
             return res.json(result);
         } catch (error) {
@@ -29874,18 +29881,27 @@ Return a JSON array of 4-5 suggestion strings.`;
     }
 
     private async getPlanApi(req: express.Request, res: express.Response) {
-        this.handlePlanApi(req, res, rootDir => planWeave.getSnapshot(rootDir), { broadcast: false });
+        this.handlePlanApi(req, res, (rootDir, threadId) => (threadId ? planWeave.getSnapshotForThread(rootDir, threadId) : planWeave.getSnapshot(rootDir)), {
+            broadcast: false,
+        });
     }
 
     private async setPlanApi(req: express.Request, res: express.Response) {
-        this.handlePlanApi(req, res, rootDir => planWeave.setPlan(rootDir, req.body?.plan, { force: req.body?.force === true }));
+        this.handlePlanApi(req, res, (rootDir, threadId) =>
+            planWeave.setPlan(rootDir, req.body?.plan, { force: req.body?.force === true, ownerThreadId: threadId })
+        );
     }
 
     private async deletePlanApi(req: express.Request, res: express.Response) {
-        this.handlePlanApi(req, res, rootDir => {
-            planWeave.deletePlan(rootDir);
-            return { deleted: true };
-        });
+        this.handlePlanApi(
+            req,
+            res,
+            rootDir => {
+                planWeave.deletePlan(rootDir);
+                return { deleted: true };
+            },
+            { claimOwner: true }
+        );
     }
 
     private async getPlanBlockApi(req: express.Request, res: express.Response) {
@@ -29893,40 +29909,50 @@ Return a JSON array of 4-5 suggestion strings.`;
     }
 
     private async claimPlanApi(req: express.Request, res: express.Response) {
-        this.handlePlanApi(req, res, rootDir => planWeave.claimNext(rootDir));
+        this.handlePlanApi(req, res, rootDir => planWeave.claimNext(rootDir), { claimOwner: true });
     }
 
     private async submitPlanResultApi(req: express.Request, res: express.Response) {
-        this.handlePlanApi(req, res, rootDir => planWeave.submitResult(rootDir, String(req.body?.ref ?? ''), String(req.body?.report ?? '')));
+        this.handlePlanApi(req, res, rootDir => planWeave.submitResult(rootDir, String(req.body?.ref ?? ''), String(req.body?.report ?? '')), {
+            claimOwner: true,
+        });
     }
 
     private async submitPlanReviewApi(req: express.Request, res: express.Response) {
-        this.handlePlanApi(req, res, rootDir =>
-            planWeave.submitReview(rootDir, String(req.body?.ref ?? ''), req.body?.verdict as planWeave.ReviewVerdict, String(req.body?.notes ?? ''))
+        this.handlePlanApi(
+            req,
+            res,
+            rootDir =>
+                planWeave.submitReview(rootDir, String(req.body?.ref ?? ''), req.body?.verdict as planWeave.ReviewVerdict, String(req.body?.notes ?? '')),
+            { claimOwner: true }
         );
     }
 
     private async resolvePlanFeedbackApi(req: express.Request, res: express.Response) {
-        this.handlePlanApi(req, res, rootDir => planWeave.resolveFeedback(rootDir, String(req.body?.report ?? '')));
+        this.handlePlanApi(req, res, rootDir => planWeave.resolveFeedback(rootDir, String(req.body?.report ?? '')), { claimOwner: true });
     }
 
     private async setPlanBlockedApi(req: express.Request, res: express.Response) {
-        this.handlePlanApi(req, res, rootDir =>
-            planWeave.setBlocked(
-                rootDir,
-                String(req.body?.ref ?? ''),
-                req.body?.blocked !== false,
-                typeof req.body?.reason === 'string' ? req.body.reason : undefined
-            )
+        this.handlePlanApi(
+            req,
+            res,
+            rootDir =>
+                planWeave.setBlocked(
+                    rootDir,
+                    String(req.body?.ref ?? ''),
+                    req.body?.blocked !== false,
+                    typeof req.body?.reason === 'string' ? req.body.reason : undefined
+                ),
+            { claimOwner: true }
         );
     }
 
     private async resetPlanApi(req: express.Request, res: express.Response) {
-        this.handlePlanApi(req, res, rootDir => planWeave.resetPlan(rootDir));
+        this.handlePlanApi(req, res, rootDir => planWeave.resetPlan(rootDir), { claimOwner: true });
     }
 
     private async archivePlanApi(req: express.Request, res: express.Response) {
-        this.handlePlanApi(req, res, rootDir => planWeave.archivePlan(rootDir));
+        this.handlePlanApi(req, res, rootDir => planWeave.archivePlan(rootDir), { claimOwner: true });
     }
 
     // ── End Skills-first API endpoints ──────────────────────────────
