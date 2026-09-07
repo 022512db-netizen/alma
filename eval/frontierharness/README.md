@@ -265,6 +265,34 @@ The Pi control run (results below) shares deviations 4 to 13 and adds these:
     each). With the runtime kept the checkpoint is ready in about two minutes,
     after which the build runtime is removed by hand (`runta rm`). The
     checkpoint contents are unchanged.
+19. Runta stopped restoring checkpoints for about four hours during the
+    2026-09-07 runs (19:50 to 23:41 CST). Every `runta checkpoint restore`,
+    for every checkpoint on the account, answered `[FAILED_PRECONDITION]
+    checkpoint access snapshot is missing; repair it before restoring, or
+    supply explicit non-empty secret and repository configurations`; the CLI
+    (0.2.0) has no repair command and `checkpoint restore` takes no secret or
+    repository flags. The Alma runner was stopped before it could mark the
+    remaining tasks `infra_invalid`, and both runs were resumed into the same
+    run ids when restores started working again. No trial in either scored run
+    carries a restore failure, and the pause changes nothing inside a trial:
+    each trial is one fresh restore of the same checkpoint.
+20. Three trials were run a second time into the same run id because the first
+    attempt never reached the agent. Pi's
+    `datacurve/arktype-json-schema-refs-dependencies` and
+    `terminal-bench/vulnerable-secret` died while Pier was building its squid
+    egress sidecar (`apt-get install squid` got `502 Bad Gateway` from
+    `archive.ubuntu.com` for two `.deb` files). Alma's
+    `terminal-bench/extract-elf` died on the first inference request:
+    Fireworks answered HTTP 400 `invalid_request_error` with "Floating point
+    NaN (not-a-number) is detected in generation. It's likely a model issue
+    leading to overflow.", which Alma did not retry, so the trial ended after
+    16 s with 0 steps and $0 spent. All three retries used the same checkpoint
+    and therefore the same build; the scored trial is the retry in each case.
+    The discarded first attempts are not in `results/` (the Alma one is quoted
+    in full in the next section). Retrying a trial whose agent never ran is the
+    same rule the official script applies with `-r 2` (deviation 3); the
+    difference is that these failures surfaced after the thread existed, so the
+    script did not retry them itself.
 
 ## Upstream status (checked 2026-09-06)
 
@@ -300,16 +328,15 @@ agent shares that egress. A rerun on PR #11 once it is merged and runnable
 would still need either those hosts or verifier dependencies baked into the
 task images.
 
-## Changes after the 2026-09-05 runs (not yet re-run)
+## Changes after the 2026-09-05 runs
 
 Reviewing the 30 Alma trajectories against the 30 Pi control trajectories
 turned up four harness-side problems that cost trials without any bearing on
-the model. They are fixed in the driver and in two places in Alma's core; a
-full run with these changes has **not** been made yet, so the results below
-still describe the code as it was. Because `electron/` changed, the golden
-checkpoint has to be rebuilt (`install-alma.sh` at the new commit) before the
-next run; the checkpoint restore rules of the official scripts make an
-in-place update impossible.
+the model. They are fixed in the driver and in two places in Alma's core.
+Both runs of 2026-09-07 below were made with these changes, from a golden
+checkpoint rebuilt at the new commit (`alma-golden-v3d`); the checkpoint
+restore rules of the official scripts make an in-place update impossible, so
+`electron/` changes always cost a rebuild.
 
 A two-task validation (2026-09-07, Alma `f8be90ae`, checkpoint
 `alma-golden-v3c`, same pipeline, one trial each of the two worst 2026-09-05
@@ -386,10 +413,104 @@ any scored result. The validation also exposed one more problem, fixed below.
   repeated with the runtime kept.
 
 Nothing in the task images, verifiers, extractor, model, prices or egress
-policy changed; a rerun is directly comparable to the 2026-09-05 runs above
-except for these harness fixes.
+policy changed; the 2026-09-07 runs are directly comparable to the 2026-09-05
+runs above except for these harness fixes.
+
+## Changes after the 2026-09-07 runs (not yet re-run)
+
+Two of Alma's eight failures in the run above were caused by Alma's own error
+handling rather than by the model's work on the task. Both are fixed in Alma's
+core; neither fix is in the scored results, which describe the code as it was
+(`cf28fcfa`). Re-running with them needs another golden checkpoint rebuild.
+
+- **A provider-side generation fault was treated as a client error**
+  (`electron/server.ts`, `isRetryableError`). Fireworks answers HTTP 400
+  `invalid_request_error` with "Floating point NaN (not-a-number) is detected
+  in generation. It's likely a model issue leading to overflow. Please contact
+  Fireworks if it's a Fireworks-hosted model or check your model weights if
+  it's a custom model." That is a transient fault in the serving stack, not a
+  malformed request, but the status code put it on the terminal path
+  (`isRetryable: false`) and the turn ended there. On `extract-elf` it landed on
+  the very first request, so the trial finished after 16 s with 0 steps, $0
+  spent and one proxy request (`status 400`) recorded. That message is now
+  matched by text and retried with the normal backoff; the status code alone is
+  deliberately not enough, since blanket-retrying 400 would spin on requests
+  that really are malformed. The trial was re-run on the same checkpoint and
+  passed in 13 steps / 156 s / $0.20 (deviation 20).
+- **Auto-compaction was off in every headless run**
+  (`src/lib/autoCompactDefaults.ts`, new). `chat.autoCompact` defaults to
+  enabled at 80 % in the renderer's `defaultSettings`, and the renderer writes
+  that to the database the first time it saves settings. The Express server
+  reads `settingsData` straight out of SQLite with no defaults layer, so a
+  server that has never had a UI attached, which is exactly what the harness
+  drives, saw `chat.autoCompact === undefined` and ran with compaction
+  disabled. `gcode-to-text` failed on it: the agent read a large file, the
+  prompt went from 13.5 k to 481 k to 1.35 M tokens, Fireworks rejected it
+  ("prompt is too long: 1348453 tokens exceeds maximum context length of
+  1048575"), and the recovery path logged "Auto compact is disabled, cannot
+  recover from token limit error" and gave up at 11 steps. Both the renderer
+  default and the server's three read sites now resolve through one
+  `resolveAutoCompactSettings` helper, which fills in only what is absent, so
+  an explicit `enabled: false` is still honoured. This is a product bug that
+  the benchmark surfaced, not a harness setting: the driver deliberately leaves
+  everything except the eval profile at Alma's shipped defaults, and the
+  shipped default was not reaching it. `gcode-to-text` was **not** re-run: the
+  agent did run, so the failure is scored as it stands.
 
 ## Results
+
+Full runs of 2026-09-07 (`results/alma-full-20260907-1339/` and
+`results/pi-control-20260907-1339/`, Alma `cf28fcfa` on golden checkpoint
+`alma-golden-v3d`, Pi `0.84.2` on `pi-golden-v2`, Kimi K3 via Fireworks,
+4 vCPU / 8 GiB, one trial per task from a fresh checkpoint restore, scored by
+the unmodified official verifiers and extractor). Both ran the same day on the
+same pipeline with the same egress policy and the same model route, so this is
+the like-for-like comparison; the numbers against the published table follow it.
+
+| | Alma | Pi, control run | Pi, published (2026-08-22) |
+| --- | --- | --- | --- |
+| Pass rate | **73.3 % (22/30)** | 70.0 % (21/30) | 60.0 % (18/30) |
+| Terminal-Bench (21 tasks) | 17 pass / 4 fail | 17 pass / 4 fail | 16 pass |
+| DeepSWE (9 tasks) | 5 pass / 4 fail | 4 pass / 5 fail | 2 pass |
+| Cost per pass (`effective_cost_per_pass`) | $2.40 | $1.06 | $2.43 |
+| Total API cost | $52.88 | $22.28 | $43.79 |
+| Median cost per passed task | $0.20 | $0.14 | n/a |
+| Median time per passed task | 4 m 26 s | 4 m 49 s | 7 m 33 s |
+| Median cache hit rate | 90.3 % | 83.8 % | 79.4 % |
+| Mean turns | 31.7 | 20.9 | 18.7 |
+| Infra-invalid trials | 0 | 0 | n/a |
+
+Alma is ahead of the control by one task, and ranks 1 of 13 on pass rate
+against the twelve published configurations. One task is inside single-trial
+noise: nothing here says Alma is reliably better than Pi, only that on this
+run, in this environment, it scored higher. Alma spends 2.3 times as much to
+get there.
+
+Head to head, Alma passes `arktype-json-schema-refs-dependencies`,
+`python-statemachine-state-data-scoping` and `code-from-image` where Pi fails;
+Pi passes `scc-bounded-memory-spilling` and `dna-insert` where Alma fails. Six
+tasks defeat both: `expr-try-catch-errors`, `katex-multicolumn-array-spans`,
+`meriyah-explicit-resource-declarations`, `gcode-to-text`, `largest-eigenval`
+and `polyglot-c-py`. Alma's four DeepSWE failures are all near misses on the
+fail-to-pass set (`expr` 78/79, `katex` 92/94, `meriyah` 46/49, `scc` 28/31)
+with every pass-to-pass test still green.
+
+Every Alma trial finished inside the task's own `agent_timeout_sec`, so the
+5000 s inner cap of the time-budget change never granted Alma time the
+official per-task limit would have denied it (deviation 2 applies both limits
+to both agents; Pi hit the per-task limit on `code-from-image` at 1200 s and
+`gcode-to-text` at 900 s, and both count as failures). Per-task results, costs,
+turns and links to the evidence are in
+[`results/alma-full-20260907-1339/REPORT.md`](results/alma-full-20260907-1339/REPORT.md)
+and
+[`results/pi-control-20260907-1339/REPORT.md`](results/pi-control-20260907-1339/REPORT.md).
+
+The environment caveat from the 2026-09-05 control run is unchanged and still
+governs any comparison with the published table: the trial-time egress
+allowlist (deviation 7) lets the agent install packages, and the published runs'
+egress is not recorded. It applies equally to both 2026-09-07 runs.
+
+### The two runs of 2026-09-05
 
 Full run of 2026-09-05 (`results/alma-full-20260905-0431/`, Alma `a23eb43c`,
 golden checkpoint `alma-golden-v2`, Kimi K3 via Fireworks, 4 vCPU / 8 GiB, one
@@ -415,7 +536,7 @@ binary next to it), `gcode-to-text` (the task's own 900 s agent timeout),
 (F2P 117/122 on the re-run, see deviation 11), `expr` (F2P 38/79), and the two
 5400 s timeouts of deviation 13.
 
-### Pi control run: the published baseline through the same pipeline
+#### Pi control run: the published baseline through the same pipeline
 
 To check that the environment built here is comparable with the one behind the
 published table, the published `pi-responses` configuration (Pi `0.84.2`, the
@@ -468,8 +589,11 @@ What this means for the table above:
   it Alma is second to Pi: 21 versus 23, at $2.26 versus $1.98 per pass, with a
   faster median. Pi passes `polyglot-c-py`, `build-cython-ext`, `expr` and
   `katex` where Alma fails; Alma passes `extract-elf` and
-  `scc-bounded-memory-spilling` where Pi fails. "Rank 1 of 13" holds only
-  against the published numbers, and should be read that way.
+  `scc-bounded-memory-spilling` where Pi fails. On this pair of runs "rank 1 of
+  13" holds only against the published numbers, and should be read that way.
+  The 2026-09-07 pair above, made after the harness fixes, reverses the order
+  (22 versus 21), and the same caution applies to it in the other direction: a
+  one-task lead is not a durable one.
 
 Per-task results and evidence for the control are in
 [`results/pi-control-20260905-2010/REPORT.md`](results/pi-control-20260905-2010/REPORT.md).
