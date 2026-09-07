@@ -1,6 +1,7 @@
 import { AppSettings } from '@/types';
 import { createDefaultManagedAgentsSettings, normalizeManagedAgentsSettings } from '@/lib/managedAgents';
 import { UI_FONT_SIZE_DEFAULT, UI_DENSITY_DEFAULT, clampUIFontSize } from '@/lib/ui-appearance-defaults';
+import { AUTO_COMPACT_DEFAULTS } from '@/lib/autoCompactDefaults';
 import { fetchWithTimeout } from './fetchWithTimeout';
 
 export interface FeishuConnectState {
@@ -65,11 +66,7 @@ const defaultSettings: AppSettings = {
             volume: 1.0,
             synthPreset: 'classic',
         },
-        autoCompact: {
-            enabled: true,
-            threshold: 80,
-            keepRecentMessages: 4,
-        },
+        autoCompact: { ...AUTO_COMPACT_DEFAULTS },
         autoSuggestions: {
             enabled: true,
         },

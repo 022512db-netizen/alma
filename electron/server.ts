@@ -98,6 +98,7 @@ import { buildReferencedObjectsContext } from './references/context';
 import { backfillReferenceLinks, reindexAgentBodies, reindexObjectBodies, reindexSkillBodies } from './references/links';
 import { formatReferenceUri } from '../src/lib/references/core';
 import { resolveAihubmixOpenAIBaseURL, resolveAihubmixSdkRootURL } from '../src/lib/aihubmix';
+import { resolveAutoCompactSettings } from '../src/lib/autoCompactDefaults';
 import base46Themes from '../src/themes/base46/themes.json';
 import { scheduleRecipeEvaluation } from './references/recipes';
 import { registerCrystalRoutes } from './crystal/api';
@@ -793,6 +794,16 @@ function isRetryableError(error: unknown): boolean {
     if (msg.includes('ECONNRESET') || msg.includes('ETIMEDOUT') || msg.includes('fetch failed') || msg.includes('network')) return true;
     // Stream timeout (our own)
     if (msg === 'STREAM_INACTIVITY_TIMEOUT') return true;
+    // Provider-side generation faults that arrive mislabelled as a client error.
+    // Fireworks answers HTTP 400 invalid_request_error with "Floating point NaN
+    // (not-a-number) is detected in generation. It's likely a model issue leading
+    // to overflow." — a transient fault in the serving stack, not a defect in our
+    // request: the identical request succeeds on the next attempt. Left
+    // unretried it kills the whole turn, and on the very first step it burns the
+    // turn with zero work done (seen in a benchmark trial: 0 steps, $0, 16s).
+    // Match the message, never the status code: blanket-retrying 400 would spin
+    // forever on requests that really are malformed.
+    if (lower.includes('floating point nan') || lower.includes('not-a-number')) return true;
     // Check for status code on the error object
     const statusCode = (error as any).statusCode ?? (error as any).status;
     if (statusCode === 429 || statusCode === 529 || statusCode === 500 || statusCode === 502 || statusCode === 503 || statusCode === 504) return true;
@@ -12030,11 +12041,11 @@ export class APIServer {
             // Get settings
             const settingsResult = databaseService.getSettings();
             const parsedSettings = settingsResult ? JSON.parse(settingsResult.settingsData) : null;
-            const autoCompactSettings = parsedSettings?.chat?.autoCompact;
+            const autoCompactSettings = resolveAutoCompactSettings(parsedSettings);
 
             // Determine summary model: dedicated compaction model if set, else the CONVERSATION
             // model (not the small/cheap tool model, whose poor summaries effectively wipe context).
-            let summaryModelString = autoCompactSettings?.summaryModel;
+            let summaryModelString: string | null | undefined = autoCompactSettings.summaryModel;
             if (!summaryModelString) {
                 summaryModelString = thread.model;
             }
@@ -18707,7 +18718,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 // === AUTO COMPACT: Setup (hoist variables for prepareStep access) ===
                 const settingsResult = databaseService.getSettings();
                 const parsedSettings = settingsResult ? JSON.parse(settingsResult.settingsData) : null;
-                const autoCompactSettings = parsedSettings?.chat?.autoCompact;
+                const autoCompactSettings = resolveAutoCompactSettings(parsedSettings);
                 let compactionResult: CompactionResult | null = null;
 
                 // Hoist these for prepareStep access
@@ -22038,7 +22049,7 @@ Never:
                             // Get settings for compaction
                             const settingsResult = databaseService.getSettings();
                             const parsedSettings = settingsResult ? JSON.parse(settingsResult.settingsData) : null;
-                            const autoCompactSettings = parsedSettings?.chat?.autoCompact;
+                            const autoCompactSettings = resolveAutoCompactSettings(parsedSettings);
 
                             if (!autoCompactSettings?.enabled) {
                                 console.log('[TokenLimit] Auto compact is disabled, cannot recover from token limit error');
