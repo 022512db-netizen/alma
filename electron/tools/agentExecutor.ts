@@ -6,6 +6,7 @@ import {
     wrapLanguageModel,
     type LanguageModel,
     type LanguageModelMiddleware,
+    type ModelMessage,
     type ToolSet,
     type UIMessage,
 } from 'ai';
@@ -59,6 +60,7 @@ import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt } from './man
 import { parseModelString } from '../model-utils';
 import { pluginHooks } from '../plugins/hooks';
 import { getAIModelByProviderId, getStatelessResponsesProviderOptions } from '../ai-model';
+import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from '../stateless-responses';
 import { resolveModelCapabilities } from '../resolve-model-capabilities';
 import { injectPtcExecutor } from './ptcExecutorTool';
 
@@ -1790,6 +1792,7 @@ export async function executeAgent(
               ? `${parentModelContext.providerId}:${parentModelContext.modelId}`
               : null;
         const statelessResponsesOptions = await getStatelessResponsesProviderOptions(executionModelString);
+        const statelessResponseProviderKeys = getStatelessResponseProviderKeys((statelessResponsesOptions ?? {}) as Record<string, unknown>);
 
         /**
          * Mirror each tool call into the task's JSONL log as it reaches a
@@ -1860,6 +1863,13 @@ export async function executeAgent(
             // numbers) instead of bouncing the validation error back to the model.
             repairToolCall,
             stopWhen: stepCountIs(maxSteps),
+            ...(statelessResponseProviderKeys.length > 0
+                ? {
+                      prepareStep: ({ messages }: { messages: ModelMessage[] }) => ({
+                          messages: stripUnpersistedResponseItemIds(messages, statelessResponseProviderKeys),
+                      }),
+                  }
+                : {}),
             abortSignal,
             onStepEnd: stepResult => agentTracingService.recordStep(traceMsgId, stepResult),
             onError: ({ error }) => agentTracingService.recordError(traceMsgId, error),

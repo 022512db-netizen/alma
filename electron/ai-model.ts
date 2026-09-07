@@ -584,8 +584,10 @@ export async function getStatelessResponsesProviderOptions(modelString: string |
             return undefined;
         }
 
-        // OpenAI gpt-5* models route through the Responses API.
-        if (provider.type === 'openai' && modelId.toLowerCase().startsWith('gpt-5')) {
+        // @ai-sdk/openai v4 routes every model created through openai(modelId)
+        // to the Responses API. Do not key this policy to today's model names:
+        // that left gpt-6-* on the SDK's stateful default and broke round two.
+        if (provider.type === 'openai') {
             return {
                 openai: {
                     store: false,

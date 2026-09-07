@@ -195,6 +195,7 @@ import { generateToolGroupSummary, type ToolGroupCall } from './tool-group-summa
 import { parseModelString, extractModelId } from './model-utils';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
+import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from './stateless-responses';
 import {
     createOpenCodeGoFetch,
     createOpenCodeGoLanguageModel,
@@ -19275,15 +19276,17 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         }
                     }
 
-                    // Additional options for OpenAI providers using Responses API (gpt-5* models)
-                    if (provider?.type === 'openai' && modelId.toLowerCase().startsWith('gpt-5')) {
+                    // @ai-sdk/openai v4 uses the Responses API for every model
+                    // returned by openai(modelId), not only gpt-5*. Keep all
+                    // official OpenAI models on Alma's stateless replay policy.
+                    if (provider?.type === 'openai') {
                         providerOptions.openai = {
                             ...providerOptions.openai,
                             store: false,
                             include: ['reasoning.encrypted_content'],
                             reasoningSummary: 'auto',
                         };
-                        console.log(`[ProviderOptions] Set OpenAI Responses API options for openai gpt-5 model: ${modelId}`);
+                        console.log(`[ProviderOptions] Set stateless OpenAI Responses API options for model: ${modelId}`);
                     }
 
                     // Copilot uses a custom SDK with providerOptions key "copilot"
@@ -19401,6 +19404,19 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         }
                     }
                 }
+
+                // The SDK replays full assistant text when store=false, but it
+                // also retains the response's msg_* ID on that message. Strict
+                // Responses endpoints resolve that ID server-side and return a
+                // 404 because Alma deliberately did not persist it upstream.
+                // Strip only the unpersisted IDs at the final request boundary;
+                // the complete local text/tool call remains in the replay.
+                const statelessResponseProviderKeys = getStatelessResponseProviderKeys(providerOptions);
+                const sanitizeStatelessResponseMessages = (messagesToSanitize: ModelMessage[]) =>
+                    statelessResponseProviderKeys.length > 0
+                        ? stripUnpersistedResponseItemIds(messagesToSanitize, statelessResponseProviderKeys)
+                        : messagesToSanitize;
+                modelMessages = sanitizeStatelessResponseMessages(modelMessages);
 
                 // Apply prompt caching markers for supported providers
                 // This enables ephemeral caching on the first 2 system messages and the last 2 non-system messages
@@ -19780,6 +19796,9 @@ Never:
                 );
 
                 while (attemptCompletionRetryLoop) {
+                    // Outer retries append the previous response to this array.
+                    // Sanitize again so they cannot reintroduce unpersisted IDs.
+                    currentModelMessages = sanitizeStatelessResponseMessages(currentModelMessages);
                     const stopOnAutonomousStepLimit = ({ steps }: { steps: StepResult<ToolSet>[] }) => {
                         const effectiveLimit = MAX_AUTONOMOUS_TOOL_STEPS + (allowOneExtraStepAfterCompaction ? 1 : 0);
                         return steps.length >= effectiveLimit;
@@ -19901,7 +19920,9 @@ Never:
                             // fires during the yield gap caused by tool execution + model thinking.
                             inactivityTimerResetRef.current?.();
 
-                            const result: { messages?: ModelMessage[]; activeTools?: string[] } = {};
+                            const sanitizedStepMessages = sanitizeStatelessResponseMessages(messages);
+                            const result: { messages?: ModelMessage[]; activeTools?: string[] } =
+                                sanitizedStepMessages === messages ? {} : { messages: sanitizedStepMessages };
 
                             // === TOOL SEARCH DYNAMIC ACTIVATION ===
                             // Check if the last step called ToolSearch and discovered new tools
@@ -19972,7 +19993,7 @@ Never:
                                             },
                                         ],
                                     };
-                                    result.messages = [...messages, reminderMessage];
+                                    result.messages = sanitizeStatelessResponseMessages([...messages, reminderMessage]);
                                 }
                             }
 
@@ -20110,7 +20131,7 @@ Never:
                                         // Non-fatal: the current turn still uses compacted messages
                                     }
 
-                                    result.messages = compactionResult.messages;
+                                    result.messages = sanitizeStatelessResponseMessages(compactionResult.messages);
                                     return result;
                                 }
                             } catch (error) {
@@ -20125,7 +20146,7 @@ Never:
                                     prepareStepCompactionCount++;
                                     lastPrepareStepCompactionStep = stepNumber;
                                     allowOneExtraStepAfterCompaction = true;
-                                    result.messages = truncatedMessages;
+                                    result.messages = sanitizeStatelessResponseMessages(truncatedMessages);
                                     return result;
                                 }
                             } finally {
