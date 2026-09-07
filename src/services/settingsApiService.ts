@@ -1,6 +1,7 @@
 import { AppSettings } from '@/types';
 import { createDefaultManagedAgentsSettings, normalizeManagedAgentsSettings } from '@/lib/managedAgents';
 import { UI_FONT_SIZE_DEFAULT, UI_DENSITY_DEFAULT, clampUIFontSize } from '@/lib/ui-appearance-defaults';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 export interface FeishuConnectState {
     phase: 'idle' | 'installing' | 'pending_scan' | 'finalizing' | 'connected' | 'error';
@@ -245,7 +246,7 @@ export class SettingsAPIService {
         for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             try {
                 await this.ensureInitialized();
-                const response = await fetch(`${this.baseURL}/api/settings`);
+                const response = await fetchWithTimeout(`${this.baseURL}/api/settings`);
                 if (!response.ok) {
                     throw new Error(`HTTP error! status: ${response.status}`);
                 }
@@ -279,7 +280,7 @@ export class SettingsAPIService {
         autoDiscover?: boolean
     ): Promise<{ ok: boolean; bot?: { username: string; first_name: string }; messageSent?: boolean; sendError?: string; error?: string }> {
         await this.ensureInitialized();
-        const response = await fetch(`${this.baseURL}/api/settings/test-telegram`, {
+        const response = await fetchWithTimeout(`${this.baseURL}/api/settings/test-telegram`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ botToken, chatId, autoDiscover }),
@@ -292,7 +293,7 @@ export class SettingsAPIService {
 
     async detectTelegramUsers(botToken: string): Promise<{ ok: boolean; users?: Array<{ id: string; firstName: string; username?: string }>; error?: string }> {
         await this.ensureInitialized();
-        const response = await fetch(`${this.baseURL}/api/settings/detect-telegram-users`, {
+        const response = await fetchWithTimeout(`${this.baseURL}/api/settings/detect-telegram-users`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ botToken }),
@@ -311,7 +312,7 @@ export class SettingsAPIService {
         bridgeLogFile: string;
     }> {
         await this.ensureInitialized();
-        const response = await fetch(`${this.baseURL}/api/feishu/status?brand=${brand}`);
+        const response = await fetchWithTimeout(`${this.baseURL}/api/feishu/status?brand=${brand}`);
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
@@ -320,7 +321,7 @@ export class SettingsAPIService {
 
     async getFeishuConnectState(brand: 'feishu' | 'lark' = 'feishu'): Promise<FeishuConnectState> {
         await this.ensureInitialized();
-        const response = await fetch(`${this.baseURL}/api/feishu/connect/state?brand=${brand}`);
+        const response = await fetchWithTimeout(`${this.baseURL}/api/feishu/connect/state?brand=${brand}`);
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
@@ -329,7 +330,7 @@ export class SettingsAPIService {
 
     async startFeishuConnect(brand: 'feishu' | 'lark'): Promise<FeishuConnectState> {
         await this.ensureInitialized();
-        const response = await fetch(`${this.baseURL}/api/feishu/connect/start`, {
+        const response = await fetchWithTimeout(`${this.baseURL}/api/feishu/connect/start`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ brand }),
@@ -342,7 +343,7 @@ export class SettingsAPIService {
 
     async cancelFeishuConnect(brand: 'feishu' | 'lark' = 'feishu'): Promise<void> {
         await this.ensureInitialized();
-        const response = await fetch(`${this.baseURL}/api/feishu/connect/cancel`, {
+        const response = await fetchWithTimeout(`${this.baseURL}/api/feishu/connect/cancel`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ brand }),
@@ -354,7 +355,7 @@ export class SettingsAPIService {
 
     async disconnectFeishu(brand: 'feishu' | 'lark' = 'feishu'): Promise<void> {
         await this.ensureInitialized();
-        const response = await fetch(`${this.baseURL}/api/feishu/disconnect`, {
+        const response = await fetchWithTimeout(`${this.baseURL}/api/feishu/disconnect`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ brand }),
@@ -373,7 +374,7 @@ export class SettingsAPIService {
         bridgeLogFile: string;
     }> {
         await this.ensureInitialized();
-        const response = await fetch(`${this.baseURL}/api/weixin/status`);
+        const response = await fetchWithTimeout(`${this.baseURL}/api/weixin/status`);
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
@@ -386,7 +387,7 @@ export class SettingsAPIService {
         loggedIn: boolean;
     }> {
         await this.ensureInitialized();
-        const response = await fetch(`${this.baseURL}/api/weixin/qrcode`);
+        const response = await fetchWithTimeout(`${this.baseURL}/api/weixin/qrcode`);
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
@@ -395,7 +396,7 @@ export class SettingsAPIService {
 
     async logoutWeixin(): Promise<void> {
         await this.ensureInitialized();
-        const response = await fetch(`${this.baseURL}/api/weixin/logout`, { method: 'POST' });
+        const response = await fetchWithTimeout(`${this.baseURL}/api/weixin/logout`, { method: 'POST' });
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
@@ -403,7 +404,7 @@ export class SettingsAPIService {
 
     async testProxy(proxy: AppSettings['network']['proxy']): Promise<ProxyTestResult> {
         await this.ensureInitialized();
-        const response = await fetch(`${this.baseURL}/api/settings/test-proxy`, {
+        const response = await fetchWithTimeout(`${this.baseURL}/api/settings/test-proxy`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -423,7 +424,7 @@ export class SettingsAPIService {
             const payload = JSON.parse(JSON.stringify(settings)) as AppSettings;
             this.normalizeUIFontSize(payload);
             payload.agents = normalizeManagedAgentsSettings(payload.agents);
-            const response = await fetch(`${this.baseURL}/api/settings`, {
+            const response = await fetchWithTimeout(`${this.baseURL}/api/settings`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json',
@@ -449,7 +450,7 @@ export class SettingsAPIService {
     async resetSettings(): Promise<AppSettings> {
         try {
             await this.ensureInitialized();
-            const response = await fetch(`${this.baseURL}/api/settings/reset`, {
+            const response = await fetchWithTimeout(`${this.baseURL}/api/settings/reset`, {
                 method: 'POST',
             });
 

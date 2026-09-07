@@ -70,51 +70,6 @@ interface DiffStats {
     filesChanged: number;
 }
 
-function useWorkspacePRMergedStates(workspaceIds: string[]) {
-    const sortedWorkspaceIds = useMemo(() => [...new Set(workspaceIds)].sort(), [workspaceIds]);
-
-    const { data } = useSWR<Map<string, boolean>>(
-        sortedWorkspaceIds.length > 0 ? ['workspace-pr-merged-batch', ...sortedWorkspaceIds] : null,
-        async () => {
-            const results = new Map<string, boolean>();
-            // Smaller batches so we don't spawn 4 concurrent `gh` shell
-            // subprocesses per tick — every concurrent gh holds its own
-            // stdout buffer + network handles in the main-process tree,
-            // and at >30 workspaces the cumulative load was contributing
-            // to V8 main-process OOMs.
-            const batchSize = 2;
-
-            for (let i = 0; i < sortedWorkspaceIds.length; i += batchSize) {
-                const batch = sortedWorkspaceIds.slice(i, i + batchSize);
-                const batchResults = await Promise.all(
-                    batch.map(async workspaceId => {
-                        try {
-                            const pr = await workspaceApiClient.getWorkspacePR(workspaceId);
-                            return { workspaceId, merged: pr?.state === 'MERGED' };
-                        } catch {
-                            return { workspaceId, merged: false };
-                        }
-                    })
-                );
-
-                batchResults.forEach(({ workspaceId, merged }) => results.set(workspaceId, merged));
-            }
-
-            return results;
-        },
-        {
-            // No revalidate-on-focus: returning to the window briefly fires
-            // a full poll burst across every workspace; the cost is real
-            // and the merged-state value rarely changes within a session.
-            revalidateOnFocus: false,
-            dedupingInterval: 5 * 60_000, // 5 minutes
-            refreshInterval: 5 * 60_000, // 5 minutes
-        }
-    );
-
-    return data ?? new Map();
-}
-
 // Component to display diff stats badge (memoized).
 //
 // Each MOUNTED row fetches its own stats. The list is virtualized, so that is a
@@ -1161,22 +1116,14 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         },
     });
 
-    // Collect thread IDs for batch diff stats fetching (based on Edit/Write tool calls)
-    const worktreeWorkspaceIdsForPR = useMemo(() => {
-        const ids = new Set<string>();
-
-        threads.forEach(thread => {
-            if (!thread.workspaceId) return;
-            const workspace = workspaceById.get(thread.workspaceId);
-            if (workspace?.isWorktree) {
-                ids.add(workspace.id);
-            }
-        });
-
-        return Array.from(ids);
-    }, [threads, workspaceById]);
-
-    const workspacePRMergedMap = useWorkspacePRMergedStates(worktreeWorkspaceIdsForPR);
+    // The sidebar only needs the last persisted PR state. Refreshing every
+    // worktree here used to launch one `gh` subprocess per workspace (and do it
+    // again every five minutes), freezing large profiles. The open Git panel
+    // remains responsible for live PR polling and broadcasts workspace updates.
+    const workspacePRMergedMap = useMemo(
+        () => new Map(workspaces.filter(workspace => workspace.isWorktree).map(workspace => [workspace.id, workspace.prState === 'MERGED'] as const)),
+        [workspaces]
+    );
 
     // Refresh workspaces when threads reference unknown workspace IDs
     // This handles the case when auto-worktree creates a new workspace and the frontend hasn't fetched it yet

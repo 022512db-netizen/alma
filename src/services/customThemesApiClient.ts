@@ -1,4 +1,5 @@
 import type { APIServerInfo } from '@/types';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 // Types for custom theme API
 export interface CustomThemeBase30 {
@@ -103,7 +104,7 @@ class CustomThemesAPIClient {
         }
 
         const url = `${this.baseURL}${endpoint}`;
-        const response = await fetch(url, {
+        const response = await fetchWithTimeout(url, {
             headers: {
                 'Content-Type': 'application/json',
                 ...options.headers,

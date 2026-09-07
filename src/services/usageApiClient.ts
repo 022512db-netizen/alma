@@ -1,4 +1,5 @@
 import type { APIServerInfo } from '@/types';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 export interface UsageSummary {
     totalInputTokens: number;
@@ -103,7 +104,7 @@ class UsageAPIClient {
         }
 
         const url = `${this.baseURL}${endpoint}`;
-        const response = await fetch(url, {
+        const response = await fetchWithTimeout(url, {
             headers: {
                 'Content-Type': 'application/json',
                 ...options.headers,

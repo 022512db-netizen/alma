@@ -1,5 +1,6 @@
 import type { Skill, UpdateSkillInput, SkillsResponse, SkillsPathResponse } from '@/types/skill';
 import type { APIServerInfo } from '@/types';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 class SkillsAPIClient {
     private baseURL: string | null = null;
@@ -21,7 +22,7 @@ class SkillsAPIClient {
         }
 
         const url = `${this.baseURL}${endpoint}`;
-        const response = await fetch(url, {
+        const response = await fetchWithTimeout(url, {
             headers: {
                 'Content-Type': 'application/json',
                 ...options.headers,

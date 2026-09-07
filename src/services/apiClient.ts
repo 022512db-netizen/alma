@@ -1,5 +1,6 @@
 import { ModelWithProvider, ProviderModel, ProviderConfig, ChatCompletionRequest, APIServerInfo, ModelWithCapabilities, ProviderAccountInfo } from '@/types';
 import type { ACPCommandsResponse } from '@/types/acp';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 class APIClient {
     private baseURL: string | null = null;
@@ -21,7 +22,7 @@ class APIClient {
         }
 
         const url = `${this.baseURL}${endpoint}`;
-        const response = await fetch(url, {
+        const response = await fetchWithTimeout(url, {
             headers: {
                 'Content-Type': 'application/json',
                 ...options.headers,
@@ -150,13 +151,17 @@ class APIClient {
         }
 
         const url = `${this.baseURL}/api/chat/completions`;
-        const response = await fetch(url, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
+        const response = await fetchWithTimeout(
+            url,
+            {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ ...request, stream: true }),
             },
-            body: JSON.stringify({ ...request, stream: true }),
-        });
+            5 * 60_000
+        );
 
         if (!response.ok) {
             const error = await response.json().catch(() => ({ error: 'Network error' }));
@@ -329,7 +334,7 @@ class APIClient {
         if (!this.baseURL) {
             throw new Error('API server not available');
         }
-        const response = await fetch(`${this.baseURL}/api/attachments/image`, {
+        const response = await fetchWithTimeout(`${this.baseURL}/api/attachments/image`, {
             method: 'POST',
             headers: { 'Content-Type': blob.type || 'application/octet-stream' },
             body: blob,
@@ -351,7 +356,7 @@ class APIClient {
         if (!this.baseURL) {
             throw new Error('API server not available');
         }
-        const response = await fetch(`${this.baseURL}/api/image/models`);
+        const response = await fetchWithTimeout(`${this.baseURL}/api/image/models`);
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}`);
         }
@@ -511,7 +516,7 @@ async function resolveBaseURL(): Promise<string> {
 
 export async function getLocalEmbeddingModels(): Promise<LocalModelInfo[]> {
     const base = await resolveBaseURL();
-    const resp = await fetch(`${base}/api/local-embeddings/models`);
+    const resp = await fetchWithTimeout(`${base}/api/local-embeddings/models`);
     if (!resp.ok) throw new Error('Failed to fetch local embedding models');
     const data = await resp.json();
     return data.models;
@@ -519,17 +524,21 @@ export async function getLocalEmbeddingModels(): Promise<LocalModelInfo[]> {
 
 export async function downloadLocalEmbeddingModel(modelId: string): Promise<void> {
     const base = await resolveBaseURL();
-    const resp = await fetch(`${base}/api/local-embeddings/download`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ modelId }),
-    });
+    const resp = await fetchWithTimeout(
+        `${base}/api/local-embeddings/download`,
+        {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ modelId }),
+        },
+        10 * 60_000
+    );
     if (!resp.ok) throw new Error('Failed to start download');
 }
 
 export async function deleteLocalEmbeddingModel(modelId: string): Promise<void> {
     const base = await resolveBaseURL();
-    const resp = await fetch(`${base}/api/local-embeddings/models/${encodeURIComponent(modelId)}`, {
+    const resp = await fetchWithTimeout(`${base}/api/local-embeddings/models/${encodeURIComponent(modelId)}`, {
         method: 'DELETE',
     });
     if (!resp.ok) throw new Error('Failed to delete model');

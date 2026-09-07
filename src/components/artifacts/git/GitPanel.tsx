@@ -50,9 +50,12 @@ export const GitPanel = memo(function GitPanel() {
         isLoading,
         mutate: refreshStatus,
     } = useSWR<GitStatus>(workspaceId ? ['git-status', workspaceId] : null, () => workspaceApiClient.getGitStatus(workspaceId!), {
-        revalidateOnFocus: true,
-        dedupingInterval: 0, // Disable deduping to ensure refresh always works
-        refreshInterval: 2000, // Auto-refresh every 2 seconds to detect changes
+        revalidateOnFocus: false,
+        dedupingInterval: 2_000,
+        // The panel has an explicit refresh action and mutations refresh it
+        // immediately. Five-second visible-only polling keeps it live without
+        // continuously spawning git subprocesses in the background.
+        refreshInterval: () => (document.visibilityState === 'visible' ? 5_000 : 0),
     });
 
     // Detect branch changes and trigger history refresh

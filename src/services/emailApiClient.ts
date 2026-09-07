@@ -1,4 +1,5 @@
 import type { APIServerInfo } from '@/types';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 export interface EmailAccountPublic {
     id: string;
@@ -72,7 +73,7 @@ class EmailAPIClient {
     private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
         if (!this.baseURL) await this.initialize();
         if (!this.baseURL) throw new Error('API server not available');
-        const response = await fetch(`${this.baseURL}${endpoint}`, {
+        const response = await fetchWithTimeout(`${this.baseURL}${endpoint}`, {
             headers: { 'Content-Type': 'application/json', ...options.headers },
             ...options,
         });

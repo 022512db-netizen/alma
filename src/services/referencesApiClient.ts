@@ -1,4 +1,5 @@
 import type { APIServerInfo } from '@/types';
+import { fetchWithTimeout } from './fetchWithTimeout';
 import type { ReferenceBacklink, ReferenceCandidate, ReferenceGraphEdge, ReferenceGraphNode, ReferenceKind, ResolvedReference } from '@/lib/references/core';
 
 export interface ReferenceKindInfo {
@@ -64,7 +65,7 @@ class ReferencesAPIClient {
     private async request<T>(endpoint: string, init?: RequestInit): Promise<T> {
         if (!this.baseURL) await this.initialize();
         if (!this.baseURL) throw new Error('API server not available');
-        const response = await fetch(`${this.baseURL}${endpoint}`, {
+        const response = await fetchWithTimeout(`${this.baseURL}${endpoint}`, {
             ...init,
             headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
         });

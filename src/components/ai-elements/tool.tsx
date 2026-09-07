@@ -876,7 +876,7 @@ export type ToolOutputProps = ComponentProps<'div'> & {
 };
 
 export interface ToolImagePayload {
-    images: Array<{ base64: string; mime: string }>;
+    images: Array<{ base64?: string; url?: string; mime: string }>;
     caption?: string;
 }
 
@@ -891,10 +891,15 @@ export const extractToolImagePayload = (output: unknown): ToolImagePayload | nul
 
     // Flat shape (built-in tools).
     const flatB64 = (output.image_base64 ?? output.thumbBase64) as unknown;
+    const flatUrl = (output.image_url ?? output.imageUrl) as unknown;
     const flatMime = (output.mime_type as unknown) ?? (output.mediaType as unknown) ?? (output.mimeType as unknown) ?? 'image/jpeg';
     if (typeof flatB64 === 'string' && flatB64.length >= 16 && typeof flatMime === 'string') {
         const caption = typeof output.content === 'string' ? output.content : undefined;
         return { images: [{ base64: flatB64, mime: flatMime }], caption };
+    }
+    if (typeof flatUrl === 'string' && flatUrl.length > 0 && typeof flatMime === 'string') {
+        const caption = typeof output.content === 'string' ? output.content : undefined;
+        return { images: [{ url: flatUrl, mime: flatMime }], caption };
     }
 
     // MCP content-array shape.
@@ -1282,6 +1287,7 @@ export const ToolOutput = ({
                         <ToolResultImage
                             key={idx}
                             base64={img.base64}
+                            url={img.url}
                             mime={img.mime}
                             alt={imagePayload.caption || 'Image result'}
                             className="max-h-[60vh] w-full rounded border border-border/60 object-contain"

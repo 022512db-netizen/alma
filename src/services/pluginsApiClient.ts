@@ -1,4 +1,5 @@
 import type { APIServerInfo } from '@/types';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 // Plugin types (matching electron/plugins/types.ts)
 export type PluginType = 'tool' | 'ui' | 'theme' | 'provider' | 'transform' | 'integration' | 'composite';
@@ -134,7 +135,7 @@ class PluginsAPIClient {
         }
 
         const url = `${this.baseURL}${endpoint}`;
-        const response = await fetch(url, {
+        const response = await fetchWithTimeout(url, {
             headers: {
                 'Content-Type': 'application/json',
                 ...options.headers,

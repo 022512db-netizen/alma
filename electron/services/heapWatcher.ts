@@ -108,6 +108,13 @@ interface HeapWatcherOpts {
     /** Minimum time between completed snapshot attempts. Default 30 minutes. */
     snapshotCooldownMs?: number;
     /**
+     * Maximum estimated total .heapsnapshot bytes under userData. Automatic or
+     * emergency captures are refused when existing files plus the incoming
+     * heap would reach it. This is a write admission limit, not a cleanup
+     * policy: existing diagnostics are never deleted. Default 4GB.
+     */
+    snapshotDiskBudgetBytes?: number;
+    /**
      * Master switch for threshold-triggered heap snapshots. Default true.
      * Writing a snapshot is stop-the-world for the target process (seconds to
      * minutes on a large heap) and spikes memory at exactly the moment the
@@ -155,6 +162,17 @@ interface HeapWatcherOpts {
 
 let started = false;
 
+export function isHeapSnapshotDiskBudgetAvailable(snapshotSizes: number[], budgetBytes: number, incomingBytes = 0): boolean {
+    let used = 0;
+    for (const size of snapshotSizes) {
+        used += Math.max(0, size);
+        if (used >= budgetBytes) return false;
+    }
+    // Snapshot size roughly tracks live heap. Reserve it before writing so a
+    // later session cannot overshoot the budget by multiple gigabytes.
+    return used + Math.max(0, incomingBytes) < budgetBytes;
+}
+
 function fmt(bytes: number): string {
     return (bytes / 1024 / 1024).toFixed(0) + ' MB';
 }
@@ -167,6 +185,7 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
     const maxSnapshots = opts.maxSnapshots ?? 1;
     const snapshotCooldownMs = opts.snapshotCooldownMs ?? 30 * 60 * 1000;
     const autoSnapshot = opts.autoSnapshot ?? true;
+    const snapshotDiskBudgetBytes = opts.snapshotDiskBudgetBytes ?? 4 * 1024 * 1024 * 1024;
 
     const snapshotGuard = new HeapSnapshotGuard({ maxSnapshots, cooldownMs: snapshotCooldownMs });
     let prevUsed = 0;
@@ -219,6 +238,33 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
             .catch(err => process.stderr.write(`[heap] allocation profile (${processType}) failed: ${String(err)}\n`));
     };
 
+    const snapDir = path.join(app.getPath('userData'), 'heap-snapshots');
+    try {
+        fs.mkdirSync(snapDir, { recursive: true });
+    } catch {
+        /* tolerate */
+    }
+
+    const hasSnapshotDiskBudget = (incomingBytes: number): boolean => {
+        try {
+            const snapshotSizes = fs
+                .readdirSync(snapDir, { withFileTypes: true })
+                .filter(entry => entry.isFile() && entry.name.endsWith('.heapsnapshot'))
+                .map(entry => fs.statSync(path.join(snapDir, entry.name)).size);
+            if (!isHeapSnapshotDiskBudgetAvailable(snapshotSizes, snapshotDiskBudgetBytes, incomingBytes)) {
+                const used = snapshotSizes.reduce((sum, size) => sum + size, 0);
+                writeLine(
+                    `[heap] snapshot disk budget exhausted (${fmt(used)} existing + ${fmt(incomingBytes)} estimated >= ${fmt(snapshotDiskBudgetBytes)}); capture skipped, existing files retained\n`
+                );
+                return false;
+            }
+            return true;
+        } catch (error) {
+            writeLine(`[heap] could not verify snapshot disk budget; capture skipped: ${String(error)}\n`);
+            return false;
+        }
+    };
+
     // Emergency retained-object evidence: one local heap snapshot when main is
     // walking into the 4GB ceiling. Allocation profiles show WHO allocates;
     // only a snapshot shows what is still HELD.
@@ -226,6 +272,7 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
     const maybeEmergencySnapshot = (usedBytes: number) => {
         if (!opts.emergencySnapshotBytes || emergencySnapshotDone || usedBytes < opts.emergencySnapshotBytes) return;
         emergencySnapshotDone = true;
+        if (!hasSnapshotDiskBudget(usedBytes)) return;
         const fp = path.join(snapDir, `main-emergency-${new Date().toISOString().replace(/[:.]/g, '-')}-${fmt(usedBytes).replace(' ', '')}.heapsnapshot`);
         writeLine(`[heap:main] !!! emergency heap snapshot at ${fmt(usedBytes)} -> ${fp}\n`);
         try {
@@ -252,13 +299,6 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
             /* reporting must never break the watcher */
         }
     };
-
-    const snapDir = path.join(app.getPath('userData'), 'heap-snapshots');
-    try {
-        fs.mkdirSync(snapDir, { recursive: true });
-    } catch {
-        /* tolerate */
-    }
 
     const rendererThresholdsTriggered = new Set<number>(); // pids that already requested a snapshot
 
@@ -325,6 +365,12 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
                     // try this threshold event again; the hard limit remains final.
                     if (admission.reason !== 'limit') mainThresholdTriggered = false;
                 } else {
+                    if (!hasSnapshotDiskBudget(used)) {
+                        admission.release();
+                        prevUsed = used;
+                        prevLogged = now;
+                        return;
+                    }
                     const fp = path.join(snapDir, `main-${new Date().toISOString().replace(/[:.]/g, '-')}-${fmt(used).replace(' ', '')}.heapsnapshot`);
                     process.stderr.write(`[heap:main] !!! threshold crossed — writing snapshot to ${fp} ...\n`);
                     try {
@@ -357,6 +403,10 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
                         // Retry only when a global snapshot currently owns the
                         // lock or is cooling down. Never retry after the cap.
                         if (admission.reason !== 'limit') rendererThresholdsTriggered.delete(pid);
+                        continue;
+                    }
+                    if (!hasSnapshotDiskBudget(wsBytes)) {
+                        admission.release();
                         continue;
                     }
                     const fp = path.join(

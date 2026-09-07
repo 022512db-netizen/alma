@@ -1,4 +1,5 @@
 import type { APIServerInfo } from '@/types';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -89,14 +90,14 @@ class RtkApiClient {
 
     async getStats(): Promise<RtkStatsResponse> {
         const base = await this.ensureBaseURL();
-        const resp = await fetch(`${base}/api/rtk/stats`);
+        const resp = await fetchWithTimeout(`${base}/api/rtk/stats`);
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         return resp.json();
     }
 
     async getPtcStats(): Promise<PtcStatsResponse> {
         const base = await this.ensureBaseURL();
-        const resp = await fetch(`${base}/api/ptc/stats`);
+        const resp = await fetchWithTimeout(`${base}/api/ptc/stats`);
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         return resp.json();
     }

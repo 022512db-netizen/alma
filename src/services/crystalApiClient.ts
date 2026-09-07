@@ -1,3 +1,5 @@
+import { fetchWithTimeout } from './fetchWithTimeout';
+
 /**
  * 结晶 API client. Same base-URL discipline as the other clients (never a
  * hard-coded port — the API server's port auto-increments on conflict).
@@ -65,7 +67,7 @@ class CrystalApiClient {
             const info = await window.apiServer?.getInfo();
             this.baseURL = info?.baseURL ?? `http://localhost:${import.meta.env.VITE_API_PORT || 23001}`;
         }
-        const response = await fetch(`${this.baseURL}${endpoint}`, {
+        const response = await fetchWithTimeout(`${this.baseURL}${endpoint}`, {
             headers: { 'Content-Type': 'application/json' },
             ...options,
         });

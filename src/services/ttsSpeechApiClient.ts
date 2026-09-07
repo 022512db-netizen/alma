@@ -5,6 +5,7 @@
  */
 
 import type { APIServerInfo } from '@/types';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 export type SpeechLang = 'zh' | 'en';
 
@@ -41,11 +42,15 @@ class TtsSpeechApiClient {
 
     private async post<T>(endpoint: string, body: unknown): Promise<T> {
         const base = await this.getBaseURL();
-        const res = await fetch(`${base}${endpoint}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-        });
+        const res = await fetchWithTimeout(
+            `${base}${endpoint}`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            },
+            120_000
+        );
         if (!res.ok) {
             const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
             throw new Error(data.error || `HTTP ${res.status}`);
@@ -82,7 +87,7 @@ class TtsSpeechApiClient {
 
     async getModelStatus(): Promise<TtsModelStatus> {
         const base = await this.getBaseURL();
-        const res = await fetch(`${base}/api/tts/speech/model-status`);
+        const res = await fetchWithTimeout(`${base}/api/tts/speech/model-status`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
     }

@@ -8,6 +8,7 @@ import type {
     MCPResourceAnnotations,
 } from '@/types/mcp';
 import type { APIServerInfo } from '@/types';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 class MCPAPIClient {
     private baseURL: string | null = null;
@@ -29,7 +30,7 @@ class MCPAPIClient {
         }
 
         const url = `${this.baseURL}${endpoint}`;
-        const response = await fetch(url, {
+        const response = await fetchWithTimeout(url, {
             headers: {
                 'Content-Type': 'application/json',
                 ...options.headers,

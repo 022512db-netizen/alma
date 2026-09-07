@@ -5,6 +5,7 @@
  */
 
 import type { APIServerInfo } from '@/types';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 export type PlanBlockType = 'implementation' | 'review';
 export type PlanBlockStatus = 'pending' | 'ready' | 'in_progress' | 'done' | 'blocked';
@@ -79,7 +80,7 @@ class PlanAPIClient {
         if (!this.baseURL) await this.initialize();
         if (!this.baseURL) throw new Error('API server not available');
 
-        const response = await fetch(`${this.baseURL}${endpoint}`, {
+        const response = await fetchWithTimeout(`${this.baseURL}${endpoint}`, {
             headers: { 'Content-Type': 'application/json' },
         });
         if (!response.ok) {

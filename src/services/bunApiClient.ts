@@ -1,5 +1,6 @@
 import type { BunRuntimeStatus, BunExecutionConfig, BunExecutionSession, BunWsMessage } from '@/types/bun';
 import { apiClient } from './apiClient';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 // Fallback for early calls before the api server bridge reports its URL.
 // Never hardcode this elsewhere: on iOS/relay the real base URL is remote
@@ -19,7 +20,7 @@ class BunApiClient {
      * Get Bun runtime status
      */
     async getStatus(): Promise<BunRuntimeStatus> {
-        const response = await fetch(`${apiBase()}/api/bun/status`);
+        const response = await fetchWithTimeout(`${apiBase()}/api/bun/status`);
         if (!response.ok) {
             throw new Error('Failed to get Bun status');
         }
@@ -30,7 +31,7 @@ class BunApiClient {
      * Execute code in Bun sandbox
      */
     async execute(config: BunExecutionConfig): Promise<{ executionId: string }> {
-        const response = await fetch(`${apiBase()}/api/bun/execute`, {
+        const response = await fetchWithTimeout(`${apiBase()}/api/bun/execute`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -48,7 +49,7 @@ class BunApiClient {
      * Get execution session status
      */
     async getExecution(executionId: string): Promise<BunExecutionSession> {
-        const response = await fetch(`${apiBase()}/api/bun/executions/${executionId}`);
+        const response = await fetchWithTimeout(`${apiBase()}/api/bun/executions/${executionId}`);
         if (!response.ok) {
             const data = await response.json();
             throw new Error(data.error || 'Failed to get execution');
@@ -60,7 +61,7 @@ class BunApiClient {
      * Cancel execution
      */
     async cancel(executionId: string): Promise<{ cancelled: boolean }> {
-        const response = await fetch(`${apiBase()}/api/bun/executions/${executionId}`, {
+        const response = await fetchWithTimeout(`${apiBase()}/api/bun/executions/${executionId}`, {
             method: 'DELETE',
         });
         if (!response.ok) {

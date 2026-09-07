@@ -3,6 +3,8 @@
  * All endpoints map 1:1 to routes defined in electron/server.ts.
  */
 
+import { fetchWithTimeout } from './fetchWithTimeout';
+
 export interface ActivityRecorderConfig {
     enabled: boolean;
     outputDir: string;
@@ -95,7 +97,7 @@ class ActivityRecorderAPIClient {
             opts.headers = { 'content-type': 'application/json' };
             opts.body = JSON.stringify(body);
         }
-        const res = await fetch(`${base}${path}`, opts);
+        const res = await fetchWithTimeout(`${base}${path}`, opts);
         if (!res.ok) {
             let detail = res.statusText;
             try {

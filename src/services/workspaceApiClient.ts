@@ -1,6 +1,7 @@
 import type { APIServerInfo } from '@/types';
 import type { GitStatus, GitCommit, GitCommitDetail, GitBranch, GitStash, GitRemote } from '@/types/git';
 import type { GitWorktree, CreateWorktreeInput, CreateWorktreeResponse, WorktrunkStatus } from '@/types/worktree';
+import { fetchWithTimeout } from './fetchWithTimeout';
 import type {
     GitHubStatus,
     PRInfo,
@@ -26,6 +27,10 @@ export interface Workspace {
     isWorktree?: boolean;
     parentWorkspaceId?: string | null;
     worktreeBranch?: string | null;
+    prNumber?: number | null;
+    prUrl?: string | null;
+    prState?: 'OPEN' | 'MERGED' | 'CLOSED' | null;
+    prBaseBranch?: string | null;
     autoWorktree?: boolean;
     autoWorktreeBaseBranch?: string | null;
     createdAt: string;
@@ -147,7 +152,7 @@ class WorkspaceAPIClient {
         }
 
         const url = `${this.baseURL}${endpoint}`;
-        const response = await fetch(url, {
+        const response = await fetchWithTimeout(url, {
             headers: {
                 'Content-Type': 'application/json',
                 ...options.headers,

@@ -112,18 +112,22 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const artifactPanelOccupiedWidth = artifactPanelOpen && artifacts.length > 0 ? artifactPanelWidth : 0;
 
     // Fetch git status to show badge on Commit tab
-    const { data: gitStatus } = useSWR<GitStatus>(workspaceId ? ['git-status-badge', workspaceId] : null, () => workspaceApiClient.getGitStatus(workspaceId!), {
-        revalidateOnFocus: true,
-        refreshInterval: 2000,
-    });
+    const { data: gitStatus } = useSWR<GitStatus>(
+        isOpen && workspaceId ? ['git-status-badge', workspaceId] : null,
+        () => workspaceApiClient.getGitStatus(workspaceId!),
+        {
+            revalidateOnFocus: false,
+            refreshInterval: () => (document.visibilityState === 'visible' ? 10_000 : 0),
+        }
+    );
 
     // Fetch thread file writes to show badge on Diff tab
     const { data: fileWritesData } = useSWR<{ fileWrites: ThreadFileChange[] }>(
-        threadId ? ['thread-file-writes-badge', threadId] : null,
+        isOpen && threadId ? ['thread-file-writes-badge', threadId] : null,
         () => chatApiClient.getThreadFileWrites(threadId!),
         {
-            revalidateOnFocus: true,
-            refreshInterval: 5000,
+            revalidateOnFocus: false,
+            refreshInterval: () => (document.visibilityState === 'visible' ? 10_000 : 0),
         }
     );
 

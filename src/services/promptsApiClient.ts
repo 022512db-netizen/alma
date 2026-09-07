@@ -1,5 +1,6 @@
 import type { Prompt, CreatePromptInput, UpdatePromptInput } from '@/types/prompt';
 import type { APIServerInfo } from '@/types';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 class PromptsAPIClient {
     private baseURL: string | null = null;
@@ -21,7 +22,7 @@ class PromptsAPIClient {
         }
 
         const url = `${this.baseURL}${endpoint}`;
-        const response = await fetch(url, {
+        const response = await fetchWithTimeout(url, {
             headers: {
                 'Content-Type': 'application/json',
                 ...options.headers,

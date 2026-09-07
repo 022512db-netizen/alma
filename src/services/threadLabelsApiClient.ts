@@ -1,5 +1,6 @@
 import type { ThreadLabel, CreateThreadLabelInput, UpdateThreadLabelInput } from '@/types/threadLabel';
 import type { APIServerInfo } from '@/types';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 class ThreadLabelsAPIClient {
     private baseURL: string | null = null;
@@ -21,7 +22,7 @@ class ThreadLabelsAPIClient {
         }
 
         const url = `${this.baseURL}${endpoint}`;
-        const response = await fetch(url, {
+        const response = await fetchWithTimeout(url, {
             headers: {
                 'Content-Type': 'application/json',
                 ...options.headers,

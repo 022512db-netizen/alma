@@ -9,6 +9,7 @@ import {
     APIServerInfo,
     UIMessage,
 } from '@/types';
+import { fetchWithTimeout } from './fetchWithTimeout';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import type { ToolGroupSummaryText } from '@/lib/toolGroupSummary';
 
@@ -107,7 +108,7 @@ export class ChatAPIClient {
         }
 
         const url = `${this.baseURL}${endpoint}`;
-        const response = await fetch(url, {
+        const response = await fetchWithTimeout(url, {
             headers: {
                 'Content-Type': 'application/json',
                 ...options.headers,

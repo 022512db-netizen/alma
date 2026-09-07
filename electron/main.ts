@@ -165,7 +165,10 @@ const heapReporting = {
 startHeapWatcher(
     heapDiagnostics
         ? {
-              pollMs: 250,
+              // 250ms produced four multi-process metric dumps per second and
+              // materially distorted large-profile development runs. Two
+              // seconds still catches growth waves without becoming one.
+              pollMs: 2_000,
               snapshotThresholdBytes: 500 * 1024 * 1024,
               maxSnapshots: 1,
               snapshotCooldownMs: 30 * 60 * 1000,
@@ -1140,6 +1143,63 @@ async function createWindow() {
     // the same `<title>Alma</title>` and would otherwise be ambiguous.
     setMainWindow(win);
     win.on('closed', () => setMainWindow(null));
+
+    // Renderer hangs are different from renderer crashes: Electron does not
+    // emit render-process-gone and the window can stay frozen forever. Keep a
+    // native (main-process) escape hatch available even when React cannot
+    // paint or receive clicks. Waiting is the safe default; reload is explicit
+    // so an unsent draft is never discarded behind the user's back.
+    {
+        const target = win;
+        let promptOpen = false;
+        let stillUnresponsive = false;
+        let unresponsiveAt = 0;
+        target.on('unresponsive', () => {
+            if (target.isDestroyed()) return;
+            stillUnresponsive = true;
+            unresponsiveAt = Date.now();
+            const metrics = app.getAppMetrics().map(metric => ({
+                type: metric.type,
+                pid: metric.pid,
+                cpu: Math.round(metric.cpu.percentCPUUsage),
+                workingSetKb: metric.memory.workingSetSize,
+            }));
+            console.error('[RendererWatchdog] Main window became unresponsive', metrics);
+            captureWarning('renderer-unresponsive', { metrics });
+            void fs.promises
+                .appendFile(path.join(app.getPath('userData'), 'renderer-hang.log'), `${new Date().toISOString()} unresponsive ${JSON.stringify(metrics)}\n`)
+                .catch(() => {});
+
+            if (promptOpen) return;
+            promptOpen = true;
+            void dialog
+                .showMessageBox(target, {
+                    type: 'warning',
+                    title: 'Alma is not responding',
+                    message: 'The Alma interface has stopped responding.',
+                    detail: 'You can keep waiting, or reload only the interface. Messages already saved by Alma will remain in the conversation.',
+                    buttons: ['Reload interface', 'Keep waiting'],
+                    defaultId: 1,
+                    cancelId: 1,
+                    noLink: true,
+                })
+                .then(result => {
+                    if (result.response === 0 && stillUnresponsive && !target.isDestroyed()) {
+                        target.webContents.reload();
+                    }
+                })
+                .finally(() => {
+                    promptOpen = false;
+                });
+        });
+        target.on('responsive', () => {
+            if (!stillUnresponsive) return;
+            stillUnresponsive = false;
+            const durationMs = unresponsiveAt > 0 ? Date.now() - unresponsiveAt : 0;
+            console.warn(`[RendererWatchdog] Main window responsive again after ${durationMs}ms`);
+            captureWarning('renderer-responsive-again', { durationMs });
+        });
+    }
 
     if (isMac && !mainWinSquareCorners) {
         setupTrafficLightOverlay(win);

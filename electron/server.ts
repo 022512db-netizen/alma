@@ -57,6 +57,7 @@ import { handleResponsesApiRequest, type ProxyOptions } from './responses-api';
 import { handleAnthropicApiRequest } from './anthropic-api';
 import { handleAnthropicApiViaGoogle } from './google-anthropic-proxy';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
+import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { MobileRelayOAuthFlow, looksLikeRelayToken } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage } from './database-schema';
@@ -2930,7 +2931,20 @@ export class APIServer {
         } catch (e) {
             // Ignore enrichment errors; send original message
         }
-        return message;
+        return this.slimMessageForRenderer(message);
+    }
+
+    /**
+     * Keep the durable/model-facing row lossless, but do not clone its image
+     * base64 into renderer HTTP/WS payloads. gallery_images already persists a
+     * file for completed tool screenshots as part of message indexing.
+     */
+    private slimMessageForRenderer(message: import('./database-sqlite').ChatMessage): import('./database-sqlite').ChatMessage {
+        return slimMessageImagesForRenderer(message, imageIndex => {
+            const cached = databaseService.getGalleryImageByIdCached(`${message.id}-${imageIndex}`);
+            if (!cached?.filePath || !fs.existsSync(cached.filePath)) return undefined;
+            return `http://localhost:${this.port}/api/gallery/cache/${path.basename(cached.filePath)}`;
+        });
     }
 
     /**
@@ -3062,14 +3076,19 @@ export class APIServer {
             return part;
         });
 
+        const fileRewrittenMessage: UIMessage = modified
+            ? {
+                  ...message.message,
+                  parts: newParts as typeof parts,
+              }
+            : message.message;
+        const toolRewrittenMessage = this.externalizeToolImages(fileRewrittenMessage);
+        if (toolRewrittenMessage !== fileRewrittenMessage) modified = true;
         if (!modified) return message;
 
         const rewritten = {
             ...message,
-            message: {
-                ...message.message,
-                parts: newParts as typeof parts,
-            },
+            message: toolRewrittenMessage,
         };
 
         // Opt-in: persist the rewrite so the DB row drops its base64 payload.
@@ -3172,16 +3191,41 @@ export class APIServer {
         const parts = uiMessage.parts;
         if (!parts) return uiMessage;
 
-        if (!parts.some(p => this.isPersistableInlineFilePart(p))) return uiMessage;
+        let rewritten = uiMessage;
+        if (parts.some(p => this.isPersistableInlineFilePart(p))) {
+            const newParts = parts.map(part => {
+                if (!this.isPersistableInlineFilePart(part)) return part;
+                const cacheUrl = this.persistInlineDataUrlToCache(part.url, part.mediaType);
+                if (!cacheUrl) return part;
+                return { ...part, url: cacheUrl };
+            });
+            rewritten = { ...uiMessage, parts: newParts as typeof parts };
+        }
 
-        const newParts = parts.map(part => {
-            if (!this.isPersistableInlineFilePart(part)) return part;
-            const cacheUrl = this.persistInlineDataUrlToCache(part.url, part.mediaType);
-            if (!cacheUrl) return part;
-            return { ...part, url: cacheUrl };
+        return this.externalizeToolImages(rewritten);
+    }
+
+    private externalizeToolImages(message: UIMessage): UIMessage {
+        return externalizeToolImageBase64(message, (base64, mediaType) => {
+            const cacheUrl = this.persistInlineDataUrlToCache(`data:${mediaType};base64,${base64}`, mediaType);
+            if (!cacheUrl) return undefined;
+            const marker = '/api/gallery/cache/';
+            const markerIndex = cacheUrl.indexOf(marker);
+            return markerIndex === -1 ? undefined : path.basename(cacheUrl.slice(markerIndex + marker.length));
         });
+    }
 
-        return { ...uiMessage, parts: newParts as typeof parts };
+    private async rehydrateToolImagesForModel(messages: UIMessage[]): Promise<UIMessage[]> {
+        return rehydrateCachedToolImages(messages, async cacheFile => {
+            const safeName = path.basename(cacheFile);
+            if (!safeName || safeName !== cacheFile) return undefined;
+            try {
+                return (await fs.promises.readFile(path.join(this.galleryCacheDir, safeName))).toString('base64');
+            } catch (error) {
+                console.warn(`[ToolImageCache] Failed to restore ${safeName} for model context:`, error);
+                return undefined;
+            }
+        });
     }
 
     private formatGenerationError(error: unknown): string {
@@ -10617,7 +10661,7 @@ export class APIServer {
                 });
 
                 try {
-                    const normalizedMessages = normalizeMessagesForConversion(messages);
+                    const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messages));
                     let convertedMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                     // Apply prompt caching markers for supported providers
                     // For plugin providers, try to get SDK type; otherwise use providerType directly
@@ -10728,7 +10772,7 @@ export class APIServer {
                 // Non-streaming response
                 try {
                     // Convert messages to ensure image support
-                    const normalizedMessages = normalizeMessagesForConversion(messages);
+                    const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messages));
                     let convertedMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
 
                     // Apply prompt caching markers for supported providers
@@ -11393,7 +11437,7 @@ export class APIServer {
             const totalTime = Date.now() - startTime;
             console.log(`[getThread] id=${id} dbTime=${dbTime}ms extractTime=${extractTime}ms totalTime=${totalTime}ms messageCount=${thread.messages.length}`);
 
-            res.json({ ...thread, messages: messagesWithExtractedImages });
+            res.json({ ...thread, messages: messagesWithExtractedImages.map(message => this.slimMessageForRenderer(message)) });
         } catch (error) {
             console.error('Error getting thread:', error);
             res.status(500).json({ error: `Failed to get thread: ${error instanceof Error ? error.message : String(error)}` });
@@ -18870,7 +18914,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 const uiMessagesForCompaction = messagesWithMemory;
 
                 // Normalize tool part states then convert messages to ensure image support
-                const normalizedMessages = normalizeMessagesForConversion(messagesWithMemory);
+                const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messagesWithMemory));
                 let modelMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                 modelMessages = await this.processFilePartsToText(modelMessages, {
                     pdfCapable: APIServer.PDF_CAPABLE_PROVIDER_TYPES.has(effectiveProviderType || ''),
@@ -20799,7 +20843,10 @@ Never:
                             if (responseMessages?.messages) {
                                 const steers = this.pendingSteeringMessages.get(threadId) ?? [];
                                 this.pendingSteeringMessages.delete(threadId);
-                                const steerModelMessages = await convertToModelMessages(steers, selectedTools ? { tools: selectedTools } : undefined);
+                                const steerModelMessages = await convertToModelMessages(
+                                    await this.rehydrateToolImagesForModel(steers),
+                                    selectedTools ? { tools: selectedTools } : undefined
+                                );
                                 // Also extend the base UIMessage snapshot: an outer retryable-error
                                 // retry rebuilds the prompt from `messages` (captured before this
                                 // turn started), so without this the folded steers would silently
@@ -27056,6 +27103,7 @@ Rules:
                     // Update stored state if changed
                     if (prInfo.state !== workspace.prState) {
                         databaseService.updateWorkspace(id, { prState: prInfo.state });
+                        this.broadcastThreadSync('workspace_updated', databaseService.getWorkspaceById(id));
                     }
                     res.json(prInfo);
                 } catch {
@@ -27066,6 +27114,7 @@ Rules:
                         prState: null,
                         prBaseBranch: null,
                     });
+                    this.broadcastThreadSync('workspace_updated', databaseService.getWorkspaceById(id));
                     res.json(null);
                 }
             } else if (workspace.worktreeBranch) {
@@ -27079,6 +27128,7 @@ Rules:
                         prState: prInfo.state,
                         prBaseBranch: prInfo.baseRefName,
                     });
+                    this.broadcastThreadSync('workspace_updated', databaseService.getWorkspaceById(id));
                 }
                 res.json(prInfo);
             } else {

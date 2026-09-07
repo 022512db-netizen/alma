@@ -1,4 +1,5 @@
 import type { APIServerInfo } from '@/types';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 export interface CloudSyncState {
     enabled: boolean;
@@ -22,13 +23,17 @@ async function getBaseURL(): Promise<string> {
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
     const base = await getBaseURL();
     const url = `${base}${endpoint}`;
-    const response = await fetch(url, {
-        headers: {
-            'Content-Type': 'application/json',
-            ...options.headers,
+    const response = await fetchWithTimeout(
+        url,
+        {
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers,
+            },
+            ...options,
         },
-        ...options,
-    });
+        120_000
+    );
 
     if (!response.ok) {
         const error = await response.json().catch(() => ({ error: 'Network error' }));

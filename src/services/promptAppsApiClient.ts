@@ -7,6 +7,7 @@ import type {
     ExecutePromptAppResult,
 } from '@/types/prompt-app';
 import type { APIServerInfo } from '@/types';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 class PromptAppsAPIClient {
     private baseURL: string | null = null;
@@ -28,7 +29,7 @@ class PromptAppsAPIClient {
         }
 
         const url = `${this.baseURL}${endpoint}`;
-        const response = await fetch(url, {
+        const response = await fetchWithTimeout(url, {
             headers: {
                 'Content-Type': 'application/json',
                 ...options.headers,

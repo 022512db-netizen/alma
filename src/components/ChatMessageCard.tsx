@@ -1208,6 +1208,7 @@ const ToolCallBlock = memo(function ToolCallBlock({
                         <ToolResultImage
                             key={idx}
                             base64={img.base64}
+                            url={img.url}
                             mime={img.mime}
                             alt={inlineImages.caption || 'Tool image result'}
                             className="max-w-full max-h-[60vh] cursor-pointer rounded-lg border object-contain transition-opacity hover:opacity-90"
@@ -2411,6 +2412,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                                 <ToolResultImage
                                                     key={`${segKey}-img-${pi}-${k}`}
                                                     base64={img.base64}
+                                                    url={img.url}
                                                     mime={img.mime}
                                                     alt={payload.caption || 'Tool image result'}
                                                     className="max-w-full max-h-[60vh] cursor-pointer rounded-lg border object-contain transition-opacity hover:opacity-90"

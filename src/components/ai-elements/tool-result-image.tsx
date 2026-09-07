@@ -1,10 +1,11 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { dataUrlToBlobUrlAsync, releaseBlobUrl } from '@/lib/imageBlobUrl';
 import { readImageDimensionsFromBase64, recallImageDimensions, rememberImageDimensions, reservedImageBox } from '@/lib/imageDimensions';
 
 interface ToolResultImageProps {
-    base64: string;
+    base64?: string;
+    url?: string;
     mime: string;
     alt: string;
     className?: string;
@@ -29,12 +30,45 @@ const sizeKey = (base64: string) => `${base64.length}_${base64.slice(0, 64)}_${b
  *    grows when the bitmap arrives — no content gets pushed out from under the
  *    reader. (Formats we can't sniff fall back to a fixed placeholder.)
  */
-export const ToolResultImage = memo(function ToolResultImage({ base64, mime, alt, className, maxHeight = '60vh', onClick }: ToolResultImageProps) {
+export const ToolResultImage = memo(function ToolResultImage({ base64, url, mime, alt, className, maxHeight = '60vh', onClick }: ToolResultImageProps) {
     const [blobUrl, setBlobUrl] = useState<string | null>(null);
-    const key = useMemo(() => sizeKey(base64), [base64]);
-    const dims = useMemo(() => readImageDimensionsFromBase64(base64) ?? recallImageDimensions(key), [base64, key]);
+    const [isNearViewport, setIsNearViewport] = useState(false);
+    const [learnedDims, setLearnedDims] = useState<{ width: number; height: number } | null>(null);
+    const containerRef = useRef<HTMLSpanElement>(null);
+    const key = useMemo(() => (base64 ? sizeKey(base64) : url || ''), [base64, url]);
+    const cachedDims = useMemo(
+        () => (base64 ? (readImageDimensionsFromBase64(base64) ?? recallImageDimensions(key)) : recallImageDimensions(key)),
+        [base64, key]
+    );
+    const dims = cachedDims ?? learnedDims;
 
     useEffect(() => {
+        setLearnedDims(null);
+        const node = containerRef.current;
+        if (!node || typeof IntersectionObserver === 'undefined') {
+            setIsNearViewport(true);
+            return;
+        }
+        setIsNearViewport(false);
+        const observer = new IntersectionObserver(entries => setIsNearViewport(entries[0]?.isIntersecting ?? false), {
+            // Preload roughly one screen above/below. A single tool message can
+            // contain dozens of full-resolution screenshots, so mounting them
+            // all at once retained ~1GB of decoded bitmaps in field data.
+            rootMargin: '800px 0px',
+        });
+        observer.observe(node);
+        return () => observer.disconnect();
+    }, [key]);
+
+    useEffect(() => {
+        if (!isNearViewport) {
+            setBlobUrl(null);
+            return;
+        }
+        if (!base64) {
+            setBlobUrl(url || null);
+            return;
+        }
         let cancelled = false;
         let acquired = false;
         const dataUrl = `data:${mime};base64,${base64}`;
@@ -52,29 +86,35 @@ export const ToolResultImage = memo(function ToolResultImage({ base64, mime, alt
             cancelled = true;
             if (acquired) releaseBlobUrl(dataUrl);
         };
-    }, [base64, mime]);
+    }, [base64, isNearViewport, mime, url]);
 
-    const handleClick = onClick ? () => onClick(`data:${mime};base64,${base64}`) : undefined;
+    const handleClick = onClick && blobUrl ? () => onClick(url || `data:${mime};base64,${base64}`) : undefined;
 
     if (!dims) {
         // Unknown size: fixed placeholder, then the image (only path that can still shift).
-        if (!blobUrl) return <div className={cn('rounded-lg bg-muted', className)} style={{ width: 256, height: 192 }} />;
         return (
-            <img
-                src={blobUrl}
-                alt={alt}
-                className={className}
-                style={{ maxHeight }}
-                decoding="async"
-                onLoad={e => rememberImageDimensions(key, { width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
-                onClick={handleClick}
-            />
+            <span ref={containerRef} className={cn('block overflow-hidden rounded-lg bg-muted', className)} style={{ width: 256, height: 192, maxHeight }}>
+                {blobUrl && (
+                    <img
+                        src={blobUrl}
+                        alt={alt}
+                        className="block h-full w-full object-contain"
+                        decoding="async"
+                        onLoad={e => {
+                            const nextDims = { width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight };
+                            rememberImageDimensions(key, nextDims);
+                            setLearnedDims(nextDims);
+                        }}
+                        onClick={handleClick}
+                    />
+                )}
+            </span>
         );
     }
 
     // Wrapper owns the exact final box; the <img> just fills it.
     return (
-        <span className={cn('block overflow-hidden bg-muted/40', className)} style={reservedImageBox(dims, maxHeight)} onClick={handleClick}>
+        <span ref={containerRef} className={cn('block overflow-hidden bg-muted/40', className)} style={reservedImageBox(dims, maxHeight)} onClick={handleClick}>
             {blobUrl && <img src={blobUrl} alt={alt} className="block h-full w-full object-contain" decoding="async" />}
         </span>
     );

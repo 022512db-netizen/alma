@@ -288,7 +288,14 @@ export class DatabaseService {
     async initialize(): Promise<void> {
         try {
             console.log('Connecting to SQLite database at:', this.dbPath);
+            const isNewDatabase = !fs.existsSync(this.dbPath) || fs.statSync(this.dbPath).size === 0;
             const sqlite = new DatabaseConstructor(this.dbPath);
+            // Incremental auto-vacuum must be selected before a database has
+            // tables. It prevents new profiles from growing forever after
+            // image/tool-history churn without ever doing a stop-the-world
+            // full VACUUM on the Electron main thread. Existing databases need
+            // an explicit offline compaction and are deliberately untouched.
+            if (isNewDatabase) sqlite.pragma('auto_vacuum = INCREMENTAL');
             // Enable WAL mode for better concurrency - allows concurrent reads during writes
             sqlite.pragma('journal_mode = WAL');
             // Set busy timeout to wait up to 5 seconds when database is locked
@@ -308,6 +315,22 @@ export class DatabaseService {
             console.log('Connected to SQLite database at:', this.dbPath);
             this.createTables();
             this.ensureGalleryCacheReady();
+
+            // Incremental auto-vacuum only reclaims pages when explicitly
+            // asked. Keep each maintenance slice tiny so it cannot become a
+            // new main-process pause; future launches continue where the
+            // previous one stopped. This is a no-op for existing mode=NONE
+            // databases, which require a deliberate offline full VACUUM first.
+            const maintenanceTimer = setTimeout(() => {
+                try {
+                    if (Number(sqlite.pragma('auto_vacuum', { simple: true })) === 2) {
+                        sqlite.pragma('incremental_vacuum(256)');
+                    }
+                } catch (error) {
+                    console.warn('[Database] Incremental vacuum slice failed:', error);
+                }
+            }, 60_000);
+            maintenanceTimer.unref();
 
             // Initialize memory service and embedding service in background
             // — don't block server startup, these are not needed to serve requests
@@ -2822,12 +2845,17 @@ export class DatabaseService {
         if (typeof p.type !== 'string' || !(p.type.startsWith('tool-') || p.type === 'dynamic-tool')) return null;
         if (typeof p.state === 'string' && p.state !== 'output-available') return null;
         if (!p.output || typeof p.output !== 'object') return null;
-        const output = p.output as { image_base64?: unknown; mime_type?: unknown };
-        if (typeof output.image_base64 !== 'string' || output.image_base64.length < 16) return null;
+        const output = p.output as { image_base64?: unknown; image_cache_file?: unknown; mime_type?: unknown };
         const mediaType = typeof output.mime_type === 'string' && output.mime_type.startsWith('image/') ? output.mime_type : 'image/jpeg';
         const input = p.input as { file_path?: unknown } | undefined;
         const filename = input && typeof input.file_path === 'string' ? path.basename(input.file_path) : null;
-        return { mediaType, filename, url: `data:${mediaType};base64,${output.image_base64}` };
+        if (typeof output.image_base64 === 'string' && output.image_base64.length >= 16) {
+            return { mediaType, filename, url: `data:${mediaType};base64,${output.image_base64}` };
+        }
+        if (typeof output.image_cache_file === 'string' && output.image_cache_file === path.basename(output.image_cache_file)) {
+            return { mediaType, filename, url: `http://localhost/api/gallery/cache/${output.image_cache_file}` };
+        }
+        return null;
     }
 
     private removeGalleryImagesForMessage(messageId: string): void {
@@ -4327,10 +4355,11 @@ export class DatabaseService {
 
     /**
      * Find a bounded batch of legacy messages whose stored JSON still contains a
-     * `data:image/...;base64,` URL. Used by the one-shot startup migration in
-     * server.ts to convert legacy base64 image attachments into gallery_cache
-     * file references. Returns the raw ChatMessage rows; the caller passes each
-     * to extractAndPersistImages({ persistToDb: true }).
+     * either a `data:...;base64,` file URL or a tool-result
+     * `image_base64` field. Used by the one-shot startup migration in server.ts
+     * to convert legacy base64 image payloads into gallery_cache references.
+     * Returns the raw ChatMessage rows; the caller passes each to
+     * extractAndPersistImages({ persistToDb: true }).
      *
      * Uses LIKE — fast enough on the typical local DB; bounded so a huge legacy
      * DB doesn't stall startup.
@@ -4342,14 +4371,14 @@ export class DatabaseService {
         return this.db
             .select()
             .from(chatMessages)
-            .where(sql`${chatMessages.message} LIKE '%;base64,%'`)
+            .where(sql`${chatMessages.message} LIKE '%;base64,%' OR ${chatMessages.message} LIKE '%"image_base64"%'`)
             .limit(limit)
             .all();
     }
 
     /**
      * Cheap row-id probe: returns IDs of messages whose JSON contains a
-     * base64 data URL, without loading the giant `message` column. Used
+     * legacy base64 payload, without loading the giant `message` column. Used
      * by the legacy-image migration to walk candidates one at a time
      * instead of loading hundreds of MB in a single `.all()` call.
      */
@@ -4360,7 +4389,7 @@ export class DatabaseService {
         return this.db
             .select({ id: chatMessages.id })
             .from(chatMessages)
-            .where(sql`${chatMessages.message} LIKE '%;base64,%'`)
+            .where(sql`${chatMessages.message} LIKE '%;base64,%' OR ${chatMessages.message} LIKE '%"image_base64"%'`)
             .limit(limit)
             .all()
             .map(r => r.id);
