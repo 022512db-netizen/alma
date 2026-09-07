@@ -150,7 +150,11 @@ export const PromptInput = ({ className, onFileDrop, accept = '*/*', maxSizeInMB
                     // For non-image files with a file path (Electron), only send the filepath
                     onFileDrop?.(file, undefined, mediaType, filePath);
                 } else {
-                    // Fallback for web context without file path: read the content
+                    // Fallback for web context without a native file path. Keep
+                    // text inline, but stream binary documents to the local API
+                    // and retain only the resulting path. Creating a PPTX/PDF
+                    // data URL here inflated renderer state by ~33% and could
+                    // freeze the composer and message persistence on Windows.
                     if (
                         file.type.startsWith('text/') ||
                         file.type === 'application/json' ||
@@ -168,19 +172,15 @@ export const PromptInput = ({ className, onFileDrop, accept = '*/*', maxSizeInMB
                         const mt = mediaType.startsWith('text/') || mediaType === 'application/json' ? mediaType : 'text/plain';
                         dataUrl = `data:${mt};charset=utf-8,${encodeURIComponent(text)}`;
                     } else {
-                        // For other files, create data URL
-                        dataUrl = await new Promise<string>((resolve, reject) => {
-                            const reader = new FileReader();
-                            reader.onload = e => resolve(e.target?.result as string);
-                            reader.onerror = reject;
-                            reader.readAsDataURL(file);
-                        });
+                        const persisted = await apiClient.uploadAttachmentFile(file);
+                        onFileDrop?.(file, undefined, mediaType, persisted.filePath);
+                        return;
                     }
                     onFileDrop?.(file, dataUrl, mediaType);
                 }
             } catch (error) {
                 console.error('Error processing dropped file:', error);
-                onFileDrop?.(file, undefined, file.type || 'application/octet-stream');
+                alert(`Failed to attach "${file.name}". Please try again.`);
             }
         },
         [accept, maxSizeInMB, onFileDrop]
@@ -1847,15 +1847,6 @@ export type PromptInputImageUploadProps = {
 export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accept = '*/*', maxSizeInMB = 10, multiple = true }: PromptInputFileUploadProps) => {
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    const readFileAsDataUrl = (file: File): Promise<string> => {
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = e => resolve(e.target?.result as string);
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-        });
-    };
-
     const readFileAsText = (file: File): Promise<string> => {
         return new Promise((resolve, reject) => {
             const reader = new FileReader();
@@ -1919,22 +1910,24 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
                 // For non-image files with a file path (Electron), only send the filepath
                 onFileSelect?.(file, undefined, mediaType, filePath);
             } else {
-                // Fallback for web context without file path: read the content
+                // Fallback for web context without a native file path. Binary
+                // files are persisted as raw bytes; never create a large data
+                // URL in renderer state.
                 if (file.type.startsWith('text/') || file.type === 'application/json' || file.name.match(/\.(md|txt|csv|json)$/i)) {
                     // For text files, read as text and create percent-encoded data URL (not base64)
                     const text = await readFileAsText(file);
                     const mt = mediaType.startsWith('text/') || mediaType === 'application/json' ? mediaType : 'text/plain';
                     dataUrl = `data:${mt};charset=utf-8,${encodeURIComponent(text)}`;
                 } else {
-                    // For other files (PDF, etc.), create data URL
-                    dataUrl = await readFileAsDataUrl(file);
+                    const persisted = await apiClient.uploadAttachmentFile(file);
+                    onFileSelect?.(file, undefined, mediaType, persisted.filePath);
+                    return;
                 }
                 onFileSelect?.(file, dataUrl, mediaType);
             }
         } catch (error) {
             console.error('Error processing file:', error);
-            // Fallback without data URL
-            onFileSelect?.(file, undefined, getFileMediaType(file));
+            alert(`Failed to attach "${file.name}". Please try again.`);
         }
     };
 

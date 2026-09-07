@@ -15,7 +15,7 @@ const browserOpenOutput = z.object({
 
 export const browserOpenTool = tool({
     description:
-        'Open a visible browser window and navigate to a URL. The window persists across tool calls so you can interact with the page. Creates the window if not already open, or navigates the existing window to a new URL. Use for browsing the web visually, filling forms, or interacting with web applications.',
+        'Open an isolated automation browser session and navigate to a URL. This is not the user-visible Artifact Sidebar browser. The session persists across tool calls so you can interact with the page. For an explicit sidebar, local, or private-network page, load the browser skill and use alma iab instead.',
     inputSchema: zodSchema(browserOpenInput),
     outputSchema: zodSchema(browserOpenOutput),
     execute: async ({ url }) => {

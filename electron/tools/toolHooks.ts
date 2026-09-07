@@ -11,6 +11,7 @@ import { rearview, toolToWaypoint } from '../rearview';
 import { pluginHooks, triggerWithCancel, type ToolOnErrorOutput } from '../plugins/hooks';
 import { isToolPermissionDeniedError } from './toolErrors';
 import { cleanToolResult, redactToolResult } from './toolResultCleaner';
+import { beginDiagnosticOperation } from '../services/responsivenessDiagnostics';
 
 export interface ToolExecutionContext {
     threadId: string;
@@ -25,6 +26,8 @@ export interface ToolExecutionContext {
      * redaction still applies (that is a security property, not a size one).
      */
     rawToolResults?: boolean;
+    /** Explicit image-input capability of the model executing this tool. */
+    visionInput?: boolean;
 }
 
 // Use AsyncLocalStorage to maintain context across async operations
@@ -67,6 +70,32 @@ export const toolHooksContext = new ToolHooksContextManager();
 function rearviewKey(ctx: ToolExecutionContext): string {
     if (ctx.sessionId?.startsWith('subagent:')) return `agent:${ctx.sessionId.slice('subagent:'.length)}`;
     return `turn:${ctx.threadId}`;
+}
+
+const IMAGE_FILE_RE = /\.(?:avif|bmp|gif|heic|heif|ico|jpe?g|png|svg|tiff?|webp)$/i;
+
+/**
+ * Hard capability gate for visual tool output. A text-only model must never be
+ * handed screenshot/image bytes and invited to hallucinate about them. This is
+ * deliberately enforced below the prompt/skill layer so ToolSearch and model
+ * mistakes cannot bypass it.
+ */
+export function visionToolBlockReason(toolName: string, toolInput: unknown, visionInput: boolean | undefined): string | null {
+    // Fail closed. Unknown capability metadata is not evidence that the model
+    // can consume image bytes; users/providers can explicitly mark vision=true.
+    if (visionInput === true) return null;
+    const capability = visionInput === false ? 'does not support' : 'is not confirmed to support';
+    if (/screenshot/i.test(toolName)) {
+        return `Image inspection is unavailable because the active model ${capability} image input. Use DOM/text reading tools instead and tell the user that visual verification was not performed. Do not retry screenshots.`;
+    }
+    if (/^read$/i.test(toolName) && toolInput && typeof toolInput === 'object') {
+        const input = toolInput as Record<string, unknown>;
+        const candidate = typeof input.file_path === 'string' ? input.file_path : typeof input.path === 'string' ? input.path : '';
+        if (IMAGE_FILE_RE.test(candidate)) {
+            return `Image inspection is unavailable because the active model ${capability} image input. Do not read or retry this image; use a configured vision-capable model or continue with textual evidence.`;
+        }
+    }
+    return null;
 }
 
 /**
@@ -193,6 +222,7 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
 
         // Capture context at the time of tool invocation to ensure correct thread association
         const capturedContext = { ...context };
+        const finishDiagnostic = beginDiagnosticOperation('tool', toolName);
 
         // Return a promise that handles the hooks
         const executeWithHooks = async (): Promise<unknown> => {
@@ -210,6 +240,13 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
 
             // Use modified args if provided by hook
             const effectiveInput = willExecuteOutput?.args ?? toolInput;
+
+            const visionBlock = visionToolBlockReason(toolName, effectiveInput, capturedContext.visionInput);
+            if (visionBlock) {
+                rearview.visit(rearviewKey(capturedContext), toolToWaypoint(toolName), '!');
+                finishDiagnostic('blocked');
+                return visionBlock;
+            }
 
             try {
                 // Execute the tool with both input and options (preserving toolCallId, etc.),
@@ -235,6 +272,7 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                         { rethrow: false, result: message } as ToolOnErrorOutput
                     );
                     rearview.visit(rearviewKey(capturedContext), toolToWaypoint(toolName), '!');
+                    finishDiagnostic('timeout');
                     return message;
                 }
                 const result = raced;
@@ -294,7 +332,16 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
             }
         };
 
-        return executeWithHooks();
+        return executeWithHooks().then(
+            result => {
+                finishDiagnostic('ok');
+                return result;
+            },
+            error => {
+                finishDiagnostic('error');
+                throw error;
+            }
+        );
     };
 }
 

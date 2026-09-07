@@ -12,6 +12,11 @@ function normalizeLineEndings(str: string): string {
     return str.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 }
 
+function convertLineEndings(str: string, lineEnding: '\n' | '\r\n'): string {
+    const normalized = normalizeLineEndings(str);
+    return lineEnding === '\r\n' ? normalized.replace(/\n/g, '\r\n') : normalized;
+}
+
 function trimTrailingSpace(str: string): string {
     return str.replace(/[ \t\r]+$/, '');
 }
@@ -155,24 +160,29 @@ const strReplaceTool = tool({
         const searchString = useNormalized ? normalizedOldString : old_string;
         const workingContent = useNormalized ? normalizeLineEndings(original) : original;
         const originalLineEnding = original.includes('\r\n') ? '\r\n' : '\n';
-        const normalizedNewString = useNormalized ? normalizeLineEndings(new_string).replace(/\n/g, originalLineEnding) : new_string;
+        // Match in normalized LF space when the model supplied LF for a CRLF
+        // file, then restore the file's line endings exactly once. Converting
+        // the replacement to CRLF *before* restoring the whole string used to
+        // turn every replacement newline into "\r\r\n" on Windows.
+        const replacementForWorking = useNormalized ? normalizeLineEndings(new_string) : convertLineEndings(new_string, originalLineEnding);
 
         let changeIndex = workingContent.indexOf(searchString);
         const startLine = workingContent.slice(0, changeIndex).split('\n').length;
         let updated: string;
         let replacements = 1;
         if (replace_all) {
-            updated = workingContent.split(searchString).join(normalizedNewString);
+            updated = workingContent.split(searchString).join(replacementForWorking);
             replacements = occurrences;
-            changeIndex = normalizedNewString ? updated.indexOf(normalizedNewString) : changeIndex;
+            changeIndex = replacementForWorking ? updated.indexOf(replacementForWorking) : changeIndex;
         } else {
-            updated = `${workingContent.slice(0, changeIndex)}${normalizedNewString}${workingContent.slice(changeIndex + searchString.length)}`;
+            updated = `${workingContent.slice(0, changeIndex)}${replacementForWorking}${workingContent.slice(changeIndex + searchString.length)}`;
         }
         if (useNormalized && originalLineEnding === '\r\n') {
             updated = updated.replace(/\n/g, '\r\n');
         }
         await wfsWriteFile(resolved, updated);
-        const anchorCandidate = new_string ? updated.indexOf(new_string) : changeIndex;
+        const finalReplacement = convertLineEndings(new_string, originalLineEnding);
+        const anchorCandidate = finalReplacement ? updated.indexOf(finalReplacement) : changeIndex;
         const anchor = anchorCandidate >= 0 ? anchorCandidate : changeIndex;
         const snippetStart = Math.max(0, anchor - 200);
         const snippet = updated.slice(snippetStart, snippetStart + 400);

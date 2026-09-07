@@ -17,6 +17,7 @@ import {
     Menu,
     MenuItemConstructorOptions,
     nativeTheme,
+    powerMonitor,
 } from 'electron';
 import fs from 'fs';
 import os from 'os';
@@ -45,7 +46,7 @@ import {
 import { findSystemSettingsWindow } from './services/settingsWindowLocator';
 import { getFrontAppContext, traverseApp, warmProbeBinary, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
-import { initSentry, captureError, captureWarning } from './observability';
+import { initSentry, captureDiagnosticWarning, captureError, captureWarning } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
 import { databaseService } from './database-sqlite';
 import { initContextLimits } from './contextLimits';
@@ -63,6 +64,7 @@ import { appshotService, registerAppshotIpc, type AppshotState } from './service
 import { registerWindowCaptureIpc } from './services/windowCaptureService';
 import { prewarmShutterSound } from './services/appshotSound';
 import { startHeapWatcher } from './services/heapWatcher';
+import { EventLoopLagDetector, getResponsivenessDiagnosticSnapshot } from './services/responsivenessDiagnostics';
 import type { AppshotHotkey } from './tools/computerUseManager';
 import { iabManager } from './tools/iabManager';
 import { listImportableProfiles, importProfile, type ImportProfileOptions } from './tools/chromeProfileImporter';
@@ -181,6 +183,69 @@ logStartup(`Heap watcher armed (diagnostics=${heapDiagnostics})`);
 // Initialize Sentry as early as possible
 initSentry();
 logStartup('Post-Sentry initialization');
+
+function currentProcessMetrics() {
+    return app.getAppMetrics().map(metric => ({
+        type: metric.type,
+        pid: metric.pid,
+        cpu: Math.round(metric.cpu.percentCPUUsage),
+        workingSetKb: metric.memory.workingSetSize,
+    }));
+}
+
+/**
+ * Proactive, privacy-safe freeze report. The diagnostic timeline deliberately
+ * contains only operation names, durations, status codes, and byte counts —
+ * never chat text, request bodies, URLs, selectors, file names, or paths.
+ */
+function reportResponsivenessProblem(kind: string, evidence: Record<string, unknown>): void {
+    const payload = {
+        ...evidence,
+        processes: currentProcessMetrics(),
+        operations: getResponsivenessDiagnosticSnapshot(),
+    };
+    captureDiagnosticWarning(`responsiveness:${kind}`, payload);
+    const logPath = path.join(app.getPath('userData'), 'responsiveness.log');
+    const line = `${new Date().toISOString()} ${kind} ${JSON.stringify(payload)}\n`;
+    // Local fallback is capped rather than rotated/deleted: diagnostics must
+    // never become their own disk-growth incident, and existing evidence is
+    // not destroyed behind the user's back.
+    void fs.promises
+        .stat(logPath)
+        .then(stat => (stat.size + Buffer.byteLength(line) <= 2 * 1024 * 1024 ? fs.promises.appendFile(logPath, line) : undefined))
+        .catch(error => (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT' ? fs.promises.appendFile(logPath, line) : undefined))
+        .catch(() => {});
+}
+
+// A main-process synchronous stall cannot report while it is blocked, but the
+// first timer turn after recovery measures the missing time and uploads the
+// recent/active operation timeline. This catches long freezes below an OS-level
+// crash and identifies whether a tool or local API operation was in flight.
+let lastMainLoopTickAt = Date.now();
+let lastMainLoopStallAt = 0;
+let powerSuspended = false;
+let lastPowerResumeAt = 0;
+void app.whenReady().then(() => {
+    powerMonitor.on('suspend', () => {
+        powerSuspended = true;
+    });
+    powerMonitor.on('resume', () => {
+        powerSuspended = false;
+        lastPowerResumeAt = Date.now();
+    });
+});
+{
+    const detector = new EventLoopLagDetector(1_000, 2_000, 60_000);
+    const timer = setInterval(() => {
+        lastMainLoopTickAt = Date.now();
+        const lagMs = detector.observe(performance.now());
+        if (lagMs !== null && !powerSuspended && Date.now() - lastPowerResumeAt >= 5_000) {
+            lastMainLoopStallAt = lastMainLoopTickAt;
+            reportResponsivenessProblem('main-event-loop-stall', { lagMs });
+        }
+    }, 1_000);
+    timer.unref();
+}
 
 // Fix PATH for GUI apps on macOS - deferred to not block startup
 // (can take 9+ seconds with slow shell configs like nvm/rbenv)
@@ -364,6 +429,26 @@ function loadTrayIcon() {
 }
 
 let win: BrowserWindow | null;
+const rendererHeartbeats = new Map<number, { lastSeenAt: number; lastLagReportAt: number }>();
+
+ipcMain.on('diagnostics:renderer-heartbeat', (event, payload: { lagMs?: unknown } | undefined) => {
+    const now = Date.now();
+    const lagMs = typeof payload?.lagMs === 'number' && Number.isFinite(payload.lagMs) ? Math.max(0, Math.round(payload.lagMs)) : 0;
+    const previous = rendererHeartbeats.get(event.sender.id);
+    const state = {
+        lastSeenAt: now,
+        lastLagReportAt: previous?.lastLagReportAt ?? 0,
+    };
+    rendererHeartbeats.set(event.sender.id, state);
+
+    // Report a renderer event-loop block as soon as it recovers, even when it
+    // was too short for Electron's BrowserWindow "unresponsive" event.
+    const mainAlsoStalled = powerSuspended || now - lastPowerResumeAt < 5_000 || now - lastMainLoopStallAt < 5_000 || now - lastMainLoopTickAt >= 2_500;
+    if (event.sender === win?.webContents && lagMs >= 2_000 && !mainAlsoStalled && now - state.lastLagReportAt >= 60_000) {
+        state.lastLagReportAt = now;
+        reportResponsivenessProblem('renderer-event-loop-stall', { lagMs });
+    }
+});
 let settingsWin: BrowserWindow | null = null;
 let quickChatWin: BrowserWindow | null = null;
 let galleryWin: BrowserWindow | null = null;
@@ -1154,18 +1239,39 @@ async function createWindow() {
         let promptOpen = false;
         let stillUnresponsive = false;
         let unresponsiveAt = 0;
+        const heartbeatStartedAt = Date.now();
+        const targetWebContentsId = target.webContents.id;
+        let missingHeartbeatReported = false;
+        let lastHeartbeatCheckAt = Date.now();
+        const heartbeatWatchdog = setInterval(() => {
+            if (target.isDestroyed()) return;
+            const now = Date.now();
+            const mainLoopDriftMs = Math.max(0, now - lastHeartbeatCheckAt - 1_000);
+            lastHeartbeatCheckAt = now;
+            // Avoid blaming the renderer after machine sleep or a main-process
+            // stall: wait for the next clean main loop turn and heartbeat.
+            if (mainLoopDriftMs >= 2_000 || !target.isVisible() || target.isMinimized()) return;
+            const lastSeenAt = rendererHeartbeats.get(targetWebContentsId)?.lastSeenAt ?? heartbeatStartedAt;
+            const silenceMs = now - lastSeenAt;
+            if (silenceMs >= 7_000 && !missingHeartbeatReported) {
+                missingHeartbeatReported = true;
+                reportResponsivenessProblem('renderer-heartbeat-missed', { silenceMs });
+            } else if (silenceMs < 3_000) {
+                missingHeartbeatReported = false;
+            }
+        }, 1_000);
+        heartbeatWatchdog.unref();
+        target.once('closed', () => {
+            clearInterval(heartbeatWatchdog);
+            rendererHeartbeats.delete(targetWebContentsId);
+        });
         target.on('unresponsive', () => {
             if (target.isDestroyed()) return;
             stillUnresponsive = true;
             unresponsiveAt = Date.now();
-            const metrics = app.getAppMetrics().map(metric => ({
-                type: metric.type,
-                pid: metric.pid,
-                cpu: Math.round(metric.cpu.percentCPUUsage),
-                workingSetKb: metric.memory.workingSetSize,
-            }));
+            const metrics = currentProcessMetrics();
             console.error('[RendererWatchdog] Main window became unresponsive', metrics);
-            captureWarning('renderer-unresponsive', { metrics });
+            reportResponsivenessProblem('renderer-unresponsive', { metrics });
             void fs.promises
                 .appendFile(path.join(app.getPath('userData'), 'renderer-hang.log'), `${new Date().toISOString()} unresponsive ${JSON.stringify(metrics)}\n`)
                 .catch(() => {});
@@ -1197,7 +1303,7 @@ async function createWindow() {
             stillUnresponsive = false;
             const durationMs = unresponsiveAt > 0 ? Date.now() - unresponsiveAt : 0;
             console.warn(`[RendererWatchdog] Main window responsive again after ${durationMs}ms`);
-            captureWarning('renderer-responsive-again', { durationMs });
+            reportResponsivenessProblem('renderer-responsive-again', { durationMs });
         });
     }
 

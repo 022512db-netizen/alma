@@ -2,7 +2,7 @@ import { ModelWithProvider, ProviderModel, ProviderConfig, ChatCompletionRequest
 import type { ACPCommandsResponse } from '@/types/acp';
 import { fetchWithTimeout } from './fetchWithTimeout';
 
-class APIClient {
+export class APIClient {
     private baseURL: string | null = null;
 
     async initialize(): Promise<void> {
@@ -346,6 +346,31 @@ class APIClient {
         return response.json();
     }
 
+    /**
+     * Persist a binary document through the local API and return its native
+     * path. This is the no-base64 fallback when Electron webUtils cannot
+     * recover a selected file's path (observed with PPTX on Windows).
+     */
+    async uploadAttachmentFile(file: File): Promise<{ filePath: string; filename: string; size: number }> {
+        await this.ensureInitialized();
+        if (!this.baseURL) {
+            throw new Error('API server not available');
+        }
+        const response = await fetchWithTimeout(`${this.baseURL}/api/attachments/file`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': file.type || 'application/octet-stream',
+                'X-Alma-Filename': encodeURIComponent(file.name),
+            },
+            body: file,
+        });
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
+            throw new Error(errorData.error || `HTTP ${response.status}`);
+        }
+        return response.json();
+    }
+
     async getImageModels(): Promise<{
         models: Array<{ value: string; label: string; provider: string }>;
         best: string | null;
@@ -509,6 +534,7 @@ export interface MemoryArchiveEntry {
 async function resolveBaseURL(): Promise<string> {
     if (typeof window !== 'undefined' && window.apiServer) {
         const info: APIServerInfo = await window.apiServer.getInfo();
+        if (!info.baseURL) throw new Error('API server not available');
         return info.baseURL;
     }
     throw new Error('API server not available');

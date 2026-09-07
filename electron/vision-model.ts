@@ -8,8 +8,10 @@
  * "see" the images the user attaches.
  *
  * Mirrors the tool-model pattern (a secondary, user-configured model). Unlike the
- * tool model there is NO auto-detect: the feature is strictly opt-in. If no
- * vision model is configured, image parts pass through untouched.
+ * tool model there is NO auto-detect: the feature is strictly opt-in. If the
+ * main model is explicitly known to be text-only and no vision model is
+ * configured, image parts become an honest text notice instead of being sent to
+ * an incompatible model.
  */
 
 import crypto from 'node:crypto';
@@ -19,6 +21,7 @@ import { parseModelString } from './model-utils';
 import { getAIModelByProviderId } from './ai-model';
 import { getModelCapabilitiesWithOverrides, type ModelCapabilities } from './model-capabilities';
 import type { StoredModelCapabilities } from './database-schema';
+import { replaceImagesWithUnsupportedNotice } from './visionImagePolicy';
 
 // Per-image description cache. The full chat history (including every previously
 // attached image) is re-sent on every turn, so without a cache we'd re-describe
@@ -54,8 +57,8 @@ export function getConfiguredVisionModel(): string | null {
     try {
         const parsed = JSON.parse(settings.settingsData);
         const vision = parsed?.visionModel;
-        // Master toggle, default off. When off, treat the main model as
-        // vision-capable and leave images untouched.
+        // Master toggle, default off. Capability handling for the main model is
+        // separate; this only controls the dedicated fallback model.
         if (!vision?.enabled) return null;
         const model = vision.model;
         return typeof model === 'string' && model.trim() ? model.trim() : null;
@@ -141,19 +144,12 @@ export interface VisionPreprocessOpts {
  * file parts in user messages with text descriptions produced by the vision
  * model. Returns the (possibly) transformed message array.
  *
- * No-ops cheaply when there are no images, no vision model is configured, the
- * configured vision model is the main model itself, or the main model already
- * supports vision.
+ * No-ops cheaply when there are no images or the main model supports vision.
+ * Explicitly text-only models never receive raw image parts.
  */
 export async function preprocessImagesWithVisionModel(messages: ModelMessage[], opts: VisionPreprocessOpts): Promise<ModelMessage[]> {
     // Fast path: nothing to do if there are no images at all.
     if (!hasAnyImage(messages)) return messages;
-
-    const visionModelString = getConfiguredVisionModel();
-    if (!visionModelString) return messages;
-
-    // No point routing through the vision model if it IS the main model.
-    if (opts.mainModelString && visionModelString === opts.mainModelString) return messages;
 
     // If the main model can already see, leave images untouched. Resolve with
     // user capability overrides applied — a user who flagged their model as
@@ -164,6 +160,16 @@ export async function preprocessImagesWithVisionModel(messages: ModelMessage[], 
         forApiResponse: false,
     });
     if (mainCaps.vision === true) return messages;
+
+    const visionModelString = getConfiguredVisionModel();
+    if (!visionModelString) {
+        return replaceImagesWithUnsupportedNotice(messages, opts.mainModelId, mainCaps.vision);
+    }
+
+    // No point routing through the vision model if it IS the main model.
+    if (opts.mainModelString && visionModelString === opts.mainModelString) {
+        return replaceImagesWithUnsupportedNotice(messages, opts.mainModelId, mainCaps.vision);
+    }
 
     const parsed = parseModelString(visionModelString);
     if (!parsed) return messages;

@@ -20,6 +20,7 @@ import { getMainWindow } from '../main-window-ref';
 import { databaseService } from '../database-sqlite';
 import { showPreviewPip } from '../preview-pip';
 import { isBrowserPanelVisible } from '../browser-panel-state';
+import { boundScreenshotSize } from './iabScreenshotBounds';
 
 /** Whether "visible agent browsing" is enabled (read inline to avoid a cycle with visibleBrowsing.ts). */
 function visibleAgentBrowsingOn(): boolean {
@@ -302,12 +303,35 @@ export class IabManager {
         if (openedFreshTab) {
             // The new tab's <webview> is already loading `url` from its src; just
             // wait for it to settle instead of issuing a second navigation.
-            await new Promise<void>(resolve => {
-                if (!t.wc.isLoadingMainFrame()) return resolve();
-                const done = () => resolve();
-                t.wc.once('did-stop-loading', done);
-                setTimeout(done, 8000);
-            });
+            await withOperationTimeout(
+                new Promise<void>((resolve, reject) => {
+                    if (!t.wc.isLoadingMainFrame()) return resolve();
+                    const cleanup = () => {
+                        t.wc.removeListener('did-stop-loading', done);
+                        t.wc.removeListener('did-fail-load', failed);
+                    };
+                    const done = () => {
+                        cleanup();
+                        resolve();
+                    };
+                    const failed = (_event: unknown, errorCode: number, errorDescription: string, _validatedURL: string, isMainFrame: boolean) => {
+                        if (!isMainFrame) return;
+                        cleanup();
+                        reject(new Error(`In-app browser navigation failed (${errorCode}): ${errorDescription}`));
+                    };
+                    t.wc.once('did-stop-loading', done);
+                    t.wc.on('did-fail-load', failed);
+                }),
+                20_000,
+                'In-app browser navigation',
+                () => {
+                    try {
+                        t.wc.stop();
+                    } catch {
+                        // Guest disappeared while timing out.
+                    }
+                }
+            );
         } else {
             await withOperationTimeout(t.wc.loadURL(url), 20_000, 'In-app browser navigation', () => {
                 try {
@@ -396,31 +420,30 @@ export class IabManager {
     async screenshot(
         workspaceId: string | undefined,
         opts?: { fullPage?: boolean }
-    ): Promise<{ image_base64: string; width: number; height: number; url: string; title: string }> {
+    ): Promise<{ image_base64: string; width: number; height: number; url: string; title: string; bounded: boolean }> {
         const t = this.resolve(workspaceId);
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        let clip: any = undefined;
-        let captureBeyondViewport = false;
-        if (opts?.fullPage) {
-            const metrics = await t.dbg.sendCommand('Page.getLayoutMetrics');
-            const cs = metrics.cssContentSize || metrics.contentSize;
-            if (cs) {
-                clip = { x: 0, y: 0, width: cs.width, height: cs.height, scale: 1 };
-                captureBeyondViewport = true;
-            }
-        }
+        const metrics = await t.dbg.sendCommand('Page.getLayoutMetrics');
+        const source = opts?.fullPage ? metrics.cssContentSize || metrics.contentSize : metrics.cssVisualViewport || metrics.visualViewport;
+        const dimensions = boundScreenshotSize(source?.width ?? 1280, source?.height ?? 720);
+        const clip = {
+            x: opts?.fullPage ? 0 : (source?.pageX ?? 0),
+            y: opts?.fullPage ? 0 : (source?.pageY ?? 0),
+            width: dimensions.sourceWidth,
+            height: dimensions.sourceHeight,
+            scale: dimensions.scale,
+        };
         const shot = await t.dbg.sendCommand('Page.captureScreenshot', {
             format: 'png',
-            ...(clip ? { clip, captureBeyondViewport } : {}),
+            clip,
+            captureBeyondViewport: opts?.fullPage === true,
         });
-        const img = await t.wc.capturePage();
-        const size = img.getSize();
         return {
             image_base64: shot.data,
-            width: clip?.width ?? size.width,
-            height: clip?.height ?? size.height,
+            width: dimensions.outputWidth,
+            height: dimensions.outputHeight,
             url: safeUrl(t.wc),
             title: t.wc.getTitle(),
+            bounded: dimensions.bounded,
         };
     }
 

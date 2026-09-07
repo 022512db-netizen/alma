@@ -6959,7 +6959,7 @@ Options:
         // Value flags (consume the next arg) and boolean flags — filtered out of
         // positional args for the extension subcommands below.
         const IAB_VALUE_FLAGS = ['--workspace', '--out', '--limit', '--query', '--source', '--profile', '--auto', '--button', '--wait', '--timeout'];
-        const IAB_BOOL_FLAGS = ['--full', '--enter', '--mobile', '--html'];
+        const IAB_BOOL_FLAGS = ['--full', '--base64', '--enter', '--mobile', '--html'];
         const flagVal = name => {
             const i = args.indexOf(name);
             return i !== -1 ? args[i + 1] : undefined;
@@ -6981,7 +6981,8 @@ Options:
   alma iab info                         Current url / title / nav state
   alma iab goto <url>                   Navigate
   alma iab back | forward | reload      History / reload
-  alma iab screenshot [--full]          Capture PNG (base64 -> stdout)
+  alma iab screenshot [--full] [--out <path>]   Save PNG, print path
+  alma iab screenshot [--full] --base64         Print PNG base64 (advanced)
   alma iab click <selector>             Click (CSS selector)
   alma iab type <selector> <text> [--enter]   Fill input
   alma iab read                         Visible text (url/title/text)
@@ -7059,11 +7060,32 @@ Options:
         if (subcmd === 'screenshot') {
             const fullPage = args.includes('--full');
             const data = await api('POST', '/api/iab/screenshot', withWs({ fullPage }));
-            if (data.image_base64) console.log(data.image_base64);
-            else {
+            if (!data.image_base64) {
                 console.error('Screenshot failed:', data.error || 'unknown');
                 process.exit(1);
             }
+            if (args.includes('--base64')) {
+                if (flagVal('--out')) {
+                    console.error('Use either --base64 or --out, not both.');
+                    process.exit(1);
+                }
+                console.log(data.image_base64);
+                return;
+            }
+
+            // Never dump multi-megabyte image data into stdout by default. Agent
+            // shells capture stdout into model context, and the previous default
+            // encouraged redirecting it to a .b64 file in the project. On large
+            // pages that could saturate the workspace watcher, renderer, and
+            // context compactor at once. Persist a real PNG outside the workspace
+            // unless the caller explicitly chooses a destination.
+            const requestedOut = flagVal('--out');
+            const outputPath = requestedOut
+                ? _path.resolve(requestedOut)
+                : _path.join(_os.tmpdir(), `alma-iab-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.png`);
+            _fs.mkdirSync(_path.dirname(outputPath), { recursive: true });
+            _fs.writeFileSync(outputPath, Buffer.from(data.image_base64, 'base64'));
+            console.log(outputPath);
             return;
         }
         if (subcmd === 'click') {

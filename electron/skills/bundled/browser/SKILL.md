@@ -12,11 +12,11 @@ Three engines, pick the right one:
 
 | Engine | When to Use | How |
 |--------|-------------|-----|
-| **In-App Browser (iab)** | Testing/verifying the app the user is building inside Alma's artifact **Preview** panel — localhost dev servers, generated HTML, side-by-side preview. The user sees exactly what you drive. | `alma iab` CLI |
+| **In-App Browser (iab)** | Driving the browser in Alma's artifact **Preview** panel — localhost/private-LAN apps, generated HTML, side-by-side preview, or whenever the user explicitly asks for the sidebar browser. The user sees exactly what you drive. | `alma iab` CLI |
 | **PinchTab** | Fresh automation, scraping, form filling, stealth browsing, any task on the public web that doesn't need the user's existing login | `pinchtab` CLI |
 | **Chrome Relay** | Reading/interacting with tabs the user already has open, using their existing cookies/logins | `alma browser` CLI |
 
-**Default for "test/check/verify my app" or "open localhost:XXXX":** use the In-App Browser. It IS the Preview panel the user is looking at, so navigating/clicking/screenshotting there shows them the interaction live. Prefer it over PinchTab/Chrome Relay whenever the target is a local dev URL (`localhost`, `127.0.0.1`, `::1`, `file://`) or the current Preview tab.
+**Default for "test/check/verify my app", "open localhost:XXXX", a private-LAN URL, or an explicit request to use the sidebar browser:** use the In-App Browser. It IS the Preview panel the user is looking at, so navigating and clicking there shows them the interaction live. Prefer it over PinchTab/Chrome Relay whenever the target is a local/private URL (`localhost`, `127.0.0.1`, `::1`, `file://`, RFC1918 addresses such as `192.168.x.x`/`10.x.x.x`) or the current Preview tab.
 
 ## In-App Browser (iab — Preview panel)
 
@@ -31,8 +31,12 @@ alma iab status                       # Is an in-app browser open? what URL?
 alma iab goto http://localhost:3000   # Navigate the Preview panel
 alma iab read-dom                     # Snapshot interactive elements (role/name/box)
 alma iab read                         # Visible text (url/title/text)
-alma iab screenshot --full > shot.b64 # Capture (base64 PNG on stdout)
+alma iab screenshot                   # Save viewport PNG to OS temp, print its path
 ```
+
+Prefer `read-dom` and `read`; they are compact and work with text-only models. Take a screenshot only when visual layout or canvas content is necessary. The command saves a real PNG to the OS temporary directory by default. **Never redirect screenshot Base64 into the project and never create `.b64` screenshot files.** Use `--out <path>` only when the user explicitly needs a saved artifact; `--base64` is an advanced interoperability escape hatch and must not be used in an agent turn.
+
+Only pass the resulting PNG to `Read` when the active model supports image input or Alma has a configured vision fallback. If image understanding is unavailable, do not screenshot/retry in a loop: continue through DOM/text inspection and state the visual limitation plainly. A navigation timeout or unreachable private host is a terminal observation for that attempt—report it instead of repeatedly reopening, screenshotting, or guessing what the page shows.
 
 ### Interact — prefer the Playwright-facade locators
 

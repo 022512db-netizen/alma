@@ -55,7 +55,7 @@ alma iab read-dom                         # interactive elements in the preview
 alma iab read                             # visible text
 alma iab eval "document.title"            # read data out of the running app
 alma iab click <selector> / type ...      # operate the preview browser
-alma iab screenshot --full                # capture what the user sees (base64 PNG)
+alma iab screenshot                       # save visible viewport PNG to OS temp, print path
 ```
 
 See the **browser** skill for the full `alma iab` reference (it's the same Preview `<webview>`, driven over CDP).

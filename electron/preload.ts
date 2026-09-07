@@ -1,6 +1,21 @@
 import { ipcRenderer, contextBridge, webUtils, type IpcRendererEvent } from 'electron';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult, UpdateInfoPayload } from '../src/types/auto-update';
 
+// Main-process watchdog heartbeat. Timer drift is measured in the renderer so
+// short event-loop stalls are reported after recovery even when Chromium never
+// emits BrowserWindow "unresponsive". Payload is numeric only: no DOM, URL,
+// chat, file, or user content crosses this diagnostic channel.
+{
+    const intervalMs = 1_000;
+    let expectedAt = performance.now() + intervalMs;
+    setInterval(() => {
+        const now = performance.now();
+        const lagMs = Math.max(0, Math.round(now - expectedAt));
+        expectedAt = now + intervalMs;
+        ipcRenderer.send('diagnostics:renderer-heartbeat', { lagMs });
+    }, intervalMs);
+}
+
 // Telegram voice audio decoding via Web Audio API (IPC bridge for main process)
 // Decodes OGG/Opus buffers to PCM Float32 without requiring ffmpeg.
 ipcRenderer.on('telegram-decode-audio', async (_event, { id, buffer }: { id: string; buffer: number[] }) => {

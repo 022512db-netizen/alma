@@ -46,6 +46,23 @@ export function captureWarning(message: string, extra?: Record<string, unknown>)
 }
 
 /**
+ * Report an operational diagnostic without inheriting console/navigation
+ * breadcrumbs that may contain URLs, paths, or user-provided text. Callers are
+ * responsible for passing a deliberately narrow numeric/enum payload.
+ */
+export function captureDiagnosticWarning(message: string, extra: Record<string, unknown>): void {
+    console.error(message, extra);
+    try {
+        Sentry.withScope(scope => {
+            scope.clearBreadcrumbs();
+            Sentry.captureMessage(message, { level: 'warning', extra });
+        });
+    } catch {
+        // Local responsiveness.log remains available when Sentry is disabled.
+    }
+}
+
+/**
  * Report a fatal-class error (crash guard). Console + Sentry as an error event.
  */
 export function captureError(error: unknown, context?: string): void {
