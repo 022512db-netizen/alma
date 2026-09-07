@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useImperativeHandle, useRef } from 'react';
 import type { BrowserTab } from '@/atoms/browserTabs';
+import { createLoadingWatchdog } from '@/lib/loadingWatchdog';
 
 // Electron <webview> element surface we use.
 interface WebviewElement extends HTMLElement {
@@ -13,8 +14,8 @@ interface WebviewElement extends HTMLElement {
     getTitle: () => string;
     getWebContentsId: () => number;
     loadURL: (url: string) => Promise<void>;
-    addEventListener: (event: string, cb: (event: Event & { url?: string; title?: string }) => void) => void;
-    removeEventListener: (event: string, cb: (event: Event & { url?: string; title?: string }) => void) => void;
+    addEventListener: (event: string, cb: (event: Event & { url?: string; title?: string; errorDescription?: string }) => void) => void;
+    removeEventListener: (event: string, cb: (event: Event & { url?: string; title?: string; errorDescription?: string }) => void) => void;
 }
 
 export interface BrowserTabHandle {
@@ -99,6 +100,7 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
         webviewRef.current = node as WebviewElement | null;
         if (!node) return;
         const webview = node as WebviewElement;
+        const loadingWatchdog = createLoadingWatchdog(() => cbRef.current.onNavState({ loading: false }), 30_000);
 
         const syncHistory = () => cbRef.current.onNavState({ canGoBack: webview.canGoBack(), canGoForward: webview.canGoForward() });
         const handleDidNavigate = (e: Event & { url?: string }) => {
@@ -108,10 +110,20 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
         const handleDidNavigateInPage = (e: Event & { url?: string }) => {
             cbRef.current.onNavState({ url: e.url || webview.getURL(), canGoBack: webview.canGoBack(), canGoForward: webview.canGoForward() });
         };
-        const handleStart = () => cbRef.current.onNavState({ loading: true });
+        const handleStart = () => {
+            cbRef.current.onNavState({ loading: true });
+            // Some pages keep subresources alive forever or crash before
+            // did-stop-loading. A tab spinner must never become permanent.
+            loadingWatchdog.start();
+        };
         const handleStop = () => {
+            loadingWatchdog.clear();
             cbRef.current.onNavState({ loading: false });
             syncHistory();
+        };
+        const handleFailure = () => {
+            loadingWatchdog.clear();
+            cbRef.current.onNavState({ loading: false });
         };
         const handleTitle = (e: Event & { title?: string }) => {
             if (e.title) cbRef.current.onNavState({ title: e.title });
@@ -129,13 +141,18 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
         webview.addEventListener('did-navigate-in-page', handleDidNavigateInPage);
         webview.addEventListener('did-start-loading', handleStart);
         webview.addEventListener('did-stop-loading', handleStop);
+        webview.addEventListener('did-fail-load', handleFailure);
+        webview.addEventListener('render-process-gone', handleFailure);
         webview.addEventListener('page-title-updated', handleTitle);
         webview.addEventListener('dom-ready', handleDomReady);
         detachRef.current = () => {
+            loadingWatchdog.clear();
             webview.removeEventListener('did-navigate', handleDidNavigate);
             webview.removeEventListener('did-navigate-in-page', handleDidNavigateInPage);
             webview.removeEventListener('did-start-loading', handleStart);
             webview.removeEventListener('did-stop-loading', handleStop);
+            webview.removeEventListener('did-fail-load', handleFailure);
+            webview.removeEventListener('render-process-gone', handleFailure);
             webview.removeEventListener('page-title-updated', handleTitle);
             webview.removeEventListener('dom-ready', handleDomReady);
         };

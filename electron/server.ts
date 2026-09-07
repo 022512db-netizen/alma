@@ -263,6 +263,7 @@ import { iabManager } from './tools/iabManager';
 import { listImportableProfiles as listBrowserProfiles, listHistory as listBrowserHistory } from './tools/chromeProfileImporter';
 import { computerUseManager, ComputerUseError } from './tools/computerUseManager';
 import { previewServerManager } from './previewServerManager';
+import { hasUserVisibleAssistantOutput } from './assistantOutput';
 import { resolveBunPath } from './bunPath';
 import * as gitService from './gitService';
 import * as worktrunkService from './worktrunkService';
@@ -16990,6 +16991,7 @@ ${memoryList}`;
             capturedStreamError = null;
             // Declare messageStorageId before try so it's accessible in catch for stuck tool cleanup
             let messageStorageId: string | undefined;
+            let retryReplacementStorageId: string | null = null;
             try {
                 // Parse model string to get provider ID and model name (needed before conversion for normalization)
                 console.log(`[Generation] Model string received: "${model}" (type: ${typeof model})`);
@@ -18947,21 +18949,6 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     };
                 }
 
-                const messageHasRenderableText = (uiMessage: UIMessage): boolean => {
-                    if (!Array.isArray(uiMessage.parts)) {
-                        return false;
-                    }
-                    return uiMessage.parts.some(part => {
-                        if (part?.type === 'text' && typeof (part as any).text === 'string' && (part as any).text.trim().length > 0) {
-                            return true;
-                        }
-                        if ((part?.type as string) === 'output_text' && typeof (part as any).text === 'string' && (part as any).text.trim().length > 0) {
-                            return true;
-                        }
-                        return false;
-                    });
-                };
-
                 // Determine if model supports image output for responseModalities
                 // For plugin providers, check model capabilities from the plugin provider first
                 let modelSupportsImageOutput = false;
@@ -19699,6 +19686,8 @@ Never:
                 // unless ACP auto-continuation creates a new message after permission denial
                 let uiMessageId = databaseService.generateId();
                 messageStorageId = `${threadId}--${uiMessageId}`;
+                retryReplacementStorageId = opts?.retryOfMessageId ? messageStorageId : null;
+                let hasVisibleAssistantOutput = false;
                 // Register as the in-flight message so `alma send photo` can splice into it.
                 this.inflightAssistantMessages.set(threadId, { messageStorageId, uiMessageId });
 
@@ -20442,6 +20431,9 @@ Never:
                             injectionBuf && injectionBuf.length ? this.mergeInjectedParts(cleanedParts, injectionBuf) : cleanedParts;
                         const effectiveStoreMessage: UIMessage =
                             effectiveParts === cleanedParts ? storeMessage : ({ ...uiMessage, parts: effectiveParts } as UIMessage);
+                        if (hasUserVisibleAssistantOutput(effectiveStoreMessage)) {
+                            hasVisibleAssistantOutput = true;
+                        }
 
                         const isStreamingUpdate = streamingDeltaTracker.hasMessage(uiMessageId);
 
@@ -20521,7 +20513,7 @@ Never:
 
                         const nowTimestamp = performance.now();
                         if (uiMessage.role === 'assistant') {
-                            if (firstTokenTimestamp === null && messageHasRenderableText(uiMessage)) {
+                            if (firstTokenTimestamp === null && hasUserVisibleAssistantOutput(effectiveStoreMessage)) {
                                 firstTokenTimestamp = nowTimestamp;
                             }
                         }
@@ -21033,6 +21025,14 @@ Never:
 
                     // Exit the retry loop - either AttemptCompletion was called or max retries reached
                     attemptCompletionRetryLoop = false;
+
+                    // Some providers (notably Gemini) can yield reasoning chunks and
+                    // then end without a final answer. That is not a successful turn:
+                    // route it through the existing empty-response retry path.
+                    if (!hasVisibleAssistantOutput && !abortController.signal.aborted) {
+                        console.error(`[STREAM_ERROR] LLM ended without user-visible output for thread: ${threadId}, model: ${model}`);
+                        throw new Error('LLM_EMPTY_STREAM');
+                    }
 
                     if (!totalUsage) {
                         try {
@@ -21600,6 +21600,21 @@ Never:
                 const stuckToolErrorText = error instanceof Error && error.message === 'STREAM_INACTIVITY_TIMEOUT' ? 'Stream timed out' : 'Generation failed';
                 if (messageStorageId) {
                     this.fixMessageStuckToolStates(messageStorageId, stuckToolErrorText);
+                }
+
+                // An empty visible response is a failed provisional write. A
+                // regeneration restores the response it replaced; a normal
+                // turn discards only its own active-tail assistant row.
+                if (error instanceof Error && error.message === 'LLM_EMPTY_STREAM' && messageStorageId) {
+                    const cleanedUp =
+                        opts?.retryOfMessageId && retryReplacementStorageId
+                            ? databaseService.rollbackFailedReplacement(threadId, opts.retryOfMessageId, retryReplacementStorageId)
+                            : databaseService.discardFailedAssistantMessage(threadId, messageStorageId);
+                    if (cleanedUp) {
+                        this.broadcastThreadSync('message_deleted', { id: messageStorageId, threadId });
+                        const restoredThread = databaseService.getThreadById(threadId);
+                        if (restoredThread) this.broadcastThreadSync('thread_updated', restoredThread);
+                    }
                 }
 
                 // Re-throw LLM_EMPTY_STREAM and STREAM_INACTIVITY_TIMEOUT immediately

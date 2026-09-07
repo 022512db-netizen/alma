@@ -39,6 +39,7 @@ import type { ComposerReferenceToken } from '@/lib/references/core';
 import { referenceTokenAtCaret, segmentComposerOverlay } from '@/lib/references/composer';
 import { ReferenceKindIcon } from '@/components/references/referenceKindIcon';
 import { resolvePromptCaretPosition, shouldSnapPromptCaret } from './prompt-caret';
+import { getLocalFilePath } from '@/lib/localFilePath';
 
 /**
  * Compress an image File via canvas (max 1024x1024, JPEG q=0.8) and upload the
@@ -138,8 +139,7 @@ export const PromptInput = ({ className, onFileDrop, accept = '*/*', maxSizeInMB
             try {
                 let dataUrl: string | undefined;
                 const mediaType = file.type || 'application/octet-stream';
-                // In Electron, File objects have a path property with the absolute file path
-                const filePath = (file as File & { path?: string }).path;
+                const filePath = getLocalFilePath(file);
 
                 if (file.type.startsWith('image/')) {
                     // Compress + upload to gallery_cache; we receive back an HTTP URL
@@ -1888,6 +1888,10 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
                 return 'application/msword';
             case 'docx':
                 return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+            case 'ppt':
+                return 'application/vnd.ms-powerpoint';
+            case 'pptx':
+                return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
             default:
                 return 'application/octet-stream';
         }
@@ -1904,8 +1908,7 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
         try {
             let dataUrl: string | undefined;
             const mediaType = getFileMediaType(file);
-            // In Electron, File objects have a path property with the absolute file path
-            const filePath = (file as File & { path?: string }).path;
+            const filePath = getLocalFilePath(file);
 
             if (file.type.startsWith('image/')) {
                 // Compress + upload; the returned URL points at gallery_cache, so

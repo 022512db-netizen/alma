@@ -4978,6 +4978,83 @@ export class DatabaseService {
     }
 
     /**
+     * Undo a replacement that never produced a usable response. The path
+     * restoration and provisional-row deletion are one transaction so readers
+     * can observe either branch, never a broken prefix between them.
+     */
+    rollbackFailedReplacement(threadId: string, targetMessageId: string, replacementMessageId: string): boolean {
+        if (!this.db || !this.sqlite) throw new Error('Database not initialized');
+
+        const rollback = this.sqlite.transaction(() => {
+            const target = this.getMessageById(targetMessageId);
+            const replacement = this.getMessageById(replacementMessageId);
+            if (!target || !replacement || target.threadId !== threadId || replacement.threadId !== threadId) return false;
+            if ((target.slotId ?? target.id) !== (replacement.slotId ?? replacement.id)) return false;
+
+            const thread = this.getThreadById(threadId);
+            if (!thread) return false;
+            const meta = (thread.metadata || {}) as any;
+            const activePath: string[] = Array.isArray(meta.activePath) ? [...meta.activePath] : [];
+            const replacementIndex = activePath.indexOf(replacementMessageId);
+            if (replacementIndex === -1 || activePath.includes(targetMessageId)) return false;
+
+            const savedTails = { ...(meta.savedTails || {}) } as Record<string, string[]>;
+            const restoredTail = Array.isArray(savedTails[targetMessageId]) ? savedTails[targetMessageId] : [];
+            const newActive = [...activePath.slice(0, replacementIndex), targetMessageId, ...restoredTail];
+            delete savedTails[targetMessageId];
+            delete savedTails[replacementMessageId];
+
+            this.updateThread(threadId, { metadata: { ...meta, activePath: newActive, savedTails } });
+            this.db!.delete(chatMessages).where(eq(chatMessages.id, replacementMessageId)).run();
+            return true;
+        });
+
+        const rolledBack = rollback();
+        if (rolledBack) {
+            this.removeGalleryImagesForMessage(replacementMessageId);
+            this.deleteFtsForMessage(replacementMessageId);
+            this.deleteReferenceLinksForMessage(replacementMessageId);
+        }
+        return rolledBack;
+    }
+
+    /**
+     * Remove a provisional assistant message that ended without any
+     * user-visible output. Only the active tail is eligible: if another write
+     * has already extended or switched the branch, leave it untouched.
+     */
+    discardFailedAssistantMessage(threadId: string, messageId: string): boolean {
+        if (!this.db || !this.sqlite) throw new Error('Database not initialized');
+
+        const discard = this.sqlite.transaction(() => {
+            const message = this.getMessageById(messageId);
+            if (!message || message.threadId !== threadId || message.message.role !== 'assistant') return false;
+
+            const thread = this.getThreadById(threadId);
+            if (!thread) return false;
+            const meta = (thread.metadata || {}) as any;
+            const activePath: string[] = Array.isArray(meta.activePath) ? [...meta.activePath] : [];
+            if (activePath[activePath.length - 1] !== messageId) return false;
+
+            const savedTails = { ...(meta.savedTails || {}) } as Record<string, string[]>;
+            delete savedTails[messageId];
+            this.updateThread(threadId, {
+                metadata: { ...meta, activePath: activePath.slice(0, -1), savedTails },
+            });
+            this.db!.delete(chatMessages).where(eq(chatMessages.id, messageId)).run();
+            return true;
+        });
+
+        const discarded = discard();
+        if (discarded) {
+            this.removeGalleryImagesForMessage(messageId);
+            this.deleteFtsForMessage(messageId);
+            this.deleteReferenceLinksForMessage(messageId);
+        }
+        return discarded;
+    }
+
+    /**
      * Select a different version for the same slot, restoring its saved tail if available.
      */
     selectVersion(threadId: string, currentMessageId: string, newMessageId: string): string[] {

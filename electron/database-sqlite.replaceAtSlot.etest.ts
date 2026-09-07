@@ -95,6 +95,76 @@ describe('replaceAtMessageId end state (successful retry)', () => {
     });
 });
 
+describe('failed retry rollback', () => {
+    it('atomically restores the old response and its complete forward tail', () => {
+        const [replacement] = db.addMessage(threadId, {
+            id: 'a1-reasoning-only',
+            role: 'assistant',
+            parts: [{ type: 'reasoning', text: 'thinking', state: 'done' } as never],
+        } as UIMessage, {
+            appendToActivePath: true,
+            replaceAtMessageId: ids[1],
+            slotId: db.getMessageById(ids[1])?.slotId,
+            depth: 1,
+        });
+
+        expect(activePath()).toEqual([ids[0], replacement.id]);
+        expect(db.rollbackFailedReplacement(threadId, ids[1], replacement.id)).toBe(true);
+
+        expect(activePath()).toEqual(ids);
+        expect(savedTails()).toEqual({});
+        expect(db.getMessageById(replacement.id)).toBeUndefined();
+        expect(db.getThreadWithMessages(threadId)?.messages.map(message => message.id)).toEqual(ids);
+    });
+
+    it('refuses to roll back a replacement that is no longer the active branch', () => {
+        const [replacement] = db.addMessage(threadId, uiMsg('a1v2', 'assistant'), {
+            appendToActivePath: true,
+            replaceAtMessageId: ids[1],
+            slotId: db.getMessageById(ids[1])?.slotId,
+            depth: 1,
+        });
+        db.selectVersion(threadId, replacement.id, ids[1]);
+
+        expect(db.rollbackFailedReplacement(threadId, ids[1], replacement.id)).toBe(false);
+        expect(activePath()).toEqual(ids);
+        expect(db.getMessageById(replacement.id)).toBeDefined();
+    });
+});
+
+describe('failed first-attempt cleanup', () => {
+    it('deletes a reasoning-only assistant at the active tail without touching prior history', () => {
+        const [failed] = db.addMessage(threadId, {
+            id: 'assistant-reasoning-only',
+            role: 'assistant',
+            parts: [{ type: 'reasoning', text: 'thinking', state: 'done' } as never],
+        } as UIMessage, {
+            appendToActivePath: true,
+            depth: 4,
+        });
+
+        expect(activePath()).toEqual([...ids, failed.id]);
+        expect(db.discardFailedAssistantMessage(threadId, failed.id)).toBe(true);
+        expect(activePath()).toEqual(ids);
+        expect(db.getMessageById(failed.id)).toBeUndefined();
+    });
+
+    it('refuses to delete a failed message after the branch has advanced', () => {
+        const [failed] = db.addMessage(threadId, uiMsg('assistant-failed', 'assistant'), {
+            appendToActivePath: true,
+            depth: 4,
+        });
+        const [newer] = db.addMessage(threadId, uiMsg('user-newer', 'user'), {
+            appendToActivePath: true,
+            depth: 5,
+        });
+
+        expect(db.discardFailedAssistantMessage(threadId, failed.id)).toBe(false);
+        expect(activePath()).toEqual([...ids, failed.id, newer.id]);
+        expect(db.getMessageById(failed.id)).toBeDefined();
+    });
+});
+
 describe('rule 9 atomicity: a crash mid-replacement must roll back EVERYTHING', () => {
     /**
      * Inject a throw on the Nth updateThread call inside the persist

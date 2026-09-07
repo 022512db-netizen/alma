@@ -12,6 +12,7 @@
 // WebContents, attach the debugger, and keep a per-workspace mapping.
 
 import { webContents as electronWebContents, clipboard as electronClipboard, nativeImage, BrowserWindow, app, type WebContents, type Debugger } from 'electron';
+import { withOperationTimeout } from './operationTimeout';
 import fs from 'fs';
 import path from 'path';
 import { PREVIEW_BROWSER_PARTITION } from './chromeProfileImporter';
@@ -308,7 +309,13 @@ export class IabManager {
                 setTimeout(done, 8000);
             });
         } else {
-            await t.wc.loadURL(url);
+            await withOperationTimeout(t.wc.loadURL(url), 20_000, 'In-app browser navigation', () => {
+                try {
+                    t.wc.stop();
+                } catch {
+                    // Guest disappeared while timing out.
+                }
+            });
         }
         this.maybeAutoShowPip(workspaceId);
         return this.info(workspaceId);

@@ -7,6 +7,9 @@ import type { PreviewProjectType, PreviewServerStatus } from './database-schema'
 import { resolveBunPath } from './bunPath';
 import { execOnHost, buildSshArgs, getRemoteHost } from './remote/remoteHostService';
 import { shq, remoteCdExpr } from './remote/sshConfig';
+import { appendPreviewLog } from './previewLog';
+
+const DEPENDENCY_INSTALL_TIMEOUT_MS = 120_000;
 
 // Strip ANSI escape codes from string
 function stripAnsi(str: string): string {
@@ -442,34 +445,46 @@ class PreviewServerManager {
                 });
 
                 let stderr = '';
+                let settled = false;
+                const finish = (error?: Error) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timeout);
+                    if (error) reject(error);
+                    else resolve();
+                };
+                const timeout = setTimeout(() => {
+                    child.kill('SIGTERM');
+                    finish(new Error(`Dependency installation timed out after ${DEPENDENCY_INSTALL_TIMEOUT_MS / 1000}s`));
+                }, DEPENDENCY_INSTALL_TIMEOUT_MS);
 
                 child.stdout?.on('data', (data: Buffer) => {
                     const output = data.toString();
                     console.log(`[Preview ${workspaceId}] bun install:`, output.trim());
-                    info.logOutput = (info.logOutput || '') + output;
+                    info.logOutput = appendPreviewLog(info.logOutput, output);
                     this.notifyCallbacks(info);
                 });
 
                 child.stderr?.on('data', (data: Buffer) => {
                     const output = data.toString();
-                    stderr += output;
+                    stderr = appendPreviewLog(stderr, output, 4_000);
                     console.log(`[Preview ${workspaceId}] bun install stderr:`, output.trim());
-                    info.logOutput = (info.logOutput || '') + output;
+                    info.logOutput = appendPreviewLog(info.logOutput, output);
                     this.notifyCallbacks(info);
                 });
 
                 child.on('error', error => {
-                    reject(new Error(`Failed to run bun install: ${error.message}`));
+                    finish(new Error(`Failed to run bun install: ${error.message}`));
                 });
 
                 child.on('exit', code => {
                     if (code === 0) {
                         console.log(`[Preview ${workspaceId}] Dependencies installed successfully`);
-                        info.logOutput = (info.logOutput || '') + '\nDependencies installed successfully!\n';
+                        info.logOutput = appendPreviewLog(info.logOutput, '\nDependencies installed successfully!\n');
                         this.notifyCallbacks(info);
-                        resolve();
+                        finish();
                     } else {
-                        reject(new Error(`bun install failed with code ${code}: ${stderr}`));
+                        finish(new Error(`bun install failed with code ${code}: ${stderr.slice(-4_000)}`));
                     }
                 });
             });
@@ -626,9 +641,16 @@ class PreviewServerManager {
             this.servers.set(workspaceId, { process: child, info });
 
             const timeout = setTimeout(() => {
+                if (serverReady) return;
                 info.status = 'error';
                 info.lastError = 'Server start timeout (60s)';
                 this.notifyCallbacks(info);
+                try {
+                    if (child.pid && process.platform !== 'win32') process.kill(-child.pid, 'SIGTERM');
+                } catch {
+                    child.kill('SIGTERM');
+                }
+                this.servers.delete(workspaceId);
                 reject(new Error(info.lastError));
             }, 60000);
 
@@ -639,7 +661,7 @@ class PreviewServerManager {
                 console.log(`[Preview ${workspaceId} @${host.name}]`, cleanOutput);
 
                 if (!serverReady) {
-                    info.logOutput = (info.logOutput || '') + cleanOutput;
+                    info.logOutput = appendPreviewLog(info.logOutput, cleanOutput);
                     this.notifyCallbacks(info);
                 }
 
@@ -774,9 +796,16 @@ class PreviewServerManager {
             this.servers.set(workspaceId, { process: child, info });
 
             const timeout = setTimeout(() => {
+                if (serverReady) return;
                 info.status = 'error';
                 info.lastError = 'Server start timeout (60s)';
                 this.notifyCallbacks(info);
+                try {
+                    if (child.pid && process.platform !== 'win32') process.kill(-child.pid, 'SIGTERM');
+                } catch {
+                    child.kill('SIGTERM');
+                }
+                this.servers.delete(workspaceId);
                 reject(new Error(info.lastError));
             }, 60000);
 
@@ -789,7 +818,7 @@ class PreviewServerManager {
 
                 // Update log output and notify (only during startup)
                 if (!serverReady) {
-                    info.logOutput = (info.logOutput || '') + cleanOutput;
+                    info.logOutput = appendPreviewLog(info.logOutput, cleanOutput);
                     this.notifyCallbacks(info);
                 }
 

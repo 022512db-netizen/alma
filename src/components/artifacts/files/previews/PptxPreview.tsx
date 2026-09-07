@@ -37,23 +37,19 @@ interface SlideData {
     images: string[];
 }
 
+interface ParsedPresentation {
+    slides: SlideData[];
+    objectUrls: string[];
+}
+
+const MAX_SLIDES = 500;
+const MAX_DECOMPRESSED_MEDIA_BYTES = 100 * 1024 * 1024;
+
 const NS_A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
 const NS_P = 'http://schemas.openxmlformats.org/presentationml/2006/main';
 const NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
-function getMimeType(ext: string): string {
-    const map: Record<string, string> = {
-        png: 'image/png',
-        jpg: 'image/jpeg',
-        jpeg: 'image/jpeg',
-        gif: 'image/gif',
-        bmp: 'image/bmp',
-        svg: 'image/svg+xml',
-        tiff: 'image/tiff',
-        tif: 'image/tiff',
-    };
-    return map[ext] || 'application/octet-stream';
-}
+const yieldToRenderer = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 function extractParagraphs(txBody: Element): SlideParagraph[] {
     const paragraphs: SlideParagraph[] = [];
@@ -107,7 +103,7 @@ function extractParagraphs(txBody: Element): SlideParagraph[] {
     return paragraphs;
 }
 
-async function parsePptx(arrayBuffer: ArrayBuffer): Promise<SlideData[]> {
+async function parsePptx(arrayBuffer: ArrayBuffer): Promise<ParsedPresentation> {
     const JSZip = (await import('jszip')).default;
     const zip = await JSZip.loadAsync(arrayBuffer);
 
@@ -123,96 +119,106 @@ async function parsePptx(arrayBuffer: ArrayBuffer): Promise<SlideData[]> {
     if (slideFiles.length === 0) {
         throw new Error('No slides found in presentation');
     }
+    if (slideFiles.length > MAX_SLIDES) throw new Error(`Presentation has too many slides (${slideFiles.length})`);
 
-    // Pre-load media files as data URLs
+    // Media is loaded only when a slide references it. Blob URLs avoid the old
+    // byte-by-byte string concatenation + base64 copy, which multiplied memory
+    // and blocked the renderer for large decks.
     const mediaCache = new Map<string, string>();
-    const mediaFiles = Object.keys(zip.files).filter(f => f.startsWith('ppt/media/'));
-
-    await Promise.all(
-        mediaFiles.map(async path => {
-            const data = await zip.files[path].async('uint8array');
-            const ext = path.split('.').pop()?.toLowerCase() || 'png';
-            const mime = getMimeType(ext);
-
-            let binary = '';
-            for (let i = 0; i < data.length; i++) {
-                binary += String.fromCharCode(data[i]);
-            }
-            const dataUrl = `data:${mime};base64,${btoa(binary)}`;
-
-            // Store with multiple path variants for lookup
-            mediaCache.set(path, dataUrl);
-            mediaCache.set(path.replace('ppt/', ''), dataUrl);
-        })
-    );
+    const objectUrls: string[] = [];
+    let decompressedMediaBytes = 0;
+    const resolveMedia = async (mediaPath: string): Promise<string | undefined> => {
+        const normalized = mediaPath.startsWith('ppt/') ? mediaPath : `ppt/${mediaPath}`;
+        const cached = mediaCache.get(normalized);
+        if (cached) return cached;
+        const entry = zip.files[normalized];
+        if (!entry) return undefined;
+        const blob = await entry.async('blob');
+        decompressedMediaBytes += blob.size;
+        if (decompressedMediaBytes > MAX_DECOMPRESSED_MEDIA_BYTES) {
+            throw new Error('Presentation media is too large to preview safely');
+        }
+        const objectUrl = URL.createObjectURL(blob);
+        objectUrls.push(objectUrl);
+        mediaCache.set(normalized, objectUrl);
+        return objectUrl;
+    };
 
     // Parse slides
     const slides: SlideData[] = [];
     const domParser = new DOMParser();
 
-    for (const slideFile of slideFiles) {
-        const xml = await zip.files[slideFile].async('text');
-        const doc = domParser.parseFromString(xml, 'text/xml');
+    try {
+        for (const slideFile of slideFiles) {
+            const xml = await zip.files[slideFile].async('text');
+            const doc = domParser.parseFromString(xml, 'text/xml');
 
-        // Load relationship file
-        const slideNum = slideFile.match(/slide(\d+)/)?.[1] || '1';
-        const relPath = `ppt/slides/_rels/slide${slideNum}.xml.rels`;
-        const relMap = new Map<string, string>();
+            // Load relationship file
+            const slideNum = slideFile.match(/slide(\d+)/)?.[1] || '1';
+            const relPath = `ppt/slides/_rels/slide${slideNum}.xml.rels`;
+            const relMap = new Map<string, string>();
 
-        if (zip.files[relPath]) {
-            const relXml = await zip.files[relPath].async('text');
-            const relDoc = domParser.parseFromString(relXml, 'text/xml');
-            const rels = relDoc.getElementsByTagName('Relationship');
-            for (let i = 0; i < rels.length; i++) {
-                const id = rels[i].getAttribute('Id') || '';
-                let target = rels[i].getAttribute('Target') || '';
-                target = target.replace(/^\.\.\//, '');
-                relMap.set(id, target);
+            if (zip.files[relPath]) {
+                const relXml = await zip.files[relPath].async('text');
+                const relDoc = domParser.parseFromString(relXml, 'text/xml');
+                const rels = relDoc.getElementsByTagName('Relationship');
+                for (let i = 0; i < rels.length; i++) {
+                    const id = rels[i].getAttribute('Id') || '';
+                    let target = rels[i].getAttribute('Target') || '';
+                    target = target.replace(/^\.\.\//, '');
+                    relMap.set(id, target);
+                }
             }
-        }
 
-        const shapes: SlideShape[] = [];
-        const images: string[] = [];
+            const shapes: SlideShape[] = [];
+            const images: string[] = [];
 
-        // Parse shape elements (p:sp)
-        const spElements = doc.getElementsByTagNameNS(NS_P, 'sp');
-        for (let i = 0; i < spElements.length; i++) {
-            const sp = spElements[i];
+            // Parse shape elements (p:sp)
+            const spElements = doc.getElementsByTagNameNS(NS_P, 'sp');
+            for (let i = 0; i < spElements.length; i++) {
+                const sp = spElements[i];
 
-            const ph = sp.getElementsByTagNameNS(NS_P, 'ph')[0];
-            const phType = ph?.getAttribute('type') || '';
-            const isTitle = phType === 'title' || phType === 'ctrTitle';
-            const isSubtitle = phType === 'subTitle';
+                const ph = sp.getElementsByTagNameNS(NS_P, 'ph')[0];
+                const phType = ph?.getAttribute('type') || '';
+                const isTitle = phType === 'title' || phType === 'ctrTitle';
+                const isSubtitle = phType === 'subTitle';
 
-            const txBody = sp.getElementsByTagNameNS(NS_P, 'txBody')[0];
-            if (!txBody) continue;
+                const txBody = sp.getElementsByTagNameNS(NS_P, 'txBody')[0];
+                if (!txBody) continue;
 
-            const paragraphs = extractParagraphs(txBody);
-            if (paragraphs.length > 0) {
-                shapes.push({ paragraphs, isTitle, isSubtitle });
+                const paragraphs = extractParagraphs(txBody);
+                if (paragraphs.length > 0) {
+                    shapes.push({ paragraphs, isTitle, isSubtitle });
+                }
             }
+
+            // Parse picture elements (p:pic)
+            const picElements = doc.getElementsByTagNameNS(NS_P, 'pic');
+            for (let i = 0; i < picElements.length; i++) {
+                const blip = picElements[i].getElementsByTagNameNS(NS_A, 'blip')[0];
+                if (!blip) continue;
+
+                const embedId = blip.getAttributeNS(NS_R, 'embed') || blip.getAttribute('r:embed');
+                if (!embedId) continue;
+
+                const mediaPath = relMap.get(embedId);
+                if (!mediaPath) continue;
+
+                const imageUrl = await resolveMedia(mediaPath);
+                if (imageUrl) images.push(imageUrl);
+            }
+
+            slides.push({ shapes, images });
+            // Parsing XML and inflating media are CPU-heavy. Yield between slides so
+            // pointer/paint work and chat streaming remain responsive.
+            await yieldToRenderer();
         }
-
-        // Parse picture elements (p:pic)
-        const picElements = doc.getElementsByTagNameNS(NS_P, 'pic');
-        for (let i = 0; i < picElements.length; i++) {
-            const blip = picElements[i].getElementsByTagNameNS(NS_A, 'blip')[0];
-            if (!blip) continue;
-
-            const embedId = blip.getAttributeNS(NS_R, 'embed') || blip.getAttribute('r:embed');
-            if (!embedId) continue;
-
-            const mediaPath = relMap.get(embedId);
-            if (!mediaPath) continue;
-
-            const dataUrl = mediaCache.get(mediaPath);
-            if (dataUrl) images.push(dataUrl);
-        }
-
-        slides.push({ shapes, images });
+    } catch (error) {
+        for (const objectUrl of objectUrls) URL.revokeObjectURL(objectUrl);
+        throw error;
     }
 
-    return slides;
+    return { slides, objectUrls };
 }
 
 export const PptxPreview = memo(function PptxPreview({ src }: PptxPreviewProps) {
@@ -245,6 +251,7 @@ export const PptxPreview = memo(function PptxPreview({ src }: PptxPreviewProps) 
 
     useEffect(() => {
         let mounted = true;
+        let objectUrls: string[] = [];
 
         const load = async () => {
             try {
@@ -256,9 +263,10 @@ export const PptxPreview = memo(function PptxPreview({ src }: PptxPreviewProps) 
 
                 const arrayBuffer = await response.arrayBuffer();
                 const parsed = await parsePptx(arrayBuffer);
+                objectUrls = parsed.objectUrls;
 
                 if (mounted) {
-                    setSlides(parsed);
+                    setSlides(parsed.slides);
                     setCurrentSlide(0);
                     setIsLoading(false);
                 }
@@ -273,6 +281,7 @@ export const PptxPreview = memo(function PptxPreview({ src }: PptxPreviewProps) 
         load();
         return () => {
             mounted = false;
+            for (const objectUrl of objectUrls) URL.revokeObjectURL(objectUrl);
         };
     }, [src]);
 
