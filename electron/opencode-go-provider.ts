@@ -1,8 +1,10 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel } from 'ai';
+import { randomUUID } from 'node:crypto';
 
 export const OPENCODE_GO_BASE_URL = 'https://opencode.ai/zen/go/v1';
+export const OPENCODE_GO_USER_AGENT = 'Alma-Desktop/1.0';
 const OPENCODE_ZEN_BASE_URL = 'https://opencode.ai/zen/v1';
 
 export type OpenCodeGoApiFormat = 'openai-chat' | 'anthropic';
@@ -27,6 +29,29 @@ export interface OpenCodeGoCatalogModel {
 type UnknownRecord = Record<string, unknown>;
 
 const ANTHROPIC_MODEL_FAMILIES = [/^minimax-/i, /^qwen/i];
+
+/**
+ * OpenCode Go requires a stable session ID for every conversation. Resolve it
+ * once when the model is created so every request in an AI SDK tool loop uses
+ * the same routing and prompt-cache affinity. Callers with a durable thread ID
+ * should pass it; one-off background operations get their own isolated session.
+ */
+export function resolveOpenCodeGoSessionId(sessionId?: string | null): string {
+    const normalized = sessionId?.trim();
+    return normalized || `alma-${randomUUID()}`;
+}
+
+/** Add OpenCode Go's required routing identity to the final SDK request. */
+export function createOpenCodeGoFetch(baseFetch: typeof globalThis.fetch, sessionId?: string | null): typeof globalThis.fetch {
+    const resolvedSessionId = resolveOpenCodeGoSessionId(sessionId);
+
+    return (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set('x-opencode-session', resolvedSessionId);
+        headers.set('user-agent', OPENCODE_GO_USER_AGENT);
+        return baseFetch(input, { ...init, headers });
+    };
+}
 
 function asRecord(value: unknown): UnknownRecord | undefined {
     return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as UnknownRecord) : undefined;
@@ -137,15 +162,17 @@ export function createOpenCodeGoLanguageModel(options: {
     modelId: string;
     availableModels?: OpenCodeGoStoredModel[];
     fetch: typeof globalThis.fetch;
+    sessionId?: string | null;
 }): LanguageModel {
     const baseURL = resolveOpenCodeGoBaseURL(options.baseURL);
     const apiFormat = getOpenCodeGoModelApiFormat(options.modelId, options.availableModels);
+    const fetch = createOpenCodeGoFetch(options.fetch, options.sessionId);
 
     if (apiFormat === 'anthropic') {
         const anthropic = createAnthropic({
             apiKey: options.apiKey,
             baseURL,
-            fetch: options.fetch,
+            fetch,
         });
         return anthropic(options.modelId);
     }
@@ -154,7 +181,7 @@ export function createOpenCodeGoLanguageModel(options: {
         name: 'opencode-go',
         apiKey: options.apiKey,
         baseURL,
-        fetch: options.fetch,
+        fetch,
     });
     return openCodeGo(options.modelId);
 }

@@ -196,6 +196,7 @@ import { parseModelString, extractModelId } from './model-utils';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
 import {
+    createOpenCodeGoFetch,
     createOpenCodeGoLanguageModel,
     getOpenCodeGoModelApiFormat,
     parseOpenCodeGoModels,
@@ -7188,7 +7189,9 @@ export class APIServer {
 
             try {
                 console.log(`[TestProvider] ${provider.type} - Testing with model: ${testModelId}`);
-                const aiModel = await this.getAIModel(provider, testModelId);
+                const aiModel = await this.getAIModel(provider, testModelId, {
+                    threadId: provider.type === 'opencode-go' ? `alma-provider-test-${provider.id}` : undefined,
+                });
 
                 const result = await generateText({
                     model: aiModel,
@@ -8179,7 +8182,8 @@ export class APIServer {
                 }
                 case 'opencode-go': {
                     const baseURL = resolveOpenCodeGoBaseURL(provider.baseURL);
-                    const response = await networkFetch(`${baseURL.replace(/\/$/, '')}/models`, {
+                    const openCodeGoFetch = createOpenCodeGoFetch(networkFetch, `alma-provider-models-${provider.id}`);
+                    const response = await openCodeGoFetch(`${baseURL.replace(/\/$/, '')}/models`, {
                         headers: {
                             Authorization: `Bearer ${provider.apiKey}`,
                             'Content-Type': 'application/json',
@@ -9351,6 +9355,7 @@ export class APIServer {
                     modelId,
                     availableModels: provider.availableModels,
                     fetch: openaiNetworkFetch,
+                    sessionId: options?.threadId,
                 });
                 break;
             }

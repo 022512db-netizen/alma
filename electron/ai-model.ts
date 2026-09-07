@@ -31,7 +31,7 @@ const copilotSdkCache = new Map<string, ReturnType<typeof createOpenAI>>();
  * Create an AI model instance for the given provider and model ID.
  * This is a shared utility used by tool-analysis, bash-analyzer, and other modules.
  */
-export async function getAIModel(provider: Provider, modelId: string) {
+export async function getAIModel(provider: Provider, modelId: string, options?: { sessionId?: string }) {
     switch (provider.type) {
         case 'openai': {
             const openai = createOpenAI({
@@ -236,6 +236,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
                 modelId,
                 availableModels: provider.availableModels,
                 fetch: openaiNetworkFetch,
+                sessionId: options?.sessionId,
             });
         }
         case 'ollama': {
@@ -457,7 +458,7 @@ export async function getProviderTypeById(providerId: string): Promise<string | 
  * @param modelId - The model ID to use
  * @returns The AI model instance, or null if provider not found/disabled/not authenticated
  */
-export async function getAIModelByProviderId(providerId: string, modelId: string) {
+export async function getAIModelByProviderId(providerId: string, modelId: string, options?: { sessionId?: string }) {
     console.log(`[AIModel] getAIModelByProviderId called: providerId=${providerId}, modelId=${modelId}, isPlugin=${isPluginProvider(providerId)}`);
     if (isPluginProvider(providerId)) {
         // Plugin provider - check authentication first
@@ -474,7 +475,7 @@ export async function getAIModelByProviderId(providerId: string, modelId: string
         if (!provider || !provider.enabled) {
             return null;
         }
-        return getAIModel(provider, modelId);
+        return getAIModel(provider, modelId, options);
     }
 }
 

@@ -1,6 +1,94 @@
+import { generateText } from 'ai';
 import { describe, expect, it } from 'vitest';
 
-import { getOpenCodeGoModelApiFormat, parseOpenCodeGoModels, resolveOpenCodeGoApiFormat, resolveOpenCodeGoBaseURL } from './opencode-go-provider';
+import {
+    createOpenCodeGoFetch,
+    createOpenCodeGoLanguageModel,
+    getOpenCodeGoModelApiFormat,
+    OPENCODE_GO_USER_AGENT,
+    parseOpenCodeGoModels,
+    resolveOpenCodeGoApiFormat,
+    resolveOpenCodeGoBaseURL,
+    resolveOpenCodeGoSessionId,
+} from './opencode-go-provider';
+
+describe('OpenCode Go request identity', () => {
+    it('keeps an explicit conversation ID stable', () => {
+        expect(resolveOpenCodeGoSessionId(' thread-123 ')).toBe('thread-123');
+    });
+
+    it('creates an isolated fallback session when no conversation is available', () => {
+        expect(resolveOpenCodeGoSessionId()).toMatch(/^alma-[0-9a-f-]{36}$/);
+    });
+
+    it('overrides generic SDK headers on every request', async () => {
+        const requests: Headers[] = [];
+        const fetch = createOpenCodeGoFetch(async (_input, init) => {
+            requests.push(new Headers(init?.headers));
+            return new Response(null, { status: 204 });
+        }, 'thread-123');
+
+        await fetch('https://opencode.ai/zen/go/v1/chat/completions', {
+            headers: {
+                'x-opencode-session': 'wrong-session',
+                'user-agent': 'ai-sdk/openai-compatible',
+            },
+        });
+        await fetch('https://opencode.ai/zen/go/v1/messages');
+
+        expect(requests).toHaveLength(2);
+        for (const headers of requests) {
+            expect(headers.get('x-opencode-session')).toBe('thread-123');
+            expect(headers.get('user-agent')).toBe(OPENCODE_GO_USER_AGENT);
+        }
+    });
+
+    it.each([
+        {
+            modelId: 'kimi-k3',
+            apiFormat: 'openai-chat' as const,
+            response: {
+                id: 'chatcmpl-test',
+                object: 'chat.completion',
+                created: 1,
+                model: 'kimi-k3',
+                choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+                usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+            },
+        },
+        {
+            modelId: 'qwen3.8-flash',
+            apiFormat: 'anthropic' as const,
+            response: {
+                id: 'msg_test',
+                type: 'message',
+                role: 'assistant',
+                model: 'qwen3.8-flash',
+                content: [{ type: 'text', text: 'ok' }],
+                stop_reason: 'end_turn',
+                stop_sequence: null,
+                usage: { input_tokens: 1, output_tokens: 1 },
+            },
+        },
+    ])('sends the required identity through the $apiFormat SDK adapter', async ({ modelId, apiFormat, response }) => {
+        let requestHeaders: Headers | undefined;
+        const model = createOpenCodeGoLanguageModel({
+            apiKey: 'test-key',
+            modelId,
+            availableModels: [{ id: modelId, apiFormat }],
+            sessionId: 'thread-sdk-test',
+            fetch: async (_input, init) => {
+                requestHeaders = new Headers(init?.headers);
+                return new Response(JSON.stringify(response), { headers: { 'content-type': 'application/json' } });
+            },
+        });
+
+        await generateText({ model, prompt: 'Hi', maxOutputTokens: 16 });
+
+        expect(requestHeaders?.get('x-opencode-session')).toBe('thread-sdk-test');
+        expect(requestHeaders?.get('user-agent')).toBe(OPENCODE_GO_USER_AGENT);
+    });
+});
 
 describe('resolveOpenCodeGoBaseURL', () => {
     it('keeps Go requests off the balance-billed Zen endpoint', () => {
