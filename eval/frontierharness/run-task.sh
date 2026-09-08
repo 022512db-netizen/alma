@@ -5,10 +5,12 @@
 #   --cmd '/work/harness/eval/frontierharness/run-task.sh {suite} {task} {model} {jobs}'
 #
 # It dispatches to the official runner for the suite (Harbor for terminal-bench,
-# Pier for datacurve/DeepSWE) with Alma's external-agent adapter, then flattens
-# the runner's result.json into {jobs}/00-summary/result.json so the official
-# extractor finds reward/cost/turns at top level. The runner's own documents are
-# left untouched next to it.
+# Pier for datacurve/DeepSWE) with Alma's external-agent adapter, then writes a
+# flat human-readable digest to {jobs}/00-summary/alma-summary.json. The runner's
+# own documents are left untouched next to it, and the official scorer reads the
+# runner's leaf result.json directly -- the digest must not be named result.json,
+# because calculate-cost.py scores a trial infra_invalid when {jobs} contains
+# more than one leaf result.json.
 set -u
 SUITE=$1; TASK=$2; MODEL=$3; JOBS=$4
 HERE=$(cd "$(dirname "$0")" && pwd)

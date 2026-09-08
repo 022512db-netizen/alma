@@ -200,10 +200,13 @@ def _reward_of(verifier_result: dict[str, Any] | None) -> float | None:
 
 
 def summarize(jobs_dir: Path) -> dict[str, Any]:
-    """Flatten the runner's nested result.json into the top-level keys the
-    official run-trials.sh extractor reads (reward, cost_usd, n_steps,
-    cache_hit_rate, exception_info). Values come straight from the runner's own
-    result document; nothing here re-judges the task."""
+    """Flatten the runner's nested result.json into one readable document
+    (reward, cost_usd, n_steps, cache_hit_rate, exception_info). Values come
+    straight from the runner's own result document; nothing here re-judges the
+    task. This is evidence for humans only: the official scorer reads the
+    runner's leaf result.json itself, and it treats a second result.json
+    anywhere under {jobs} as an ambiguous trial, so the summary must NOT be
+    written under that name (see the writer below)."""
     results = [
         p
         for p in jobs_dir.rglob("result.json")
@@ -254,7 +257,10 @@ if __name__ == "__main__":
         out_dir = jobs / "00-summary"
         out_dir.mkdir(parents=True, exist_ok=True)
         s = summarize(jobs)
-        (out_dir / "result.json").write_text(json.dumps(s, indent=1))
+        # Deliberately not "result.json": calculate-cost.py globs every
+        # result.json under {jobs} and scores the trial infra_invalid when more
+        # than one leaf turns up.
+        (out_dir / "alma-summary.json").write_text(json.dumps(s, indent=1))
         print(json.dumps(s, indent=1))
     else:
         print("usage: alma_fh_common.py summarize <jobs-dir>", file=sys.stderr)
