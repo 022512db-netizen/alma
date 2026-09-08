@@ -431,22 +431,37 @@ async function collectUsage(threadId) {
     return { thread, traces, tokens: tok, steps, llmCalls, source };
 }
 
-async function readProxyUsage(sinceMs) {
+async function readProxyUsage(sinceMs, agentDir) {
     // Independent ground truth: the logging proxy records every upstream
     // response's usage block. Trials run one at a time on a fresh runtime, so
     // everything after `sinceMs` belongs to this trial.
+    //
+    // The slice is also written to the trial's agent directory, because that is
+    // where the official scorer looks for per-call usage: calculate-cost.py
+    // calls usage_details.extract_usage_details(<leaf result.json>/../agent,
+    // harness), and every published harness drops its own per-call log there
+    // (pi.txt, opencode.txt, hermes-calls.jsonl, ...). Without it a trial has no
+    // turn count and no first-call cache split, so the first-cold repricing the
+    // report ranks on cannot be computed at all.
     const p = path.join(LOG_DIR, 'fw-usage.jsonl');
     const tot = { requests: 0, prompt: 0, cached: 0, completion: 0 };
     if (!fs.existsSync(p)) return tot;
+    const mine = [];
     for (const line of fs.readFileSync(p, 'utf8').split('\n')) {
         if (!line.trim()) continue;
         try {
             const r = JSON.parse(line);
             if (r.t < sinceMs) continue;
+            mine.push(line.trim());
             tot.requests += 1;
             tot.prompt += r.prompt ?? 0;
             tot.cached += r.cached ?? 0;
             tot.completion += r.completion ?? 0;
+        } catch {}
+    }
+    if (agentDir) {
+        try {
+            fs.writeFileSync(path.join(agentDir, 'fw-usage.jsonl'), mine.length ? mine.join('\n') + '\n' : '');
         } catch {}
     }
     return tot;
@@ -568,7 +583,7 @@ async function run() {
     } catch (e) {
         result.usageError = String(e?.message || e);
     }
-    result.proxyUsage = await readProxyUsage(t0);
+    result.proxyUsage = await readProxyUsage(t0, path.dirname(out));
     writeOut();
 
     // Tear down the remote-host registration so the in-container daemon exits

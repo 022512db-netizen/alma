@@ -30,41 +30,42 @@ real key. The key never enters the runtime or the checkpoint.
 | `install-alma.sh` | `--install-script` for `provision-golden-checkpoint.sh`. Installs Node 22 + pnpm, builds `bin/server.mjs` with node-native `better-sqlite3`/`node-pty`, starts Alma once to write the provider + eval settings into `/work/alma-data`, stops it, writes `/work/alma/alma-manifest.json`. |
 | `alma-drive.mjs` | REST/WS driver: `ensure-server`, `configure` (provider, model, context window), `run` (explicit tool list, mid-turn time-check steer), `stop-server`. |
 | `fw-proxy.mjs` | usage-logging proxy in front of the provider. |
-| `alma_fh_common.py` | container discovery, driver subprocess, cost, `summarize` (flattens the runner's nested `result.json` into `00-summary/result.json` with the top-level keys the official extractor reads). |
+| `alma_fh_common.py` | container discovery, driver subprocess, cost, `summarize` (flattens the runner's nested `result.json` into `00-summary/alma-summary.json`, a human-readable digest only — see deviation 22). |
 | `alma_harbor_agent.py` | Harbor `BaseAgent` (`-a alma_harbor_agent:AlmaAgent`). |
 | `alma_pier_agent.py` | Pier `BaseAgent` (`--agent-import-path alma_pier_agent:AlmaAgent`). |
 | `run-task.sh` | the `--cmd` template for `run-trials.sh`: dispatches to Harbor or Pier with the adapter, then summarizes. |
-| `provision-golden-checkpoint.patch` | adds `--repo-bundle` (private repo → git bundle uploaded with `runta cp`), `--install-egress` (wider allowlist during install and image pre-pull), `--deep-swe-ref`, a readiness wait plus retries around `runta cp`, and a page-cache drop before the checkpoint to the official provisioning script. |
-| `providers.patch` | lets `apply_provider_egress` (used by both official scripts) add the hosts named in `FH_EXTRA_EGRESS` to the trial-time allowlist (deviation 7). |
-| `run-trials.patch` | transport-only hardening of the official `run-trials.sh` against two Runta faults: retries around `runta cp` when collecting artifacts (deviation 11) and running the trial under `systemd-run` instead of inside a long-lived `runta exec` session (deviation 12). The command, the 5400 s timeout, the extractor and the status rules are untouched. |
+| `eval-deviations.patch` | the complete diff between the official pipeline at upstream `e837a70` and the pipeline these runs used — two files, nothing else: `provision-golden-checkpoint.sh` gains `--repo-bundle` (deviation 23) and `usage_details.py` gains an `alma` entry (deviation 22). `git apply` it in a clone of `frontier-harness-eval/eval` at `e837a70` and the result is byte-identical to what was run. |
 | `control-pi/` | the Pi control run (results below): `run-task-pi.sh` (`--cmd` template: Harbor's built-in `pi` agent for Terminal-Bench, Pier + `pi_pier_agent.py` for DeepSWE), `pi_pier_agent.py` (Pier twin of Harbor's `pi.py`, deviation 14), `fh_summarize.py` (flattens the runner's `result.json` for the official extractor, deviation 16), `make-install-pi.sh` (emits the `--install-script` that unpacks the three files to `/work/pi-control` on the checkpoint). |
 | `results/<run-id>/` | what a full run leaves behind: `REPORT.md` + `chart.svg` from the official `build-report.mjs`/`generate-chart.mjs`, `candidate.json` from `normalize-results.mjs`, `run.json`, and per trial the official `trial.json`, the `00-summary/result.json` the extractor read, the verifier's `reward.json` and any `exception.txt`. |
 
 ## Running it
 
+Upstream PR #11 (merged 2026-09-08 as `e837a70`) absorbed most of what this
+directory used to patch: the fixed wildcard egress allowlist, pulling the task
+image before the allowlist is applied, `restore-system-runc.sh` baked into the
+checkpoint, `--harness-topology`, and `retry_transport` around every `runta cp`.
+`providers.patch` and `run-trials.patch` are therefore gone; two deviations are
+left, both in `eval-deviations.patch`.
+
 ```sh
-# operator machine, in a clone of github.com/frontier-harness-eval/eval
-patch -p1 < $ALMA/eval/frontierharness/provision-golden-checkpoint.patch
-patch -p1 < $ALMA/eval/frontierharness/providers.patch
-patch -p1 < $ALMA/eval/frontierharness/run-trials.patch   # deviations 11, 12
+# operator machine, in a clone of github.com/frontier-harness-eval/eval at e837a70
+git apply $ALMA/eval/frontierharness/eval-deviations.patch   # deviations 22, 23
 export FIREWORKS_API_KEY=...            # stored as a Runta secret stub only
-# hosts the verifiers, the Harbor registry fetch and the trial-time image pull need (deviations 7, 8)
-export FH_EXTRA_EGRESS=releases.astral.sh,astral.sh,github.com,codeload.github.com,raw.githubusercontent.com,objects.githubusercontent.com,release-assets.githubusercontent.com,hlqxxzsirfrgeqasvaps.supabase.co,pypi.org,files.pythonhosted.org,registry.npmjs.org,archive.ubuntu.com,security.ubuntu.com,ports.ubuntu.com,deb.debian.org,security.debian.org,download.pytorch.org,registry-1.docker.io,auth.docker.io,index.docker.io,production.cloudflare.docker.com,production.cloudfront.docker.com,public.ecr.aws,d5l0dvt14r5h8.cloudfront.net,d2glxqk2uabbnd.cloudfront.net
 git -C $ALMA bundle create /tmp/alma.bundle main
 
 skills/frontierharness-eval/scripts/provision-golden-checkpoint.sh \
   --runtime alma-build --checkpoint alma-golden --harness alma \
   --repo https://github.com/yetone/alma --commit $(git -C $ALMA rev-parse HEAD) \
   --repo-bundle /tmp/alma.bundle \
-  --install-egress registry.npmjs.org,nodejs.org,github.com,codeload.github.com,raw.githubusercontent.com,objects.githubusercontent.com,deb.debian.org,archive.ubuntu.com,security.ubuntu.com,download.docker.com,dl.google.com,astral.sh,releases.astral.sh,pypi.org,files.pythonhosted.org,registry-1.docker.io,auth.docker.io,index.docker.io,production.cloudflare.docker.com,production.cloudfront.docker.com,public.ecr.aws,d5l0dvt14r5h8.cloudfront.net,d2glxqk2uabbnd.cloudfront.net,hlqxxzsirfrgeqasvaps.supabase.co \
   --install-script $ALMA/eval/frontierharness/install-alma.sh \
+  --harness-topology runtime-service \
   --deep-swe-ref 435ee89 \
   --cpus 4 --memory 8192 --disk-size-gib 100 --provider fireworks \
   --keep-runtime   # no --prepull-tasks, see deviation 8; keep the build runtime until the checkpoint is ready, see deviation 18
 
 skills/frontierharness-eval/scripts/run-trials.sh \
   --checkpoint alma-golden --harness alma --run-id alma-$(date +%Y%m%d) \
-  --tasks tasks --provider fireworks \
+  --provider fireworks \
   --cmd '/work/harness/eval/frontierharness/run-task.sh {suite} {task} {model} {jobs}'
 
 node skills/frontierharness-eval/scripts/normalize-results.mjs --run runs/alma-<date> --label Alma
@@ -72,10 +73,10 @@ node skills/frontierharness-eval/scripts/generate-chart.mjs   --run runs/alma-<d
 node skills/frontierharness-eval/scripts/build-report.mjs     --run runs/alma-<date>
 ```
 
-If the golden checkpoint predates the commit that put the `runc` fix into
-`run-task.sh` (deviation 10), pass the fix through the command template instead:
-`--cmd "sh -c 'ln -sfn /usr/bin/runc /usr/local/sbin/runc && exec /work/harness/eval/frontierharness/run-task.sh {suite} {task} {model} {jobs}'"`.
-That is how the 2026-09-05 run below was executed against `alma-golden-v2`.
+`run.json` records `methodology_comparable: false` for any run made after the
+merge, because the published baselines did not record the egress policy they
+ran under. A new run is unranked until a control harness is re-run through the
+same pipeline on the same policy; that is what the Pi control below is for.
 
 ### Pi control run
 
@@ -325,6 +326,41 @@ The Pi control run (results below) shares deviations 4 to 13 and adds these:
     code stays in `alma-drive.mjs` behind `ALMA_FH_CAP_CPUS` /
     `ALMA_FH_CAP_MEMORY_MB`, unset and inert, and the declared pair stays in the
     `run-task.sh` table for audit only.
+
+22. The official per-call extractor (`usage_details.py`) has a fixed registry of
+    harness name -> (log file, parser). Every published harness drops a per-call
+    usage log into the trial's `agent/` directory (`pi.txt`, `opencode.txt`,
+    `hermes-calls.jsonl`, Codex's rollout JSONL, ...) and `calculate-cost.py`
+    reads it for `turns`, `first_turn_cached_tokens`, `cost_first_cold_usd` and
+    `cache_hit_rate_normalized`. A harness with no registry entry silently
+    scores `turns: null` and `cost_first_cold_usd: null` — blank in exactly the
+    efficiency columns the report ranks on. Alma already logged the same data
+    (`fw-proxy.mjs` records every upstream `chat/completions` response's usage
+    block), so the fix is two additive lines and no change to any existing
+    harness: `alma-drive.mjs` writes this trial's slice of that log to the
+    agent directory as `fw-usage.jsonl`, and `eval-deviations.patch` adds
+    `"alma": ("fw-usage.jsonl", _alma)` to the registry with a parser of the
+    same shape as the registered `exo` one (OpenAI semantics: `prompt` includes
+    `cached`; a call that returned no usage block is not a turn). The repricing
+    it enables charges the first call's cached prefix at the fresh rate, so it
+    can only raise Alma's reported cost, never lower it.
+
+    The digest `run-task.sh` writes for human readers is named
+    `00-summary/alma-summary.json`, not `result.json`: `calculate-cost.py` globs
+    every `result.json` under `{jobs}` and scores the trial `infra_invalid` when
+    more than one leaf turns up. The Pi control's digest is renamed the same way
+    (`pi-summary.json`). The scorer reads the runner's own leaf `result.json`
+    in both cases; nothing here re-judges a task.
+
+23. `--repo-bundle`: Alma's repository is private, and the official script clones
+    `--repo` over the network from inside the runtime. Rather than put a GitHub
+    credential inside the runtime, the harness is uploaded as a `git bundle` of
+    `main` with `runta cp` and cloned from the local file; `--repo` and
+    `--commit` are still recorded in the manifest as the harness identity, and
+    the manifest gains a `harness_source` field saying which of the two was
+    used. Runtimes are also provisioned with `--disk-size-gib 100` rather than
+    the script's default of 50, because the Alma build plus the DeepSWE corpus
+    and per-trial task images do not fit in 50 GiB.
 
 ## Upstream status (checked 2026-09-09)
 
