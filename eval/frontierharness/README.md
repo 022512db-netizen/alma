@@ -295,66 +295,76 @@ The Pi control run (results below) shares deviations 4 to 13 and adds these:
     script did not retry them itself.
 
 21. Every trial before run `alma-full-20260909-*` gave Alma one flat agent
-    budget (`ALMA_FH_TIMEOUT_SEC = 5000`), a wrap-up steer message 600 s before
-    that deadline, and no host-side resource cap. The published task set does
-    not declare one budget: `tasks/<task>/task.toml` carries a per-task
-    `[agent] timeout_sec` (600, 900, 1200, 1800 or 5400) and per-task
-    `[environment] cpus` / `memory_mb` (1 or 2 vCPU, 2048 to 8192 MiB), and the
-    skill's own contract is to match them. Because Alma runs on the runtime
-    host rather than inside the task container (deviation 1), nothing held it to
-    the second pair the way an in-container agent is held. `run-task.sh` now
-    carries those 30 declared triples verbatim from upstream and exports them
-    per task: `ALMA_FH_TIMEOUT_SEC` is the task's own `timeout_sec`,
-    `ALMA_FH_CAP_CPUS` / `ALMA_FH_CAP_MEMORY_MB` put the Alma server in a
-    transient systemd scope with `CPUQuota` / `MemoryMax` / `MemorySwapMax=0`
-    at the declared numbers, and `ALMA_FH_STEER_LEAD_SEC=0` turns the steer
-    message off. An unlisted task id is refused rather than guessed.
+    budget (`ALMA_FH_TIMEOUT_SEC = 5000`) and a wrap-up steer message 600 s
+    before that deadline. The published task set does not declare one budget:
+    `tasks/<task>/task.toml` carries a per-task `[agent] timeout_sec` (600, 900,
+    1200, 1800 or 5400). `run-task.sh` now carries those 30 declared values
+    verbatim from upstream and exports the task's own `timeout_sec`, and
+    `ALMA_FH_STEER_LEAD_SEC=0` turns the steer message off. An unlisted task id
+    is refused rather than guessed. Neither change moves the score: Harbor
+    enforces the declared `timeout_sec` itself (`harbor/trial/trial.py`
+    `_run_agent_phase`), so the old 5000 s value was never the effective bound
+    for the 21 terminal-bench tasks; across the 30 trials of
+    `alma-full-20260907-1339` no trial used more than 79 % of its declared
+    budget (median 29 %), and the steer message never fired in any run.
 
-    Two honest limits remain. The cap is an approximation, not parity: a
-    published in-container harness shares one `cpus`/`memory_mb` allocation
-    with the task workload, whereas here the container gets the declared
-    allocation and the Alma process gets a second one of the same size, so Alma
-    still has more total machine than an in-container agent. And the change is
-    not what moves the score: across the 30 trials of
-    `alma-full-20260907-1339`, no trial used more than 79 % of its declared
-    `timeout_sec` (median 29 %) and none was cut short by the old 5000 s cap,
-    and the steer message never fired in any run. The tightening exists so the
-    configuration is defensible against the published contract, not because the
-    old one was buying passes.
+    A per-task host-side CPU/memory cap was tried in this round and then
+    dropped. `task.toml` also declares `[environment] cpus` / `memory_mb`, and
+    Harbor 0.22.0 reads neither key — nothing in the installed package
+    references them — so an unconstrained run gives every task the whole
+    4 vCPU / 8 GiB runtime. Holding Alma's process tree to the declared numbers
+    with a transient systemd scope (`CPUQuota` / `MemoryMax` /
+    `MemorySwapMax=0`) looked like the more faithful choice, but the official
+    pipeline does not do it either: `run-trials.sh` and
+    `run-trials-shared-runtime.sh` set one flat runner timeout and
+    `provision-golden-checkpoint.sh` sizes every runtime at 4 vCPU / 8 GiB.
+    A cap applied to the candidate alone is therefore a deviation *from* the
+    reference pipeline, not toward it, and it is not free: with it,
+    `anko-typed-variable-bindings` fell from pass (976 s / 1281 s in the two
+    earlier full runs) to fail at 1703 s with per-turn time up 47 %. The cap
+    code stays in `alma-drive.mjs` behind `ALMA_FH_CAP_CPUS` /
+    `ALMA_FH_CAP_MEMORY_MB`, unset and inert, and the declared pair stays in the
+    `run-task.sh` table for audit only.
 
-## Upstream status (checked 2026-09-06)
+## Upstream status (checked 2026-09-09)
 
-The official `main` (8f11b13, 2026-09-03) is the version this directory was
-built against; its "Evaluate your own harness" section has not changed. The
-repository's newer `pushed_at` comes from draft PR #11
-(`fix/eval-pipeline-reliability`, last commit fd0cec0, 2026-09-06 02:34 UTC,
-not merged). It addresses the same faults recorded above: DeepSWE pinned to
-435ee89 (deviation 4), Pier `--jobs-dir` (5), verifier download egress (7), a
-scoped system-runc restore (10), detached trial execution with transport
-retries and SHA-256 evidence checks (11, 12), per-trial image pulls instead of
-a pre-pulled checkpoint (8). Its README replaces the claim that a new harness
-can be "placed directly next to the twelve baseline configurations" with "a
-matched control run is needed to establish comparability", which is what the
-Pi control run above does. The PR states that no live Runta evaluation was
-performed for it.
+PR #11 (`fix/eval-pipeline-reliability`) was merged on 2026-09-08 as e837a70,
+"Improve evaluation recovery, cost accounting, and comparison reports". It is a
+large rewrite of the skill (+3366 / -574 across 32 files) and it lands, in the
+official pipeline, most of what this directory had to carry as local
+deviations: a `restore-system-runc.sh` for the runc wrapper (deviation 10), a
+519-line `run-trials-shared-runtime.sh` that reuses one runtime instead of
+restoring per trial (11, 12), pinned DeepSWE (4), Pier `--jobs-dir` (5),
+per-trial image pulls (8), and a token-priced cost accounting layer
+(`pricing.json`, `cost_accounting.py`, `usage_details.py`) that supersedes the
+local token fallback (deviation 13).
 
-Its trial-time allowlist is the provider host plus `astral.sh`,
-`releases.astral.sh`, `github.com` and `release-assets.githubusercontent.com`.
-Probed on a restore of `alma-golden-v2` with exactly that policy
-(2026-09-06, no agent run): the uv installer and the uv release tarball now
-resolve (200), but `archive.ubuntu.com`, `deb.debian.org`, `pypi.org`,
-`files.pythonhosted.org`, `raw.githubusercontent.com`, the Supabase registry
-index and `registry-1.docker.io` all return 403. Every one of the 21
-Terminal-Bench verifiers in the Alma run downloaded packages from apt (18
-tasks) or PyPI (build-cython-ext, kv-store-grpc, largest-eigenval) during
-`tests/test.sh`, so under PR #11's policy as written they would fail to set up
-and the Terminal-Bench half of the suite would score 0 regardless of harness;
-Harbor's `terminal-bench@2.0` registry fetch would fail too. The
-`FH_EXTRA_EGRESS` list in this directory (deviation 7) is therefore still
-required on Runta, with the consequence recorded in the results section: the
-agent shares that egress. A rerun on PR #11 once it is merged and runnable
-would still need either those hosts or verifier dependencies baked into the
-task images.
+Two things in it change what this directory should claim.
+
+**The egress question is settled in favour of the broad list.** The merged
+`providers.sh` ships one shared `provider_egress_policy()` used by provisioning
+and both runners: the provider host plus `astral.sh`, `*.astral.sh`,
+`github.com`, `*.github.com`, `*.githubusercontent.com`, `*.supabase.co`,
+`pypi.org`, `*.pythonhosted.org`, `*.npmjs.org`, `*.ubuntu.com`,
+`*.debian.org`, `*.pytorch.org`, `*.ecr.aws`, `*.cloudfront.net` — with the
+comment "This runtime policy also permits agent downloads, subject to
+runner-level isolation." That is the `FH_EXTRA_EGRESS` list of deviation 7,
+now official and wildcarded; the earlier 5-host draft policy, which this
+directory probed and found would 403 all 21 Terminal-Bench verifiers on Runta,
+did not survive to the merge.
+
+**Ranking against the published table is now explicitly disallowed.** The
+merged reproducibility rules add "Exact trial egress policy recorded and held
+fixed for candidate and control — the published baselines' applied allowlist is
+unknown; new reproduction runs default to unranked", and close with "New runs
+remain unranked by default." A third-party number is therefore comparable only
+against a control run on the same pipeline, which is what the Pi control here
+is. Every claim in this directory that reads "rank 1 of 13" is a claim about
+the *published* table and must be stated as such.
+
+Still not in the official pipeline: any enforcement of `[environment] cpus` /
+`memory_mb` (see deviation 21), and any account of how the published Pi
+DeepSWE numbers were produced.
 
 ## Changes after the 2026-09-05 runs
 

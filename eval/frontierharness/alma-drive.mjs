@@ -145,7 +145,7 @@ function spawnDetached(name, script, extraArgs, env, cap = false) {
     fs.writeFileSync(path.join(LOG_DIR, `${name}.pid`), String(child.pid));
     if (prefix) {
         fs.writeFileSync(path.join(LOG_DIR, `${name}.scope`), CAP_SCOPE);
-        log(`capped ${name}: CPUQuota=${prefix[prefix.indexOf('-p') + 1]} MemoryMax=${process.env.ALMA_FH_CAP_MEMORY_MB}M`);
+        log(`capped ${name}: ${prefix[prefix.indexOf('-p') + 1]} MemoryMax=${process.env.ALMA_FH_CAP_MEMORY_MB}M`);
     } else {
         fs.rmSync(path.join(LOG_DIR, `${name}.scope`), { force: true });
     }

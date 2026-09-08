@@ -20,13 +20,14 @@ export ALMA_FH_PORT="${ALMA_FH_PORT:-23100}"
 export ALMA_FH_NODE_BIN="${ALMA_FH_NODE_BIN:-/work/alma/node-linux-x64}"
 export ALMA_FH_LOG_DIR="${ALMA_FH_LOG_DIR:-/work/alma/logs}"
 
-# Per-task agent budget and container resources, copied verbatim from the
-# published tasks/<task>/task.toml of the eval repo ([agent] timeout_sec and
-# [environment] cpus / memory_mb). The runner is given the task id, not the
-# task file, so the contract is carried here where it can be audited against
-# upstream. Alma used to run every task on a single flat ALMA_FH_TIMEOUT_SEC
-# (5000) with no host-side resource cap; both are per-task now so the harness
-# is held to the same contract an in-container agent is held to.
+# Per-task agent budget, copied verbatim from the published
+# tasks/<task>/task.toml of the eval repo ([agent] timeout_sec). The runner is
+# given the task id, not the task file, so the contract is carried here where it
+# can be audited against upstream. Alma used to run every task on a single flat
+# ALMA_FH_TIMEOUT_SEC (5000). The second and third fields are the task's
+# declared [environment] cpus / memory_mb, kept in the table for audit only: the
+# official pipeline gives every trial the same 4 vCPU / 8 GiB runtime and does
+# not read those keys, so neither does this runner.
 case "$TASK" in
   anko-typed-variable-bindings)           DECL="5400 2 8192" ;;
   arktype-json-schema-refs-dependencies)  DECL="5400 2 8192" ;;
@@ -65,8 +66,6 @@ esac
 # shellcheck disable=SC2086
 set -- $DECL
 export ALMA_FH_TIMEOUT_SEC="$1"
-export ALMA_FH_CAP_CPUS="$2"
-export ALMA_FH_CAP_MEMORY_MB="$3"
 # The wrap-up nudge Alma used to get 600 s before its deadline is an Alma-only
 # affordance no published harness has; the run does not use it.
 export ALMA_FH_STEER_LEAD_SEC=0
