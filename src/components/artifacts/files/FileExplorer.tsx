@@ -849,9 +849,11 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
 
     return (
         <div className="h-full flex flex-col">
-            <div className="flex items-center justify-between px-2 py-1 border-b border-border">
-                <span className="text-xs font-medium text-muted-foreground uppercase">{i18n.t('artifactsUi.explorer')}</span>
-                <div className="flex items-center gap-0.5">
+            <div className="flex shrink-0 items-center justify-between overflow-hidden border-b border-border px-2 py-1">
+                <span className="min-w-0 flex-1 truncate whitespace-nowrap pr-1 text-xs font-medium uppercase text-muted-foreground">
+                    {i18n.t('artifactsUi.explorer')}
+                </span>
+                <div className="flex shrink-0 items-center gap-0.5">
                     <Button
                         variant="ghost"
                         size="icon"

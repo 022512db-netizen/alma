@@ -19,6 +19,7 @@ import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { chatApiClient } from '@/services/chatApiClient';
 import { FileExplorer } from './files/FileExplorer';
+import { clampExplorerWidth, EXPLORER_DEFAULT_WIDTH } from './files/explorerGeometry';
 import { FilePreview } from './files/FilePreview';
 import { TerminalContainer } from './terminal/TerminalContainer';
 import { PreviewContainer } from './preview/PreviewContainer';
@@ -46,11 +47,6 @@ const allTabs = [
 
 const ANIMATION_DURATION = 300; // ms
 const CONTENT_RENDER_DELAY = 50; // ms - delay before rendering content to let animation start smoothly
-
-// Explorer panel constraints
-const EXPLORER_MIN_WIDTH = 120;
-const EXPLORER_MAX_WIDTH = 400;
-const EXPLORER_DEFAULT_WIDTH = 200;
 
 export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const { threadId: urlThreadId } = useParams<{ threadId: string }>();
@@ -335,7 +331,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
 
         const handleMouseMove = (e: MouseEvent) => {
             const delta = e.clientX - explorerStartXRef.current;
-            const newWidth = Math.max(EXPLORER_MIN_WIDTH, Math.min(EXPLORER_MAX_WIDTH, explorerStartWidthRef.current + delta));
+            const newWidth = clampExplorerWidth(explorerStartWidthRef.current + delta);
 
             // Update DOM directly for smooth dragging
             if (explorerRef.current) {
@@ -345,7 +341,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
 
         const handleMouseUp = (e: MouseEvent) => {
             const delta = e.clientX - explorerStartXRef.current;
-            const newWidth = Math.max(EXPLORER_MIN_WIDTH, Math.min(EXPLORER_MAX_WIDTH, explorerStartWidthRef.current + delta));
+            const newWidth = clampExplorerWidth(explorerStartWidthRef.current + delta);
             setExplorerWidth(newWidth);
             setIsExplorerResizing(false);
         };
