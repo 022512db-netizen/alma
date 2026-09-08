@@ -104,8 +104,8 @@ export function sha1(text: string): string {
 
 const threadProvider: ReferenceProvider = {
     kind: 'thread',
-    async search({ query, limit = 8 }, ctx) {
-        const threads = databaseService.getAllThreads().filter(t => !t.isIncognito && t.id !== ctx.threadId);
+    async search({ query, limit = 8, favoritesOnly }, ctx) {
+        const threads = databaseService.getAllThreads().filter(t => !t.isIncognito && t.id !== ctx.threadId && (!favoritesOnly || t.isFavorited));
         if (!query) {
             return threads.slice(0, limit).map(t => threadCandidate(t, 1));
         }

@@ -2607,12 +2607,19 @@
             "rename": "重命名",
             "favorite": "添加到收藏",
             "unfavorite": "取消收藏",
-            "pinFavorite": "收藏置顶",
-            "unpinFavorite": "取消置顶",
+            "pinFavorite": "添加到项目卡片",
+            "unpinFavorite": "从项目卡片移除",
             "incognito": "开启隐身模式",
             "disableIncognito": "关闭隐身模式",
             "selectMode": "选择模式",
             "delete": "删除"
+        },
+        "pinned": {
+            "title": "置顶",
+            "empty": "右键对话并选择固定到侧边栏",
+            "pin": "固定到侧边栏",
+            "unpin": "取消侧边栏固定",
+            "replaceTitle": "选择要替换的置顶对话"
         },
         "selectionMode": {
             "selected": "已选择 {{count}} 项"
@@ -2990,7 +2997,7 @@
         "resumeEmpty": "还没有继续入口——在下面搜索要恢复的 Thread/消息/对象（和 @ 一样），或粘贴 alma:// 链接。",
         "resumeSearchPlaceholder": "搜索 Thread/消息/对象，或粘贴 alma:// 链接…",
         "addResume": "添加入口",
-        "starred": "星标 Thread",
+        "starred": "已添加的 Thread",
         "runConfig": "运行配置",
         "residents": "常驻协作者",
         "defaults": "默认运行",
@@ -3772,7 +3779,8 @@
             "unknownType": "没有「{{name}}」这个引用类型 — 从下面选一个",
             "pickType": "选择一个类型",
             "viewAll": "查看全部{{kind}} →",
-            "back": "返回全部类型"
+            "back": "返回全部类型",
+            "favorites": "收藏"
         },
         "chip": {
             "copied": "引用已复制",

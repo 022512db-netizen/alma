@@ -269,6 +269,8 @@ export interface ChatThread {
     isFavoritePinned?: boolean;
     /** Optional manual ordering among pinned favorites (larger = higher priority) */
     favoritePinnedOrder?: number | null;
+    /** Stable cross-project shortcut slot in the project sidebar (1-3). */
+    sidebarPinSlot?: number | null;
     isIncognito?: boolean;
     enableArtifacts?: boolean;
     reasoningEffort?: ReasoningEffort;

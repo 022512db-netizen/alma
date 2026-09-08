@@ -263,6 +263,7 @@ import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
 import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../src/lib/managedAgents';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, writeTextFile, type FileChangeEvent } from './fileWatcher';
 import { relativeInsideWorkspace } from './workspaceShadow';
+import { parseSidebarPinSlot } from '../src/lib/sidebarPins';
 import { terminalManager, stripTerminalAnsi } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
 import { iabManager } from './tools/iabManager';
@@ -3399,6 +3400,7 @@ export class APIServer {
         this.app.post('/api/threads', this.createThread.bind(this));
         this.app.post('/api/tool-group-summary', this.handleToolGroupSummary.bind(this));
         this.app.put('/api/threads/:id', this.updateThread.bind(this));
+        this.app.put('/api/threads/:id/sidebar-pin', this.setThreadSidebarPin.bind(this));
         this.app.delete('/api/threads/:id', this.deleteThread.bind(this));
         this.app.post('/api/threads/batch-delete', this.batchDeleteThreads.bind(this));
         this.app.post('/api/channels/telegram/clear-inactive', this.clearInactiveTelegramSessions.bind(this));
@@ -11531,6 +11533,8 @@ export class APIServer {
         try {
             const { id } = req.params;
             const { skipUpdatedAt, ...updates } = req.body;
+            // Sidebar pin replacement has a dedicated transactional endpoint.
+            delete updates.sidebarPinSlot;
 
             const thread = databaseService.updateThread(id, updates, { skipUpdatedAt });
             if (!thread) {
@@ -11544,6 +11548,31 @@ export class APIServer {
         } catch (error) {
             console.error('Error updating thread:', error);
             res.status(500).json({ error: `Failed to update thread: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    private setThreadSidebarPin(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const slot = parseSidebarPinSlot(req.body?.slot);
+            if (slot === undefined) {
+                return res.status(400).json({ error: 'slot must be null or an integer from 1 to 3' });
+            }
+
+            const result = databaseService.setThreadSidebarPin(id, slot);
+            if (!result) {
+                return res.status(404).json({ error: 'Thread not found' });
+            }
+
+            if (result.replacedThreadId) {
+                const replaced = databaseService.getThreadById(result.replacedThreadId);
+                if (replaced) this.broadcastThreadSync('thread_updated', replaced);
+            }
+            this.broadcastThreadSync('thread_updated', result.thread);
+            res.json(result);
+        } catch (error) {
+            console.error('Error updating sidebar pin:', error);
+            res.status(500).json({ error: `Failed to update sidebar pin: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 

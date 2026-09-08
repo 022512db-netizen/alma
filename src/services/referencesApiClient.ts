@@ -92,6 +92,7 @@ class ReferencesAPIClient {
         workspaceId?: string | null;
         limit?: number;
         limitPerKind?: number;
+        favoritesOnly?: boolean;
     }): Promise<ReferenceCandidate[]> {
         const qs = new URLSearchParams();
         qs.set('q', params.query);
@@ -100,6 +101,7 @@ class ReferencesAPIClient {
         if (params.workspaceId) qs.set('workspaceId', params.workspaceId);
         if (params.limit) qs.set('limit', String(params.limit));
         if (params.limitPerKind) qs.set('limitPerKind', String(params.limitPerKind));
+        if (params.favoritesOnly) qs.set('favoritesOnly', 'true');
         const r = await this.request<{ results: ReferenceCandidate[] }>(`/api/refs/search?${qs.toString()}`);
         return r.results;
     }

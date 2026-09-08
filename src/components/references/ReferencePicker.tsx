@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { AlertCircle, ChevronLeft } from 'lucide-react';
+import { AlertCircle, ChevronLeft, Star } from 'lucide-react';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
@@ -79,6 +79,7 @@ type Row = { type: 'kind'; info: ReferenceKindInfo } | { type: 'obj'; cand: Refe
 export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onKindPick, onKindClear, threadId, workspaceId }: ReferencePickerProps) {
     const { t } = useI18n();
     const [selectedIndex, setSelectedIndex] = useState(0);
+    const [favoritesOnly, setFavoritesOnly] = useState(false);
     const listRef = useRef<HTMLDivElement>(null);
 
     const { data: kinds } = useSWR<ReferenceKindInfo[]>('reference-kinds', () => referencesApiClient.getKinds(), {
@@ -87,6 +88,8 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
     });
     const kindList = useMemo(() => kinds ?? [], [kinds]);
     const { kindFilter, query, typeMatches, invalidPrefix } = useMemo(() => analyze(searchValue, kindList), [searchValue, kindList]);
+    const favoritesFilterActive = favoritesOnly && (!kindFilter || kindFilter === 'thread');
+    const visibleTypeMatches = useMemo(() => (favoritesFilterActive ? [] : typeMatches), [favoritesFilterActive, typeMatches]);
     const debouncedQuery = useDebounced(query, 120);
     // Browse mode shows a few per kind; a full group means "probably truncated"
     // and gets a "view all" row (fixes: only part of the configured Agents
@@ -96,7 +99,7 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
     // Don't run an object search while showing a "no such type" state.
     const runObjectSearch = open && invalidPrefix === null;
     const { data, isLoading } = useSWR<ReferenceCandidate[]>(
-        runObjectSearch ? ['reference-picker', debouncedQuery, kindFilter, threadId ?? '', workspaceId ?? ''] : null,
+        runObjectSearch ? ['reference-picker', debouncedQuery, kindFilter, favoritesFilterActive, threadId ?? '', workspaceId ?? ''] : null,
         () =>
             referencesApiClient.search({
                 query: debouncedQuery,
@@ -104,6 +107,7 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
                 threadId,
                 workspaceId,
                 limitPerKind: perKindCap,
+                favoritesOnly: favoritesFilterActive,
             }),
         { revalidateOnFocus: false, dedupingInterval: 2000, keepPreviousData: true }
     );
@@ -125,15 +129,23 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
 
     // Flat navigable rows: kind suggestions first, then object results.
     const flat: Row[] = useMemo(() => {
-        const rows: Row[] = typeMatches.map(info => ({ type: 'kind', info }));
+        const rows: Row[] = visibleTypeMatches.map(info => ({ type: 'kind', info }));
         if (showGrouped) rows.push(...grouped.flatMap(([, list]) => list.map(cand => ({ type: 'obj', cand }) as Row)));
         else rows.push(...items.map(cand => ({ type: 'obj', cand }) as Row));
         return rows;
-    }, [typeMatches, showGrouped, grouped, items]);
+    }, [visibleTypeMatches, showGrouped, grouped, items]);
 
     useEffect(() => {
         if (open) setSelectedIndex(0);
     }, [open, flat.length, debouncedQuery, kindFilter]);
+
+    useEffect(() => {
+        if (!open) setFavoritesOnly(false);
+    }, [open]);
+
+    useEffect(() => {
+        if (kindFilter && kindFilter !== 'thread') setFavoritesOnly(false);
+    }, [kindFilter]);
 
     useEffect(() => {
         if (!open || !listRef.current) return;
@@ -237,11 +249,27 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
                                 )}
                             </span>
                         )}
-                        {activeKind ? (
-                            <span className="rounded bg-muted px-1 text-[10px] font-normal normal-case">{scopeLabel(activeKind.scope)}</span>
-                        ) : isLoading ? (
-                            <span className="text-[10px] opacity-60">{t('references.picker.searching')}</span>
-                        ) : null}
+                        <span className="flex items-center gap-1.5">
+                            {(!activeKind || activeKind.kind === 'thread') && (
+                                <button
+                                    type="button"
+                                    aria-pressed={favoritesFilterActive}
+                                    onClick={() => setFavoritesOnly(value => !value)}
+                                    className={cn(
+                                        'flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-normal normal-case transition-colors',
+                                        favoritesFilterActive ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400' : 'bg-muted hover:text-foreground'
+                                    )}
+                                >
+                                    <Star size={10} className={favoritesFilterActive ? 'fill-current' : undefined} />
+                                    {t('references.picker.favorites')}
+                                </button>
+                            )}
+                            {activeKind ? (
+                                <span className="rounded bg-muted px-1 text-[10px] font-normal normal-case">{scopeLabel(activeKind.scope)}</span>
+                            ) : isLoading ? (
+                                <span className="text-[10px] opacity-60">{t('references.picker.searching')}</span>
+                            ) : null}
+                        </span>
                     </div>
 
                     {invalidPrefix && (
@@ -252,12 +280,12 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
                     )}
 
                     <div ref={listRef} className="max-h-[320px] overflow-y-auto p-1">
-                        {typeMatches.length > 0 && (
+                        {visibleTypeMatches.length > 0 && (
                             <div className="mb-1">
                                 <div className="px-2 pb-0.5 pt-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground/70">
                                     {t('references.picker.types')}
                                 </div>
-                                {typeMatches.map(info => {
+                                {visibleTypeMatches.map(info => {
                                     idx += 1;
                                     const i = idx;
                                     return (

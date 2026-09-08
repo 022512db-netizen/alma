@@ -1574,6 +1574,11 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN favorite_pinned_order INTEGER');
         } catch {}
+        // Independent from favorites/project-card stars: three stable slots for
+        // cross-project shortcuts in the project sidebar.
+        try {
+            this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN sidebar_pin_slot INTEGER');
+        } catch {}
         // Migration: Add enable_artifacts column to chat_threads
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN enable_artifacts INTEGER DEFAULT 0');
@@ -3084,6 +3089,29 @@ export class DatabaseService {
 
         const result = this.db.select().from(chatThreads).where(eq(chatThreads.id, id)).get();
         return result;
+    }
+
+    setThreadSidebarPin(id: string, slot: number | null): { thread: ChatThread; replacedThreadId: string | null } | undefined {
+        if (!this.db || !this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.sqlite.transaction(() => {
+            const existing = this.getThreadById(id);
+            if (!existing) return undefined;
+
+            let replacedThreadId: string | null = null;
+            if (slot !== null) {
+                const occupant = this.sqlite!.prepare('SELECT id FROM chat_threads WHERE sidebar_pin_slot = ? AND id <> ? LIMIT 1').get(slot, id) as
+                    | { id: string }
+                    | undefined;
+                replacedThreadId = occupant?.id ?? null;
+                this.sqlite!.prepare('UPDATE chat_threads SET sidebar_pin_slot = NULL WHERE sidebar_pin_slot = ? AND id <> ?').run(slot, id);
+            }
+
+            this.sqlite!.prepare('UPDATE chat_threads SET sidebar_pin_slot = ? WHERE id = ?').run(slot, id);
+            return { thread: this.getThreadById(id)!, replacedThreadId };
+        })();
     }
 
     getThreadsByIds(ids: string[]): ChatThread[] {

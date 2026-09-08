@@ -58,8 +58,9 @@ export function registerReferenceRoutes(app: Express, deps: ReferenceApiDeps): v
             const kinds = parseKinds(str(req.query.kinds) ?? str(req.query.kind));
             const limit = Number(str(req.query.limit)) || undefined;
             const limitPerKind = Number(str(req.query.limitPerKind)) || undefined;
+            const favoritesOnly = str(req.query.favoritesOnly) === 'true';
             const results = await searchReferences(
-                { query: q, kinds, limit, limitPerKind },
+                { query: q, kinds, limit, limitPerKind, favoritesOnly },
                 { threadId: str(req.query.threadId) ?? null, workspaceId: str(req.query.workspaceId) ?? null }
             );
             res.json({ query: q, results });

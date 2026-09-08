@@ -25,6 +25,7 @@ export interface ReferenceContext {
 
 export interface SearchOptions {
     limit?: number;
+    favoritesOnly?: boolean;
     /** Empty query = "browse": providers return their most relevant defaults. */
     query: string;
 }
@@ -92,17 +93,22 @@ function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
  * group is capped; within a group the provider's own ranking is kept.
  */
 export async function searchReferences(
-    options: { query: string; kinds?: ReferenceKind[]; limitPerKind?: number; limit?: number },
+    options: { query: string; kinds?: ReferenceKind[]; limitPerKind?: number; limit?: number; favoritesOnly?: boolean },
     ctx: ReferenceContext
 ): Promise<ReferenceCandidate[]> {
-    const kinds = (options.kinds && options.kinds.length > 0 ? options.kinds : [...REFERENCE_KINDS]).filter(k => providers.has(k));
+    const requestedKinds = options.favoritesOnly
+        ? (['thread'] as ReferenceKind[])
+        : options.kinds && options.kinds.length > 0
+          ? options.kinds
+          : [...REFERENCE_KINDS];
+    const kinds = requestedKinds.filter(k => providers.has(k));
     const perKind = options.limitPerKind ?? (options.kinds && options.kinds.length === 1 ? 40 : DEFAULT_PER_KIND_LIMIT);
     const query = options.query.trim();
     const results = await Promise.all(
         kinds.map(async kind => {
             const provider = providers.get(kind)!;
             const hits = await withTimeout(
-                provider.search({ query, limit: perKind }, ctx).catch(err => {
+                provider.search({ query, limit: perKind, favoritesOnly: options.favoritesOnly }, ctx).catch(err => {
                     console.warn(`[References] search(${kind}) failed:`, err instanceof Error ? err.message : err);
                     return [] as ReferenceCandidate[];
                 }),

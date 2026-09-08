@@ -2,7 +2,7 @@ import * as React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { CheckSquare, ChevronRight, FolderPlus, IdCard, MoreHorizontal, Pencil, Plus, Server, Star, Trash2, ArrowUpCircle, X } from 'lucide-react';
+import { CheckSquare, ChevronRight, FolderPlus, IdCard, MoreHorizontal, Pencil, Pin, Plus, Server, Star, Trash2, ArrowUpCircle, X } from 'lucide-react';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, usePendingToolApprovalsByThread, usePendingUserQuestionsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
@@ -23,7 +23,16 @@ import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads'
 import { ThreadTitle } from './ThreadTitle';
 import { ThreadDeleteButton } from './ThreadDeleteButton';
 import { Checkbox } from '@/components/ui/checkbox';
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
+import {
+    ContextMenu,
+    ContextMenuContent,
+    ContextMenuItem,
+    ContextMenuSeparator,
+    ContextMenuSub,
+    ContextMenuSubContent,
+    ContextMenuSubTrigger,
+    ContextMenuTrigger,
+} from '@/components/ui/context-menu';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -39,6 +48,7 @@ import { chatApiClient } from '@/services/chatApiClient';
 import { formatDistanceToNow } from 'date-fns';
 import useSWR from 'swr';
 import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
+import { firstAvailableSidebarPinSlot } from '@/lib/sidebarPins';
 
 /** Windows 98 pixel folder (closed / open), replacing the letter chip under
  *  the win98 theme. Drawn with crisp rects — classic yellow. */
@@ -274,8 +284,19 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     const [canScrollUp, setCanScrollUp] = useState(false);
     const [canScrollDown, setCanScrollDown] = useState(false);
     const [stickyHeader, setStickyHeader] = useState<{ workspaceId: string; workspace: Workspace | null } | null>(null);
+    const [pinnedSectionCollapsed, setPinnedSectionCollapsed] = useState(() => localStorage.getItem('alma-project-sidebar-pins-collapsed') === 'true');
+    const [pinUpdatingThreadIds, setPinUpdatingThreadIds] = useState<Set<string>>(new Set());
+    const pinUpdatesInFlightRef = useRef<Set<string>>(new Set());
     const pendingToolApprovalsByThread = usePendingToolApprovalsByThread();
     const pendingUserQuestionsByThread = usePendingUserQuestionsByThread();
+
+    const pinnedThreads = useMemo(
+        () =>
+            threads
+                .filter(thread => typeof thread.sidebarPinSlot === 'number' && thread.sidebarPinSlot >= 1 && thread.sidebarPinSlot <= 3)
+                .sort((a, b) => (a.sidebarPinSlot ?? 0) - (b.sidebarPinSlot ?? 0)),
+        [threads]
+    );
 
     // Listen for auto-update status
     useEffect(() => {
@@ -583,6 +604,50 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         },
         [mutate, threads]
     );
+
+    const updateSidebarPin = useCallback(
+        async (thread: ChatThread, slot: number | null) => {
+            if (pinUpdatesInFlightRef.current.has(thread.id)) return;
+            pinUpdatesInFlightRef.current.add(thread.id);
+            setPinUpdatingThreadIds(prev => new Set(prev).add(thread.id));
+            try {
+                await chatApiClient.setThreadSidebarPin(thread.id, slot);
+                await mutate();
+            } catch (error) {
+                console.error('Failed to update sidebar pin:', error);
+            } finally {
+                pinUpdatesInFlightRef.current.delete(thread.id);
+                setPinUpdatingThreadIds(prev => {
+                    const next = new Set(prev);
+                    next.delete(thread.id);
+                    return next;
+                });
+            }
+        },
+        [mutate]
+    );
+
+    const handleSidebarPinClick = useCallback(
+        (thread: ChatThread) => {
+            if (thread.sidebarPinSlot) {
+                void updateSidebarPin(thread, null);
+                return;
+            }
+            const availableSlot = firstAvailableSidebarPinSlot(pinnedThreads.map(item => item.sidebarPinSlot));
+            if (availableSlot !== null) {
+                void updateSidebarPin(thread, availableSlot);
+            }
+        },
+        [pinnedThreads, updateSidebarPin]
+    );
+
+    const togglePinnedSection = useCallback(() => {
+        setPinnedSectionCollapsed(previous => {
+            const next = !previous;
+            localStorage.setItem('alma-project-sidebar-pins-collapsed', String(next));
+            return next;
+        });
+    }, []);
 
     // Enter selection mode
     const enterSelectionMode = useCallback((threadId: string) => {
@@ -1444,6 +1509,72 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     />
 
                     {!isSelectionMode && (
+                        <div className="mb-2 shrink-0 border-b border-border/20 pb-2">
+                            <button
+                                type="button"
+                                className="flex w-full items-center gap-1 px-2 py-0.5 text-left text-[10.5px] font-semibold uppercase tracking-widest text-muted-foreground/70"
+                                onClick={togglePinnedSection}
+                                aria-expanded={!pinnedSectionCollapsed}
+                            >
+                                <ChevronRight size={11} className={cn('shrink-0 transition-transform duration-200', !pinnedSectionCollapsed && 'rotate-90')} />
+                                <span>{t('sidebar.pinned.title')}</span>
+                                <span className="ml-auto rounded-[4px] bg-foreground/[0.05] px-1.5 py-px text-[10px] font-medium tabular-nums">
+                                    {pinnedThreads.length}/3
+                                </span>
+                            </button>
+                            {!pinnedSectionCollapsed && (
+                                <div className="mt-1 space-y-1">
+                                    {pinnedThreads.length === 0 && (
+                                        <p className="px-2 py-1 text-[10.5px] leading-snug text-muted-foreground/55">{t('sidebar.pinned.empty')}</p>
+                                    )}
+                                    {pinnedThreads.map(thread => {
+                                        const workspace = thread.workspaceId ? (workspaceById.get(thread.workspaceId) ?? null) : null;
+                                        const isActive = location.pathname === `/chat/${thread.id}`;
+                                        return (
+                                            <ContextMenu key={thread.id} modal={false}>
+                                                <ContextMenuTrigger asChild>
+                                                    <div className="group/pinned relative">
+                                                        <Button
+                                                            variant="ghost"
+                                                            data-active={isActive || undefined}
+                                                            className={cn(
+                                                                'h-auto w-full justify-start rounded-lg border border-transparent px-2.5 py-1.5 text-left',
+                                                                thread.isGenerating && '!pr-8',
+                                                                isActive ? 'bg-muted/60 text-foreground' : 'text-sidebar-foreground/80'
+                                                            )}
+                                                            onClick={() => navigate(`/chat/${thread.id}`)}
+                                                        >
+                                                            <div className="min-w-0 flex-1">
+                                                                <div data-capture-redact="" className="truncate text-[12.5px] font-medium leading-snug">
+                                                                    {thread.title === 'New Chat' ? t('chat.newChat') : thread.title}
+                                                                </div>
+                                                                <div data-capture-redact="" className="mt-px truncate text-[10px] text-muted-foreground/60">
+                                                                    {getWorkspaceDisplayName(workspace)}
+                                                                </div>
+                                                            </div>
+                                                        </Button>
+                                                        {thread.isGenerating && <WorkingIndicator className="absolute right-2 top-1/2 -translate-y-1/2" />}
+                                                    </div>
+                                                </ContextMenuTrigger>
+                                                <ContextMenuContent className="w-48">
+                                                    <ContextMenuItem
+                                                        disabled={pinUpdatingThreadIds.has(thread.id)}
+                                                        onClick={() => void updateSidebarPin(thread, null)}
+                                                        className="gap-2"
+                                                    >
+                                                        <Pin size={14} className="fill-current text-primary" />
+                                                        {t('sidebar.pinned.unpin')}
+                                                    </ContextMenuItem>
+                                                </ContextMenuContent>
+                                            </ContextMenu>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {!isSelectionMode && (
                         <div className="group/header mb-2 flex items-center justify-between px-2 py-0.5">
                             <div className="flex items-center gap-1">
                                 <span className="text-[10.5px] font-semibold uppercase tracking-widest text-muted-foreground/70">
@@ -1843,6 +1974,50 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                         ? t('sidebar.contextMenu.unpinFavorite')
                                                                         : t('sidebar.contextMenu.pinFavorite')}
                                                                 </ContextMenuItem>
+                                                            )}
+                                                            {thread.sidebarPinSlot || pinnedThreads.length < 3 ? (
+                                                                <ContextMenuItem
+                                                                    disabled={pinUpdatingThreadIds.has(thread.id)}
+                                                                    onClick={() => handleSidebarPinClick(thread)}
+                                                                    className="gap-2"
+                                                                >
+                                                                    <Pin size={14} className={thread.sidebarPinSlot ? 'fill-current text-primary' : ''} />
+                                                                    {thread.sidebarPinSlot ? t('sidebar.pinned.unpin') : t('sidebar.pinned.pin')}
+                                                                </ContextMenuItem>
+                                                            ) : (
+                                                                <ContextMenuSub>
+                                                                    <ContextMenuSubTrigger className="gap-2">
+                                                                        <Pin size={14} />
+                                                                        {t('sidebar.pinned.pin')}
+                                                                    </ContextMenuSubTrigger>
+                                                                    <ContextMenuSubContent className="w-64">
+                                                                        {pinnedThreads.map(pinnedThread => (
+                                                                            <ContextMenuItem
+                                                                                key={pinnedThread.id}
+                                                                                className="gap-2"
+                                                                                onClick={() => void updateSidebarPin(thread, pinnedThread.sidebarPinSlot ?? 1)}
+                                                                            >
+                                                                                <span className="w-4 shrink-0 text-center text-[10px] tabular-nums text-muted-foreground">
+                                                                                    {pinnedThread.sidebarPinSlot}
+                                                                                </span>
+                                                                                <span className="min-w-0 flex-1">
+                                                                                    <span className="block truncate text-xs font-medium">
+                                                                                        {pinnedThread.title === 'New Chat'
+                                                                                            ? t('chat.newChat')
+                                                                                            : pinnedThread.title}
+                                                                                    </span>
+                                                                                    <span className="block truncate text-[10px] text-muted-foreground">
+                                                                                        {getWorkspaceDisplayName(
+                                                                                            pinnedThread.workspaceId
+                                                                                                ? (workspaceById.get(pinnedThread.workspaceId) ?? null)
+                                                                                                : null
+                                                                                        )}
+                                                                                    </span>
+                                                                                </span>
+                                                                            </ContextMenuItem>
+                                                                        ))}
+                                                                    </ContextMenuSubContent>
+                                                                </ContextMenuSub>
                                                             )}
                                                             <ContextMenuSeparator />
                                                             <ContextMenuItem onClick={() => enterSelectionMode(thread.id)} className="gap-2">

@@ -298,6 +298,13 @@ export class ChatAPIClient {
         });
     }
 
+    async setThreadSidebarPin(id: string, slot: number | null): Promise<{ thread: ChatThread; replacedThreadId: string | null }> {
+        return this.request<{ thread: ChatThread; replacedThreadId: string | null }>(`/api/threads/${id}/sidebar-pin`, {
+            method: 'PUT',
+            body: JSON.stringify({ slot }),
+        });
+    }
+
     async deleteThread(id: string): Promise<void> {
         await this.request(`/api/threads/${id}`, {
             method: 'DELETE',

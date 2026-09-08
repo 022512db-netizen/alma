@@ -2507,10 +2507,19 @@
             "rename": "名前を変更",
             "favorite": "お気に入りに追加",
             "unfavorite": "お気に入りから削除",
+            "pinFavorite": "プロジェクトカードに追加",
+            "unpinFavorite": "プロジェクトカードから削除",
             "incognito": "シークレットモードを有効化",
             "disableIncognito": "シークレットモードを無効化",
             "selectMode": "選択モード",
             "delete": "削除"
+        },
+        "pinned": {
+            "title": "ピン留め",
+            "empty": "スレッドを右クリックしてサイドバーにピン留め",
+            "pin": "サイドバーにピン留め",
+            "unpin": "サイドバーのピン留めを解除",
+            "replaceTitle": "置き換えるピン留めスレッドを選択"
         },
         "selectionMode": {
             "selected": "{{count}} 件選択中"
@@ -2886,7 +2895,7 @@
         "resumeEmpty": "再開ポイントはまだありません — 下で再開したい対象を検索（@ と同じ）するか、alma:// リンクを貼り付け。",
         "resumeSearchPlaceholder": "スレッド/メッセージ/オブジェクトを検索、または alma:// リンクを貼り付け…",
         "addResume": "追加",
-        "starred": "スター付きスレッド",
+        "starred": "追加済みスレッド",
         "runConfig": "実行設定",
         "residents": "常駐コラボレーター",
         "defaults": "デフォルト",
@@ -3637,7 +3646,8 @@
             "unknownType": "「{{name}}」という参照タイプはありません — 下から選択",
             "pickType": "タイプを選択",
             "viewAll": "すべての{{kind}}を表示 →",
-            "back": "すべての種類に戻る"
+            "back": "すべての種類に戻る",
+            "favorites": "お気に入り"
         },
         "chip": {
             "copied": "参照をコピーしました",

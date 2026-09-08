@@ -2608,12 +2608,19 @@
             "rename": "Rename",
             "favorite": "Add to Favorites",
             "unfavorite": "Remove from Favorites",
-            "pinFavorite": "Pin in Favorites",
-            "unpinFavorite": "Unpin from Favorites",
+            "pinFavorite": "Add to Project Card",
+            "unpinFavorite": "Remove from Project Card",
             "incognito": "Enable Incognito",
             "disableIncognito": "Disable Incognito",
             "selectMode": "Select Mode",
             "delete": "Delete"
+        },
+        "pinned": {
+            "title": "Pinned",
+            "empty": "Right-click a thread and choose Pin to sidebar",
+            "pin": "Pin to sidebar",
+            "unpin": "Unpin from sidebar",
+            "replaceTitle": "Choose a pinned thread to replace"
         },
         "selectionMode": {
             "selected": "{{count}} selected"
@@ -2991,7 +2998,7 @@
         "resumeEmpty": "No resume pointers yet — search below for the thread/message/object to pick up from (same as @), or paste an alma:// link.",
         "resumeSearchPlaceholder": "Search threads/messages/objects, or paste an alma:// link…",
         "addResume": "Add pointer",
-        "starred": "Starred threads",
+        "starred": "Added threads",
         "runConfig": "Run configuration",
         "residents": "Resident collaborators",
         "defaults": "Defaults",
@@ -3780,7 +3787,8 @@
             "unknownType": "No reference type “{{name}}” — pick a type below",
             "pickType": "Pick a type",
             "viewAll": "View all {{kind}} →",
-            "back": "Back to all types"
+            "back": "Back to all types",
+            "favorites": "Favorites"
         },
         "chip": {
             "copied": "Reference copied",
