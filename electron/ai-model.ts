@@ -20,6 +20,7 @@ import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './c
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { providerRegistry } from './plugins/providerRegistry';
 import { createOpenCodeGoLanguageModel } from './opencode-go-provider';
+import { resolveAihubmixSdkRootURL } from '../src/lib/aihubmix';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 
@@ -102,6 +103,7 @@ export async function getAIModel(provider: Provider, modelId: string, options?: 
             };
             const aihubmix = createAihubmix({
                 apiKey: provider.apiKey,
+                baseURL: resolveAihubmixSdkRootURL(provider.baseURL),
                 fetch: aihubmixFetch,
             });
             return aihubmix(modelId);

@@ -96,6 +96,7 @@ import { emailChannelManager } from './channels/email-manager';
 import { buildReferencedObjectsContext } from './references/context';
 import { backfillReferenceLinks, reindexAgentBodies, reindexObjectBodies, reindexSkillBodies } from './references/links';
 import { formatReferenceUri } from '../src/lib/references/core';
+import { resolveAihubmixOpenAIBaseURL, resolveAihubmixSdkRootURL } from '../src/lib/aihubmix';
 import base46Themes from '../src/themes/base46/themes.json';
 import { scheduleRecipeEvaluation } from './references/recipes';
 import { registerCrystalRoutes } from './crystal/api';
@@ -7942,7 +7943,7 @@ export class APIServer {
                 }
                 case 'aihubmix': {
                     try {
-                        const aihubmixBaseURL = provider.baseURL || 'https://aihubmix.com/v1';
+                        const aihubmixBaseURL = resolveAihubmixOpenAIBaseURL(provider.baseURL);
                         const response = await networkFetch(`${aihubmixBaseURL}/models`, {
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
@@ -8552,7 +8553,7 @@ export class APIServer {
                                         break;
                                     case 'aihubmix':
                                         // AiHubMix uses OpenAI-compatible API for model listing
-                                        modelsApiURL = (linkedProvider.baseURL || 'https://aihubmix.com/v1') + '/models';
+                                        modelsApiURL = resolveAihubmixOpenAIBaseURL(linkedProvider.baseURL) + '/models';
                                         headers = {
                                             Authorization: `Bearer ${linkedProvider.apiKey}`,
                                         };
@@ -8641,7 +8642,7 @@ export class APIServer {
                                         openaiBaseURL = linkedProvider.baseURL || 'https://openrouter.ai/api/v1';
                                         break;
                                     case 'aihubmix':
-                                        openaiBaseURL = linkedProvider.baseURL || 'https://aihubmix.com/v1';
+                                        openaiBaseURL = resolveAihubmixOpenAIBaseURL(linkedProvider.baseURL);
                                         break;
                                     case 'deepseek':
                                         openaiBaseURL = linkedProvider.baseURL || 'https://api.deepseek.com';
@@ -9178,6 +9179,7 @@ export class APIServer {
                 };
                 const aihubmix = createAihubmix({
                     apiKey: provider.apiKey,
+                    baseURL: resolveAihubmixSdkRootURL(provider.baseURL),
                     fetch: aihubmixFetch,
                 });
                 // Use Responses API for gpt-5* models, Chat Completions API for others
@@ -9601,7 +9603,7 @@ export class APIServer {
                                     baseURL = linkedProvider.baseURL || 'https://openrouter.ai/api/v1';
                                     break;
                                 case 'aihubmix':
-                                    baseURL = linkedProvider.baseURL || 'https://aihubmix.com/v1';
+                                    baseURL = resolveAihubmixOpenAIBaseURL(linkedProvider.baseURL);
                                     break;
                                 case 'deepseek':
                                     baseURL = linkedProvider.baseURL || 'https://api.deepseek.com';
@@ -10942,7 +10944,7 @@ export class APIServer {
                     baseUrl = provider.baseURL || 'https://openrouter.ai/api/v1';
                     break;
                 case 'aihubmix':
-                    baseUrl = provider.baseURL || 'https://aihubmix.com/v1';
+                    baseUrl = resolveAihubmixOpenAIBaseURL(provider.baseURL);
                     break;
                 case 'deepseek':
                     baseUrl = provider.baseURL || 'https://api.deepseek.com';
@@ -11099,7 +11101,7 @@ export class APIServer {
                     baseUrl = provider.baseURL || 'https://openrouter.ai/api/v1';
                     break;
                 case 'aihubmix':
-                    baseUrl = provider.baseURL || 'https://aihubmix.com/v1';
+                    baseUrl = resolveAihubmixOpenAIBaseURL(provider.baseURL);
                     break;
                 case 'deepseek':
                     baseUrl = provider.baseURL || 'https://api.deepseek.com';
@@ -23065,7 +23067,10 @@ Never:
         // Try AiHubMix provider (OpenAI-compatible)
         const aihubmixProvider = providers.find(p => p.type === 'aihubmix' && p.enabled && p.apiKey);
         if (aihubmixProvider) {
-            const baseURL = aihubmixProvider.baseURL && this.isValidUrl(aihubmixProvider.baseURL) ? aihubmixProvider.baseURL : 'https://aihubmix.com/v1';
+            const baseURL =
+                aihubmixProvider.baseURL && this.isValidUrl(aihubmixProvider.baseURL)
+                    ? resolveAihubmixOpenAIBaseURL(aihubmixProvider.baseURL)
+                    : resolveAihubmixOpenAIBaseURL();
             return {
                 type: 'openai', // AiHubMix uses OpenAI-compatible API
                 apiKey: aihubmixProvider.apiKey,

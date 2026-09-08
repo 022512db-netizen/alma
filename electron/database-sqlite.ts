@@ -10,6 +10,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { eq, desc, asc, isNull, isNotNull, inArray, and, or, sql } from 'drizzle-orm';
 import imageSize from 'image-size';
 import { extractInlineReferences, formatMessageUri, formatReferenceUri } from '../src/lib/references/core';
+import { AIHUBMIX_OPENAI_BASE_URL, isLegacyAihubmixBaseURL } from '../src/lib/aihubmix';
 
 /** Raw row shapes for the reference tables (managed with prepared statements, not Drizzle). */
 export interface ReferenceLinkRow {
@@ -1761,6 +1762,10 @@ export class DatabaseService {
         // This replaces the old deepseek/copilot specific migrations
         this.migrateProvidersTableRemoveTypeConstraint();
 
+        // Migration: move only the old/implicit built-in AiHubMix endpoint to
+        // the accessible backup domain. Preserve user-supplied proxy URLs.
+        this.migrateAihubmixBackupDomain();
+
         // Migration: Fix duplicate predefined providers
         // This handles the bug where modifying baseURL caused new providers to be created
         this.migrateDuplicatePredefinedProviders();
@@ -1907,6 +1912,32 @@ export class DatabaseService {
             return !!result;
         } catch {
             return false;
+        }
+    }
+
+    private migrateAihubmixBackupDomain(): void {
+        if (!this.sqlite) return;
+
+        const MIGRATION_NAME = 'aihubmix_backup_domain_v1';
+        if (this.hasMigrationRun(MIGRATION_NAME)) return;
+
+        try {
+            const candidates = this.sqlite.prepare("SELECT id, base_url FROM providers WHERE type = 'aihubmix'").all() as {
+                id: string;
+                base_url: string | null;
+            }[];
+            const update = this.sqlite.prepare('UPDATE providers SET base_url = ? WHERE id = ?');
+            let migratedCount = 0;
+            for (const candidate of candidates) {
+                if (!isLegacyAihubmixBaseURL(candidate.base_url)) continue;
+                migratedCount += update.run(AIHUBMIX_OPENAI_BASE_URL, candidate.id).changes;
+            }
+            if (migratedCount > 0) {
+                console.log(`Migrated ${migratedCount} AiHubMix provider(s) to the backup request domain`);
+            }
+            this.markMigrationComplete(MIGRATION_NAME);
+        } catch (error) {
+            console.error('Error migrating AiHubMix request domain:', error);
         }
     }
 

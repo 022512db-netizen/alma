@@ -63,6 +63,7 @@ import { GithubCopilotSettings } from './GithubCopilotSettings';
 import { ClaudeSubscriptionSettings } from './ClaudeSubscriptionSettings';
 import { Checkbox } from '@/components/ui/checkbox';
 import * as Sentry from '@sentry/electron/renderer';
+import { AIHUBMIX_OPENAI_BASE_URL } from '@/lib/aihubmix';
 
 /**
  * Hint shown below the Base URL input when the URL looks like it might
@@ -360,7 +361,7 @@ const PREDEFINED_PROVIDERS = [
         name: 'AiHubMix',
         type: 'aihubmix' as const,
         descriptionKey: 'providers.aihubmix.description',
-        baseURL: 'https://aihubmix.com/v1',
+        baseURL: AIHUBMIX_OPENAI_BASE_URL,
         models: ['gpt-4o-mini', 'gpt-4o', 'claude-3-5-sonnet-20241022', 'gemini-1.5-pro', 'deepseek-chat'],
     },
     {
