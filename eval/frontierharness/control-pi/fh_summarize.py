@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Flatten a Harbor/Pier job directory into {jobs}/00-summary/result.json with the
-top-level keys the official run-trials.sh extractor reads (reward, cost_usd,
+"""Flatten a Harbor/Pier job directory into {jobs}/00-summary/pi-summary.json,
+a readable digest carrying the keys a human wants at a glance (reward, cost_usd,
 n_steps, cache_hit_rate, exception_info). Nothing here re-judges a task: reward
 comes from the runner's verifier_result, tokens from the runner's agent_result.
+The official scorer reads the runner's own leaf result.json, and treats a second
+result.json anywhere under {jobs} as an ambiguous trial, so this digest must NOT
+be written under that name (see the writer below).
 
 Cost: Pi prices a run from its model catalog, and a ``models.json`` custom
 provider (Harbor's ``harbor-endpoint``) carries no prices, so Pi reports 0 and
@@ -110,5 +113,8 @@ if __name__ == "__main__":
     out_dir = jobs / "00-summary"
     out_dir.mkdir(parents=True, exist_ok=True)
     s = summarize(jobs, harness)
-    (out_dir / "result.json").write_text(json.dumps(s, indent=1))
+    # Deliberately not "result.json": calculate-cost.py globs every result.json
+    # under {jobs} and scores the trial infra_invalid when more than one leaf
+    # turns up.
+    (out_dir / "pi-summary.json").write_text(json.dumps(s, indent=1))
     print(json.dumps(s, indent=1))

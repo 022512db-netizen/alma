@@ -9,7 +9,10 @@
 # agent). Both point Pi at Fireworks' OpenAI Responses endpoint via Harbor's
 # `openai` provider variables, i.e. `-m openai/<kimi-k3 id>` with OPENAI_BASE_URL
 # and `--ak model_api=openai-responses`. Afterwards the runner's result.json is
-# flattened into {jobs}/00-summary/result.json for the official extractor.
+# flattened into {jobs}/00-summary/pi-summary.json as a readable digest. The
+# official scorer reads the runner's leaf result.json directly -- the digest must
+# not be named result.json, because calculate-cost.py scores a trial infra_invalid
+# when {jobs} contains more than one leaf result.json.
 set -u
 SUITE=$1; TASK=$2; MODEL=$3; JOBS=$4
 HERE=$(cd "$(dirname "$0")" && pwd)
