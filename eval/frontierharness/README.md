@@ -294,6 +294,34 @@ The Pi control run (results below) shares deviations 4 to 13 and adds these:
     difference is that these failures surfaced after the thread existed, so the
     script did not retry them itself.
 
+21. Every trial before run `alma-full-20260909-*` gave Alma one flat agent
+    budget (`ALMA_FH_TIMEOUT_SEC = 5000`), a wrap-up steer message 600 s before
+    that deadline, and no host-side resource cap. The published task set does
+    not declare one budget: `tasks/<task>/task.toml` carries a per-task
+    `[agent] timeout_sec` (600, 900, 1200, 1800 or 5400) and per-task
+    `[environment] cpus` / `memory_mb` (1 or 2 vCPU, 2048 to 8192 MiB), and the
+    skill's own contract is to match them. Because Alma runs on the runtime
+    host rather than inside the task container (deviation 1), nothing held it to
+    the second pair the way an in-container agent is held. `run-task.sh` now
+    carries those 30 declared triples verbatim from upstream and exports them
+    per task: `ALMA_FH_TIMEOUT_SEC` is the task's own `timeout_sec`,
+    `ALMA_FH_CAP_CPUS` / `ALMA_FH_CAP_MEMORY_MB` put the Alma server in a
+    transient systemd scope with `CPUQuota` / `MemoryMax` / `MemorySwapMax=0`
+    at the declared numbers, and `ALMA_FH_STEER_LEAD_SEC=0` turns the steer
+    message off. An unlisted task id is refused rather than guessed.
+
+    Two honest limits remain. The cap is an approximation, not parity: a
+    published in-container harness shares one `cpus`/`memory_mb` allocation
+    with the task workload, whereas here the container gets the declared
+    allocation and the Alma process gets a second one of the same size, so Alma
+    still has more total machine than an in-container agent. And the change is
+    not what moves the score: across the 30 trials of
+    `alma-full-20260907-1339`, no trial used more than 79 % of its declared
+    `timeout_sec` (median 29 %) and none was cut short by the old 5000 s cap,
+    and the steer message never fired in any run. The tightening exists so the
+    configuration is defensible against the published contract, not because the
+    old one was buying passes.
+
 ## Upstream status (checked 2026-09-06)
 
 The official `main` (8f11b13, 2026-09-03) is the version this directory was
@@ -377,7 +405,10 @@ any scored result. The validation also exposed one more problem, fixed below.
   steer fold-in and the AttemptCompletion retry. All three now use the SDK's
   accumulated `responseMessages`. Verified with a 105-step scripted turn:
   request 101 carries 203 messages.
-- **Time budget.** `alma_fh_common.AGENT_TIMEOUT_SEC` is now 5000 s (env
+- **Time budget.** *(Superseded by deviation 21: the flat budget and the steer
+  message described here applied to runs up to `alma-full-20260908-2207`; the
+  budget is now the task's own declared `timeout_sec` and the steer message is
+  off.)* `alma_fh_common.AGENT_TIMEOUT_SEC` defaulted to 5000 s (env
   `ALMA_FH_TIMEOUT_SEC`) instead of 5400 s, so the agent stops before the
   official `timeout 5400` wrapper, which also covers the checkpoint restore
   and environment build (observed non-agent overhead 84 to 175 s; deviation

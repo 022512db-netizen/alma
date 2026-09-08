@@ -107,12 +107,48 @@ function serverEnv() {
     return env;
 }
 
-function spawnDetached(name, script, extraArgs, env) {
+// Alma runs on the runtime host rather than inside the task container (README
+// deviation 1), so nothing holds it to the cpus/memory_mb the task declares for
+// its container the way an in-container agent is held. When the runner exports
+// the declared numbers, put the server in a transient systemd scope with the
+// same limits. Off unless both variables are set.
+const CAP_SCOPE = 'alma-fh-server.scope';
+function capPrefix() {
+    const cpus = process.env.ALMA_FH_CAP_CPUS;
+    const memMb = process.env.ALMA_FH_CAP_MEMORY_MB;
+    if (!cpus || !memMb) return null;
+    return [
+        'systemd-run',
+        '--scope',
+        '--quiet',
+        '--collect',
+        `--unit=${CAP_SCOPE}`,
+        '-p',
+        `CPUQuota=${Math.round(parseFloat(cpus) * 100)}%`,
+        '-p',
+        `MemoryMax=${parseInt(memMb, 10)}M`,
+        '-p',
+        'MemorySwapMax=0',
+        '--',
+    ];
+}
+
+function spawnDetached(name, script, extraArgs, env, cap = false) {
     fs.mkdirSync(LOG_DIR, { recursive: true });
     const logPath = path.join(LOG_DIR, `${name}.log`);
     const fd = fs.openSync(logPath, 'a');
-    const child = spawn(process.execPath, [script, ...extraArgs], { detached: true, stdio: ['ignore', fd, fd], env, cwd: HARNESS_DIR });
+    const prefix = cap ? capPrefix() : null;
+    const [exe, argv] = prefix
+        ? [prefix[0], [...prefix.slice(1), process.execPath, script, ...extraArgs]]
+        : [process.execPath, [script, ...extraArgs]];
+    const child = spawn(exe, argv, { detached: true, stdio: ['ignore', fd, fd], env, cwd: HARNESS_DIR });
     fs.writeFileSync(path.join(LOG_DIR, `${name}.pid`), String(child.pid));
+    if (prefix) {
+        fs.writeFileSync(path.join(LOG_DIR, `${name}.scope`), CAP_SCOPE);
+        log(`capped ${name}: CPUQuota=${prefix[prefix.indexOf('-p') + 1]} MemoryMax=${process.env.ALMA_FH_CAP_MEMORY_MB}M`);
+    } else {
+        fs.rmSync(path.join(LOG_DIR, `${name}.scope`), { force: true });
+    }
     child.unref();
     log(`spawned ${name} pid=${child.pid} log=${logPath}`);
     return child.pid;
@@ -133,7 +169,7 @@ async function ensureServer() {
     }
     const serverScript = path.join(HARNESS_DIR, 'bin', 'server.mjs');
     if (!fs.existsSync(serverScript)) throw new Error(`missing ${serverScript}; run install-alma.sh first`);
-    spawnDetached('alma-server', serverScript, [], serverEnv());
+    spawnDetached('alma-server', serverScript, [], serverEnv(), true);
     const deadline = Date.now() + 180_000;
     while (Date.now() < deadline) {
         if (await healthy()) {
@@ -150,6 +186,19 @@ async function stopServer() {
         const pidFile = path.join(LOG_DIR, `${name}.pid`);
         if (!fs.existsSync(pidFile)) continue;
         const pid = parseInt(fs.readFileSync(pidFile, 'utf8'), 10);
+        const scopeFile = path.join(LOG_DIR, `${name}.scope`);
+        if (fs.existsSync(scopeFile)) {
+            // The recorded pid is systemd-run's; killing it leaves the scope's
+            // process behind. Stop the scope instead.
+            const unit = fs.readFileSync(scopeFile, 'utf8').trim();
+            try {
+                await execFileP('systemctl', ['stop', unit]);
+                log(`stopped ${name} scope ${unit}`);
+            } catch (e) {
+                log(`systemctl stop ${unit} failed: ${e?.message || e}`);
+            }
+            fs.rmSync(scopeFile, { force: true });
+        }
         try {
             process.kill(pid, 'SIGTERM');
             log(`sent SIGTERM to ${name} pid=${pid}`);

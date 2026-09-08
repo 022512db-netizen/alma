@@ -19,6 +19,57 @@ export ALMA_FH_HARNESS_DIR="$HARNESS_DIR"
 export ALMA_FH_PORT="${ALMA_FH_PORT:-23100}"
 export ALMA_FH_NODE_BIN="${ALMA_FH_NODE_BIN:-/work/alma/node-linux-x64}"
 export ALMA_FH_LOG_DIR="${ALMA_FH_LOG_DIR:-/work/alma/logs}"
+
+# Per-task agent budget and container resources, copied verbatim from the
+# published tasks/<task>/task.toml of the eval repo ([agent] timeout_sec and
+# [environment] cpus / memory_mb). The runner is given the task id, not the
+# task file, so the contract is carried here where it can be audited against
+# upstream. Alma used to run every task on a single flat ALMA_FH_TIMEOUT_SEC
+# (5000) with no host-side resource cap; both are per-task now so the harness
+# is held to the same contract an in-container agent is held to.
+case "$TASK" in
+  anko-typed-variable-bindings)           DECL="5400 2 8192" ;;
+  arktype-json-schema-refs-dependencies)  DECL="5400 2 8192" ;;
+  build-cython-ext)                       DECL="900 1 2048" ;;
+  chess-best-move)                        DECL="900 1 2048" ;;
+  code-from-image)                        DECL="1200 1 2048" ;;
+  constraints-scheduling)                 DECL="1200 1 2048" ;;
+  db-wal-recovery)                        DECL="900 1 2048" ;;
+  dna-insert)                             DECL="1800 1 4096" ;;
+  expr-try-catch-errors)                  DECL="5400 2 8192" ;;
+  extract-elf)                            DECL="900 1 2048" ;;
+  fastapi-deprecation-response-headers)   DECL="5400 2 8192" ;;
+  gcode-to-text)                          DECL="900 1 2048" ;;
+  git-leak-recovery)                      DECL="900 1 2048" ;;
+  httpx-multipart-response-parsing)       DECL="5400 2 8192" ;;
+  katex-multicolumn-array-spans)          DECL="5400 2 8192" ;;
+  kv-store-grpc)                          DECL="900 1 2048" ;;
+  largest-eigenval)                       DECL="900 1 2048" ;;
+  log-summary-date-ranges)                DECL="900 1 2048" ;;
+  merge-diff-arc-agi-task)                DECL="900 1 4096" ;;
+  meriyah-explicit-resource-declarations) DECL="5400 2 8192" ;;
+  modernize-scientific-stack)             DECL="600 1 2048" ;;
+  multi-source-data-merger)               DECL="900 1 2048" ;;
+  openssl-selfsigned-cert)                DECL="900 1 2048" ;;
+  polyglot-c-py)                          DECL="900 1 2048" ;;
+  python-statemachine-state-data-scoping) DECL="5400 2 8192" ;;
+  regex-log)                              DECL="1200 1 2048" ;;
+  sanitize-git-repo)                      DECL="900 1 2048" ;;
+  scc-bounded-memory-spilling)            DECL="5400 2 8192" ;;
+  sqlite-db-truncate)                     DECL="1200 1 2048" ;;
+  vulnerable-secret)                      DECL="900 1 2048" ;;
+  *)
+    echo "no declared budget for task '$TASK'; refusing to guess" >&2
+    exit 64 ;;
+esac
+# shellcheck disable=SC2086
+set -- $DECL
+export ALMA_FH_TIMEOUT_SEC="$1"
+export ALMA_FH_CAP_CPUS="$2"
+export ALMA_FH_CAP_MEMORY_MB="$3"
+# The wrap-up nudge Alma used to get 600 s before its deadline is an Alma-only
+# affordance no published harness has; the run does not use it.
+export ALMA_FH_STEER_LEAD_SEC=0
 mkdir -p "$JOBS"
 
 # Runta wraps runc (/usr/local/sbin/runc -> /opt/runta/runta-runc) to inject its own
