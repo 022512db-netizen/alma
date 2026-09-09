@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { designContractSchema, presentationThemeSchema, slideSchema, storyContractSchema } from '../presentations/schema';
 import { createPresentationState, getPresentationStatePath, loadPresentationState, upsertSlide } from '../presentations/store';
 import { validatePresentation } from '../presentations/validation';
-import { renderPresentationToPng, resolvePresentationRenderer } from '../presentations/renderer';
+import { resolvePresentationRenderer } from '../presentations/renderer';
+import { renderPresentationOffMainThread } from '../presentations/rendererClient';
 import { inspectPresentationTemplate } from '../presentations/templateInspector';
 import { findPresentationDesigns } from '../presentations/designCatalog';
 import { presentationVisualReviewSchema, reviewRenderedPresentation } from '../presentations/visualReview';
@@ -144,11 +145,11 @@ export const presentationRenderTool = tool({
     execute: async ({ presentation_id, output_dir, width, height }) => {
         const workspaceRoot = getWorkspaceRoot();
         const spec = await loadPresentationState(workspaceRoot, presentation_id);
-        const rendererPath = await resolvePresentationRenderer(process.resourcesPath);
+        const rendererPath = await resolvePresentationRenderer(process.resourcesPath, process.defaultApp ? process.cwd() : undefined);
         const outputDir = output_dir
             ? resolveWorkspacePath(output_dir)
             : path.join(workspaceRoot, '.alma', 'presentations', presentation_id, `render-${spec.revision}`);
-        const images = await renderPresentationToPng({
+        const images = await renderPresentationOffMainThread({
             rendererPath,
             presentationPath: spec.outputPath,
             outputDir,
@@ -195,10 +196,10 @@ export const presentationReviewTool = tool({
         const visionModel = await getAIModelByProviderId(parsedModel.providerId, parsedModel.modelId);
         if (!visionModel) throw new Error(`Configured vision model is unavailable: ${configuredModel}`);
 
-        const rendererPath = await resolvePresentationRenderer(process.resourcesPath);
+        const rendererPath = await resolvePresentationRenderer(process.resourcesPath, process.defaultApp ? process.cwd() : undefined);
         const reviewDir = path.join(path.dirname(getPresentationStatePath(workspaceRoot, presentation_id)), `review-${spec.revision}`);
         const imageDir = path.join(reviewDir, 'slides');
-        const images = await renderPresentationToPng({
+        const images = await renderPresentationOffMainThread({
             rendererPath,
             presentationPath: spec.outputPath,
             outputDir: imageDir,

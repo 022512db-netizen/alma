@@ -135,6 +135,9 @@ importers:
       '@mozilla/readability':
         specifier: ^0.6.0
         version: 0.6.0
+      '@napi-rs/canvas':
+        specifier: 0.1.88
+        version: 0.1.88
       '@openrouter/ai-sdk-provider':
         specifier: ^3.0.0
         version: 3.0.0(ai@7.0.30(zod@4.3.5))(zod@4.3.5)
@@ -291,6 +294,9 @@ importers:
       partial-json:
         specifier: ^0.1.7
         version: 0.1.7
+      pdfjs-dist:
+        specifier: 5.4.296
+        version: 5.4.296
       playwright:
         specifier: ^1.57.0
         version: 1.57.0
@@ -12616,7 +12622,6 @@ snapshots:
       '@napi-rs/canvas-linux-x64-musl': 0.1.88
       '@napi-rs/canvas-win32-arm64-msvc': 0.1.88
       '@napi-rs/canvas-win32-x64-msvc': 0.1.88
-    optional: true
 
   '@nodelib/fs.scandir@2.1.5':
     dependencies:

@@ -60,6 +60,10 @@ extraResources:
     to: chrome-extension
 mac:
   extraResources:
+    - from: vendor/libreoffice/darwin-${arch}
+      to: libreoffice
+      filter:
+        - "**/*"
     - from: vendor/bun/darwin-${arch}
       to: bun
       filter:
@@ -108,6 +112,10 @@ dmg:
   artifactName: '${name}-${version}-${os}-${arch}.${ext}'
 win:
   extraResources:
+    - from: vendor/libreoffice/win32-${arch}
+      to: libreoffice
+      filter:
+        - "**/*"
     - from: vendor/bun/win32-${arch}
       to: bun
       filter:
@@ -136,6 +144,10 @@ nsis:
   deleteAppDataOnUninstall: false
 linux:
   extraResources:
+    - from: vendor/libreoffice/linux-${arch}
+      to: libreoffice
+      filter:
+        - "**/*"
     - from: vendor/bun/linux-${arch}
       to: bun
       filter:
