@@ -304,6 +304,10 @@ export function Chat({
     currentThreadRef.current = currentThread;
     const [input, setInput] = useState('');
     const [localIsLoading, setLocalIsLoading] = useState(false);
+    // Read the current flag from inside the WS listener without making the
+    // listener re-subscribe on every flip.
+    const localIsLoadingRef = useRef(false);
+    localIsLoadingRef.current = localIsLoading;
     const [generationError, setGenerationError] = useState<GenerationErrorData | null>(null);
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
     const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>([]);
@@ -1820,6 +1824,22 @@ export function Chat({
                 if (threadId) {
                     pendingServerLoadingSyncThreadRef.current = null;
                     handleIsLoadingChange(ids.has(threadId));
+                }
+            } else if (message.type === 'message_delta') {
+                // A delta is only ever sent while a turn is running, and deltas are
+                // never dropped — so one arriving for a thread we think is idle is
+                // proof we missed the `thread_generating:true` that opened the turn.
+                // That used to be unrecoverable: text kept arriving and rendering,
+                // but with the loading flag false every streaming treatment hanging
+                // off it (smooth pacing, the word fade, the streaming cursor) was
+                // bypassed for the rest of the turn, and only reloading the page put
+                // it right. Heal in one direction only: never turn loading OFF here,
+                // or a delta racing an optimistic send would fight the send.
+                const deltaData = message.data as { threadId?: string };
+                if (deltaData.threadId !== threadId) return;
+                if (!localIsLoadingRef.current) {
+                    console.warn('[Chat] delta arrived for a thread we thought was idle — resyncing loading state');
+                    handleIsLoadingChange(true);
                 }
             } else if (message.type === 'image_generating') {
                 // Record which thread is generating regardless of the current view,

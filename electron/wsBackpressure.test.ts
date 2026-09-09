@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 const SOFT = 1 * 1024 * 1024;
 const HARD = 16 * 1024 * 1024;
 
-const DROPPABLE = new Set(['generating_snapshot', 'thread_generating', 'message_streaming', 'thread_messages_sync', 'file_tree_sync', 'terminal_output']);
+const DROPPABLE = new Set(['message_streaming', 'thread_messages_sync', 'file_tree_sync', 'terminal_output']);
 
 type Decision = 'send' | 'drop' | 'close';
 
@@ -31,7 +31,7 @@ const decide = (buffered: number, type: string): Decision => {
 
 describe('thread WebSocket backpressure', () => {
     it('sends normally when the client is keeping up', () => {
-        expect(decide(0, 'generating_snapshot')).toBe('send');
+        expect(decide(0, 'message_streaming')).toBe('send');
         expect(decide(SOFT, 'message_created')).toBe('send');
     });
 
@@ -45,7 +45,11 @@ describe('thread WebSocket backpressure', () => {
     it('still delivers what a later message will not restate', () => {
         // The important negative: silently dropping these would lose real
         // events, which is a different bug from the one being fixed.
-        for (const type of ['message_created', 'thread_created', 'thread_deleted', 'permission_request']) {
+        // 'thread_generating'/'generating_snapshot' are the load-bearing pair:
+        // no later message restates a generation flag, and a dropped
+        // isGenerating:true leaves the renderer stuck 'idle' mid-turn until the
+        // user reloads the page.
+        for (const type of ['message_created', 'thread_created', 'thread_deleted', 'permission_request', 'thread_generating', 'generating_snapshot']) {
             expect(decide(SOFT + 1, type), type).toBe('send');
         }
     });
@@ -53,12 +57,12 @@ describe('thread WebSocket backpressure', () => {
     it('closes a client that is hopelessly behind, whatever the type', () => {
         // Past the hard limit the client is not reading at all. Closing it lets
         // it reconnect; continuing to queue ends the process for everyone.
-        expect(decide(HARD + 1, 'generating_snapshot')).toBe('close');
+        expect(decide(HARD + 1, 'message_streaming')).toBe('close');
         expect(decide(HARD + 1, 'message_created')).toBe('close');
     });
 
     it('treats the limits as inclusive boundaries the way the code does', () => {
-        expect(decide(SOFT, 'generating_snapshot')).toBe('send');
-        expect(decide(HARD, 'generating_snapshot')).toBe('drop');
+        expect(decide(SOFT, 'message_streaming')).toBe('send');
+        expect(decide(HARD, 'message_streaming')).toBe('drop');
     });
 });

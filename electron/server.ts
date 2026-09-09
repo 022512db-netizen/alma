@@ -385,15 +385,19 @@ const STALE_GENERATION_GRACE_MS = 60_000;
 const WS_BACKPRESSURE_SOFT_BYTES = 1 * 1024 * 1024;
 const WS_BACKPRESSURE_HARD_BYTES = 16 * 1024 * 1024;
 
-/** Message types that carry state a later message restates in full. */
-const DROPPABLE_WHEN_BEHIND = new Set([
-    'generating_snapshot',
-    'thread_generating',
-    'message_streaming',
-    'thread_messages_sync',
-    'file_tree_sync',
-    'terminal_output',
-]);
+/**
+ * Message types that carry state a later message restates in full.
+ *
+ * `thread_generating` and `generating_snapshot` used to be in here and must
+ * never go back: nothing restates them. A snapshot is only pushed on WS
+ * (re)connect, so a dropped `isGenerating:true` left the renderer believing the
+ * thread was idle for the whole rest of the turn — deltas are not droppable, so
+ * text kept arriving and rendering, but with none of the streaming treatment
+ * that hangs off the loading flag, and only a page reload fixed it. Both are
+ * ~100 bytes; they were never what fills a 16MB write buffer. The bulk types
+ * below are, and each of them genuinely is superseded by the next one.
+ */
+const DROPPABLE_WHEN_BEHIND = new Set(['message_streaming', 'thread_messages_sync', 'file_tree_sync', 'terminal_output']);
 
 // MIME → file extension map used by the attachment upload endpoint.
 const AttachmentImageExtensions: Record<string, string> = {
@@ -13840,10 +13844,11 @@ export class APIServer {
      * anyone can catch, it is partition_alloc terminating the process. Reported
      * on 0.0.958 as a minidump: OnNoMemoryInternal under StreamBase::Writev.
      *
-     * Snapshots are STATE, so dropping one for a client that is already behind
-     * costs it nothing: the next one it receives is the whole truth. A client
-     * that stays behind past the hard limit is not reading at all, and is closed
-     * so it can reconnect rather than take the app down with it.
+     * The droppable types are bulk STATE that the next message restates in
+     * full, so dropping one for a client that is already behind costs it
+     * nothing. Generation flags are NOT in that set — nothing restates those.
+     * A client that stays behind past the hard limit is not reading at all, and
+     * is closed so it can reconnect rather than take the app down with it.
      */
     private canSendTo(client: WebSocket, type: string, label: string): boolean {
         const buffered = (client as WebSocket & { bufferedAmount?: number }).bufferedAmount ?? 0;
