@@ -41,6 +41,7 @@ Create presentation files with Alma's durable presentation tools. Do not generat
 - Default to 42pt or larger for deck titles, 32pt for slide titles, and 17pt for body copy.
 - Keep title slides minimal.
 - Use native text, tables, charts, and diagrams so they remain editable.
+- Use text `runs` for deliberate emphasis, inline links, bullets, and mixed typography. Use `code` for editable code blocks, `shape` lines with arrowheads for editable connectors, `svg` for crisp vector icons/marks, and `qr` only when the audience needs a scannable handoff.
 - Use images for primary visual storytelling. Do not use decorative shapes as a substitute for meaningful imagery.
 - Keep charts, tables, and explanatory diagrams native and editable; never ask an image model to draw data, labels, or UI screenshots that can be represented exactly.
 - Do not reuse the same image on multiple slides unless it is a background or brand asset.

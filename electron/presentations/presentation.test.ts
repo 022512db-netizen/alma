@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
-import { presentationSchema, slideSchema } from './schema';
+import { presentationSchema, slideElementSchema, slideSchema } from './schema';
 import { compilePresentation } from './compiler';
 import { validatePresentation } from './validation';
 
@@ -104,6 +104,79 @@ describe('presentation compiler', () => {
         expect(zip.file('ppt/notesSlides/notesSlide1.xml')).toBeTruthy();
     });
 
+    it('preserves rich text, hyperlinks, vector artwork, QR codes, code, and connectors', async () => {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'alma-presentation-rich-'));
+        tempDirs.push(dir);
+        const outputPath = path.join(dir, 'rich.pptx');
+        const spec = makeSpec(outputPath);
+        spec.slides = [
+            slideSchema.parse({
+                id: 'rich-elements',
+                role: 'supporting',
+                layoutKey: 'custom-rich',
+                elements: [
+                    {
+                        id: 'rich-title',
+                        type: 'text',
+                        runs: [
+                            { text: 'Editable ', bold: true, color: '276EF1' },
+                            { text: 'link', underline: true, hyperlink: { url: 'https://alma.now', tooltip: 'Alma' } },
+                        ],
+                        x: 0.7,
+                        y: 0.5,
+                        w: 5.5,
+                        h: 0.7,
+                        fontSize: 32,
+                    },
+                    {
+                        id: 'connector',
+                        type: 'shape',
+                        shape: 'line',
+                        x: 0.8,
+                        y: 1.7,
+                        w: 2.2,
+                        h: 0.01,
+                        line: '276EF1',
+                        lineWidth: 2,
+                        endArrow: 'triangle',
+                    },
+                    {
+                        id: 'vector',
+                        type: 'svg',
+                        svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" fill="#276EF1"/></svg>',
+                        altText: 'Blue circle',
+                        x: 3.4,
+                        y: 1.3,
+                        w: 1.3,
+                        h: 1.3,
+                    },
+                    { id: 'qr', type: 'qr', data: 'https://alma.now', altText: 'Open Alma', x: 5.2, y: 1.3, w: 1.4, h: 1.4 },
+                    {
+                        id: 'code',
+                        type: 'code',
+                        code: 'const deck = await createPresentation();',
+                        language: 'typescript',
+                        x: 0.7,
+                        y: 3.2,
+                        w: 6.4,
+                        h: 1.6,
+                    },
+                ],
+            }),
+        ];
+        await compilePresentation(spec);
+
+        const zip = await JSZip.loadAsync(await fs.readFile(outputPath));
+        const slideXml = await zip.file('ppt/slides/slide1.xml')!.async('string');
+        const relationships = await zip.file('ppt/slides/_rels/slide1.xml.rels')!.async('string');
+        const media = Object.keys(zip.files).filter(name => name.startsWith('ppt/media/'));
+        expect(slideXml).toContain('Editable ');
+        expect(slideXml).toContain('const deck = await createPresentation();');
+        expect(relationships).toContain('https://alma.now');
+        expect(media.some(name => name.endsWith('.svg'))).toBe(true);
+        expect(media.some(name => name.endsWith('.png'))).toBe(true);
+    });
+
     it('rejects off-canvas elements and malformed chart series', () => {
         const spec = makeSpec('/tmp/deck.pptx');
         spec.slides.push(
@@ -137,5 +210,23 @@ describe('presentation compiler', () => {
         spec.slides[0].layoutKey = 'chart-with-takeaway';
         const result = validatePresentation(spec);
         expect(result.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'layout_role_mismatch', slideId: 'cover' })]));
+    });
+
+    it('rejects active SVG content before rendering', () => {
+        const spec = makeSpec('/tmp/deck.pptx');
+        spec.slides[0].elements.push(
+            slideElementSchema.parse({
+                id: 'unsafe',
+                type: 'svg',
+                svg: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+                altText: 'Unsafe',
+                x: 1,
+                y: 1,
+                w: 2,
+                h: 2,
+            })
+        );
+        const result = validatePresentation(spec);
+        expect(result.errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'unsafe_svg', elementId: 'unsafe' })]));
     });
 });

@@ -32,12 +32,13 @@ function overlapAreaRatio(a: SlideElement, b: SlideElement): number {
 }
 
 function approximateTextOverflow(element: Extract<SlideElement, { type: 'text' }>): boolean {
-    if (!element.text.trim()) return false;
+    const text = element.runs?.map(run => run.text).join('') ?? element.text;
+    if (!text.trim()) return false;
     const usableWidthPoints = Math.max(1, element.w * 72 - element.margin * 2);
     const usableHeightPoints = Math.max(1, element.h * 72 - element.margin * 2);
     const averageCharacterWidth = element.fontSize * 0.52;
     const charactersPerLine = Math.max(1, Math.floor(usableWidthPoints / averageCharacterWidth));
-    const explicitLines = element.text.split(/\r?\n/);
+    const explicitLines = text.split(/\r?\n/);
     const estimatedLines = explicitLines.reduce((total, line) => total + Math.max(1, Math.ceil(line.length / charactersPerLine)), 0);
     const lineHeight = element.fontSize * 1.2;
     return estimatedLines * lineHeight > usableHeightPoints * 1.08;
@@ -80,6 +81,15 @@ function validateSlide(slide: SlideSpec, spec: PresentationSpec, issues: Present
         }
 
         if (element.type === 'text') {
+            if (!element.text.trim() && !element.runs?.some(run => run.text.trim())) {
+                issues.push({
+                    severity: 'warning',
+                    code: 'empty_text',
+                    message: `Element ${element.id} contains no text`,
+                    slideId: slide.id,
+                    elementId: element.id,
+                });
+            }
             const isTitle = element.id.toLowerCase().includes('title');
             const minimum = isTitle ? spec.design.minimumTitleFontSize : spec.design.minimumBodyFontSize;
             if (element.fontSize < minimum) {
@@ -100,6 +110,16 @@ function validateSlide(slide: SlideSpec, spec: PresentationSpec, issues: Present
                     elementId: element.id,
                 });
             }
+        }
+
+        if (element.type === 'svg' && (/<(?:script|foreignObject)\b/i.test(element.svg) || /\son[a-z]+\s*=/i.test(element.svg))) {
+            issues.push({
+                severity: 'error',
+                code: 'unsafe_svg',
+                message: `SVG ${element.id} contains active content`,
+                slideId: slide.id,
+                elementId: element.id,
+            });
         }
 
         if (element.type === 'chart') {

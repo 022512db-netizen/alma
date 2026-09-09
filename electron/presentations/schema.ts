@@ -18,9 +18,46 @@ const baseElementSchema = positionSchema.extend({
     allowOverlap: z.boolean().optional().default(false),
 });
 
+const hyperlinkSchema = z
+    .object({
+        url: z.string().min(1).max(2_048).optional(),
+        slide: z.number().int().positive().optional(),
+        tooltip: z.string().max(300).optional(),
+    })
+    .refine(value => Boolean(value.url) !== Boolean(value.slide), 'A hyperlink must contain exactly one of url or slide');
+
+const bulletSchema = z.object({
+    type: z.enum(['bullet', 'number']).optional().default('bullet'),
+    characterCode: z
+        .string()
+        .regex(/^[0-9A-Fa-f]{4,6}$/)
+        .optional(),
+    indent: z.number().min(0).max(180).optional(),
+    numberStartAt: z.number().int().min(1).max(32_767).optional(),
+});
+
+export const richTextRunSchema = z.object({
+    text: z.string(),
+    fontFace: z.string().min(1).max(120).optional(),
+    fontSize: z.number().min(8).max(240).optional(),
+    color: hexColor.optional(),
+    bold: z.boolean().optional(),
+    italic: z.boolean().optional(),
+    underline: z.boolean().optional(),
+    strike: z.boolean().optional(),
+    superscript: z.boolean().optional(),
+    subscript: z.boolean().optional(),
+    breakLine: z.boolean().optional(),
+    softBreakBefore: z.boolean().optional(),
+    bullet: z.union([z.literal(true), bulletSchema]).optional(),
+    indentLevel: z.number().int().min(0).max(8).optional(),
+    hyperlink: hyperlinkSchema.optional(),
+});
+
 export const textElementSchema = baseElementSchema.extend({
     type: z.literal('text'),
-    text: z.string(),
+    text: z.string().optional().default(''),
+    runs: z.array(richTextRunSchema).min(1).max(200).optional(),
     fontFace: z.string().min(1).max(120).optional(),
     fontSize: z.number().min(8).max(240).optional().default(20),
     color: hexColor.optional(),
@@ -32,6 +69,12 @@ export const textElementSchema = baseElementSchema.extend({
     margin: z.number().min(0).max(48).optional().default(0),
     fit: z.enum(['shrink', 'resize']).optional().default('shrink'),
     transparency: z.number().min(0).max(100).optional(),
+    lineSpacing: z.number().min(8).max(240).optional(),
+    paragraphSpacingBefore: z.number().min(0).max(240).optional(),
+    paragraphSpacingAfter: z.number().min(0).max(240).optional(),
+    bullet: z.union([z.literal(true), bulletSchema]).optional(),
+    indentLevel: z.number().int().min(0).max(8).optional(),
+    hyperlink: hyperlinkSchema.optional(),
 });
 
 export const imageElementSchema = baseElementSchema.extend({
@@ -45,11 +88,47 @@ export const imageElementSchema = baseElementSchema.extend({
 
 export const shapeElementSchema = baseElementSchema.extend({
     type: z.literal('shape'),
-    shape: z.enum(['rect', 'roundRect', 'ellipse', 'line']),
+    shape: z.enum(['rect', 'roundRect', 'ellipse', 'line', 'chevron', 'diamond', 'triangle', 'hexagon', 'arc', 'cloud', 'gear6']),
     fill: hexColor.optional(),
     fillTransparency: z.number().min(0).max(100).optional(),
     line: hexColor.optional(),
     lineWidth: z.number().min(0).max(24).optional().default(0),
+    dash: z.enum(['solid', 'dash', 'dashDot', 'lgDash', 'sysDot']).optional().default('solid'),
+    beginArrow: z.enum(['none', 'arrow', 'diamond', 'oval', 'stealth', 'triangle']).optional().default('none'),
+    endArrow: z.enum(['none', 'arrow', 'diamond', 'oval', 'stealth', 'triangle']).optional().default('none'),
+    rotation: z.number().min(-360).max(360).optional(),
+    hyperlink: hyperlinkSchema.optional(),
+});
+
+export const svgElementSchema = baseElementSchema.extend({
+    type: z.literal('svg'),
+    svg: z.string().min(1).max(1_000_000),
+    altText: z.string().min(1).max(500),
+    fit: z.enum(['contain', 'stretch']).optional().default('contain'),
+    hyperlink: hyperlinkSchema.optional(),
+});
+
+export const qrElementSchema = baseElementSchema.extend({
+    type: z.literal('qr'),
+    data: z.string().min(1).max(4_096),
+    altText: z.string().min(1).max(500),
+    dark: hexColor.optional().default('000000'),
+    light: hexColor.optional().default('FFFFFF'),
+    errorCorrection: z.enum(['low', 'medium', 'quartile', 'high']).optional().default('medium'),
+    margin: z.number().int().min(0).max(8).optional().default(1),
+});
+
+export const codeElementSchema = baseElementSchema.extend({
+    type: z.literal('code'),
+    code: z.string().min(1).max(20_000),
+    language: z.string().max(50).optional(),
+    fontFace: z.string().min(1).max(120).optional().default('Aptos Mono'),
+    fontSize: z.number().min(8).max(36).optional().default(14),
+    color: hexColor.optional().default('E5E7EB'),
+    background: hexColor.optional().default('111827'),
+    accent: hexColor.optional(),
+    padding: z.number().min(0).max(48).optional().default(12),
+    showLanguage: z.boolean().optional().default(true),
 });
 
 export const chartElementSchema = baseElementSchema.extend({
@@ -90,6 +169,9 @@ export const slideElementSchema = z.discriminatedUnion('type', [
     shapeElementSchema,
     chartElementSchema,
     tableElementSchema,
+    svgElementSchema,
+    qrElementSchema,
+    codeElementSchema,
 ]);
 
 export const slideSchema = z.object({

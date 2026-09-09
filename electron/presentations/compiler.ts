@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import PptxGenJS from 'pptxgenjs';
+import QRCode from 'qrcode';
 import type { PresentationSpec, SlideElement } from './schema';
 import { validatePresentation } from './validation';
 
@@ -21,12 +22,52 @@ function textOptions(element: Extract<SlideElement, { type: 'text' }>, spec: Pre
         breakLine: element.breakLine,
         transparency: element.transparency,
         fit: element.fit,
+        lineSpacing: element.lineSpacing,
+        paraSpaceBefore: element.paragraphSpacingBefore,
+        paraSpaceAfter: element.paragraphSpacingAfter,
+        bullet: element.bullet,
+        indentLevel: element.indentLevel,
+        hyperlink: element.hyperlink,
     };
 }
 
-function addElement(slide: PptxGenJS.Slide, element: SlideElement, spec: PresentationSpec): void {
+function richTextRuns(element: Extract<SlideElement, { type: 'text' }>): PptxGenJS.TextProps[] {
+    return (element.runs ?? []).map(run => ({
+        text: run.text,
+        options: {
+            fontFace: run.fontFace,
+            fontSize: run.fontSize,
+            color: run.color,
+            bold: run.bold,
+            italic: run.italic,
+            underline: run.underline ? { style: 'sng' } : undefined,
+            strike: run.strike,
+            superscript: run.superscript,
+            subscript: run.subscript,
+            breakLine: run.breakLine,
+            softBreakBefore: run.softBreakBefore,
+            bullet: run.bullet,
+            indentLevel: run.indentLevel,
+            hyperlink: run.hyperlink,
+        },
+    }));
+}
+
+function safeSvgData(svg: string): string {
+    if (!/^\s*(?:<\?xml[^>]*>\s*)?<svg\b/i.test(svg)) throw new Error('SVG element must contain an <svg> root');
+    if (/<(?:script|foreignObject)\b/i.test(svg) || /\son[a-z]+\s*=/i.test(svg) || /(?:href|src)\s*=\s*["'](?:https?:|file:|javascript:)/i.test(svg)) {
+        throw new Error('SVG element contains active or external content');
+    }
+    return `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`;
+}
+
+function qrErrorCorrection(value: Extract<SlideElement, { type: 'qr' }>['errorCorrection']): 'L' | 'M' | 'Q' | 'H' {
+    return { low: 'L', medium: 'M', quartile: 'Q', high: 'H' }[value] as 'L' | 'M' | 'Q' | 'H';
+}
+
+async function addElement(slide: PptxGenJS.Slide, element: SlideElement, spec: PresentationSpec): Promise<void> {
     if (element.type === 'text') {
-        slide.addText(element.text, textOptions(element, spec));
+        slide.addText(element.runs ? richTextRuns(element) : element.text, textOptions(element, spec));
         return;
     }
 
@@ -45,6 +86,71 @@ function addElement(slide: PptxGenJS.Slide, element: SlideElement, spec: Present
         return;
     }
 
+    if (element.type === 'svg') {
+        slide.addImage({
+            data: safeSvgData(element.svg),
+            x: element.x,
+            y: element.y,
+            w: element.w,
+            h: element.h,
+            sizing: element.fit === 'stretch' ? undefined : { type: 'contain', w: element.w, h: element.h },
+            altText: element.altText,
+            hyperlink: element.hyperlink,
+        });
+        return;
+    }
+
+    if (element.type === 'qr') {
+        const data = await QRCode.toDataURL(element.data, {
+            errorCorrectionLevel: qrErrorCorrection(element.errorCorrection),
+            margin: element.margin,
+            color: { dark: `#${element.dark}`, light: `#${element.light}` },
+            width: 1_024,
+        });
+        slide.addImage({ data, x: element.x, y: element.y, w: element.w, h: element.h, altText: element.altText });
+        return;
+    }
+
+    if (element.type === 'code') {
+        slide.addShape('roundRect', {
+            x: element.x,
+            y: element.y,
+            w: element.w,
+            h: element.h,
+            rectRadius: 0.06,
+            fill: { color: element.background },
+            line: { transparency: 100 },
+        });
+        if (element.showLanguage && element.language) {
+            slide.addText(element.language.toUpperCase(), {
+                x: element.x + element.w - 1.65,
+                y: element.y + 0.12,
+                w: 1.4,
+                h: 0.25,
+                fontFace: spec.theme.bodyFontFace,
+                fontSize: 9,
+                bold: true,
+                color: element.accent ?? spec.theme.accent,
+                align: 'right',
+                margin: 0,
+            });
+        }
+        slide.addText(element.code, {
+            x: element.x,
+            y: element.y,
+            w: element.w,
+            h: element.h,
+            fontFace: element.fontFace,
+            fontSize: element.fontSize,
+            color: element.color,
+            margin: element.padding,
+            valign: 'middle',
+            breakLine: false,
+            fit: 'shrink',
+        });
+        return;
+    }
+
     if (element.type === 'shape') {
         const shapeType = element.shape === 'roundRect' ? 'roundRect' : element.shape;
         slide.addShape(shapeType as PptxGenJS.ShapeType, {
@@ -53,7 +159,18 @@ function addElement(slide: PptxGenJS.Slide, element: SlideElement, spec: Present
             w: element.w,
             h: element.h,
             fill: element.fill ? { color: element.fill, transparency: element.fillTransparency } : { color: spec.theme.background, transparency: 100 },
-            line: element.lineWidth > 0 ? { color: element.line ?? spec.theme.foreground, width: element.lineWidth } : { transparency: 100 },
+            line:
+                element.lineWidth > 0
+                    ? {
+                          color: element.line ?? spec.theme.foreground,
+                          width: element.lineWidth,
+                          dashType: element.dash,
+                          beginArrowType: element.beginArrow,
+                          endArrowType: element.endArrow,
+                      }
+                    : { transparency: 100 },
+            rotate: element.rotation,
+            hyperlink: element.hyperlink,
         });
         return;
     }
@@ -127,7 +244,7 @@ export async function compilePresentation(spec: PresentationSpec, targetPath = s
         const slide = pptx.addSlide();
         slide.background = { color: slideSpec.background ?? spec.theme.background };
         for (const element of [...slideSpec.elements].sort((a, b) => a.zIndex - b.zIndex)) {
-            addElement(slide, element, spec);
+            await addElement(slide, element, spec);
         }
         if (slideSpec.speakerNotes) slide.addNotes(slideSpec.speakerNotes);
     }
