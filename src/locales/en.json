@@ -2673,7 +2673,11 @@
             "editLabel": "Edit Label",
             "editLabelDesc": "Edit the label name and color.",
             "deleteLabelTitle": "Delete Label",
-            "deleteLabelDesc": "Are you sure you want to delete this label? Threads with this label will not be deleted."
+            "deleteLabelDesc": "Are you sure you want to delete this label? Threads with this label will not be deleted.",
+            "autoTagged": "Alma tagged this To Do",
+            "summarize": "Have Alma read this conversation",
+            "summarizeSelected": "Have Alma read these conversations",
+            "summarizeQueued": "Queued — Alma will read them in the background"
         },
         "project": {
             "uncategorized": "Uncategorized",
@@ -4023,5 +4027,51 @@
         "pin": "Keep this open",
         "unpin": "Stop keeping this open",
         "pinHint": "Keeps the tab open. It does not attach the object to later messages."
+    },
+    "projectSuggestion": {
+        "createTitle": "Make these conversations a project?",
+        "linkTitle": "Add this conversation to a project?",
+        "defaultReason": "These conversations keep coming back to the same thing.",
+        "bannerCreate": "A few of your conversations look like one ongoing effort",
+        "bannerLink": "This looks like part of a project you already have",
+        "viewDraft": "See the draft",
+        "name": "Project name",
+        "understanding": "What Alma thinks this is",
+        "focus": "Where it stands",
+        "threads": "Conversations included",
+        "remove": "Not part of this",
+        "putBack": "Put back",
+        "conclusions": "Already settled",
+        "location": "Save location",
+        "choose": "Choose…",
+        "noMigration": "Only links these conversations to the project. Nothing is moved or copied — files already written stay where they are; new work in these threads uses the project folder.",
+        "feedbackIntro": "Something off? Tell Alma in your own words and it will redraft — you don't have to rewrite the card yourself.",
+        "feedbackPlaceholder": "e.g. these two are not the same thing / you missed the actual goal",
+        "revise": "Redraft",
+        "revising": "Redrafting…",
+        "notNow": "Not now",
+        "confirmCreate": "Create project",
+        "confirmLink": "Add to project",
+        "created": "Created “{{name}}”"
+    },
+    "threadBrief": {
+        "settings": {
+            "title": "Conversation briefs",
+            "description": "After a conversation pauses, Alma writes a short background summary of what it was about. That summary is what lets it tag a thread To Do and notice when several conversations have become one project.",
+            "reset": "Reset",
+            "enabled": "Summarize conversations in the background",
+            "enabledHint": "One small-model call, only when a conversation has grown substantively. Only conversations from after you turn this on — older ones are read only when you ask.",
+            "autoTodo": "Tag To Do when you say you will do something later",
+            "autoTodoHint": "Only your own stated intentions. Suggestions, hypotheticals and \"do it now\" instructions never count, and a status you have changed is never overwritten.",
+            "projectSuggestions": "Suggest projects when conversations converge",
+            "projectSuggestionsHint": "Always a draft card you confirm. Nothing is created, linked or moved on its own.",
+            "budget": "Budget",
+            "minUserTurns": "min turns",
+            "minNewChars": "new characters",
+            "cluster": "Convergence",
+            "clusterThreads": "conversations",
+            "clusterSpread": "days apart",
+            "clusterHint": "How much recurrence is required before Alma will call something a project. A shared keyword is never enough on its own."
+        }
     }
 }

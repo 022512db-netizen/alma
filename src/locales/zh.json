@@ -2672,7 +2672,11 @@
             "editLabel": "编辑标签",
             "editLabelDesc": "编辑标签名称和颜色。",
             "deleteLabelTitle": "删除标签",
-            "deleteLabelDesc": "确定要删除此标签吗？带有此标签的对话不会被删除。"
+            "deleteLabelDesc": "确定要删除此标签吗？带有此标签的对话不会被删除。",
+            "autoTagged": "Alma 标记为待办",
+            "summarize": "让 Alma 读一下这段对话",
+            "summarizeSelected": "让 Alma 读一下这些对话",
+            "summarizeQueued": "已排队，Alma 会在后台读"
         },
         "project": {
             "uncategorized": "未分类",
@@ -4015,5 +4019,51 @@
         "pin": "固定查看",
         "unpin": "取消固定",
         "pinHint": "只固定查看页面，不会把该对象带入之后的消息。"
+    },
+    "projectSuggestion": {
+        "createTitle": "把这几段对话变成一个项目？",
+        "linkTitle": "把这段对话归到某个项目？",
+        "defaultReason": "这几段对话一直在绕同一件事。",
+        "bannerCreate": "你有几段对话看起来是同一件事",
+        "bannerLink": "这段对话像是你已有项目的一部分",
+        "viewDraft": "看看草稿",
+        "name": "项目名",
+        "understanding": "Alma 对这件事的理解",
+        "focus": "目前进展",
+        "threads": "包含的对话",
+        "remove": "不是这件事",
+        "putBack": "放回来",
+        "conclusions": "已有结论",
+        "location": "保存位置",
+        "choose": "选择…",
+        "noMigration": "只是把这些对话关联到项目，不会移动或复制任何文件：已经写出的文件留在原处，之后在这些对话里做的事会用项目目录。",
+        "feedbackIntro": "哪里理解偏了？直接告诉 Alma，它会重写这张卡片，不用你自己改。",
+        "feedbackPlaceholder": "例如：这两段不是同一件事 / 重点理解偏了 / 还漏了这个目标",
+        "revise": "重写",
+        "revising": "重写中…",
+        "notNow": "先不处理",
+        "confirmCreate": "创建项目",
+        "confirmLink": "归入项目",
+        "created": "已创建「{{name}}」"
+    },
+    "threadBrief": {
+        "settings": {
+            "title": "对话摘要",
+            "description": "对话告一段落后，Alma 会在后台写一份很短的摘要，记下这段对话在聊什么。待办标记和项目建议都建立在这份摘要上。",
+            "reset": "恢复默认",
+            "enabled": "后台生成对话摘要",
+            "enabledHint": "只在对话有实质新增时调用一次小模型。默认只处理开启之后的新对话，旧对话只有你主动选择时才会读。",
+            "autoTodo": "你说了「之后要做」就标成待办",
+            "autoTodoHint": "只认你自己表达的意图。模型的建议、假设性讨论、以及让它现在就做的指令都不算；你改过的状态不会被覆盖。",
+            "projectSuggestions": "多段对话收敛时建议建项目",
+            "projectSuggestionsHint": "永远只是一张等你确认的草稿卡片，不会自动创建、关联或搬动任何东西。",
+            "budget": "预算",
+            "minUserTurns": "最少轮数",
+            "minNewChars": "新增字符",
+            "cluster": "收敛门槛",
+            "clusterThreads": "对话数",
+            "clusterSpread": "跨天数",
+            "clusterHint": "多少次重复出现才值得叫「一个项目」。只是关键词相似永远不够。"
+        }
     }
 }

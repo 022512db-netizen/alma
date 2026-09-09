@@ -19,6 +19,7 @@ import {
     CheckSquare,
     Square,
     X,
+    Compass,
 } from 'lucide-react';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
@@ -32,6 +33,8 @@ import { CrystalDock } from '@/components/crystal/CrystalDock';
 import type { AutoUpdateStatusPayload } from '@/types';
 import type { ChatThread } from '@/lib/newChatThreads';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
+import { toast } from 'sonner';
+import { threadBriefApiClient } from '@/services';
 import { ThreadTitle } from './ThreadTitle';
 import {
     ContextMenu,
@@ -137,6 +140,9 @@ interface ThreadItemProps {
     onBatchStatusChange: (status: GTDStatus) => void;
     onBatchLabelToggle: (labelId: string) => void;
     onBatchDeleteClick: () => void;
+    /** Ask Alma to read this conversation now — the explicit history backfill. */
+    onSummarize: () => void;
+    onBatchSummarize: () => void;
 }
 
 const ThreadItem = React.memo(function ThreadItem({
@@ -168,6 +174,8 @@ const ThreadItem = React.memo(function ThreadItem({
     onBatchStatusChange,
     onBatchLabelToggle,
     onBatchDeleteClick,
+    onSummarize,
+    onBatchSummarize,
 }: ThreadItemProps) {
     const renameInputRef = useRef<HTMLInputElement>(null);
     const isRenameFocusedRef = useRef(false);
@@ -232,6 +240,13 @@ const ThreadItem = React.memo(function ThreadItem({
                             )
                         ) : (
                             thread.isFavorited && <Star size={12} className="text-amber-500/50 fill-amber-500/50 shrink-0" />
+                        )}
+                        {/* Tagged 待办 by Alma, not by the user — hover says why,
+                            in the user's own words, so the tag is never a mystery. */}
+                        {!isSelectionMode && metadata?.autoTodo && currentStatus === 'todo' && (
+                            <span className="shrink-0" title={`${t('sidebar.gtd.autoTagged')}: ${metadata.autoTodo.what}`}>
+                                <ListTodo size={12} className="text-primary/50" />
+                            </span>
                         )}
                         <div data-capture-redact="" className="flex-1 min-w-0 text-left">
                             {isEditing ? (
@@ -329,6 +344,11 @@ const ThreadItem = React.memo(function ThreadItem({
                             </ContextMenuSub>
                         )}
                         <ContextMenuSeparator />
+                        <ContextMenuItem onClick={onBatchSummarize} className="gap-2">
+                            <Compass size={14} />
+                            {t('sidebar.gtd.summarizeSelected')}
+                        </ContextMenuItem>
+                        <ContextMenuSeparator />
                         <ContextMenuItem onClick={onBatchDeleteClick} className="gap-2 text-destructive focus:text-destructive">
                             <Trash2 size={14} />
                             {t('sidebar.gtd.deleteSelected')}
@@ -394,6 +414,11 @@ const ThreadItem = React.memo(function ThreadItem({
                                 </ContextMenuSubContent>
                             </ContextMenuSub>
                         )}
+                        <ContextMenuSeparator />
+                        <ContextMenuItem onClick={onSummarize} className="gap-2">
+                            <Compass size={14} />
+                            {t('sidebar.gtd.summarize')}
+                        </ContextMenuItem>
                         <ContextMenuSeparator />
                         <ContextMenuItem onClick={onDeleteClick} className="gap-2 text-destructive focus:text-destructive">
                             <Trash2 size={14} />
@@ -1130,6 +1155,28 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
         [selectedThreadIds, threads, mutate, exitSelectionMode]
     );
 
+    /**
+     * Explicit history backfill: the user pointing at conversations Alma has
+     * never read. The automatic path deliberately ignores threads older than
+     * the feature, so this is the only way they enter the pipeline — and it is
+     * always the user's choice, never a sweep.
+     */
+    const handleSummarize = useCallback(
+        async (threadIds: string[]) => {
+            if (!threadIds.length) return;
+            try {
+                const result = await threadBriefApiClient.backfill(threadIds);
+                toast.message(t('sidebar.gtd.summarizeQueued'), {
+                    description: result.skipped.length ? `${result.queued.length} / ${threadIds.length}` : undefined,
+                });
+            } catch (error) {
+                console.error('Failed to queue thread summaries:', error);
+            }
+            exitSelectionMode();
+        },
+        [t, exitSelectionMode]
+    );
+
     const handleBatchLabelToggle = useCallback(
         async (labelId: string) => {
             try {
@@ -1304,6 +1351,8 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
                             onBatchStatusChange={handleBatchStatusChange}
                             onBatchLabelToggle={handleBatchLabelToggle}
                             onBatchDeleteClick={() => setBatchDeleteConfirm(true)}
+                            onSummarize={() => void handleSummarize([thread.id])}
+                            onBatchSummarize={() => void handleSummarize([...selectedThreadIds])}
                         />
                     );
                 }
@@ -1348,6 +1397,7 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
             handleSelectionToggle,
             handleBatchStatusChange,
             handleBatchLabelToggle,
+            handleSummarize,
             handleEditLabel,
         ]
     );

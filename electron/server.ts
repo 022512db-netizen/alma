@@ -103,6 +103,9 @@ import base46Themes from '../src/themes/base46/themes.json';
 import { scheduleRecipeEvaluation } from './references/recipes';
 import { registerCrystalRoutes } from './crystal/api';
 import { initCrystalExtractor, scheduleCrystalExtraction } from './crystal/extractor';
+import { registerThreadBriefRoutes } from './threadBrief/api';
+import { initProjectAffinityHook, initThreadBriefClerk, scheduleThreadBrief } from './threadBrief/service';
+import { evaluateProjectAffinity, initProjectSuggestionClerk } from './threadBrief/projects';
 import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState';
 import { setCreateThreadBroadcastCallback } from './tools/createThread';
 import { setDeleteThreadBroadcastCallback } from './tools/deleteThread';
@@ -6171,6 +6174,32 @@ export class APIServer {
                 broadcast: (type, data) => this.broadcastThreadSync(type, data),
                 generateSmallText: crystalSmallText,
             });
+        }
+
+        // 线索摘要 → 待办 / 项目草稿: the bridge from "I have chatted about a
+        // lot here" to "these discussions are a project". Reuses the same
+        // small-model clerk; every write it makes is either reversible or
+        // waits on the user's confirmation.
+        {
+            const briefSmallText = async (system: string, prompt: string): Promise<string | null> => {
+                try {
+                    const toolModelResult = await getEffectiveToolModel();
+                    if (!toolModelResult.model) return null;
+                    const parsed = parseModelString(toolModelResult.model);
+                    if (!parsed) return null;
+                    const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+                    if (!aiModel) return null;
+                    const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(30000) });
+                    return result.text?.trim() || null;
+                } catch (err) {
+                    console.warn('[ThreadBrief] small-model call failed:', err instanceof Error ? err.message : err);
+                    return null;
+                }
+            };
+            initThreadBriefClerk(briefSmallText);
+            initProjectSuggestionClerk(briefSmallText);
+            initProjectAffinityHook(evaluateProjectAffinity);
+            registerThreadBriefRoutes(this.app, { broadcast: (type, data) => this.broadcastThreadSync(type, data) });
         }
 
         // 零权限官方客服: tool-less ephemeral sessions on the user's own model.
@@ -13777,6 +13806,10 @@ export class APIServer {
                 // (LLM clerk) and run slotted-seed scans (lexical). Same
                 // turn-end signal and reset exclusion.
                 scheduleCrystalExtraction(goalThreadId, (t, d) => this.broadcastThreadSync(t, d));
+                // 线索摘要: the background brief behind 待办 auto-tagging and
+                // project suggestions. Same turn-end signal, same reset
+                // exclusion; skips entirely when nothing substantive was added.
+                scheduleThreadBrief(goalThreadId, (t, d) => this.broadcastThreadSync(t, d));
             }
         }
 

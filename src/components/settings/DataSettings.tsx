@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { disableCloudSync, enableCloudSync, getCloudSyncState, pushCloudSyncSnapshot } from '@/services/cloudSyncApiClient';
 import { RearviewCard } from '@/components/settings/RearviewCard';
 import { CrystalCard } from '@/components/settings/CrystalCard';
+import { ThreadBriefCard } from '@/components/settings/ThreadBriefCard';
 
 const API_BASE_URL = `http://localhost:${import.meta.env.VITE_API_PORT || 23001}`;
 
@@ -441,6 +442,7 @@ export function DataSettings() {
             <RearviewCard />
 
             <CrystalCard />
+            <ThreadBriefCard />
         </div>
     );
 }

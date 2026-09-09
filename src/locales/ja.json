@@ -2572,7 +2572,11 @@
             "editLabel": "ラベルを編集",
             "editLabelDesc": "ラベル名と色を編集します。",
             "deleteLabelTitle": "ラベルを削除",
-            "deleteLabelDesc": "このラベルを削除してもよろしいですか？このラベルが付いたスレッドは削除されません。"
+            "deleteLabelDesc": "このラベルを削除してもよろしいですか？このラベルが付いたスレッドは削除されません。",
+            "autoTagged": "Alma が「やること」に設定",
+            "summarize": "この会話を Alma に読んでもらう",
+            "summarizeSelected": "これらの会話を Alma に読んでもらう",
+            "summarizeQueued": "キューに入れました。バックグラウンドで読みます"
         },
         "project": {
             "uncategorized": "未分類",
@@ -3882,5 +3886,51 @@
         "pin": "開いたままにする",
         "unpin": "固定を解除",
         "pinHint": "タブを開いたままにするだけです。以降のメッセージに対象を添付しません。"
+    },
+    "projectSuggestion": {
+        "createTitle": "これらの会話をひとつのプロジェクトにしますか？",
+        "linkTitle": "この会話をプロジェクトに入れますか？",
+        "defaultReason": "これらの会話は同じことを繰り返し扱っています。",
+        "bannerCreate": "いくつかの会話が同じ取り組みに見えます",
+        "bannerLink": "この会話は既存のプロジェクトの一部に見えます",
+        "viewDraft": "下書きを見る",
+        "name": "プロジェクト名",
+        "understanding": "Alma の理解",
+        "focus": "現在の状況",
+        "threads": "含まれる会話",
+        "remove": "これは別の話",
+        "putBack": "戻す",
+        "conclusions": "決まったこと",
+        "location": "保存場所",
+        "choose": "選択…",
+        "noMigration": "会話をプロジェクトに関連付けるだけです。ファイルの移動やコピーはしません。既存のファイルはそのまま、以後の作業はプロジェクトフォルダを使います。",
+        "feedbackIntro": "ずれていますか？そのまま Alma に伝えれば書き直します。自分で直す必要はありません。",
+        "feedbackPlaceholder": "例：この2つは別の話 / 重点がずれている / この目標が抜けている",
+        "revise": "書き直す",
+        "revising": "書き直し中…",
+        "notNow": "今はしない",
+        "confirmCreate": "プロジェクトを作成",
+        "confirmLink": "プロジェクトに追加",
+        "created": "「{{name}}」を作成しました"
+    },
+    "threadBrief": {
+        "settings": {
+            "title": "会話の要約",
+            "description": "会話が一段落すると、Alma がバックグラウンドで短い要約を書きます。「やること」の自動タグとプロジェクト提案はこの要約に基づきます。",
+            "reset": "リセット",
+            "enabled": "バックグラウンドで会話を要約する",
+            "enabledHint": "実質的な追加があったときだけ小さいモデルを1回呼びます。既定では有効化後の会話のみ。古い会話はあなたが指定したときだけ読みます。",
+            "autoTodo": "「あとでやる」と言ったら「やること」に入れる",
+            "autoTodoHint": "あなた自身の意思表明のみ。提案・仮定・いま実行する指示は対象外で、変更済みのステータスは上書きしません。",
+            "projectSuggestions": "会話が収束したらプロジェクトを提案する",
+            "projectSuggestionsHint": "常に確認待ちの下書きです。自動で作成・関連付け・移動は行いません。",
+            "budget": "予算",
+            "minUserTurns": "最小ターン数",
+            "minNewChars": "新規文字数",
+            "cluster": "収束のしきい値",
+            "clusterThreads": "会話数",
+            "clusterSpread": "日数",
+            "clusterHint": "プロジェクトと呼ぶまでにどれだけ繰り返しが必要か。キーワードが同じだけでは足りません。"
+        }
     }
 }

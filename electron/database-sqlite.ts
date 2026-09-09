@@ -52,6 +52,30 @@ export interface CrystalTermRow {
     updated_at: string;
 }
 
+export interface ProjectSuggestionRow {
+    id: string;
+    kind: string; // 'link' (to an existing project) | 'create' (a new one)
+    workspace_id: string | null;
+    thread_ids: string; // JSON string[]
+    draft: string; // JSON ProjectDraft
+    reason: string;
+    status: string; // open | dismissed | accepted
+    signature: string;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface ThreadBriefRow {
+    thread_id: string;
+    brief: string; // JSON ThreadBrief
+    content_hash: string;
+    material_len: number;
+    user_turns: number;
+    model: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
 export interface CrystalRow {
     id: string;
     origin: string; // nucleus | seed
@@ -1300,6 +1324,56 @@ export class DatabaseService {
                 processed_at TEXT NOT NULL
             )
         `);
+
+        // Thread briefs — the lightweight background summary of what a thread
+        // is ABOUT (topic/goal/objects/conclusions), plus the one follow-up
+        // commitment the user voiced. Written only at turn end, only when the
+        // material actually grew; `content_hash` is what makes "no new content
+        // → reuse, don't re-spend a model call" mechanical rather than a
+        // heuristic. Everything downstream (GTD todo, project clustering)
+        // reads these rows and never calls a model of its own.
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS thread_briefs (
+                thread_id TEXT PRIMARY KEY,
+                brief TEXT NOT NULL,
+                content_hash TEXT NOT NULL,
+                material_len INTEGER NOT NULL DEFAULT 0,
+                user_turns INTEGER NOT NULL DEFAULT 0,
+                model TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `);
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_thread_briefs_updated ON thread_briefs (updated_at)');
+        } catch {}
+        // Small kv for the brief pipeline's own bookkeeping (same shape as
+        // gallery_cache_meta). Holds `enabledAt`: threads created before the
+        // user switched the feature on are never swept up automatically —
+        // they come in only through an explicit backfill.
+        this.sqlite.exec('CREATE TABLE IF NOT EXISTS thread_brief_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+
+        // Project suggestions — a draft the USER judges, never an applied change.
+        // `signature` is what the suggestion was computed from (the sorted thread
+        // ids): a dismissed suggestion only comes back when that set actually
+        // grew, so "no new evidence" means no repeat nagging.
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS project_suggestions (
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                workspace_id TEXT,
+                thread_ids TEXT NOT NULL DEFAULT '[]',
+                draft TEXT NOT NULL,
+                reason TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'open',
+                signature TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `);
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_project_suggestions_status ON project_suggestions (status, updated_at)');
+        } catch {}
 
         // Computer Use: per-app approval gate. Matches Codex's
         // computer_use_mcp_app_approval_requested flow — the first time
@@ -4967,6 +5041,94 @@ export class DatabaseService {
     // --- 结晶 (crystallization) ---
     // Thin typed rows only; all lifecycle logic (dispersion, thresholds,
     // nucleation, slots, validation) lives in electron/crystal/service.ts.
+
+    // --- Project suggestions (draft projects awaiting the user's judgement) ---
+
+    getProjectSuggestion(id: string): ProjectSuggestionRow | undefined {
+        return this.briefDb().prepare('SELECT * FROM project_suggestions WHERE id = ?').get(id) as ProjectSuggestionRow | undefined;
+    }
+
+    listProjectSuggestions(status?: string): ProjectSuggestionRow[] {
+        if (status)
+            return this.briefDb()
+                .prepare('SELECT * FROM project_suggestions WHERE status = ? ORDER BY updated_at DESC LIMIT 100')
+                .all(status) as ProjectSuggestionRow[];
+        return this.briefDb().prepare('SELECT * FROM project_suggestions ORDER BY updated_at DESC LIMIT 100').all() as ProjectSuggestionRow[];
+    }
+
+    /** Any suggestion (open OR dismissed) whose evidence set equals this signature. */
+    findProjectSuggestionBySignature(signature: string): ProjectSuggestionRow | undefined {
+        return this.briefDb().prepare('SELECT * FROM project_suggestions WHERE signature = ?').get(signature) as ProjectSuggestionRow | undefined;
+    }
+
+    putProjectSuggestion(row: ProjectSuggestionRow): void {
+        this.briefDb()
+            .prepare(
+                `INSERT INTO project_suggestions (id, kind, workspace_id, thread_ids, draft, reason, status, signature, created_at, updated_at)
+                 VALUES (@id, @kind, @workspace_id, @thread_ids, @draft, @reason, @status, @signature, @created_at, @updated_at)
+                 ON CONFLICT(id) DO UPDATE SET kind=@kind, workspace_id=@workspace_id, thread_ids=@thread_ids, draft=@draft,
+                 reason=@reason, status=@status, signature=@signature, updated_at=@updated_at`
+            )
+            .run(row as unknown as Record<string, unknown>);
+    }
+
+    /** Root for auto-provisioned workspaces, honouring the user's override. */
+    getWorkspaceRootPath(): string {
+        return this.getSessionWorkspaceRoot();
+    }
+
+    /** Filesystem-friendly folder name (keeps unicode letters). */
+    slugifyWorkspaceName(hint?: string): string {
+        return this.slugifySessionName(hint);
+    }
+
+    // --- Thread briefs (background lightweight summaries) ---
+
+    private briefDb(): NonNullable<typeof this.sqlite> {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        return this.sqlite;
+    }
+
+    getThreadBrief(threadId: string): ThreadBriefRow | undefined {
+        return this.briefDb().prepare('SELECT * FROM thread_briefs WHERE thread_id = ?').get(threadId) as ThreadBriefRow | undefined;
+    }
+
+    listThreadBriefs(limit = 500): ThreadBriefRow[] {
+        return this.briefDb().prepare('SELECT * FROM thread_briefs ORDER BY updated_at DESC LIMIT ?').all(limit) as ThreadBriefRow[];
+    }
+
+    upsertThreadBrief(input: { threadId: string; brief: string; contentHash: string; materialLen: number; userTurns: number; model: string | null }): void {
+        const now = new Date().toISOString();
+        this.briefDb()
+            .prepare(
+                `INSERT INTO thread_briefs (thread_id, brief, content_hash, material_len, user_turns, model, created_at, updated_at)
+                 VALUES (@thread_id, @brief, @content_hash, @material_len, @user_turns, @model, @now, @now)
+                 ON CONFLICT(thread_id) DO UPDATE SET brief=@brief, content_hash=@content_hash, material_len=@material_len,
+                 user_turns=@user_turns, model=@model, updated_at=@now`
+            )
+            .run({
+                thread_id: input.threadId,
+                brief: input.brief,
+                content_hash: input.contentHash,
+                material_len: input.materialLen,
+                user_turns: input.userTurns,
+                model: input.model,
+                now,
+            });
+    }
+
+    deleteThreadBrief(threadId: string): void {
+        this.briefDb().prepare('DELETE FROM thread_briefs WHERE thread_id = ?').run(threadId);
+    }
+
+    getThreadBriefMeta(key: string): string | undefined {
+        const row = this.briefDb().prepare('SELECT value FROM thread_brief_meta WHERE key = ?').get(key) as { value: string } | undefined;
+        return row?.value;
+    }
+
+    setThreadBriefMeta(key: string, value: string): void {
+        this.briefDb().prepare('INSERT INTO thread_brief_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = ?').run(key, value, value);
+    }
 
     private crystalDb(): NonNullable<typeof this.sqlite> {
         if (!this.sqlite) throw new Error('Database not initialized');

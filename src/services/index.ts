@@ -65,6 +65,8 @@ export {
 export { threadLabelsApiClient } from './threadLabelsApiClient';
 export { planApiClient } from './planApiClient';
 export { referencesApiClient } from './referencesApiClient';
+export { threadBriefApiClient } from './threadBriefApiClient';
+export type { ThreadBriefConfig, ThreadBrief, ProjectSuggestion, ProjectDraft, DraftThread } from './threadBriefApiClient';
 export { secretsApiClient, type SecretMeta } from './secretsApiClient';
 export type {
     ReferenceKindInfo,

@@ -90,6 +90,7 @@ import { SelectionReferenceToolbar } from '@/components/references/SelectionRefe
 import { CreateSnippetDialog } from '@/components/references/CreateSnippetDialog';
 import { CreateBundleDialog } from '@/components/crystal/CreateBundleDialog';
 import { RecipeReadyBanner } from '@/components/references/RecipeReadyBanner';
+import { ProjectSuggestionBanner } from '@/components/projects/ProjectSuggestionBanner';
 import { useOpenReference } from '@/components/references/useOpenReference';
 import { useACPCommands } from '@/hooks';
 import { PluginStatusBarInline } from '@/components/PluginStatusBar';
@@ -3539,6 +3540,7 @@ export function Chat({
 
                         {/* 合成配方表: quiet extract-ready hint above the composer */}
                         <RecipeReadyBanner threadId={threadId} />
+                        <ProjectSuggestionBanner threadId={threadId} />
 
                         {/* Quote display above input */}
                         <QuoteDisplay />

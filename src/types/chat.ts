@@ -152,7 +152,11 @@ export interface BroadcastMessage {
         | 'crystal_material_added'
         | 'crystal_woken'
         | 'crystal_ready'
-        | 'crystal_formalized';
+        | 'crystal_formalized'
+        | 'thread_brief_updated'
+        | 'thread_brief_config_changed'
+        | 'project_suggestion'
+        | 'project_suggestion_updated';
 
     data:
         | ChatThread
@@ -252,6 +256,13 @@ export interface ChatThreadMetadata {
     // Per-thread worktree choice made at new-chat time. Overrides the
     // workspace's autoWorktree setting; undefined means follow it.
     useWorktree?: boolean;
+    /**
+     * Set once, by the background brief pipeline, when it moved this thread
+     * from inbox to 待办 because the user voiced a later commitment. The quote
+     * is provenance: the user can always see WHY a thread got tagged, and the
+     * record's presence is what stops the automation ever tagging it again.
+     */
+    autoTodo?: { at: string; what: string; quote: string };
 }
 
 export interface ChatThread {
