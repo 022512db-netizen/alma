@@ -45,5 +45,36 @@ curl -fsS "https://registry.npmjs.org/@earendil-works%2Fpi-coding-agent/${PI_VER
   > "$EVIDENCE/pi-npm-package.json" || echo "npm registry lookup failed (recorded nothing)" >&2
 cat "$EVIDENCE/pi-npm-package.json" 2>/dev/null || true
 cp "$CONTROL"/*.py "$CONTROL"/*.sh "$EVIDENCE/" 2>/dev/null || true
+
+step "pre-pulling the pier egress-proxy base image (docker.io is not on the trial allowlist)"
+# Pi runs *inside* the task container, so pi_pier_agent.network_allowlist() makes
+# Pier stand up a squid CONNECT sidecar, and that sidecar's Dockerfile begins
+# `FROM ubuntu:24.04`. The trial egress allowlist has no docker.io entry, so at
+# trial time the FROM can only resolve out of the local image store; without this
+# every datacurve trial dies in 4 s with
+#   target pier-egress-proxy: failed to solve: ubuntu:24.04: ... registry-1.docker.io ... EOF
+# Pulling it here is the same move provision-golden-checkpoint.sh makes for task
+# images, which it pre-pulls in "8/9 warming caches" before apply_provider_egress
+# locks egress down. Alma needs none of this: it runs on the runtime host and its
+# Pier agent leaves the task container on network_mode: none, so Pier builds no
+# sidecar at all.
+docker pull ubuntu:24.04 \
+  || echo "ubuntu:24.04 pre-pull FAILED; every datacurve trial will fail to build the egress proxy" >&2
+docker image inspect ubuntu:24.04 >/dev/null 2>&1 \
+  && echo "ubuntu:24.04 is in the local image store" >&2
+
+# Best effort: build the sidecar image once now so its apt layer is cached too.
+# The apt hosts (*.ubuntu.com) are on the allowlist, so a cold build would also
+# work at trial time -- this only removes a per-trial apt round trip.
+PROXY_DOCKERFILE=$(find "$HOME/.local/share/uv/tools/datacurve-pier" -path '*egress*' -name Dockerfile 2>/dev/null | head -1)
+if [ -n "$PROXY_DOCKERFILE" ]; then
+  echo "warming the egress-proxy build cache from $PROXY_DOCKERFILE" >&2
+  docker build -t fh-pier-egress-proxy-warm "$(dirname "$PROXY_DOCKERFILE")" >/dev/null 2>&1 \
+    && echo "egress-proxy build cache warmed" >&2 \
+    || echo "egress-proxy warm build failed; trials will build it from scratch" >&2
+else
+  echo "no pier egress-proxy Dockerfile found; skipping cache warm" >&2
+fi
+
 step "done"
 TAIL

@@ -362,6 +362,40 @@ The Pi control run (results below) shares deviations 4 to 13 and adds these:
     the script's default of 50, because the Alma build plus the DeepSWE corpus
     and per-trial task images do not fit in 50 GiB.
 
+24. The Pi control's install script pre-pulls `ubuntu:24.04` into the runtime's
+    local image store (`control-pi/make-install-pi.sh`, step "pre-pulling the
+    pier egress-proxy base image"). This is a control-side deviation only; Alma
+    needs nothing of the kind.
+
+    The two harnesses sit on opposite sides of the container boundary, and Pier
+    reads that placement. Alma is provisioned with `--harness-topology
+    runtime-service`: it runs on the runtime host, so `alma_pier_agent.py`
+    leaves the task container on `network_mode: none` and Pier builds no egress
+    sidecar at all. Pi is provisioned with `--harness-topology container-cli`:
+    it runs *inside* the task container, so `pi_pier_agent.py`'s
+    `network_allowlist()` returns a populated `NetworkAllowlist`, and Pier
+    answers that by standing up a squid CONNECT proxy sidecar whose Dockerfile
+    begins `FROM ubuntu:24.04`.
+
+    `docker.io` is not one of the 15 hosts on the trial egress allowlist, so at
+    trial time that `FROM` can only resolve out of the local image store. Without
+    the pre-pull every datacurve trial died in about 4 s with
+
+        target pier-egress-proxy: failed to solve: ubuntu:24.04: failed to
+        resolve source metadata for docker.io/library/ubuntu:24.04 ...
+        registry-1.docker.io ... EOF
+
+    The pull runs inside the install script, i.e. during provisioning step 6,
+    which is before `apply_provider_egress` locks egress down at the end of step
+    8 — the same window the official `provision-golden-checkpoint.sh` uses to
+    pre-pull task images in step 8. The script additionally does a best-effort
+    `docker build` of the sidecar image to warm its apt layer; that part is a
+    speed optimisation only, since the apt hosts (`*.ubuntu.com`) are on the
+    allowlist and a cold build would also succeed at trial time.
+
+    This deviation makes the control stronger, not weaker: without it Pi scores
+    0 on every datacurve task for a reason that has nothing to do with Pi.
+
 ## Upstream status (checked 2026-09-09)
 
 PR #11 (`fix/eval-pipeline-reliability`) was merged on 2026-09-08 as e837a70,
