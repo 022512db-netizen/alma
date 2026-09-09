@@ -10,6 +10,7 @@ import { resolvePresentationRenderer } from '../presentations/renderer';
 import { renderPresentationOffMainThread } from '../presentations/rendererClient';
 import { inspectPresentationTemplate } from '../presentations/templateInspector';
 import { findPresentationDesigns } from '../presentations/designCatalog';
+import { findPresentationLayouts } from '../presentations/layoutCatalog';
 import { presentationVisualReviewSchema, reviewRenderedPresentation } from '../presentations/visualReview';
 import { getConfiguredVisionModel } from '../vision-model';
 import { parseModelString } from '../model-utils';
@@ -292,5 +293,56 @@ export const presentationListDesignsTool = tool({
     ),
     execute: async ({ query, limit }) => ({
         designs: findPresentationDesigns(query, limit).map(({ id, name, description, theme, design }) => ({ id, name, description, theme, design })),
+    }),
+});
+
+const listLayoutsInputSchema = z.object({
+    query: z.string().optional().default('').describe('The slide message, content type, or desired composition'),
+    role: z.enum(['hero', 'supporting', 'data', 'transition', 'summary']).optional(),
+    layout: z.enum(['wide', 'standard']).optional().default('wide'),
+    limit: z.number().int().min(1).max(10).optional().default(6),
+});
+
+const layoutZoneSchema = z.object({
+    id: z.string(),
+    purpose: z.enum(['title', 'subtitle', 'body', 'image', 'chart', 'table', 'metric', 'quote', 'process', 'footer']),
+    x: z.number(),
+    y: z.number(),
+    w: z.number(),
+    h: z.number(),
+    recommendedFontSize: z.tuple([z.number(), z.number()]).optional(),
+});
+
+export const presentationListLayoutsTool = tool({
+    description:
+        'Find proven slide composition contracts for a specific message and role. Returns exact editable zones in inches plus composition rules. Use before authoring slides so adjacent pages have deliberate visual rhythm.',
+    inputSchema: zodSchema(listLayoutsInputSchema),
+    outputSchema: zodSchema(
+        z.object({
+            canvas: z.object({ width: z.number(), height: z.number(), unit: z.literal('inches') }),
+            layouts: z.array(
+                z.object({
+                    id: z.string(),
+                    name: z.string(),
+                    description: z.string(),
+                    roles: z.array(z.enum(['hero', 'supporting', 'data', 'transition', 'summary'])),
+                    visualWeight: z.enum(['light', 'medium', 'heavy']),
+                    zones: z.array(layoutZoneSchema),
+                    rules: z.array(z.string()),
+                })
+            ),
+        })
+    ),
+    execute: async ({ query, role, layout, limit }) => ({
+        canvas: { width: layout === 'standard' ? 10 : 13.333, height: 7.5, unit: 'inches' as const },
+        layouts: findPresentationLayouts({ query, role, canvas: layout, limit }).map(({ id, name, description, roles, visualWeight, zones, rules }) => ({
+            id,
+            name,
+            description,
+            roles,
+            visualWeight,
+            zones,
+            rules,
+        })),
     }),
 });

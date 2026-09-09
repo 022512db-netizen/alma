@@ -131,4 +131,11 @@ describe('presentation compiler', () => {
         expect(result.valid).toBe(false);
         expect(result.errors.map(error => error.code)).toEqual(expect.arrayContaining(['off_canvas', 'chart_length_mismatch']));
     });
+
+    it('warns when a catalog layout conflicts with the slide role', () => {
+        const spec = makeSpec('/tmp/deck.pptx');
+        spec.slides[0].layoutKey = 'chart-with-takeaway';
+        const result = validatePresentation(spec);
+        expect(result.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'layout_role_mismatch', slideId: 'cover' })]));
+    });
 });

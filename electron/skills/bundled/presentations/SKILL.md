@@ -9,6 +9,7 @@ allowed-tools:
   - PresentationReview
   - PresentationInspectTemplate
   - PresentationListDesigns
+  - PresentationListLayouts
   - Bash
   - Read
   - WebSearch
@@ -25,13 +26,14 @@ Create presentation files with Alma's durable presentation tools. Do not generat
 2. Inspect every supplied source. For an attached PPTX, call `PresentationInspectTemplate` before deciding whether it is a content source or a visual template. Preserve factual claims, numbers, units, labels, caveats, and citations. Never invent missing data.
 3. Form a STORY contract: audience, purpose, one core message, and the narrative sequence.
 4. Form a DESIGN contract: visual direction, image direction, density, fonts, colors, minimum title size, and minimum body size. A user-supplied template or brand always wins over defaults. Otherwise call `PresentationListDesigns` with the audience, topic, and tone. Offer four genuinely different directions when the user's visual intent is ambiguous; if the user has already specified a direction, select the best matching contract and continue.
-5. Make a visual-asset plan before composing pages: for every slide, decide whether its message is best carried by a user-provided image, an AI-generated image, an editable chart/table/diagram, or typography. Do not decorate every page by habit.
-6. When a slide genuinely needs a visual and the user did not supply one, run `alma image generate --aspect 16:9 "<specific art-direction prompt>"` with Bash. Use the returned local path in that slide's image element. Generate a distinct image for each slide unless a shared background or brand asset is intentional. Do not call `alma send photo`; the image is a deck asset, not the final deliverable. `PresentationUpsertSlide` imports every image into the presentation's durable asset directory automatically.
-7. Call `PresentationCreate` once.
-8. Add slides one at a time with `PresentationUpsertSlide`. Pass the latest returned `revision` as `expected_revision`, then use the new returned revision for the next page. Every slide needs one clear purpose and a stable `layoutKey`. Each successful page atomically checkpoints the whole deck.
-9. Call `PresentationValidate`. Fix every error and resolve warnings that affect readability.
-10. Call `PresentationReview`. It renders the actual PPTX revision and uses the configured vision model for strict structured production QA. Repair every blocker and major issue using the returned slide and element IDs, then call `PresentationValidate` and `PresentationReview` again. Do not deliver while `passed` is false.
-11. Deliver the generated `.pptx` file only after the final validation and `PresentationReview` pass. Use `PresentationRender` as an additional manual inspection tool when needed.
+5. Plan the page rhythm before composing pages. Call `PresentationListLayouts` using the slide message and role, then assign a returned layout ID as each slide's `layoutKey`. Use its exact zones as the starting geometry. Adjacent slides must use meaningfully different structures unless repetition is intentional.
+6. Make a visual-asset plan: for every slide, decide whether its message is best carried by a user-provided image, an AI-generated image, an editable chart/table/diagram, or typography. Do not decorate every page by habit.
+7. When a slide genuinely needs a visual and the user did not supply one, run `alma image generate --aspect 16:9 "<specific art-direction prompt>"` with Bash. Use the returned local path in that slide's image element. Generate a distinct image for each slide unless a shared background or brand asset is intentional. Do not call `alma send photo`; the image is a deck asset, not the final deliverable. `PresentationUpsertSlide` imports every image into the presentation's durable asset directory automatically.
+8. Call `PresentationCreate` once.
+9. Add slides one at a time with `PresentationUpsertSlide`. Pass the latest returned `revision` as `expected_revision`, then use the new returned revision for the next page. Every slide needs one clear purpose and a stable `layoutKey`. Each successful page atomically checkpoints the whole deck.
+10. Call `PresentationValidate`. Fix every error and resolve warnings that affect readability.
+11. Call `PresentationReview`. It renders the actual PPTX revision and uses the configured vision model for strict structured production QA. Repair every blocker and major issue using the returned slide and element IDs, then call `PresentationValidate` and `PresentationReview` again. Do not deliver while `passed` is false.
+12. Deliver the generated `.pptx` file only after the final validation and `PresentationReview` pass. Use `PresentationRender` as an additional manual inspection tool when needed.
 
 ## Design standard
 

@@ -1,4 +1,5 @@
 import type { PresentationSpec, SlideElement, SlideSpec } from './schema';
+import { getPresentationLayout } from './layoutCatalog';
 
 export interface PresentationIssue {
     severity: 'error' | 'warning';
@@ -45,6 +46,16 @@ function approximateTextOverflow(element: Extract<SlideElement, { type: 'text' }
 function validateSlide(slide: SlideSpec, spec: PresentationSpec, issues: PresentationIssue[]): void {
     const size = SLIDE_SIZE[spec.layout];
     const elementIds = new Set<string>();
+    const layoutContract = getPresentationLayout(slide.layoutKey);
+
+    if (layoutContract && !layoutContract.roles.includes(slide.role)) {
+        issues.push({
+            severity: 'warning',
+            code: 'layout_role_mismatch',
+            message: `Layout ${slide.layoutKey} is intended for ${layoutContract.roles.join(', ')} slides, not ${slide.role}`,
+            slideId: slide.id,
+        });
+    }
 
     for (const element of slide.elements) {
         if (elementIds.has(element.id)) {

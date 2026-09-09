@@ -48,6 +48,7 @@ import {
     presentationCreateTool,
     presentationInspectTemplateTool,
     presentationListDesignsTool,
+    presentationListLayoutsTool,
     presentationRenderTool,
     presentationReviewTool,
     presentationUpsertSlideTool,
@@ -122,6 +123,7 @@ const rawBuiltInTools = {
     PresentationReview: presentationReviewTool,
     PresentationInspectTemplate: presentationInspectTemplateTool,
     PresentationListDesigns: presentationListDesignsTool,
+    PresentationListLayouts: presentationListLayoutsTool,
 };
 
 // Wrap all built-in tools with plugin hook triggers
