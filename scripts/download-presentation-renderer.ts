@@ -152,15 +152,29 @@ function copyRuntimeRoot(executable: string, outputDir: string): void {
     fs.cpSync(runtimeRoot, outputDir, { recursive: true });
 }
 
+export function copyMacAppBundle(appPath: string, outputDir: string): string {
+    if (!fs.existsSync(appPath)) throw new Error('LibreOffice.app was not found in the mounted renderer image');
+    const destination = path.join(outputDir, 'LibreOffice.app');
+    fs.mkdirSync(outputDir, { recursive: true });
+    // LibreOffice contains relative links such as Contents/MacOS/senddoc.
+    // Resolving them while copying turns them into absolute links to the
+    // temporary DMG mount, which break as soon as the image is detached and
+    // later make electron-builder's signing traversal fail with ENOENT.
+    fs.cpSync(appPath, destination, {
+        recursive: true,
+        preserveTimestamps: true,
+        verbatimSymlinks: true,
+    });
+    return destination;
+}
+
 function extractMac(archivePath: string, outputDir: string, workDir: string): void {
     const mountPoint = path.join(workDir, 'mount');
     fs.mkdirSync(mountPoint, { recursive: true });
     execFileSync('hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mountPoint, archivePath], { stdio: 'inherit' });
     try {
         const appPath = path.join(mountPoint, 'LibreOffice.app');
-        if (!fs.existsSync(appPath)) throw new Error('LibreOffice.app was not found in the mounted renderer image');
-        fs.mkdirSync(outputDir, { recursive: true });
-        fs.cpSync(appPath, path.join(outputDir, 'LibreOffice.app'), { recursive: true, preserveTimestamps: true });
+        copyMacAppBundle(appPath, outputDir);
     } finally {
         execFileSync('hdiutil', ['detach', mountPoint], { stdio: 'inherit' });
     }
