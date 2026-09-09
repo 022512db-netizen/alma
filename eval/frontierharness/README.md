@@ -441,6 +441,40 @@ The Pi control run (results below) shares deviations 4 to 13 and adds these:
     Handicapping the control would make a rank-1 claim worthless, so the choice
     was to let Pi run.
 
+26. `"pi": ("pi.txt", _pi_style)` is added to the `usage_details.py` registry
+    (`eval-deviations.patch`), an alias of the registered `pi-responses` entry
+    pointing at the same file and the same parser. This is the deviation 22
+    problem again, hitting the control this time.
+
+    `calculate-cost.py` takes the CLI `--harness` label only as a fallback: at
+    line 64 it prefers the identity the runner recorded, `agent_info.name` in
+    the leaf `result.json`. The control is launched as `--harness pi-responses`,
+    but `pi_pier_agent.py`'s `name()` returns `"pi"`, and `"pi"` was not a
+    registry key, so `extract_usage_details` fell through to `_empty()` and the
+    trial scored `turns: null`, `first_turn_cached_tokens: null`,
+    `cost_first_cold_usd: null` and `cache_hit_rate_normalized: null` — while
+    Alma's adapter reports `"alma"`, which deviation 22 did register, so Alma's
+    trials scored all four. Leaving it unfixed would have handed Alma full
+    coverage of the efficiency columns and the control blanks, which is exactly
+    the kind of asymmetry this file exists to prevent.
+
+    The evidence itself was never missing: the control's `pi.txt` for
+    `datacurve/anko-typed-variable-bindings` is 2,192,644 bytes with 135
+    `message_end` events, and calling the upstream extractor on it directly
+    returns `{'calls': 63, 'first_input': 1707, 'first_cached': 0}` under either
+    key. Re-scoring that trial through `calculate-cost.py` after the alias turns
+    `turns: null` into `turns: 63` and `cache_hit_rate_normalized: null` into
+    `0.975`; `status`, `success`, `reward` and `cost_usd` ($2.0862405) are
+    unchanged, because the alias feeds only the per-call detail fields.
+
+    This did not show up in the 2026-09-07 Pi run because that run predates the
+    upstream merge: the old `run-trials.sh` read `turns` straight out of the
+    runner's `result.json` (`.n_steps // .num_turns // ...`, line 318) and had
+    no `calculate-cost.py` at all. Its `trial.json` has no `cost_usd`,
+    `input_tokens` or `raw_result_path` fields either. The 2026-09-07 numbers
+    and the current ones come from two different scorers and are not
+    interchangeable.
+
 ## Upstream status (checked 2026-09-09)
 
 PR #11 (`fix/eval-pipeline-reliability`) was merged on 2026-09-08 as e837a70,

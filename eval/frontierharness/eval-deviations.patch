@@ -91,13 +91,10 @@
    echo "Build runtime retained: $RUNTIME. Inspect the checkpoint before retrying; no ready checkpoint is being claimed." >&2
 --- a/skills/frontierharness-eval/scripts/usage_details.py
 +++ b/skills/frontierharness-eval/scripts/usage_details.py
-@@ -170,6 +170,23 @@
-         cached = int(usage.get("inputCacheRead") or 0)
-         if fresh or cached or usage.get("output"):
-             usages.append((fresh + cached, cached))
-+    return _detail(usages)
-+
-+
+@@ -173,6 +173,23 @@
+     return _detail(usages)
+ 
+ 
 +def _alma(text: str) -> Detail:
 +    # fw-proxy.mjs records one line per upstream chat/completions response
 +    # ({"t":…,"status":…,"prompt":…,"completion":…,"cached":…}); the driver
@@ -112,10 +109,27 @@
 +        cached = int(event.get("cached") or 0)
 +        if int(total) or event.get("completion"):
 +            usages.append((int(total), cached))
-     return _detail(usages)
- 
- 
-@@ -217,6 +234,7 @@
++    return _detail(usages)
++
++
+ def _hermes(text: str) -> Detail:
+     # Per-call records from the eval-usage plugin (post_api_request hook):
+     # input_tokens is fresh-only, cache_read_tokens the cached portion.
+@@ -209,6 +226,13 @@
+     "claude-code": ("sessions/projects/*/*.jsonl", _claude_code),
+     "opencode": ("opencode.txt", _opencode),
+     "pi-responses": ("pi.txt", _pi_style),
++    # The Pier agent adapter reports itself as "pi" in result.json's
++    # agent_info.name, and calculate-cost.py prefers that recorded identity over
++    # the --harness label. Without this alias the control's turn count and cache
++    # metrics come back null while Alma's (whose adapter reports "alma") do not,
++    # which would flatter Alma on exactly the efficiency columns the report
++    # ranks on. Same file, same parser as "pi-responses". README deviation 26.
++    "pi": ("pi.txt", _pi_style),
+     "oh-my-pi": ("omp.txt", _pi_style),
+     "exo": ("exo-events.json", _exo),
+     "dsh-standard": ("dsh-session.jsonl", _dsh),
+@@ -217,6 +241,7 @@
      "dsh-creator": ("dsh-session.jsonl", _dsh),
      "kimi-code": (".kimi-code/sessions/*/*/agents/main/wire.jsonl", _kimi_code),
      "hermes": ("hermes-calls.jsonl", _hermes),
