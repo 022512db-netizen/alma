@@ -132,6 +132,14 @@ export interface UpdateWorkspaceInput {
     autoWorktreeBaseBranch?: string | null;
 }
 
+export interface PresentationPreviewResponse {
+    slideUrls: string[];
+    slideCount: number;
+    width: number;
+    height: number;
+    cacheHit: boolean;
+}
+
 class WorkspaceAPIClient {
     private baseURL: string | null = null;
 
@@ -302,6 +310,18 @@ class WorkspaceAPIClient {
             .map(segment => encodeURIComponent(segment))
             .join('/');
         return `${this.baseURL}/api/workspaces/${workspaceId}/files-binary/${encodedPath}`;
+    }
+
+    async getPresentationPreview(input: { workspaceId?: string; filePath: string; isExternal: boolean }): Promise<PresentationPreviewResponse> {
+        const result = await this.request<{
+            imagePaths: string[];
+            slideCount: number;
+            width: number;
+            height: number;
+            cacheHit: boolean;
+        }>('/api/presentations/preview', { method: 'POST', body: JSON.stringify(input) });
+        const slideUrls = await Promise.all(result.imagePaths.map(imagePath => this.getExternalFileUrl(imagePath)));
+        return { ...result, slideUrls };
     }
 
     /** Read text content of an arbitrary absolute file (agent outputs outside the workspace). */

@@ -314,7 +314,7 @@ export const FilePreview = memo(function FilePreview({
             case 'excel':
                 return <ExcelPreview src={binaryUrl} filePath={selectedFilePath} />;
             case 'pptx':
-                return <PptxPreview src={binaryUrl} filePath={selectedFilePath} />;
+                return <PptxPreview src={binaryUrl} filePath={selectedFilePath} workspaceId={workspaceId ?? undefined} isExternal={isExternalFile} />;
             case 'zip':
                 return <ZipPreview src={binaryUrl} filePath={selectedFilePath} />;
             case 'video':

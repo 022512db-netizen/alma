@@ -2,6 +2,7 @@ import { memo, useState, useEffect, useCallback, useRef } from 'react';
 import { Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTheme } from '@/hooks';
 import { cn } from '@/lib/utils';
+import { workspaceApiClient } from '@/services/workspaceApiClient';
 
 // Virtual canvas dimensions - slide is always rendered at this size then scaled
 const VIRTUAL_WIDTH = 960;
@@ -10,6 +11,8 @@ const VIRTUAL_HEIGHT = 540;
 interface PptxPreviewProps {
     src: string;
     filePath: string;
+    workspaceId?: string;
+    isExternal: boolean;
 }
 
 interface TextRun {
@@ -221,8 +224,9 @@ async function parsePptx(arrayBuffer: ArrayBuffer): Promise<ParsedPresentation> 
     return { slides, objectUrls };
 }
 
-export const PptxPreview = memo(function PptxPreview({ src }: PptxPreviewProps) {
+export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceId, isExternal }: PptxPreviewProps) {
     const [slides, setSlides] = useState<SlideData[]>([]);
+    const [renderedSlides, setRenderedSlides] = useState<string[]>([]);
     const [currentSlide, setCurrentSlide] = useState(0);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -257,6 +261,20 @@ export const PptxPreview = memo(function PptxPreview({ src }: PptxPreviewProps) 
             try {
                 setIsLoading(true);
                 setError(null);
+                setRenderedSlides([]);
+
+                try {
+                    const preview = await workspaceApiClient.getPresentationPreview({ workspaceId, filePath, isExternal });
+                    if (mounted) {
+                        setSlides([]);
+                        setRenderedSlides(preview.slideUrls);
+                        setCurrentSlide(0);
+                        setIsLoading(false);
+                    }
+                    return;
+                } catch (previewError) {
+                    console.warn('[PptxPreview] Authoritative preview unavailable; using OOXML fallback', previewError);
+                }
 
                 const response = await fetch(src);
                 if (!response.ok) throw new Error('Failed to fetch presentation');
@@ -283,18 +301,20 @@ export const PptxPreview = memo(function PptxPreview({ src }: PptxPreviewProps) 
             mounted = false;
             for (const objectUrl of objectUrls) URL.revokeObjectURL(objectUrl);
         };
-    }, [src]);
+    }, [filePath, isExternal, src, workspaceId]);
+
+    const totalSlides = renderedSlides.length || slides.length;
 
     // Keyboard navigation
     const handleKeyDown = useCallback(
         (e: KeyboardEvent) => {
             if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-                setCurrentSlide(prev => Math.min(slides.length - 1, prev + 1));
+                setCurrentSlide(prev => Math.min(totalSlides - 1, prev + 1));
             } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
                 setCurrentSlide(prev => Math.max(0, prev - 1));
             }
         },
-        [slides.length]
+        [totalSlides]
     );
 
     useEffect(() => {
@@ -320,11 +340,12 @@ export const PptxPreview = memo(function PptxPreview({ src }: PptxPreviewProps) 
         );
     }
 
+    const renderedSlide = renderedSlides[currentSlide];
     const slide = slides[currentSlide];
-    if (!slide) return null;
+    if (!renderedSlide && !slide) return null;
 
     // Sort shapes: titles first, then subtitles, then body
-    const sortedShapes = [...slide.shapes].sort((a, b) => {
+    const sortedShapes = [...(slide?.shapes ?? [])].sort((a, b) => {
         if (a.isTitle && !b.isTitle) return -1;
         if (!a.isTitle && b.isTitle) return 1;
         if (a.isSubtitle && !b.isSubtitle) return -1;
@@ -351,58 +372,62 @@ export const PptxPreview = memo(function PptxPreview({ src }: PptxPreviewProps) 
                             backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
                         }}
                     >
-                        <div className="w-full h-full p-10 flex flex-col overflow-hidden">
-                            {sortedShapes.map((shape, si) => (
-                                <div key={si} className={cn('mb-3', shape.isTitle && 'mb-5')}>
-                                    {shape.paragraphs.map((para, pi) => {
-                                        const align = para.alignment === 'ctr' ? 'center' : para.alignment === 'r' ? 'right' : undefined;
+                        {renderedSlide ? (
+                            <img src={renderedSlide} alt={`Slide ${currentSlide + 1}`} className="block size-full bg-white object-contain" />
+                        ) : (
+                            <div className="w-full h-full p-10 flex flex-col overflow-hidden">
+                                {sortedShapes.map((shape, si) => (
+                                    <div key={si} className={cn('mb-3', shape.isTitle && 'mb-5')}>
+                                        {shape.paragraphs.map((para, pi) => {
+                                            const align = para.alignment === 'ctr' ? 'center' : para.alignment === 'r' ? 'right' : undefined;
 
-                                        return (
-                                            <div
-                                                key={pi}
-                                                className={cn(
-                                                    'leading-relaxed',
-                                                    shape.isTitle && 'text-3xl font-bold mb-1',
-                                                    shape.isSubtitle && 'text-xl text-muted-foreground'
-                                                )}
-                                                style={{
-                                                    textAlign: align,
-                                                    paddingLeft: (para.level || 0) * 24,
-                                                }}
-                                            >
-                                                {para.isBullet && <span className="inline-block w-5 text-center mr-1">•</span>}
-                                                {para.runs.map((run, ri) => (
-                                                    <span
-                                                        key={ri}
-                                                        className={cn(run.bold && 'font-bold', run.italic && 'italic')}
-                                                        style={{
-                                                            fontSize: run.fontSize ? `${Math.min(run.fontSize, 48)}pt` : undefined,
-                                                        }}
-                                                    >
-                                                        {run.text}
-                                                    </span>
-                                                ))}
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            ))}
+                                            return (
+                                                <div
+                                                    key={pi}
+                                                    className={cn(
+                                                        'leading-relaxed',
+                                                        shape.isTitle && 'text-3xl font-bold mb-1',
+                                                        shape.isSubtitle && 'text-xl text-muted-foreground'
+                                                    )}
+                                                    style={{
+                                                        textAlign: align,
+                                                        paddingLeft: (para.level || 0) * 24,
+                                                    }}
+                                                >
+                                                    {para.isBullet && <span className="inline-block w-5 text-center mr-1">•</span>}
+                                                    {para.runs.map((run, ri) => (
+                                                        <span
+                                                            key={ri}
+                                                            className={cn(run.bold && 'font-bold', run.italic && 'italic')}
+                                                            style={{
+                                                                fontSize: run.fontSize ? `${Math.min(run.fontSize, 48)}pt` : undefined,
+                                                            }}
+                                                        >
+                                                            {run.text}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                ))}
 
-                            {/* Images */}
-                            {slide.images.length > 0 && (
-                                <div className="flex-1 flex items-center justify-center gap-4 min-h-0 mt-2">
-                                    {slide.images.map((dataUrl, i) => (
-                                        <img key={i} src={dataUrl} alt="" className="max-w-full max-h-full object-contain rounded" />
-                                    ))}
-                                </div>
-                            )}
-                        </div>
+                                {/* Images */}
+                                {slide && slide.images.length > 0 && (
+                                    <div className="flex-1 flex items-center justify-center gap-4 min-h-0 mt-2">
+                                        {slide.images.map((dataUrl, i) => (
+                                            <img key={i} src={dataUrl} alt="" className="max-w-full max-h-full object-contain rounded" />
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
                 </div>
             </div>
 
             {/* Navigation */}
-            {slides.length > 1 && (
+            {totalSlides > 1 && (
                 <div className="flex items-center justify-center gap-4 p-3 border-t border-border/50">
                     <button
                         type="button"
@@ -413,12 +438,12 @@ export const PptxPreview = memo(function PptxPreview({ src }: PptxPreviewProps) 
                         <ChevronLeft className="size-4" />
                     </button>
                     <span className="text-xs text-muted-foreground font-mono">
-                        {currentSlide + 1} / {slides.length}
+                        {currentSlide + 1} / {totalSlides}
                     </span>
                     <button
                         type="button"
-                        onClick={() => setCurrentSlide(prev => Math.min(slides.length - 1, prev + 1))}
-                        disabled={currentSlide === slides.length - 1}
+                        onClick={() => setCurrentSlide(prev => Math.min(totalSlides - 1, prev + 1))}
+                        disabled={currentSlide === totalSlides - 1}
                         className="p-1.5 rounded-md hover:bg-muted disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                     >
                         <ChevronRight className="size-4" />

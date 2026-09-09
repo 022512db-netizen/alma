@@ -117,6 +117,8 @@ import { getRemoteDaemon, disposeRemoteDaemon } from './remote/daemonManager';
 import { getSnapshotService } from './snapshotService';
 import { resolveAcpSpawn } from './acp-utils';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache } from './acp-launch';
+import { resolvePresentationRenderer } from './presentations/renderer';
+import { renderPresentationPreview } from './presentations/preview';
 
 /**
  * Apply an ACP `session/set_config_option` (configId/value) on a live provider session.
@@ -5911,6 +5913,7 @@ export class APIServer {
         this.app.get('/api/workspaces/:id/files', this.getWorkspaceFiles.bind(this));
         this.app.get('/api/workspaces/:id/files/{*filePath}', this.getWorkspaceFileContent.bind(this));
         this.app.get('/api/workspaces/:id/files-binary/{*filePath}', this.getWorkspaceFileBinary.bind(this));
+        this.app.post('/api/presentations/preview', this.previewPresentationFile.bind(this));
         // Absolute-path file routes (preview agent outputs that live outside the workspace, e.g. /tmp)
         this.app.get('/api/files-abs', this.getAbsoluteFileContent.bind(this));
         this.app.get('/api/files-abs-binary', this.getAbsoluteFileBinary.bind(this));
@@ -25974,6 +25977,53 @@ Never:
         } catch (error: any) {
             console.error('Error getting binary file content:', error);
             res.status(500).json({ error: `Failed to get file content: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    private async previewPresentationFile(req: express.Request, res: express.Response) {
+        try {
+            const { workspaceId, filePath, isExternal } = (req.body || {}) as {
+                workspaceId?: string;
+                filePath?: string;
+                isExternal?: boolean;
+            };
+            if (!filePath || typeof filePath !== 'string') return res.status(400).json({ error: 'filePath is required' });
+
+            let resolvedPath: string;
+            if (isExternal) {
+                if (!path.isAbsolute(filePath)) return res.status(400).json({ error: 'External presentation path must be absolute' });
+                resolvedPath = path.resolve(filePath);
+            } else {
+                if (!workspaceId) return res.status(400).json({ error: 'workspaceId is required' });
+                const workspace = databaseService.getWorkspaceById(workspaceId);
+                if (!workspace) return res.status(404).json({ error: 'Workspace not found' });
+                if (workspace.remoteHostId) {
+                    return res.status(422).json({ error: 'Authoritative PowerPoint preview is not available for remote workspaces yet' });
+                }
+                const workspaceRoot = path.resolve(workspace.path);
+                resolvedPath = path.resolve(workspaceRoot, filePath);
+                const relative = path.relative(workspaceRoot, resolvedPath);
+                if (relative.startsWith('..') || path.isAbsolute(relative)) return res.status(403).json({ error: 'Access denied' });
+            }
+
+            if (path.extname(resolvedPath).toLowerCase() !== '.pptx') return res.status(400).json({ error: 'Only .pptx files can be previewed' });
+            if (!fs.existsSync(resolvedPath)) return res.status(404).json({ error: 'File not found' });
+            const rendererPath = await resolvePresentationRenderer(process.resourcesPath, process.defaultApp ? process.cwd() : undefined);
+            const preview = await renderPresentationPreview({ presentationPath: resolvedPath, rendererPath });
+            res.json({
+                imagePaths: preview.images,
+                slideCount: preview.slideCount,
+                width: preview.width,
+                height: preview.height,
+                cacheHit: preview.cacheHit,
+            });
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            console.error('Error rendering presentation preview:', error);
+            if (message.includes('too large') || message.includes('too many slides')) return res.status(413).json({ error: message });
+            if (message.includes('renderer is unavailable')) return res.status(503).json({ error: message });
+            if (message.includes('exceeded') || message.includes('terminated')) return res.status(504).json({ error: message });
+            res.status(500).json({ error: `Failed to render presentation preview: ${message}` });
         }
     }
 

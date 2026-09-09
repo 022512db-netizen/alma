@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { presentationSchema, type DesignContract, type PresentationSpec, type PresentationTheme, type SlideSpec, type StoryContract } from './schema';
 import { compilePresentationOffMainThread } from './compilerClient';
 import { validatePresentation } from './validation';
@@ -33,6 +33,40 @@ async function atomicWriteJson(filePath: string, value: unknown): Promise<void> 
     const tempPath = `${filePath}.${randomUUID()}.tmp`;
     await fs.writeFile(tempPath, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
     await fs.rename(tempPath, filePath);
+}
+
+const SUPPORTED_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp']);
+
+async function importSlideAssets(workspaceRoot: string, presentationId: string, slide: SlideSpec): Promise<SlideSpec> {
+    const assetsDir = path.join(path.dirname(statePath(workspaceRoot, presentationId)), 'assets');
+    const elements = await Promise.all(
+        slide.elements.map(async element => {
+            if (element.type !== 'image') return element;
+            const sourcePath = path.isAbsolute(element.path) ? element.path : path.resolve(workspaceRoot, element.path);
+            const extension = path.extname(sourcePath).toLowerCase();
+            if (!SUPPORTED_IMAGE_EXTENSIONS.has(extension)) {
+                throw new Error(`Unsupported presentation image format: ${extension || '(none)'}`);
+            }
+            const data = await fs.readFile(sourcePath);
+            const digest = createHash('sha256').update(data).digest('hex');
+            const normalizedExtension = extension === '.jpeg' ? '.jpg' : extension;
+            const destination = path.join(assetsDir, `${digest}${normalizedExtension}`);
+            await fs.mkdir(assetsDir, { recursive: true });
+            try {
+                await fs.access(destination);
+            } catch {
+                const temporary = `${destination}.${randomUUID()}.tmp`;
+                try {
+                    await fs.writeFile(temporary, data);
+                    await fs.rename(temporary, destination);
+                } finally {
+                    await fs.rm(temporary, { force: true }).catch(() => undefined);
+                }
+            }
+            return { ...element, path: path.relative(workspaceRoot, destination) };
+        })
+    );
+    return { ...slide, elements };
 }
 
 export async function createPresentationState(input: {
@@ -87,10 +121,11 @@ export async function upsertSlide(input: {
         if (current.revision !== input.expectedRevision) {
             throw new Error(`Presentation revision conflict: expected ${input.expectedRevision}, current revision is ${current.revision}`);
         }
-        const slideIndex = current.slides.findIndex(slide => slide.id === input.slide.id);
+        const durableSlide = await importSlideAssets(input.workspaceRoot, input.presentationId, input.slide);
+        const slideIndex = current.slides.findIndex(slide => slide.id === durableSlide.id);
         const slides = [...current.slides];
-        if (slideIndex >= 0) slides[slideIndex] = input.slide;
-        else slides.push(input.slide);
+        if (slideIndex >= 0) slides[slideIndex] = durableSlide;
+        else slides.push(durableSlide);
 
         const next = presentationSchema.parse({ ...current, revision: current.revision + 1, slides, updatedAt: new Date().toISOString() });
         const validation = validatePresentation(next);
@@ -116,3 +151,5 @@ export async function upsertSlide(input: {
 export function getPresentationStatePath(workspaceRoot: string, presentationId: string): string {
     return statePath(workspaceRoot, presentationId);
 }
+
+export const presentationStoreInternals = { importSlideAssets };

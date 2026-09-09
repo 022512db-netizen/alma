@@ -9,6 +9,7 @@ allowed-tools:
   - PresentationReview
   - PresentationInspectTemplate
   - PresentationListDesigns
+  - Bash
   - Read
   - WebSearch
   - WebFetch
@@ -24,11 +25,13 @@ Create presentation files with Alma's durable presentation tools. Do not generat
 2. Inspect every supplied source. For an attached PPTX, call `PresentationInspectTemplate` before deciding whether it is a content source or a visual template. Preserve factual claims, numbers, units, labels, caveats, and citations. Never invent missing data.
 3. Form a STORY contract: audience, purpose, one core message, and the narrative sequence.
 4. Form a DESIGN contract: visual direction, image direction, density, fonts, colors, minimum title size, and minimum body size. A user-supplied template or brand always wins over defaults. Otherwise call `PresentationListDesigns` with the audience, topic, and tone. Offer four genuinely different directions when the user's visual intent is ambiguous; if the user has already specified a direction, select the best matching contract and continue.
-5. Call `PresentationCreate` once.
-6. Add slides one at a time with `PresentationUpsertSlide`. Pass the latest returned `revision` as `expected_revision`, then use the new returned revision for the next page. Every slide needs one clear purpose and a stable `layoutKey`. Each successful page atomically checkpoints the whole deck.
-7. Call `PresentationValidate`. Fix every error and resolve warnings that affect readability.
-8. Call `PresentationReview`. It renders the actual PPTX revision and uses the configured vision model for strict structured production QA. Repair every blocker and major issue using the returned slide and element IDs, then call `PresentationValidate` and `PresentationReview` again. Do not deliver while `passed` is false.
-9. Deliver the generated `.pptx` file only after the final validation and `PresentationReview` pass. Use `PresentationRender` as an additional manual inspection tool when needed.
+5. Make a visual-asset plan before composing pages: for every slide, decide whether its message is best carried by a user-provided image, an AI-generated image, an editable chart/table/diagram, or typography. Do not decorate every page by habit.
+6. When a slide genuinely needs a visual and the user did not supply one, run `alma image generate --aspect 16:9 "<specific art-direction prompt>"` with Bash. Use the returned local path in that slide's image element. Generate a distinct image for each slide unless a shared background or brand asset is intentional. Do not call `alma send photo`; the image is a deck asset, not the final deliverable. `PresentationUpsertSlide` imports every image into the presentation's durable asset directory automatically.
+7. Call `PresentationCreate` once.
+8. Add slides one at a time with `PresentationUpsertSlide`. Pass the latest returned `revision` as `expected_revision`, then use the new returned revision for the next page. Every slide needs one clear purpose and a stable `layoutKey`. Each successful page atomically checkpoints the whole deck.
+9. Call `PresentationValidate`. Fix every error and resolve warnings that affect readability.
+10. Call `PresentationReview`. It renders the actual PPTX revision and uses the configured vision model for strict structured production QA. Repair every blocker and major issue using the returned slide and element IDs, then call `PresentationValidate` and `PresentationReview` again. Do not deliver while `passed` is false.
+11. Deliver the generated `.pptx` file only after the final validation and `PresentationReview` pass. Use `PresentationRender` as an additional manual inspection tool when needed.
 
 ## Design standard
 
@@ -37,6 +40,7 @@ Create presentation files with Alma's durable presentation tools. Do not generat
 - Keep title slides minimal.
 - Use native text, tables, charts, and diagrams so they remain editable.
 - Use images for primary visual storytelling. Do not use decorative shapes as a substitute for meaningful imagery.
+- Keep charts, tables, and explanatory diagrams native and editable; never ask an image model to draw data, labels, or UI screenshots that can be represented exactly.
 - Do not reuse the same image on multiple slides unless it is a background or brand asset.
 - Avoid adjacent slides with the same layout. Vary scale, negative space, and visual rhythm across the deck.
 - Write direct, natural copy. Avoid slogans, filler subtitles, unsupported conclusions, and formulaic three-part lists.
@@ -47,3 +51,4 @@ Create presentation files with Alma's durable presentation tools. Do not generat
 - If a slide fails validation, repair that slide instead of rebuilding the entire deck.
 - If the chosen chat model cannot inspect images, never pretend it reviewed rendered slides.
 - Never hide missing sources, unsupported data, failed image generation, or an unavailable renderer.
+- If no image model is configured or generation fails after a real attempt, switch that page to a strong typographic or native-data composition and disclose the limitation. Never invent an image path or claim an asset was generated.
