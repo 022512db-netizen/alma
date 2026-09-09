@@ -643,10 +643,12 @@ export const TaskToolBlock = memo(function TaskToolBlock({
         // the message alone drops the reader at the same spot no matter which
         // run they clicked — indistinguishable from nothing happening.
         // overflow-clip (NOT hidden — hidden would create a scrollport and kill
-        // the sticky header): the header's bg-secondary fill must be clipped by
-        // the container's rounded border, or its own rounded-t-md corners sit a
-        // border-width inside the outer curve and leave notches at the top
-        // corners (user report).
+        // the sticky header) is what rounds the header's bg-secondary fill, and
+        // it is the ONLY thing allowed to: this box clips its children at its
+        // INNER curve (radius − border-width), so a child that also rounds
+        // itself at the full radius pulls its fill away from the clip edge and
+        // leaves a dark crescent in both top corners (user report, twice).
+        // Keep the header's own corners square.
         <div className="my-3 w-full max-w-xl rounded-md border overflow-clip" data-subagent-task-id={resumeTaskId || undefined}>
             <Collapsible open={isOpen} onOpenChange={handleOpenChange}>
                 {/*
@@ -666,7 +668,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                  * `overflow-hidden` (see MessageContent); `hidden` would make the
                  * bubble a scrollport and this would never move.
                  */}
-                <CollapsibleTrigger className="sticky top-0 z-10 flex w-full items-start justify-between gap-4 rounded-t-md bg-secondary p-3">
+                <CollapsibleTrigger className="sticky top-0 z-10 flex w-full items-start justify-between gap-4 bg-secondary p-3">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
                         <div className="flex items-center gap-2 min-w-0">
                             <BotIcon className="size-4 shrink-0 text-muted-foreground" />
