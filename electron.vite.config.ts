@@ -75,6 +75,7 @@ export default defineConfig({
                     'jpegEncoder.worker': path.resolve(__dirname, 'electron/workers/jpegEncoder.worker.ts'),
                     'presentationCompiler.worker': path.resolve(__dirname, 'electron/workers/presentationCompiler.worker.ts'),
                     'presentationRenderer.worker': path.resolve(__dirname, 'electron/workers/presentationRenderer.worker.ts'),
+                    'presentationMaterialExtractor.worker': path.resolve(__dirname, 'electron/workers/presentationMaterialExtractor.worker.ts'),
                 },
                 external: ['electron', 'electron/common', ...builtinModules.flatMap(moduleId => [moduleId, `node:${moduleId}`]), ...additionalExternalModules],
             },

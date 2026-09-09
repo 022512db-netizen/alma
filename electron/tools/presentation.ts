@@ -11,7 +11,8 @@ import { renderPresentationOffMainThread } from '../presentations/rendererClient
 import { inspectPresentationTemplate } from '../presentations/templateInspector';
 import { findPresentationDesigns } from '../presentations/designCatalog';
 import { findPresentationLayouts } from '../presentations/layoutCatalog';
-import { extractPresentationMaterial } from '../presentations/materialExtractor';
+import { findPresentationIcons } from '../presentations/iconCatalog';
+import { extractPresentationMaterialOffMainThread } from '../presentations/materialExtractorClient';
 import { presentationVisualReviewSchema, reviewRenderedPresentation } from '../presentations/visualReview';
 import { getConfiguredVisionModel } from '../vision-model';
 import { parseModelString } from '../model-utils';
@@ -271,13 +272,13 @@ export const presentationInspectTemplateTool = tool({
 });
 
 const extractMaterialInputSchema = z.object({
-    file_path: z.string().min(1).describe('Existing .pptx source to extract once'),
+    file_path: z.string().min(1).describe('Existing PPTX, DOCX, XLSX, PDF, text, Markdown, CSV, or JSON source to extract once'),
     preview_characters_per_slide: z.number().int().min(100).max(3_000).optional().default(800),
 });
 
 export const presentationExtractMaterialTool = tool({
     description:
-        'Extract source material from an existing PPTX exactly once into a durable, content-addressed cache. Preserves slide text, speaker notes, embedded images, tables, and cached chart data. Returns bounded previews plus a complete JSON manifest path for selective reading.',
+        'Extract source material from PPTX, DOCX, XLSX, PDF, text, Markdown, CSV, or JSON exactly once into a durable, content-addressed cache. Preserves page or section text plus available notes, images, tables, and chart data. Returns bounded previews plus a complete JSON manifest path for selective reading.',
     inputSchema: zodSchema(extractMaterialInputSchema),
     outputSchema: zodSchema(
         z.object({
@@ -306,7 +307,7 @@ export const presentationExtractMaterialTool = tool({
     execute: async ({ file_path, preview_characters_per_slide }) => {
         const workspaceRoot = getWorkspaceRoot();
         const resolved = resolveWorkspacePath(file_path);
-        const extraction = await extractPresentationMaterial({
+        const extraction = await extractPresentationMaterialOffMainThread({
             filePath: resolved,
             outputRoot: path.join(workspaceRoot, '.alma', 'presentation-materials'),
         });
@@ -414,4 +415,21 @@ export const presentationListLayoutsTool = tool({
             rules,
         })),
     }),
+});
+
+const listIconsInputSchema = z.object({
+    query: z.string().optional().default('').describe('Icon concept, for example analytics, security, arrow, user, or rocket'),
+    limit: z.number().int().min(1).max(50).optional().default(24),
+});
+
+export const presentationListIconsTool = tool({
+    description:
+        'Search Alma bundled Lucide icon catalog for vector icons that remain sharp in PowerPoint. Use returned names in editable presentation icon elements; no network request is made.',
+    inputSchema: zodSchema(listIconsInputSchema),
+    outputSchema: zodSchema(
+        z.object({
+            icons: z.array(z.object({ name: z.string(), keywords: z.array(z.string()) })),
+        })
+    ),
+    execute: async ({ query, limit }) => ({ icons: findPresentationIcons(query, limit) }),
 });

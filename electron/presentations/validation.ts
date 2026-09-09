@@ -58,6 +58,30 @@ function validateSlide(slide: SlideSpec, spec: PresentationSpec, issues: Present
         });
     }
 
+    if (slide.backgroundGradient) {
+        for (let index = 1; index < slide.backgroundGradient.stops.length; index += 1) {
+            if (slide.backgroundGradient.stops[index].position <= slide.backgroundGradient.stops[index - 1].position) {
+                issues.push({
+                    severity: 'error',
+                    code: 'gradient_stop_order',
+                    message: `Gradient stops on slide ${slide.id} must be strictly increasing`,
+                    slideId: slide.id,
+                });
+                break;
+            }
+        }
+    }
+
+    const animationCount = slide.elements.reduce((total, element) => total + element.animations.length, 0);
+    if (animationCount > 4) {
+        issues.push({
+            severity: 'error',
+            code: 'too_many_animations',
+            message: `Slide ${slide.id} has ${animationCount} animations; the production limit is 4`,
+            slideId: slide.id,
+        });
+    }
+
     for (const element of slide.elements) {
         if (elementIds.has(element.id)) {
             issues.push({
@@ -69,6 +93,16 @@ function validateSlide(slide: SlideSpec, spec: PresentationSpec, issues: Present
             });
         }
         elementIds.add(element.id);
+
+        if (element.type === 'code' && element.animations.length) {
+            issues.push({
+                severity: 'error',
+                code: 'unsupported_animation_target',
+                message: `Code element ${element.id} expands into multiple PowerPoint objects and cannot be animated as one object`,
+                slideId: slide.id,
+                elementId: element.id,
+            });
+        }
 
         if (element.x + element.w > size.width + 0.001 || element.y + element.h > size.height + 0.001) {
             issues.push({
@@ -112,7 +146,14 @@ function validateSlide(slide: SlideSpec, spec: PresentationSpec, issues: Present
             }
         }
 
-        if (element.type === 'svg' && (/<(?:script|foreignObject)\b/i.test(element.svg) || /\son[a-z]+\s*=/i.test(element.svg))) {
+        if (
+            element.type === 'svg' &&
+            (/<(?:script|foreignObject)\b/i.test(element.svg) ||
+                /\son[a-z]+\s*=/i.test(element.svg) ||
+                /(?:href|src)\s*=\s*["'](?:https?:|file:|javascript:)/i.test(element.svg) ||
+                /@import\b/i.test(element.svg) ||
+                /url\(\s*["']?\s*(?:https?:|file:|javascript:)/i.test(element.svg))
+        ) {
             issues.push({
                 severity: 'error',
                 code: 'unsafe_svg',
@@ -152,6 +193,24 @@ function validateSlide(slide: SlideSpec, spec: PresentationSpec, issues: Present
                     severity: 'error',
                     code: 'table_width_mismatch',
                     message: `Table ${element.id} has ${columnCount} columns but ${element.columnWidths.length} column widths`,
+                    slideId: slide.id,
+                    elementId: element.id,
+                });
+            }
+            if (element.rowHeights && element.rowHeights.length !== element.rows.length) {
+                issues.push({
+                    severity: 'error',
+                    code: 'table_height_mismatch',
+                    message: `Table ${element.id} has ${element.rows.length} rows but ${element.rowHeights.length} row heights`,
+                    slideId: slide.id,
+                    elementId: element.id,
+                });
+            }
+            if (element.highlightRows.some(row => row >= element.rows.length)) {
+                issues.push({
+                    severity: 'error',
+                    code: 'table_highlight_out_of_range',
+                    message: `Table ${element.id} highlights a row that does not exist`,
                     slideId: slide.id,
                     elementId: element.id,
                 });

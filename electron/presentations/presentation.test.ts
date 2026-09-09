@@ -114,6 +114,14 @@ describe('presentation compiler', () => {
                 id: 'rich-elements',
                 role: 'supporting',
                 layoutKey: 'custom-rich',
+                backgroundGradient: {
+                    angle: 25,
+                    stops: [
+                        { position: 0, color: 'F8FAFC' },
+                        { position: 1, color: 'DBEAFE', transparency: 10 },
+                    ],
+                },
+                transition: { type: 'fade', speed: 'fast', advanceAfterSeconds: 4.5 },
                 elements: [
                     {
                         id: 'rich-title',
@@ -127,6 +135,7 @@ describe('presentation compiler', () => {
                         w: 5.5,
                         h: 0.7,
                         fontSize: 32,
+                        animations: [{ effect: 'fade', start: 'click', durationMs: 600 }],
                     },
                     {
                         id: 'connector',
@@ -152,6 +161,39 @@ describe('presentation compiler', () => {
                     },
                     { id: 'qr', type: 'qr', data: 'https://alma.now', altText: 'Open Alma', x: 5.2, y: 1.3, w: 1.4, h: 1.4 },
                     {
+                        id: 'diagram',
+                        type: 'diagram',
+                        source: 'flowchart LR\n  A[Source] --> B[Story] --> C[Slides]',
+                        altText: 'Presentation workflow',
+                        x: 7.2,
+                        y: 1.15,
+                        w: 5.3,
+                        h: 2.2,
+                    },
+                    {
+                        id: 'icon',
+                        type: 'icon',
+                        name: 'rocket',
+                        altText: 'Rocket',
+                        color: '276EF1',
+                        x: 7.35,
+                        y: 3.65,
+                        w: 0.8,
+                        h: 0.8,
+                        animations: [{ effect: 'wipe', start: 'afterPrevious', durationMs: 400, direction: 'right' }],
+                    },
+                    {
+                        id: 'math',
+                        type: 'math',
+                        latex: 'E = mc^2',
+                        altText: 'Energy mass equivalence equation',
+                        color: '151515',
+                        x: 8.45,
+                        y: 3.55,
+                        w: 3.6,
+                        h: 1,
+                    },
+                    {
                         id: 'code',
                         type: 'code',
                         code: 'const deck = await createPresentation();',
@@ -170,11 +212,26 @@ describe('presentation compiler', () => {
         const slideXml = await zip.file('ppt/slides/slide1.xml')!.async('string');
         const relationships = await zip.file('ppt/slides/_rels/slide1.xml.rels')!.async('string');
         const media = Object.keys(zip.files).filter(name => name.startsWith('ppt/media/'));
+        const vectorMedia = await Promise.all(media.filter(name => name.endsWith('.svg')).map(name => zip.file(name)!.async('string')));
         expect(slideXml).toContain('Editable ');
         expect(slideXml).toContain('const deck = await createPresentation();');
+        expect(slideXml).toContain('<a:gradFill');
+        expect(slideXml).toContain('ang="1500000"');
+        expect(slideXml).toContain('<p:transition spd="fast" advClick="1" advTm="4500"><p:fade/></p:transition>');
+        expect(slideXml).toContain('<p:timing>');
+        expect(slideXml).toContain('filter="fade"');
+        expect(slideXml).toContain('filter="wipe(right)"');
+        expect(slideXml).toContain('nodeType="afterEffect"');
+        expect(slideXml.indexOf('<p:transition')).toBeLessThan(slideXml.indexOf('<p:timing>'));
         expect(relationships).toContain('https://alma.now');
         expect(media.some(name => name.endsWith('.svg'))).toBe(true);
         expect(media.some(name => name.endsWith('.png'))).toBe(true);
+        const diagram = vectorMedia.find(svg => svg.includes('data-id="A"'))!;
+        expect(diagram).not.toContain('var(--');
+        expect(diagram).not.toContain('color-mix(');
+        expect(diagram).toContain('fill="#');
+        expect(vectorMedia.some(svg => svg.includes('data-icon-name="rocket"'))).toBe(true);
+        expect(vectorMedia.some(svg => svg.includes('data-latex="E = mc^2"'))).toBe(true);
     });
 
     it('rejects off-canvas elements and malformed chart series', () => {
@@ -228,5 +285,23 @@ describe('presentation compiler', () => {
         );
         const result = validatePresentation(spec);
         expect(result.errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'unsafe_svg', elementId: 'unsafe' })]));
+    });
+
+    it('rejects external resources hidden in SVG styles', () => {
+        const spec = makeSpec('/tmp/deck.pptx');
+        spec.slides[0].elements.push(
+            slideElementSchema.parse({
+                id: 'unsafe-style',
+                type: 'svg',
+                svg: '<svg xmlns="http://www.w3.org/2000/svg"><style>@import url(https://example.com/font.css)</style></svg>',
+                altText: 'Unsafe external style',
+                x: 1,
+                y: 1,
+                w: 2,
+                h: 2,
+            })
+        );
+        const result = validatePresentation(spec);
+        expect(result.errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'unsafe_svg', elementId: 'unsafe-style' })]));
     });
 });

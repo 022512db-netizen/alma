@@ -12,10 +12,24 @@ const positionSchema = z.object({
     h: z.number().finite().positive(),
 });
 
+const elementAnimationSchema = z.object({
+    effect: z.enum(['appear', 'fade', 'dissolve', 'wipe', 'wedge', 'wheel', 'circle', 'strips', 'blinds', 'checkerboard', 'barnDoor', 'randomBars']),
+    phase: z.enum(['entrance', 'exit']).optional().default('entrance'),
+    start: z.enum(['click', 'withPrevious', 'afterPrevious']).optional().default('click'),
+    durationMs: z.number().int().min(100).max(10_000).optional().default(500),
+    delayMs: z.number().int().min(0).max(10_000).optional().default(0),
+    direction: z.enum(['left', 'right', 'up', 'down', 'horizontal', 'vertical', 'in', 'out']).optional().default('right'),
+    spokes: z
+        .union([z.literal(1), z.literal(2)])
+        .optional()
+        .default(1),
+});
+
 const baseElementSchema = positionSchema.extend({
     id: z.string().min(1).max(120),
     zIndex: z.number().int().min(0).max(10_000).optional().default(0),
     allowOverlap: z.boolean().optional().default(false),
+    animations: z.array(elementAnimationSchema).max(2).optional().default([]),
 });
 
 const hyperlinkSchema = z
@@ -108,6 +122,40 @@ export const svgElementSchema = baseElementSchema.extend({
     hyperlink: hyperlinkSchema.optional(),
 });
 
+export const diagramElementSchema = baseElementSchema.extend({
+    type: z.literal('diagram'),
+    source: z.string().min(1).max(50_000),
+    altText: z.string().min(1).max(500),
+    background: hexColor.optional(),
+    foreground: hexColor.optional(),
+    line: hexColor.optional(),
+    accent: hexColor.optional(),
+    surface: hexColor.optional(),
+    border: hexColor.optional(),
+    padding: z.number().min(0).max(120).optional().default(24),
+    transparent: z.boolean().optional().default(true),
+});
+
+export const iconElementSchema = baseElementSchema.extend({
+    type: z.literal('icon'),
+    name: z
+        .string()
+        .regex(/^[a-z0-9-]+$/)
+        .max(120),
+    altText: z.string().min(1).max(500),
+    color: hexColor.optional(),
+    strokeWidth: z.number().min(0.5).max(8).optional().default(2),
+    hyperlink: hyperlinkSchema.optional(),
+});
+
+export const mathElementSchema = baseElementSchema.extend({
+    type: z.literal('math'),
+    latex: z.string().min(1).max(10_000),
+    altText: z.string().min(1).max(500),
+    color: hexColor.optional(),
+    display: z.boolean().optional().default(true),
+});
+
 export const qrElementSchema = baseElementSchema.extend({
     type: z.literal('qr'),
     data: z.string().min(1).max(4_096),
@@ -133,7 +181,7 @@ export const codeElementSchema = baseElementSchema.extend({
 
 export const chartElementSchema = baseElementSchema.extend({
     type: z.literal('chart'),
-    chartType: z.enum(['bar', 'column', 'line', 'pie', 'doughnut']),
+    chartType: z.enum(['bar', 'column', 'line', 'area', 'radar', 'pie', 'doughnut']),
     categories: z.array(z.string()).min(1).max(100),
     series: z
         .array(
@@ -149,6 +197,23 @@ export const chartElementSchema = baseElementSchema.extend({
     showTitle: z.boolean().optional().default(false),
     title: z.string().optional(),
     showValue: z.boolean().optional().default(false),
+    showLabel: z.boolean().optional().default(false),
+    showSeriesName: z.boolean().optional().default(false),
+    showPercent: z.boolean().optional(),
+    grouping: z.enum(['clustered', 'stacked', 'percentStacked']).optional().default('clustered'),
+    legendPosition: z.enum(['bottom', 'left', 'right', 'top', 'topRight']).optional().default('right'),
+    dataLabelPosition: z.enum(['bottom', 'bestFit', 'center', 'left', 'right', 'top', 'insideEnd', 'outsideEnd']).optional(),
+    categoryAxisTitle: z.string().max(200).optional(),
+    valueAxisTitle: z.string().max(200).optional(),
+    valueAxisMin: z.number().finite().optional(),
+    valueAxisMax: z.number().finite().optional(),
+    valueFormatCode: z.string().max(50).optional(),
+    showGridLines: z.boolean().optional().default(true),
+    gridLineColor: hexColor.optional(),
+    lineSize: z.number().min(0.25).max(12).optional().default(2),
+    smoothLine: z.boolean().optional().default(false),
+    marker: z.enum(['circle', 'dash', 'diamond', 'dot', 'none', 'square', 'triangle']).optional().default('circle'),
+    doughnutHoleSize: z.number().min(10).max(90).optional().default(55),
 });
 
 export const tableElementSchema = baseElementSchema.extend({
@@ -160,7 +225,17 @@ export const tableElementSchema = baseElementSchema.extend({
     headerFill: hexColor.optional(),
     headerColor: hexColor.optional(),
     borderColor: hexColor.optional(),
+    borderWidth: z.number().min(0).max(6).optional().default(1),
+    bodyFill: hexColor.optional(),
+    alternateRowFill: hexColor.optional(),
+    highlightRows: z.array(z.number().int().nonnegative()).max(30).optional().default([]),
+    highlightFill: hexColor.optional(),
+    firstColumnBold: z.boolean().optional().default(false),
+    align: z.enum(['left', 'center', 'right']).optional().default('left'),
+    valign: z.enum(['top', 'middle', 'bottom']).optional().default('middle'),
+    cellMargin: z.number().min(0).max(22).optional().default(6),
     columnWidths: z.array(z.number().positive()).optional(),
+    rowHeights: z.array(z.number().positive()).optional(),
 });
 
 export const slideElementSchema = z.discriminatedUnion('type', [
@@ -170,15 +245,41 @@ export const slideElementSchema = z.discriminatedUnion('type', [
     chartElementSchema,
     tableElementSchema,
     svgElementSchema,
+    diagramElementSchema,
+    iconElementSchema,
+    mathElementSchema,
     qrElementSchema,
     codeElementSchema,
 ]);
+
+const gradientStopSchema = z.object({
+    position: z.number().min(0).max(1),
+    color: hexColor,
+    transparency: z.number().min(0).max(100).optional().default(0),
+});
+
+const slideTransitionSchema = z.object({
+    type: z.enum(['cut', 'fade', 'push', 'wipe', 'split', 'randomBars']),
+    speed: z.enum(['slow', 'medium', 'fast']).optional().default('medium'),
+    direction: z.enum(['left', 'right', 'up', 'down']).optional().default('right'),
+    orientation: z.enum(['horizontal', 'vertical']).optional().default('horizontal'),
+    splitDirection: z.enum(['in', 'out']).optional().default('out'),
+    advanceOnClick: z.boolean().optional().default(true),
+    advanceAfterSeconds: z.number().min(0.1).max(3_600).optional(),
+});
 
 export const slideSchema = z.object({
     id: z.string().min(1).max(120),
     role: z.enum(['hero', 'supporting', 'data', 'transition', 'summary']).default('supporting'),
     layoutKey: z.string().min(1).max(120),
     background: hexColor.optional(),
+    backgroundGradient: z
+        .object({
+            angle: z.number().min(0).max(359).optional().default(0),
+            stops: z.array(gradientStopSchema).min(2).max(8),
+        })
+        .optional(),
+    transition: slideTransitionSchema.optional(),
     speakerNotes: z.string().optional(),
     elements: z.array(slideElementSchema).min(1).max(200),
 });

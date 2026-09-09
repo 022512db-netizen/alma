@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import JSZip from 'jszip';
+import * as XLSX from 'xlsx';
 import { afterEach, describe, expect, it } from 'vitest';
 import { compilePresentation } from './compiler';
 import { extractPresentationMaterial } from './materialExtractor';
@@ -91,5 +93,42 @@ describe('presentation material extractor', () => {
         const second = await extractPresentationMaterial({ filePath: sourcePath, outputRoot });
         expect(second.cacheHit).toBe(true);
         expect(second.manifestPath).toBe(first.manifestPath);
+    });
+
+    it('extracts reusable text, tables, and images from DOCX and XLSX material', async () => {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'alma-presentation-office-material-'));
+        tempDirs.push(dir);
+        const outputRoot = path.join(dir, 'material-cache');
+        const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+        const docx = new JSZip();
+        docx.file(
+            'word/document.xml',
+            '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Market context</w:t></w:r></w:p><w:p><w:r><w:t>Demand grew 18 percent.</w:t></w:r></w:p></w:body></w:document>'
+        );
+        docx.file('word/media/image1.png', pixel);
+        const docxPath = path.join(dir, 'source.docx');
+        await fs.writeFile(docxPath, await docx.generateAsync({ type: 'nodebuffer' }));
+        const docxResult = await extractPresentationMaterial({ filePath: docxPath, outputRoot });
+        expect(docxResult.manifest.slides[0].text).toEqual(['Market context', 'Demand grew 18 percent.']);
+        expect(docxResult.manifest.slides[0].images).toHaveLength(1);
+
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(
+            workbook,
+            XLSX.utils.aoa_to_sheet([
+                ['Quarter', 'Revenue'],
+                ['Q1', 12.5],
+            ]),
+            'Data'
+        );
+        const xlsxPath = path.join(dir, 'source.xlsx');
+        XLSX.writeFile(workbook, xlsxPath);
+        const xlsxResult = await extractPresentationMaterial({ filePath: xlsxPath, outputRoot });
+        expect(xlsxResult.manifest.slides[0].text).toEqual(expect.arrayContaining(['Data', 'Quarter\tRevenue', 'Q1\t12.5']));
+        expect(xlsxResult.manifest.slides[0].tables[0]).toEqual([
+            ['Quarter', 'Revenue'],
+            ['Q1', '12.5'],
+        ]);
     });
 });

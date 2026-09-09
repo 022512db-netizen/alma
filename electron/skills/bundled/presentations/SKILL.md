@@ -1,20 +1,21 @@
 ---
 name: presentations
-description: "Create, revise, and validate editable PowerPoint presentations. Use for PPT, PPTX, slide decks, presentations, pitches, reports, lessons, and any request involving an attached PowerPoint file."
+description: 'Create, revise, and validate editable PowerPoint presentations. Use for PPT, PPTX, slide decks, presentations, pitches, reports, lessons, and any request involving an attached PowerPoint file.'
 allowed-tools:
-  - PresentationCreate
-  - PresentationUpsertSlide
-  - PresentationValidate
-  - PresentationRender
-  - PresentationReview
-  - PresentationInspectTemplate
-  - PresentationExtractMaterial
-  - PresentationListDesigns
-  - PresentationListLayouts
-  - Bash
-  - Read
-  - WebSearch
-  - WebFetch
+    - PresentationCreate
+    - PresentationUpsertSlide
+    - PresentationValidate
+    - PresentationRender
+    - PresentationReview
+    - PresentationInspectTemplate
+    - PresentationExtractMaterial
+    - PresentationListDesigns
+    - PresentationListIcons
+    - PresentationListLayouts
+    - Bash
+    - Read
+    - WebSearch
+    - WebFetch
 ---
 
 # Presentations
@@ -24,10 +25,10 @@ Create presentation files with Alma's durable presentation tools. Do not generat
 ## Required workflow
 
 1. Align on the audience, purpose, core message, desired slide count, and any required template or brand. If the request already answers these questions, proceed without asking again.
-2. Inspect every supplied source. For an attached PPTX, call `PresentationInspectTemplate` to understand its format, then call `PresentationExtractMaterial` exactly once when it is a content source. The extractor caches all slide text, notes, images, tables, and chart data and returns a complete manifest path; read that manifest selectively instead of reparsing the PPTX. Preserve factual claims, numbers, units, labels, caveats, and citations. Never invent missing data.
+2. Inspect every supplied source. For an attached PPTX, call `PresentationInspectTemplate` to understand its format. For PPTX, DOCX, XLSX, PDF, text, Markdown, CSV, or JSON content, call `PresentationExtractMaterial` exactly once. The extractor caches all available page or section text, notes, images, tables, and chart data and returns a complete manifest path; read that manifest selectively instead of reparsing the source. Preserve factual claims, numbers, units, labels, caveats, and citations. Never invent missing data.
 3. Form a STORY contract: audience, purpose, one core message, and the narrative sequence.
 4. Form a DESIGN contract: visual direction, image direction, density, fonts, colors, minimum title size, and minimum body size. A user-supplied template or brand always wins over defaults. Otherwise call `PresentationListDesigns` with the audience, topic, and tone. Offer four genuinely different directions when the user's visual intent is ambiguous; if the user has already specified a direction, select the best matching contract and continue.
-5. Plan the page rhythm before composing pages. Call `PresentationListLayouts` using the slide message and role, then assign a returned layout ID as each slide's `layoutKey`. Use its exact zones as the starting geometry. Adjacent slides must use meaningfully different structures unless repetition is intentional.
+5. Plan the page rhythm before composing pages. Call `PresentationListLayouts` using the slide message and role, then assign a returned layout ID as each slide's `layoutKey`. Use its exact zones as the starting geometry. Adjacent slides must use meaningfully different structures unless repetition is intentional. Use native slide transitions sparingly and consistently; default to fade, and reserve directional transitions for meaningful narrative movement.
 6. Make a visual-asset plan: for every slide, decide whether its message is best carried by a user-provided image, an AI-generated image, an editable chart/table/diagram, or typography. Do not decorate every page by habit.
 7. When a slide genuinely needs a visual and the user did not supply one, run `alma image generate --aspect 16:9 "<specific art-direction prompt>"` with Bash. Use the returned local path in that slide's image element. Generate a distinct image for each slide unless a shared background or brand asset is intentional. Do not call `alma send photo`; the image is a deck asset, not the final deliverable. `PresentationUpsertSlide` imports every image into the presentation's durable asset directory automatically.
 8. Call `PresentationCreate` once.
@@ -42,7 +43,7 @@ Create presentation files with Alma's durable presentation tools. Do not generat
 - Default to 42pt or larger for deck titles, 32pt for slide titles, and 17pt for body copy.
 - Keep title slides minimal.
 - Use native text, tables, charts, and diagrams so they remain editable.
-- Use text `runs` for deliberate emphasis, inline links, bullets, and mixed typography. Use `code` for editable code blocks, `shape` lines with arrowheads for editable connectors, `svg` for crisp vector icons/marks, and `qr` only when the audience needs a scannable handoff.
+- Use text `runs` for deliberate emphasis, inline links, bullets, and mixed typography. Use `code` for editable code blocks, `shape` lines with arrowheads for editable connectors, `diagram` for a self-contained vector flow/architecture diagram, `math` for crisp LaTeX equations, `icon` with names returned by `PresentationListIcons`, `svg` for custom vector marks, and `qr` only when the audience needs a scannable handoff. `backgroundGradient` creates a native PowerPoint gradient when the visual direction calls for it.
 - Use images for primary visual storytelling. Do not use decorative shapes as a substitute for meaningful imagery.
 - Keep charts, tables, and explanatory diagrams native and editable; never ask an image model to draw data, labels, or UI screenshots that can be represented exactly.
 - Do not reuse the same image on multiple slides unless it is a background or brand asset.

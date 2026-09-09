@@ -50,7 +50,7 @@ function ensureWorker(): Worker {
         if (message.ok) compile.resolve();
         else compile.reject(new Error(message.error || 'Presentation compilation failed'));
     });
-    nextWorker.on('error', error => stopWorker(error));
+    nextWorker.on('error', error => stopWorker(error instanceof Error ? error : new Error(String(error))));
     nextWorker.on('exit', code => {
         if (worker === nextWorker) {
             worker = null;

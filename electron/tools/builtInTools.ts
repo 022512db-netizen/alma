@@ -49,6 +49,7 @@ import {
     presentationExtractMaterialTool,
     presentationInspectTemplateTool,
     presentationListDesignsTool,
+    presentationListIconsTool,
     presentationListLayoutsTool,
     presentationRenderTool,
     presentationReviewTool,
@@ -125,6 +126,7 @@ const rawBuiltInTools = {
     PresentationInspectTemplate: presentationInspectTemplateTool,
     PresentationExtractMaterial: presentationExtractMaterialTool,
     PresentationListDesigns: presentationListDesignsTool,
+    PresentationListIcons: presentationListIconsTool,
     PresentationListLayouts: presentationListLayoutsTool,
 };
 
