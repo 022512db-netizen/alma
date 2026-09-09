@@ -1,4 +1,6 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { designContractSchema, presentationThemeSchema, slideSchema, storyContractSchema } from '../presentations/schema';
@@ -7,6 +9,10 @@ import { validatePresentation } from '../presentations/validation';
 import { renderPresentationToPng, resolvePresentationRenderer } from '../presentations/renderer';
 import { inspectPresentationTemplate } from '../presentations/templateInspector';
 import { findPresentationDesigns } from '../presentations/designCatalog';
+import { presentationVisualReviewSchema, reviewRenderedPresentation } from '../presentations/visualReview';
+import { getConfiguredVisionModel } from '../vision-model';
+import { parseModelString } from '../model-utils';
+import { getAIModelByProviderId } from '../ai-model';
 import { getWorkspaceRoot, relativeToWorkspace, resolveWorkspacePath } from './utils';
 
 const createInputSchema = z.object({
@@ -151,6 +157,77 @@ export const presentationRenderTool = tool({
             height,
         });
         return { presentation_id, revision: spec.revision, images: images.map(relativeToWorkspace) };
+    },
+});
+
+const reviewInputSchema = z.object({
+    presentation_id: z.string().uuid(),
+    width: z.number().int().min(1280).max(3840).optional().default(1600),
+    height: z.number().int().min(720).max(2160).optional().default(900),
+});
+
+export const presentationReviewTool = tool({
+    description:
+        'Render the current PPTX revision and have the configured vision model perform a strict, structured visual production review. The review fails closed when a slide is omitted or has a major issue. Use the returned element IDs and repairs to revise slides, then review again until passed is true.',
+    inputSchema: zodSchema(reviewInputSchema),
+    outputSchema: zodSchema(
+        z.object({
+            presentation_id: z.string(),
+            revision: z.number(),
+            passed: z.boolean(),
+            report_path: z.string(),
+            images: z.array(z.string()),
+            review: presentationVisualReviewSchema,
+            next_action: z.string(),
+        })
+    ),
+    execute: async ({ presentation_id, width, height }) => {
+        const workspaceRoot = getWorkspaceRoot();
+        const spec = await loadPresentationState(workspaceRoot, presentation_id);
+        const configuredModel = getConfiguredVisionModel();
+        if (!configuredModel) {
+            throw new Error(
+                'Presentation visual review requires a dedicated vision model. Enable Vision Model in Alma settings and select a vision-capable model; Alma will not pretend the rendered slides were inspected.'
+            );
+        }
+        const parsedModel = parseModelString(configuredModel);
+        if (!parsedModel) throw new Error(`Invalid configured vision model: ${configuredModel}`);
+        const visionModel = await getAIModelByProviderId(parsedModel.providerId, parsedModel.modelId);
+        if (!visionModel) throw new Error(`Configured vision model is unavailable: ${configuredModel}`);
+
+        const rendererPath = await resolvePresentationRenderer(process.resourcesPath);
+        const reviewDir = path.join(path.dirname(getPresentationStatePath(workspaceRoot, presentation_id)), `review-${spec.revision}`);
+        const imageDir = path.join(reviewDir, 'slides');
+        const images = await renderPresentationToPng({
+            rendererPath,
+            presentationPath: spec.outputPath,
+            outputDir: imageDir,
+            slideIds: spec.slides.map(slide => slide.id),
+            width,
+            height,
+        });
+        const review = await reviewRenderedPresentation({
+            model: visionModel,
+            modelName: configuredModel,
+            presentation: spec,
+            imagePaths: images,
+        });
+        await fs.mkdir(reviewDir, { recursive: true });
+        const reportPath = path.join(reviewDir, 'visual-review.json');
+        const temporaryReportPath = `${reportPath}.${randomUUID()}.tmp`;
+        await fs.writeFile(temporaryReportPath, `${JSON.stringify(review, null, 2)}\n`, 'utf8');
+        await fs.rename(temporaryReportPath, reportPath);
+        return {
+            presentation_id,
+            revision: spec.revision,
+            passed: review.passed,
+            report_path: relativeToWorkspace(reportPath),
+            images: images.map(relativeToWorkspace),
+            review,
+            next_action: review.passed
+                ? 'The rendered PPTX revision passed visual production review.'
+                : 'Repair every blocker and major issue with PresentationUpsertSlide, then run PresentationValidate and PresentationReview again.',
+        };
     },
 });
 

@@ -6,6 +6,7 @@ allowed-tools:
   - PresentationUpsertSlide
   - PresentationValidate
   - PresentationRender
+  - PresentationReview
   - PresentationInspectTemplate
   - PresentationListDesigns
   - Read
@@ -26,8 +27,8 @@ Create presentation files with Alma's durable presentation tools. Do not generat
 5. Call `PresentationCreate` once.
 6. Add slides one at a time with `PresentationUpsertSlide`. Pass the latest returned `revision` as `expected_revision`, then use the new returned revision for the next page. Every slide needs one clear purpose and a stable `layoutKey`. Each successful page atomically checkpoints the whole deck.
 7. Call `PresentationValidate`. Fix every error and resolve warnings that affect readability.
-8. Call `PresentationRender`, inspect every returned image at full size, and repair any clipping, overlap, poor hierarchy, awkward wrapping, low contrast, or visual repetition. Render again after repairs.
-9. Deliver the generated `.pptx` file only after the final validation and rendered-slide review pass.
+8. Call `PresentationReview`. It renders the actual PPTX revision and uses the configured vision model for strict structured production QA. Repair every blocker and major issue using the returned slide and element IDs, then call `PresentationValidate` and `PresentationReview` again. Do not deliver while `passed` is false.
+9. Deliver the generated `.pptx` file only after the final validation and `PresentationReview` pass. Use `PresentationRender` as an additional manual inspection tool when needed.
 
 ## Design standard
 

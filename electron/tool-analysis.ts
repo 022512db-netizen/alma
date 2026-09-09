@@ -22,6 +22,7 @@ const TOOL_DESCRIPTIONS = {
     PresentationUpsertSlide: 'Add or replace one validated slide and atomically checkpoint the editable PPTX file',
     PresentationValidate: 'Validate a PowerPoint presentation for layout, overflow, collision, chart, table, and design-contract problems',
     PresentationRender: 'Render the actual PowerPoint file to slide images for authoritative visual review',
+    PresentationReview: 'Render the current PowerPoint revision and run strict structured visual QA with the configured vision model',
     PresentationInspectTemplate: 'Inspect a PowerPoint template for slide dimensions, theme colors, fonts, and layouts',
     PresentationListDesigns: 'Find presentation design contracts by topic, audience, and visual tone',
 
