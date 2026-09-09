@@ -54,6 +54,11 @@ function extractToolName(part: ToolUIPart | DynamicToolUIPart): string {
     return part.type.replace(/^tool-/, '');
 }
 
+/** A call that has not settled yet — the one the user is currently waiting on. */
+function isActiveState(state: ToolUIPart['state']): boolean {
+    return state === 'input-streaming' || state === 'input-available';
+}
+
 function getToolStateLabel(state: ToolUIPart['state']): string {
     switch (state) {
         case 'input-streaming':
@@ -186,7 +191,14 @@ export const ToolRunsPanel = memo(function ToolRunsPanel({ className }: { classN
             }
         }
 
-        return runs;
+        // Messages are walked oldest-first, which is the wrong way round for a
+        // live status panel: it buried the call being run at the very bottom,
+        // below every finished one, so the only row that is still changing was
+        // the one you had to scroll to find. Newest first — and a call that has
+        // not settled outranks a finished one, so concurrent runs cannot push
+        // the active one under something that is already done.
+        runs.reverse();
+        return [...runs.filter(r => isActiveState(r.state)), ...runs.filter(r => !isActiveState(r.state))];
     }, [currentThread?.messages]);
 
     return (
