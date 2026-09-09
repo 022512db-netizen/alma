@@ -11,6 +11,7 @@ import { renderPresentationOffMainThread } from '../presentations/rendererClient
 import { inspectPresentationTemplate } from '../presentations/templateInspector';
 import { findPresentationDesigns } from '../presentations/designCatalog';
 import { findPresentationLayouts } from '../presentations/layoutCatalog';
+import { extractPresentationMaterial } from '../presentations/materialExtractor';
 import { presentationVisualReviewSchema, reviewRenderedPresentation } from '../presentations/visualReview';
 import { getConfiguredVisionModel } from '../vision-model';
 import { parseModelString } from '../model-utils';
@@ -265,6 +266,74 @@ export const presentationInspectTemplateTool = tool({
             body_font_face: inspection.bodyFontFace,
             colors: inspection.colors,
             layouts: inspection.layouts,
+        };
+    },
+});
+
+const extractMaterialInputSchema = z.object({
+    file_path: z.string().min(1).describe('Existing .pptx source to extract once'),
+    preview_characters_per_slide: z.number().int().min(100).max(3_000).optional().default(800),
+});
+
+export const presentationExtractMaterialTool = tool({
+    description:
+        'Extract source material from an existing PPTX exactly once into a durable, content-addressed cache. Preserves slide text, speaker notes, embedded images, tables, and cached chart data. Returns bounded previews plus a complete JSON manifest path for selective reading.',
+    inputSchema: zodSchema(extractMaterialInputSchema),
+    outputSchema: zodSchema(
+        z.object({
+            file_path: z.string(),
+            source_sha256: z.string(),
+            cache_hit: z.boolean(),
+            manifest_path: z.string(),
+            slide_count: z.number(),
+            image_count: z.number(),
+            chart_count: z.number(),
+            table_count: z.number(),
+            slides: z.array(
+                z.object({
+                    number: z.number(),
+                    title: z.string(),
+                    text_preview: z.string(),
+                    notes_preview: z.string(),
+                    image_paths: z.array(z.string()),
+                    chart_count: z.number(),
+                    table_count: z.number(),
+                    preview_truncated: z.boolean(),
+                })
+            ),
+        })
+    ),
+    execute: async ({ file_path, preview_characters_per_slide }) => {
+        const workspaceRoot = getWorkspaceRoot();
+        const resolved = resolveWorkspacePath(file_path);
+        const extraction = await extractPresentationMaterial({
+            filePath: resolved,
+            outputRoot: path.join(workspaceRoot, '.alma', 'presentation-materials'),
+        });
+        const slides = extraction.manifest.slides.map(slide => {
+            const text = slide.text.join('\n');
+            const notes = slide.speakerNotes.join('\n');
+            return {
+                number: slide.number,
+                title: slide.text[0] ?? '',
+                text_preview: text.slice(0, preview_characters_per_slide),
+                notes_preview: notes.slice(0, preview_characters_per_slide),
+                image_paths: slide.images.map(image => relativeToWorkspace(image.extractedPath)),
+                chart_count: slide.charts.length,
+                table_count: slide.tables.length,
+                preview_truncated: text.length > preview_characters_per_slide || notes.length > preview_characters_per_slide,
+            };
+        });
+        return {
+            file_path: relativeToWorkspace(resolved),
+            source_sha256: extraction.manifest.sourceSha256,
+            cache_hit: extraction.cacheHit,
+            manifest_path: relativeToWorkspace(extraction.manifestPath),
+            slide_count: extraction.manifest.slideCount,
+            image_count: extraction.manifest.slides.reduce((total, slide) => total + slide.images.length, 0),
+            chart_count: extraction.manifest.slides.reduce((total, slide) => total + slide.charts.length, 0),
+            table_count: extraction.manifest.slides.reduce((total, slide) => total + slide.tables.length, 0),
+            slides,
         };
     },
 });

@@ -46,6 +46,7 @@ import { widgetReadmeTool, widgetRendererTool, pieChartTool, barChartTool } from
 import { askUserQuestionTool } from './askUserQuestion';
 import {
     presentationCreateTool,
+    presentationExtractMaterialTool,
     presentationInspectTemplateTool,
     presentationListDesignsTool,
     presentationListLayoutsTool,
@@ -122,6 +123,7 @@ const rawBuiltInTools = {
     PresentationRender: presentationRenderTool,
     PresentationReview: presentationReviewTool,
     PresentationInspectTemplate: presentationInspectTemplateTool,
+    PresentationExtractMaterial: presentationExtractMaterialTool,
     PresentationListDesigns: presentationListDesignsTool,
     PresentationListLayouts: presentationListLayoutsTool,
 };

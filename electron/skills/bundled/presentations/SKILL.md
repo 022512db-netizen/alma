@@ -8,6 +8,7 @@ allowed-tools:
   - PresentationRender
   - PresentationReview
   - PresentationInspectTemplate
+  - PresentationExtractMaterial
   - PresentationListDesigns
   - PresentationListLayouts
   - Bash
@@ -23,7 +24,7 @@ Create presentation files with Alma's durable presentation tools. Do not generat
 ## Required workflow
 
 1. Align on the audience, purpose, core message, desired slide count, and any required template or brand. If the request already answers these questions, proceed without asking again.
-2. Inspect every supplied source. For an attached PPTX, call `PresentationInspectTemplate` before deciding whether it is a content source or a visual template. Preserve factual claims, numbers, units, labels, caveats, and citations. Never invent missing data.
+2. Inspect every supplied source. For an attached PPTX, call `PresentationInspectTemplate` to understand its format, then call `PresentationExtractMaterial` exactly once when it is a content source. The extractor caches all slide text, notes, images, tables, and chart data and returns a complete manifest path; read that manifest selectively instead of reparsing the PPTX. Preserve factual claims, numbers, units, labels, caveats, and citations. Never invent missing data.
 3. Form a STORY contract: audience, purpose, one core message, and the narrative sequence.
 4. Form a DESIGN contract: visual direction, image direction, density, fonts, colors, minimum title size, and minimum body size. A user-supplied template or brand always wins over defaults. Otherwise call `PresentationListDesigns` with the audience, topic, and tone. Offer four genuinely different directions when the user's visual intent is ambiguous; if the user has already specified a direction, select the best matching contract and continue.
 5. Plan the page rhythm before composing pages. Call `PresentationListLayouts` using the slide message and role, then assign a returned layout ID as each slide's `layoutKey`. Use its exact zones as the starting geometry. Adjacent slides must use meaningfully different structures unless repetition is intentional.
