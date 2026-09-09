@@ -1,0 +1,104 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { ModelMessage } from 'ai';
+import { isCleanBase64, sanitizeModelMessages } from './modelMessageSanitizer';
+
+const CLEAN = `iVBORw0KGgo${'A'.repeat(400)}==`;
+// What a redaction pass left behind in the wedged thread: a marker written into
+// the middle of the payload, ellipsis and brackets and all.
+const CORRUPTED = `${CLEAN.slice(0, 100)}…[redacted 144 chars]${CLEAN.slice(100)}`;
+
+const toolMessage = (block: unknown): ModelMessage =>
+    ({
+        role: 'tool',
+        content: [
+            {
+                type: 'tool-result',
+                toolCallId: 'call-1',
+                toolName: 'Read',
+                output: { type: 'content', value: [{ type: 'text', text: 'Read image.png' }, block] },
+            },
+        ],
+    }) as ModelMessage;
+
+type ToolResultValue = Array<{ type: string; text?: string; data?: unknown }>;
+const firstBlockPair = (messages: ModelMessage[]): ToolResultValue =>
+    (messages[0] as unknown as { content: Array<{ output: { value: ToolResultValue } }> }).content[0].output.value;
+
+describe('sanitizeModelMessages', () => {
+    it('leaves a clean thread untouched, same array instance', () => {
+        const messages = [toolMessage({ type: 'image-data', data: CLEAN, mediaType: 'image/png' })];
+        const result = sanitizeModelMessages(messages);
+        expect(result.messages).toBe(messages);
+        expect(result.stats.dropped).toEqual([]);
+    });
+
+    it('degrades a corrupted image-data payload to a text note', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const messages = [toolMessage({ type: 'image-data', data: CORRUPTED, mediaType: 'image/png' })];
+        const result = sanitizeModelMessages(messages);
+
+        expect(result.messages).not.toBe(messages);
+        const value = firstBlockPair(result.messages);
+        expect(value[0]).toEqual({ type: 'text', text: 'Read image.png' });
+        expect(value[1].type).toBe('text');
+        expect(value[1].text).toContain('not valid base64');
+        // The coordinate matches what the provider itself would have reported.
+        expect(result.stats.dropped).toEqual(['messages.0.content.0.tool_result.content.1.image.source.base64']);
+        // The original is not mutated.
+        expect(firstBlockPair(messages)[1].data).toBe(CORRUPTED);
+        expect(warn).toHaveBeenCalled();
+        warn.mockRestore();
+    });
+
+    it('handles the tagged FileData shape screenshots use', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const messages = [toolMessage({ type: 'file', data: { type: 'data', data: CORRUPTED }, mediaType: 'image/jpeg' })];
+        const result = sanitizeModelMessages(messages);
+        expect(firstBlockPair(result.messages)[1].type).toBe('text');
+        expect(result.stats.dropped).toHaveLength(1);
+        vi.restoreAllMocks();
+    });
+
+    it('ignores url and reference payloads, which carry no base64 to corrupt', () => {
+        const messages = [toolMessage({ type: 'file', data: { type: 'url', url: 'https://example.com/a.png' }, mediaType: 'image/png' })];
+        expect(sanitizeModelMessages(messages).messages).toBe(messages);
+    });
+
+    it('accepts wrapped base64 — newlines are legal, not corruption', () => {
+        const wrapped = CLEAN.replace(/(.{76})/g, '$1\n');
+        const messages = [toolMessage({ type: 'image-data', data: wrapped, mediaType: 'image/png' })];
+        expect(sanitizeModelMessages(messages).messages).toBe(messages);
+    });
+
+    it('leaves non-tool messages and non-content outputs alone', () => {
+        const messages = [
+            { role: 'user', content: [{ type: 'text', text: 'hi' }] },
+            { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'c', toolName: 'Bash', output: { type: 'text', value: 'ok…' } }] },
+        ] as ModelMessage[];
+        expect(sanitizeModelMessages(messages).messages).toBe(messages);
+    });
+
+    it('reports every corrupted payload across the conversation', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const messages = [
+            toolMessage({ type: 'image-data', data: CLEAN, mediaType: 'image/png' }),
+            toolMessage({ type: 'image-data', data: CORRUPTED, mediaType: 'image/png' }),
+            toolMessage({ type: 'file-data', data: CORRUPTED, mediaType: 'application/pdf' }),
+        ];
+        const { stats } = sanitizeModelMessages(messages);
+        expect(stats.dropped).toEqual([
+            'messages.1.content.0.tool_result.content.1.image.source.base64',
+            'messages.2.content.0.tool_result.content.1.file.source.base64',
+        ]);
+        vi.restoreAllMocks();
+    });
+});
+
+describe('isCleanBase64', () => {
+    it('rejects exactly the characters the provider rejects', () => {
+        expect(isCleanBase64(CLEAN)).toBe(true);
+        expect(isCleanBase64(CORRUPTED)).toBe(false);
+        expect(isCleanBase64('abc\ndef')).toBe(true);
+        expect(isCleanBase64('abc中def')).toBe(false);
+    });
+});

@@ -229,6 +229,7 @@ import { generateSuggestionsWithToolModel } from './suggestion-generator';
 import { extractEndResources } from './end-resource-extractor';
 import { preprocessImagesWithVisionModel } from './vision-model';
 import { persistBinaryAttachment } from './attachmentPersistence';
+import { withSanitizedModelMessages } from './modelMessageSanitizer';
 import { mcpClientManager, buildMCPToolId, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
@@ -10771,7 +10772,9 @@ export class APIServer {
 
                 try {
                     const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messages));
-                    let convertedMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
+                    let convertedMessages = withSanitizedModelMessages(
+                        await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined)
+                    );
                     // Apply prompt caching markers for supported providers
                     // For plugin providers, try to get SDK type; otherwise use providerType directly
                     const apiEffectiveProviderType =
@@ -10882,7 +10885,9 @@ export class APIServer {
                 try {
                     // Convert messages to ensure image support
                     const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messages));
-                    let convertedMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
+                    let convertedMessages = withSanitizedModelMessages(
+                        await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined)
+                    );
 
                     // Apply prompt caching markers for supported providers
                     const nonStreamEffectiveProviderType =
@@ -19067,7 +19072,11 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
 
                 // Normalize tool part states then convert messages to ensure image support
                 const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messagesWithMemory));
-                let modelMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
+                // A corrupted image payload anywhere in the replayed history wedges
+                // the thread on EVERY later turn — see modelMessageSanitizer.ts.
+                let modelMessages = withSanitizedModelMessages(
+                    await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined)
+                );
                 modelMessages = await this.processFilePartsToText(modelMessages, {
                     pdfCapable: APIServer.PDF_CAPABLE_PROVIDER_TYPES.has(effectiveProviderType || ''),
                 });
