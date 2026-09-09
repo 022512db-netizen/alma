@@ -211,6 +211,7 @@ import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
+import { shouldEnablePresentationSkill } from './presentation-routing';
 import {
     analyzeConversationForSkill,
     generateSkillContent,
@@ -18449,6 +18450,18 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             }
                         }
                         console.log('[AutoSkillSelection] Group chat — force-injected: telegram, send-file, web-search, web-fetch');
+                    }
+
+                    // Presentation requests must never depend solely on the tool model's
+                    // probabilistic skill choice. Route explicit deck language and PPT/PPTX
+                    // attachments to the bundled presentation workflow deterministically.
+                    const latestUserMessage = [...messages].reverse().find(message => message.role === 'user');
+                    if (shouldEnablePresentationSkill(userTextForAnalysis, latestUserMessage?.parts)) {
+                        const presentationSkill = enabledSkills.find(skill => skill.name.toLowerCase() === 'presentations');
+                        if (presentationSkill && !effectiveSkillIds.includes(presentationSkill.id)) {
+                            effectiveSkillIds.push(presentationSkill.id);
+                            console.log('[AutoSkillSelection] Deterministically injected presentations skill');
+                        }
                     }
                 } else if (Array.isArray(threadSkillIds) && threadSkillIds.length > 0) {
                     // Explicit skill selection - use the thread's skillIds directly

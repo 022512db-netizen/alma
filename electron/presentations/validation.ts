@@ -1,0 +1,173 @@
+import type { PresentationSpec, SlideElement, SlideSpec } from './schema';
+
+export interface PresentationIssue {
+    severity: 'error' | 'warning';
+    code: string;
+    message: string;
+    slideId?: string;
+    elementId?: string;
+}
+
+export interface PresentationValidationResult {
+    valid: boolean;
+    errors: PresentationIssue[];
+    warnings: PresentationIssue[];
+}
+
+const SLIDE_SIZE = {
+    wide: { width: 13.333, height: 7.5 },
+    standard: { width: 10, height: 7.5 },
+} as const;
+
+function overlaps(a: SlideElement, b: SlideElement): boolean {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function overlapAreaRatio(a: SlideElement, b: SlideElement): number {
+    const width = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+    const height = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    const overlap = width * height;
+    return overlap / Math.min(a.w * a.h, b.w * b.h);
+}
+
+function approximateTextOverflow(element: Extract<SlideElement, { type: 'text' }>): boolean {
+    if (!element.text.trim()) return false;
+    const usableWidthPoints = Math.max(1, element.w * 72 - element.margin * 2);
+    const usableHeightPoints = Math.max(1, element.h * 72 - element.margin * 2);
+    const averageCharacterWidth = element.fontSize * 0.52;
+    const charactersPerLine = Math.max(1, Math.floor(usableWidthPoints / averageCharacterWidth));
+    const explicitLines = element.text.split(/\r?\n/);
+    const estimatedLines = explicitLines.reduce((total, line) => total + Math.max(1, Math.ceil(line.length / charactersPerLine)), 0);
+    const lineHeight = element.fontSize * 1.2;
+    return estimatedLines * lineHeight > usableHeightPoints * 1.08;
+}
+
+function validateSlide(slide: SlideSpec, spec: PresentationSpec, issues: PresentationIssue[]): void {
+    const size = SLIDE_SIZE[spec.layout];
+    const elementIds = new Set<string>();
+
+    for (const element of slide.elements) {
+        if (elementIds.has(element.id)) {
+            issues.push({
+                severity: 'error',
+                code: 'duplicate_element_id',
+                message: `Duplicate element id: ${element.id}`,
+                slideId: slide.id,
+                elementId: element.id,
+            });
+        }
+        elementIds.add(element.id);
+
+        if (element.x + element.w > size.width + 0.001 || element.y + element.h > size.height + 0.001) {
+            issues.push({
+                severity: 'error',
+                code: 'off_canvas',
+                message: `Element ${element.id} extends outside the ${spec.layout} slide canvas`,
+                slideId: slide.id,
+                elementId: element.id,
+            });
+        }
+
+        if (element.type === 'text') {
+            const isTitle = element.id.toLowerCase().includes('title');
+            const minimum = isTitle ? spec.design.minimumTitleFontSize : spec.design.minimumBodyFontSize;
+            if (element.fontSize < minimum) {
+                issues.push({
+                    severity: 'warning',
+                    code: 'font_too_small',
+                    message: `Element ${element.id} uses ${element.fontSize}pt; the design contract requires at least ${minimum}pt`,
+                    slideId: slide.id,
+                    elementId: element.id,
+                });
+            }
+            if (approximateTextOverflow(element)) {
+                issues.push({
+                    severity: 'warning',
+                    code: 'possible_text_overflow',
+                    message: `Element ${element.id} may overflow its text box; shorten the copy or enlarge the box`,
+                    slideId: slide.id,
+                    elementId: element.id,
+                });
+            }
+        }
+
+        if (element.type === 'chart') {
+            for (const series of element.series) {
+                if (series.values.length !== element.categories.length) {
+                    issues.push({
+                        severity: 'error',
+                        code: 'chart_length_mismatch',
+                        message: `Chart series ${series.name} has ${series.values.length} values for ${element.categories.length} categories`,
+                        slideId: slide.id,
+                        elementId: element.id,
+                    });
+                }
+            }
+        }
+
+        if (element.type === 'table') {
+            const columnCount = element.rows[0]?.length ?? 0;
+            if (columnCount === 0 || element.rows.some(row => row.length !== columnCount)) {
+                issues.push({
+                    severity: 'error',
+                    code: 'ragged_table',
+                    message: `Table ${element.id} must have the same number of cells in every row`,
+                    slideId: slide.id,
+                    elementId: element.id,
+                });
+            }
+            if (element.columnWidths && element.columnWidths.length !== columnCount) {
+                issues.push({
+                    severity: 'error',
+                    code: 'table_width_mismatch',
+                    message: `Table ${element.id} has ${columnCount} columns but ${element.columnWidths.length} column widths`,
+                    slideId: slide.id,
+                    elementId: element.id,
+                });
+            }
+        }
+    }
+
+    const collisionCandidates = slide.elements.filter(element => element.type !== 'shape' && !element.allowOverlap);
+    for (let i = 0; i < collisionCandidates.length; i += 1) {
+        for (let j = i + 1; j < collisionCandidates.length; j += 1) {
+            const a = collisionCandidates[i];
+            const b = collisionCandidates[j];
+            if (overlaps(a, b) && overlapAreaRatio(a, b) > 0.08) {
+                issues.push({ severity: 'warning', code: 'element_overlap', message: `Elements ${a.id} and ${b.id} overlap`, slideId: slide.id });
+            }
+        }
+    }
+}
+
+export function validatePresentation(spec: PresentationSpec): PresentationValidationResult {
+    const issues: PresentationIssue[] = [];
+    const slideIds = new Set<string>();
+
+    if (spec.slides.length === 0) {
+        issues.push({ severity: 'warning', code: 'empty_deck', message: 'The presentation has no slides yet' });
+    }
+
+    for (const slide of spec.slides) {
+        if (slideIds.has(slide.id)) {
+            issues.push({ severity: 'error', code: 'duplicate_slide_id', message: `Duplicate slide id: ${slide.id}`, slideId: slide.id });
+        }
+        slideIds.add(slide.id);
+        validateSlide(slide, spec, issues);
+    }
+
+    for (let index = 1; index < spec.slides.length; index += 1) {
+        if (spec.slides[index - 1].layoutKey === spec.slides[index].layoutKey) {
+            issues.push({
+                severity: 'warning',
+                code: 'adjacent_duplicate_layout',
+                message: `Slides ${spec.slides[index - 1].id} and ${spec.slides[index].id} use the same layout`,
+                slideId: spec.slides[index].id,
+            });
+        }
+    }
+
+    const errors = issues.filter(issue => issue.severity === 'error');
+    const warnings = issues.filter(issue => issue.severity === 'warning');
+    return { valid: errors.length === 0, errors, warnings };
+}

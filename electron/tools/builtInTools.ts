@@ -44,6 +44,13 @@ import {
 // Screenshot is now a skill (uses Bash + screencapture), not a built-in tool
 import { widgetReadmeTool, widgetRendererTool, pieChartTool, barChartTool } from './generativeUI';
 import { askUserQuestionTool } from './askUserQuestion';
+import {
+    presentationCreateTool,
+    presentationInspectTemplateTool,
+    presentationRenderTool,
+    presentationUpsertSlideTool,
+    presentationValidateTool,
+} from './presentation';
 import { WORKSPACE_ROOT } from './utils';
 import { wrapToolsWithHooks } from './toolHooks';
 
@@ -105,6 +112,12 @@ const rawBuiltInTools = {
     AttemptCompletion: attemptCompletionTool,
     SlashCommand: slashCommandTool,
     AskUserQuestion: askUserQuestionTool,
+    // Durable, editable PowerPoint generation
+    PresentationCreate: presentationCreateTool,
+    PresentationUpsertSlide: presentationUpsertSlideTool,
+    PresentationValidate: presentationValidateTool,
+    PresentationRender: presentationRenderTool,
+    PresentationInspectTemplate: presentationInspectTemplateTool,
 };
 
 // Wrap all built-in tools with plugin hook triggers

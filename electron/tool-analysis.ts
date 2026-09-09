@@ -18,6 +18,11 @@ const TOOL_DESCRIPTIONS = {
     Read: 'Read file contents - useful when user mentions specific files or asks about file content',
     Edit: 'Modify files using structured patches - useful when user asks to modify or edit code/files',
     Write: 'Create or overwrite files - useful when user asks to create new files',
+    PresentationCreate: 'Create a durable editable PowerPoint presentation project with explicit story and design contracts',
+    PresentationUpsertSlide: 'Add or replace one validated slide and atomically checkpoint the editable PPTX file',
+    PresentationValidate: 'Validate a PowerPoint presentation for layout, overflow, collision, chart, table, and design-contract problems',
+    PresentationRender: 'Render the actual PowerPoint file to slide images for authoritative visual review',
+    PresentationInspectTemplate: 'Inspect a PowerPoint template for slide dimensions, theme colors, fonts, and layouts',
 
     // Shell & Processes Tools
     Bash: isMacOS
