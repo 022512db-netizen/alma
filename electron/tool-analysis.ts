@@ -23,6 +23,7 @@ const TOOL_DESCRIPTIONS = {
     PresentationValidate: 'Validate a PowerPoint presentation for layout, overflow, collision, chart, table, and design-contract problems',
     PresentationRender: 'Render the actual PowerPoint file to slide images for authoritative visual review',
     PresentationInspectTemplate: 'Inspect a PowerPoint template for slide dimensions, theme colors, fonts, and layouts',
+    PresentationListDesigns: 'Find presentation design contracts by topic, audience, and visual tone',
 
     // Shell & Processes Tools
     Bash: isMacOS

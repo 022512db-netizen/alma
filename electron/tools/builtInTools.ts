@@ -47,6 +47,7 @@ import { askUserQuestionTool } from './askUserQuestion';
 import {
     presentationCreateTool,
     presentationInspectTemplateTool,
+    presentationListDesignsTool,
     presentationRenderTool,
     presentationUpsertSlideTool,
     presentationValidateTool,
@@ -118,6 +119,7 @@ const rawBuiltInTools = {
     PresentationValidate: presentationValidateTool,
     PresentationRender: presentationRenderTool,
     PresentationInspectTemplate: presentationInspectTemplateTool,
+    PresentationListDesigns: presentationListDesignsTool,
 };
 
 // Wrap all built-in tools with plugin hook triggers

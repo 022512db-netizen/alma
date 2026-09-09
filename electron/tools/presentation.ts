@@ -6,6 +6,7 @@ import { createPresentationState, getPresentationStatePath, loadPresentationStat
 import { validatePresentation } from '../presentations/validation';
 import { renderPresentationToPng, resolvePresentationRenderer } from '../presentations/renderer';
 import { inspectPresentationTemplate } from '../presentations/templateInspector';
+import { findPresentationDesigns } from '../presentations/designCatalog';
 import { getWorkspaceRoot, relativeToWorkspace, resolveWorkspacePath } from './utils';
 
 const createInputSchema = z.object({
@@ -187,4 +188,31 @@ export const presentationInspectTemplateTool = tool({
             layouts: inspection.layouts,
         };
     },
+});
+
+const listDesignsInputSchema = z.object({
+    query: z.string().optional().default('').describe('Audience, topic, industry, and desired tone'),
+    limit: z.number().int().min(1).max(8).optional().default(4),
+});
+
+export const presentationListDesignsTool = tool({
+    description:
+        'Find presentation design contracts by topic and tone. Returns distinct visual directions with exact theme and typography values; use this before creating a deck when the user did not provide a template or brand.',
+    inputSchema: zodSchema(listDesignsInputSchema),
+    outputSchema: zodSchema(
+        z.object({
+            designs: z.array(
+                z.object({
+                    id: z.string(),
+                    name: z.string(),
+                    description: z.string(),
+                    theme: presentationThemeSchema,
+                    design: designContractSchema,
+                })
+            ),
+        })
+    ),
+    execute: async ({ query, limit }) => ({
+        designs: findPresentationDesigns(query, limit).map(({ id, name, description, theme, design }) => ({ id, name, description, theme, design })),
+    }),
 });

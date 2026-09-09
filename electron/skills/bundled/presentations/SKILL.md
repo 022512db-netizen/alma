@@ -7,6 +7,7 @@ allowed-tools:
   - PresentationValidate
   - PresentationRender
   - PresentationInspectTemplate
+  - PresentationListDesigns
   - Read
   - WebSearch
   - WebFetch
@@ -21,7 +22,7 @@ Create presentation files with Alma's durable presentation tools. Do not generat
 1. Align on the audience, purpose, core message, desired slide count, and any required template or brand. If the request already answers these questions, proceed without asking again.
 2. Inspect every supplied source. For an attached PPTX, call `PresentationInspectTemplate` before deciding whether it is a content source or a visual template. Preserve factual claims, numbers, units, labels, caveats, and citations. Never invent missing data.
 3. Form a STORY contract: audience, purpose, one core message, and the narrative sequence.
-4. Form a DESIGN contract: visual direction, image direction, density, fonts, colors, minimum title size, and minimum body size. A user-supplied template or brand always wins over defaults.
+4. Form a DESIGN contract: visual direction, image direction, density, fonts, colors, minimum title size, and minimum body size. A user-supplied template or brand always wins over defaults. Otherwise call `PresentationListDesigns` with the audience, topic, and tone. Offer four genuinely different directions when the user's visual intent is ambiguous; if the user has already specified a direction, select the best matching contract and continue.
 5. Call `PresentationCreate` once.
 6. Add slides one at a time with `PresentationUpsertSlide`. Pass the latest returned `revision` as `expected_revision`, then use the new returned revision for the next page. Every slide needs one clear purpose and a stable `layoutKey`. Each successful page atomically checkpoints the whole deck.
 7. Call `PresentationValidate`. Fix every error and resolve warnings that affect readability.
