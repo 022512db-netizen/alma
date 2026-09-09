@@ -123,3 +123,27 @@
  }
  
  
+--- a/skills/frontierharness-eval/scripts/providers.sh
++++ b/skills/frontierharness-eval/scripts/providers.sh
+@@ -72,6 +72,11 @@
+ # *.ecr.aws covers the DeepSWE corpus registry (public.ecr.aws and gallery
+ # subdomains); Pier's compose build still HEADs it after the trial allowlist.
+ # This runtime policy also permits agent downloads, subject to runner-level isolation.
++# nodejs.org is a local addition (README deviation 25): Pier and Harbor bake a
++# Node-based agent's install into the task image at docker build time, and
++# 'nvm install 22' fetches the Node tarball from nodejs.org. Without it the Pi
++# control cannot install itself at all -- verified by probe: under the 15-host
++# list nodejs.org answers 000 while registry.npmjs.org answers 206.
+ # Keep policy generation shared with run.json so recorded and applied hosts agree.
+ provider_egress_policy() {
+   local host=$1
+@@ -85,7 +90,8 @@
+     pypi.org '*.pythonhosted.org' '*.npmjs.org' \
+     '*.ubuntu.com' \
+     '*.debian.org' '*.pytorch.org' \
+-    '*.ecr.aws' '*.cloudfront.net'
++    '*.ecr.aws' '*.cloudfront.net' \
++    nodejs.org
+ }
+ 
+ # Never fall back to provider-only egress: that turns setup failures into reward 0.

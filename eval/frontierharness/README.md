@@ -397,6 +397,50 @@ The Pi control run (results below) shares deviations 4 to 13 and adds these:
     This deviation makes the control stronger, not weaker: without it Pi scores
     0 on every datacurve task for a reason that has nothing to do with Pi.
 
+25. `nodejs.org` is added to the trial egress allowlist
+    (`eval-deviations.patch`, `providers.sh`). This is the one deviation that
+    gives the Pi control something Alma's run did not have, and it is declared
+    that way on purpose.
+
+    Both runners bake a Node-based agent's install into the task image at
+    `docker build` time (deviation 15), and that install is
+    `nvm install 22`, which fetches the Node tarball from `nodejs.org`. The
+    official 15-host allowlist does not list it, so Pi cannot install itself at
+    all: every datacurve trial died in ~7 s with
+
+        Version '22' not found - try `nvm ls-remote` to browse available versions.
+        ... RuntimeError: Docker compose command failed ... target main: failed
+        to solve ... exit code: 3
+
+    Probed on a restored trial runtime with the official 15-host policy applied
+    verbatim:
+
+        https://nodejs.org/dist/index.json                 000
+        https://nodejs.org/dist/v22.14.0/...linux-x64.tar.xz  000
+        https://registry.npmjs.org/react                   206
+        https://raw.githubusercontent.com/nvm-sh/nvm/...   206
+
+    With `nodejs.org` added, the exact Pier-generated agent Dockerfile (taken
+    from the failed trial's `agent-build-context/`, `FROM` swapped for an image
+    already in the store) builds clean: `Now using node v22.23.2 (npm v10.9.8)`,
+    then `pi --version` -> `0.84.2`.
+
+    The gap is upstream's, not the control's: `providers.sh` states that the
+    policy "also permits agent downloads", `benchmark.json` lists `pi-responses`
+    as a harness, and `pi_pier_agent.py` already names `nodejs.org` in
+    `_INSTALL_DOMAINS` -- but that list only configures the squid sidecar for
+    the running container, not the runtime host egress the image build goes
+    through.
+
+    Two consequences, both stated rather than buried. First, Alma's
+    `alma-full-20260909-0437` run was scored under the 15-host list and the Pi
+    control under 16; the runs' `run.json` files record their own policies, so
+    the difference is auditable. Second, on the 21 Terminal-Bench tasks Pi's
+    agent reads the runtime host allowlist directly, so during those trials Pi
+    can also reach `nodejs.org` mid-task. Both effects favour the control.
+    Handicapping the control would make a rank-1 claim worthless, so the choice
+    was to let Pi run.
+
 ## Upstream status (checked 2026-09-09)
 
 PR #11 (`fix/eval-pipeline-reliability`) was merged on 2026-09-08 as e837a70,
