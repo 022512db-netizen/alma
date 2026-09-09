@@ -129,10 +129,21 @@ class SkillsManager {
     }
 
     /**
-     * Get project skills directory path for a workspace
+     * Get project skills directory path for a workspace.
+     * This is the canonical location Alma *writes* project skills to.
      */
     getProjectSkillsPath(workspacePath: string): string {
         return path.join(workspacePath, '.alma', 'skills');
+    }
+
+    /**
+     * Get every project-local directory skills are *read* from, in priority
+     * order (later entries win). Besides Alma's own `.alma/skills`, a project
+     * may ship skills in the cross-agent `.agents/skills` convention
+     * (skills.sh ecosystem, same as ~/.agents/skills).
+     */
+    getProjectSkillsReadPaths(workspacePath: string): string[] {
+        return [path.join(workspacePath, '.agents', 'skills'), this.getProjectSkillsPath(workspacePath)];
     }
 
     /**
@@ -142,7 +153,7 @@ class SkillsManager {
     getAllSkillRootPaths(workspacePath?: string): string[] {
         const paths = [this.personalSkillsPath, this.claudeCodeSkillsPath, this.codexSkillsPath, this.agentSkillsPath, this.claudePluginsPath];
         if (workspacePath) {
-            paths.push(this.getProjectSkillsPath(workspacePath));
+            paths.push(...this.getProjectSkillsReadPaths(workspacePath));
         }
         return paths;
     }
@@ -216,13 +227,24 @@ class SkillsManager {
      * Scan a directory for skill folders
      */
     /**
-     * Scan a REMOTE workspace's .alma/skills through the per-host daemon.
+     * Scan a REMOTE workspace's project skill roots through the per-host daemon.
      * Same contract as scanSkillsDirectory; the skill's `path` is the remote
      * directory — scripts referenced by the skill run remotely via Bash anyway.
      */
     private async scanRemoteProjectSkills(hostId: string, workspacePath: string): Promise<FileSystemSkill[]> {
+        const roots = [path.posix.join(workspacePath, '.agents', 'skills'), path.posix.join(workspacePath, '.alma', 'skills')];
+        const byName = new Map<string, FileSystemSkill>();
+        // Later roots win, matching getProjectSkillsReadPaths' priority order.
+        for (const root of roots) {
+            for (const skill of await this.scanRemoteSkillsDirectory(hostId, root)) {
+                byName.set(skill.name.toLowerCase(), skill);
+            }
+        }
+        return Array.from(byName.values());
+    }
+
+    private async scanRemoteSkillsDirectory(hostId: string, skillsRoot: string): Promise<FileSystemSkill[]> {
         const skills: FileSystemSkill[] = [];
-        const skillsRoot = path.posix.join(workspacePath, '.alma', 'skills');
         try {
             const { getRemoteDaemon } = await import('../remote/daemonManager');
             const daemon = getRemoteDaemon(hostId);
@@ -230,7 +252,7 @@ class SkillsManager {
             try {
                 entries = await daemon.call<Array<{ name: string; type: string }>>('readdir', { path: skillsRoot });
             } catch {
-                return skills; // no .alma/skills on the host
+                return skills; // no such skills directory on the host
             }
             for (const entry of entries) {
                 if (entry.type !== 'directory' && entry.type !== 'symlink') continue;
@@ -425,8 +447,9 @@ class SkillsManager {
         const marketplaceSkills = await this.scanMarketplacePlugins();
         console.log(`[Skills] Found ${marketplaceSkills.length} marketplace skills`);
 
-        // Scan project skills if workspace provided (remote workspaces scan
-        // <ws>/.alma/skills on the host through the daemon)
+        // Scan project skills if workspace provided — both <ws>/.agents/skills
+        // and <ws>/.alma/skills (remote workspaces scan them on the host through
+        // the daemon)
         let projectSkills: FileSystemSkill[] = [];
         if (workspacePath) {
             const { resolveHostIdForPath } = await import('../remote/remoteHostService');
@@ -434,8 +457,14 @@ class SkillsManager {
             if (remoteHostId) {
                 projectSkills = await this.scanRemoteProjectSkills(remoteHostId, workspacePath);
             } else {
-                const projectPath = this.getProjectSkillsPath(workspacePath);
-                projectSkills = await this.scanSkillsDirectory(projectPath, 'project');
+                const byName = new Map<string, FileSystemSkill>();
+                // Later roots win: .alma/skills overrides a same-named .agents/skills
+                for (const projectPath of this.getProjectSkillsReadPaths(workspacePath)) {
+                    for (const skill of await this.scanSkillsDirectory(projectPath, 'project')) {
+                        byName.set(skill.name.toLowerCase(), skill);
+                    }
+                }
+                projectSkills = Array.from(byName.values());
             }
             console.log(`[Skills] Found ${projectSkills.length} project skills`);
         }

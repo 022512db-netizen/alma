@@ -88,6 +88,6 @@ EOF
 ## Tips
 
 - Skills from skills.sh are installed to `~/.agents/skills/` and symlinked to `~/.config/alma/skills/`
-- Project-local skills can live in `.alma/skills/` within any project directory
+- Project-local skills can live in `.alma/skills/` or `.agents/skills/` within any project directory (`.alma/skills/` wins on a name clash)
 - After installing a skill, it's available in the next conversation turn
 - **Don't give up on the first failure** — search for skills, install them, and try again
