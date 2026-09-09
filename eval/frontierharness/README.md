@@ -149,18 +149,20 @@ node skills/frontierharness-eval/scripts/build-report.mjs     --run runs/pi-<dat
    `--install-egress` list above is the empirically complete set, and the patched
    script restores the provider-only allowlist after the pre-pull and warm-up
    (step 8b) instead of before them (6b), since those pulls are 403 otherwise.
-7. Trial-time allowlist (`FH_EXTRA_EGRESS`): with the official provider-plus-astral.sh
-   policy, Harbor cannot fetch the `terminal-bench@2.0` registry (GitHub raw/objects
-   and the Supabase index) and the Terminal-Bench verifiers cannot download uv
-   (`github.com/astral-sh/uv/releases/...` now redirects to
-   `release-assets.githubusercontent.com`; checked 2026-09-05), so
-   every trial would score 0 for reasons unrelated to the harness. Likewise 166 of
-   the Terminal-Bench `tests/test.sh` scripts run `apt-get install`, seven run `pip`,
-   two fetch from `download.pytorch.org`, so the apt mirrors of the task images
-   (`archive.ubuntu.com`, `security.ubuntu.com`, `ports.ubuntu.com`, `deb.debian.org`,
-   `security.debian.org`), PyPI, `download.pytorch.org` and `codeload.github.com` are
-   in the list. The agent could reach those hosts too, which the published runs
-   must also have had for their verifiers to pass; nothing else is opened.
+7. Trial-time egress allowlist. This is no longer a deviation, and the change
+   matters when comparing runs across dates. The merged pipeline ships a fixed
+   15-host allowlist (`*.astral.sh, *.cloudfront.net, *.debian.org, *.ecr.aws,
+   *.github.com, *.githubusercontent.com, *.npmjs.org, *.pythonhosted.org,
+   *.pytorch.org, *.supabase.co, *.ubuntu.com, api.fireworks.ai, astral.sh,
+   github.com, pypi.org`), which covers every host the Terminal-Bench registry
+   and verifiers need, so `FH_EXTRA_EGRESS` is gone and this run uses the
+   official list verbatim.
+
+   Runs before 2026-09-09 used our own, wider list. Both the agent and the
+   verifiers could reach it, and the Pi control's trajectories show Pi using it
+   to `pip` and `apt` mid-task. Any number from those runs -- Alma's and Pi's
+   alike -- was obtained under looser network access than the current list
+   allows and is not comparable to a run on the merged pipeline.
 8. The golden checkpoint carries no pre-pulled task images. Runta's checkpoint
    creation never completes once the runtime's disk delta is large: measured on
    2026-09-05, a clean runtime checkpoints in ~30 s, +5 GiB in ~90 s, and +10 GiB or
@@ -181,37 +183,36 @@ node skills/frontierharness-eval/scripts/build-report.mjs     --run runs/pi-<dat
     init does not exit once its child has (checked 2026-09-05 on a restored trial
     runtime: `docker run --rm <image> true` never returns, the container stays `Up`
     with the init alone in it). Every Dockerfile `RUN` step therefore hangs, under
-    BuildKit and the classic builder alike. Pier verifies DeepSWE tasks in a separate
-    environment built from `tests/Dockerfile` (`RUN chmod +x /tests/test.sh`), so
-    the first DeepSWE trial spent 2 x 1800 s in that hang and scored no reward.
-    `run-task.sh` points the daemon's `runc` at `/usr/bin/runc` before the runner
-    starts (`docker build` of the same Dockerfile then takes 0.4 s). What the wrapper
-    otherwise did, mounting the egress CA into the container, is what the Harbor
-    compose overlay already provides, and DeepSWE containers run without network.
-    Nothing in the task corpus or in Pier/Harbor is changed.
+    BuildKit and the classic builder alike, and the first DeepSWE trial spent
+    2 x 1800 s in that hang scoring no reward.
+
+    The fix is now upstream: the merged pipeline ships
+    `scripts/restore-system-runc.sh` and applies it during provisioning. What
+    remains ours is that `run-task.sh` re-points the daemon's `runc` at
+    `/usr/bin/runc` at trial time as well, because the symlink is host state that
+    a checkpoint restore does not carry. Nothing in the task corpus or in
+    Pier/Harbor is changed.
 11. `runta cp` out of a runtime sporadically fails (`probe failed (exit -1)`, no
-    retry inside the CLI). The official script sends that error to `/dev/null`,
-    scores the trial as `failure` because no `result.json` arrived, and its EXIT trap
-    deletes the runtime, so the evidence is gone. The first
-    `httpx-multipart-response-parsing` trial of the 2026-09-05 run ended that way
-    with the verifier already at reward 1.0 (F2P 122/122, P2P 1272/1272, 61 steps,
-    seen live in the runtime before it was deleted). `run-trials.patch` retries each
-    `runta cp` up to five times, ten seconds apart. The task was re-run from the
-    golden checkpoint exactly as the official script re-runs a listed task, and the
-    reported number is the re-run's (F2P 117/122, failure), not the lost pass.
+    retry inside the CLI), which used to score the trial `failure` for want of a
+    `result.json` and then delete the runtime with the evidence in it. The first
+    `httpx-multipart-response-parsing` trial of the 2026-09-05 run was lost that
+    way with the verifier already at reward 1.0 (F2P 122/122, P2P 1272/1272,
+    61 steps, seen live in the runtime before deletion); the reported number for
+    that task is the re-run's (F2P 117/122, failure), not the lost pass.
+
+    No longer a deviation: the merged pipeline wraps every transport call in
+    `retry_transport` (`scripts/transport.sh`) and retains the runtime for
+    recovery instead of deleting it. This run relies on the upstream behaviour.
 12. A long-lived `runta exec` session can drop after some minutes (exit 1, no
     output) while the process it started is still running, and the guest agent kills
     every process of the session when it ends, so `nohup`/`setsid` do not help. The
-    official script runs the whole trial inside one such session, treats the dropped
-    exec as the end of the trial and deletes the runtime; the first
-    `scc-bounded-memory-spilling` trial was lost that way 1042 s in, with Pier still
-    reporting one running trial. `run-trials.patch` launches the identical
-    `timeout $TIMEOUT $command` as a transient systemd unit (`systemd-run
-    --unit=fh-trial`) that survives the session, with the exec session's
-    environment captured by `declare -px` (it is where Runta injects the egress CA
-    variables), and then polls the exit code file every 30 s over short execs, with
-    a hard deadline of `TIMEOUT + 1800` s that is scored as `timeout`. Same command,
-    same `TIMEOUT=5400`, same extractor, same status rules.
+    first `scc-bounded-memory-spilling` trial was lost that way 1042 s in, with Pier
+    still reporting one running trial.
+
+    No longer a deviation: the merged pipeline launches the trial as a transient
+    systemd unit (`systemd-run --unit=fh-<slug>`) that survives the exec session
+    and polls an exit-code file, which is the same shape as the patch we carried.
+    This run relies on the upstream behaviour.
 13. `arktype-json-schema-refs-dependencies` and
     `meriyah-explicit-resource-declarations` hit the official script's outer
     `timeout 5400` (exit 124, status `timeout`). That timer starts before the
