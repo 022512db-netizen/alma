@@ -13,6 +13,7 @@ interface PptxPreviewProps {
     filePath: string;
     workspaceId?: string;
     isExternal: boolean;
+    revision?: number;
 }
 
 interface TextRun {
@@ -224,7 +225,7 @@ async function parsePptx(arrayBuffer: ArrayBuffer): Promise<ParsedPresentation> 
     return { slides, objectUrls };
 }
 
-export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceId, isExternal }: PptxPreviewProps) {
+export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceId, isExternal, revision }: PptxPreviewProps) {
     const [slides, setSlides] = useState<SlideData[]>([]);
     const [renderedSlides, setRenderedSlides] = useState<string[]>([]);
     const [currentSlide, setCurrentSlide] = useState(0);
@@ -301,7 +302,7 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
             mounted = false;
             for (const objectUrl of objectUrls) URL.revokeObjectURL(objectUrl);
         };
-    }, [filePath, isExternal, src, workspaceId]);
+    }, [filePath, isExternal, revision, src, workspaceId]);
 
     const totalSlides = renderedSlides.length || slides.length;
 

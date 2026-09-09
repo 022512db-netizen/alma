@@ -52,6 +52,8 @@ export interface ArtifactWorkspaceContextValue {
     fileTree: FileTreeNode[];
     isLoadingFiles: boolean;
     selectedFilePath: string | null;
+    /** Increments whenever the selected file is reselected or changes on disk. Binary previews use it to reload the same path. */
+    selectedFileRevision: number;
     /** True when the selected file is an absolute path outside the workspace (previewed via the absolute-path endpoints). */
     isExternalFile: boolean;
     /** Whether the in-tab file Explorer is collapsed (so the preview uses the full width). */

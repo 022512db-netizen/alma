@@ -96,6 +96,7 @@ import { PluginStatusBarInline } from '@/components/PluginStatusBar';
 import { settingsSyncClient } from '@/lib/settingsSync';
 import { pluginsApiClient } from '@/services/pluginsApiClient';
 import { formatGenerationErrorForDisplay, type GenerationErrorData } from '@/lib/generationError';
+import { getPresentationToolProgress } from '@/lib/presentationToolProgress';
 
 interface ChatProps {
     currentThread?: ChatThreadWithMessages | null;
@@ -231,6 +232,9 @@ export function Chat({
         removeStreamingFile,
         clearStreamingFiles,
         selectFile,
+        setIsOpen: setArtifactSidebarOpen,
+        setActiveTab: setArtifactSidebarTab,
+        setExplorerCollapsed,
         isOpen: isArtifactSidebarOpen,
         width: artifactSidebarWidth,
         workspaceId,
@@ -1965,6 +1969,8 @@ export function Chat({
     // This effect watches for Write tool parts with streaming input and updates the artifact workspace
     // Throttled to reduce re-renders during rapid streaming updates
     const lastAutoSelectedFileRef = useRef<string | null>(null);
+    const processedPresentationToolCallsRef = useRef(new Set<string>());
+    const autoOpenedPresentationRef = useRef(false);
     const lastStreamingUpdateRef = useRef<{ [toolCallId: string]: { contentLength: number; time: number } }>({});
     const STREAMING_UPDATE_THROTTLE_MS = 50; // Throttle updates to max 20 per second for smooth streaming
     const STREAMING_UPDATE_MIN_CHARS = 30; // Update frequently for real-time feel
@@ -1973,6 +1979,8 @@ export function Chat({
     useEffect(() => {
         lastAutoSelectedFileRef.current = null;
         lastStreamingUpdateRef.current = {};
+        processedPresentationToolCallsRef.current.clear();
+        autoOpenedPresentationRef.current = false;
     }, [currentThread?.id]);
 
     useEffect(() => {
@@ -2006,6 +2014,21 @@ export function Chat({
             const toolPart = part as ToolUIPart;
             // Check if this is a Write tool - the type is formatted as 'tool-{toolName}'
             const toolName = toolPart.type.replace(/^tool-/, '');
+            const presentationProgress = getPresentationToolProgress(toolName, toolPart.state, 'output' in toolPart ? toolPart.output : undefined);
+            if (presentationProgress) {
+                if (!processedPresentationToolCallsRef.current.has(toolPart.toolCallId)) {
+                    processedPresentationToolCallsRef.current.add(toolPart.toolCallId);
+                    lastAutoSelectedFileRef.current = presentationProgress.outputPath;
+                    selectFile(presentationProgress.outputPath);
+                    if (!autoOpenedPresentationRef.current) {
+                        autoOpenedPresentationRef.current = true;
+                        setArtifactSidebarOpen(true);
+                        setArtifactSidebarTab('files');
+                        setExplorerCollapsed(true);
+                    }
+                }
+                continue;
+            }
             if (toolName !== 'Write') continue;
 
             // Parse the input to get file_path and content
@@ -2058,7 +2081,18 @@ export function Chat({
             lastAutoSelectedFileRef.current = null;
             lastStreamingUpdateRef.current = {};
         }
-    }, [currentThread?.messages, workspaceId, localIsLoading, updateStreamingFile, removeStreamingFile, clearStreamingFiles, selectFile]);
+    }, [
+        currentThread?.messages,
+        workspaceId,
+        localIsLoading,
+        updateStreamingFile,
+        removeStreamingFile,
+        clearStreamingFiles,
+        selectFile,
+        setArtifactSidebarOpen,
+        setArtifactSidebarTab,
+        setExplorerCollapsed,
+    ]);
 
     const scrollToBottom = useCallback(() => {
         virtualizedListRef.current?.scrollToBottom();

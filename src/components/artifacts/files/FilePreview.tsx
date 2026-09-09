@@ -146,6 +146,7 @@ export const FilePreview = memo(function FilePreview({
 }: { explorerCollapsed?: boolean; onExpandExplorer?: () => void } = {}) {
     const {
         selectedFilePath,
+        selectedFileRevision,
         selectedFileContent,
         selectedFileLanguage,
         isLoadingFileContent,
@@ -314,7 +315,15 @@ export const FilePreview = memo(function FilePreview({
             case 'excel':
                 return <ExcelPreview src={binaryUrl} filePath={selectedFilePath} />;
             case 'pptx':
-                return <PptxPreview src={binaryUrl} filePath={selectedFilePath} workspaceId={workspaceId ?? undefined} isExternal={isExternalFile} />;
+                return (
+                    <PptxPreview
+                        src={binaryUrl}
+                        filePath={selectedFilePath}
+                        workspaceId={workspaceId ?? undefined}
+                        isExternal={isExternalFile}
+                        revision={selectedFileRevision}
+                    />
+                );
             case 'zip':
                 return <ZipPreview src={binaryUrl} filePath={selectedFilePath} />;
             case 'video':

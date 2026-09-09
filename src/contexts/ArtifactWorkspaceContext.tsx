@@ -91,6 +91,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const [fileTree, setFileTree] = useState<FileTreeNode[]>([]);
     const [isLoadingFiles, setIsLoadingFiles] = useState(false);
     const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
+    const [selectedFileRevision, setSelectedFileRevision] = useState(0);
     const [isExternalFile, setIsExternalFile] = useState(false);
     const [explorerCollapsed, setExplorerCollapsed] = useState(false);
     const [showHiddenFiles, setShowHiddenFilesState] = useState(false);
@@ -290,6 +291,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             const external = /^([/\\]|[A-Za-z]:[/\\])/.test(filePath);
 
             setSelectedFilePath(filePath);
+            setSelectedFileRevision(revision => revision + 1);
             setIsExternalFile(external);
             setIsLoadingFileContent(true);
             // Clear previous content immediately to avoid showing stale data
@@ -660,6 +662,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 setCurrentThreadId(newThreadId);
                 setFileTree([]);
                 setSelectedFilePath(null);
+                setSelectedFileRevision(0);
                 setSelectedFileContent(null);
                 setSelectedFileLanguage(null);
                 setSelectedFileSize(null);
@@ -704,6 +707,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                             refreshFileTree(newWorkspaceId);
                             // Reload file content if the changed file is currently selected
                             if (data.path && currentFileRequestRef.current === data.path) {
+                                setSelectedFileRevision(revision => revision + 1);
                                 workspaceApiClient
                                     .getWorkspaceFileContent(newWorkspaceId, data.path)
                                     .then(fileData => {
@@ -913,6 +917,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 fileTree,
                 isLoadingFiles,
                 selectedFilePath,
+                selectedFileRevision,
                 isExternalFile,
                 explorerCollapsed,
                 setExplorerCollapsed,

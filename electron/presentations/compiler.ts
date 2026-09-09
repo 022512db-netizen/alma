@@ -217,7 +217,7 @@ async function addElement(slide: PptxGenJS.Slide, element: SlideElement, spec: P
         h: element.h,
         fontFace: spec.theme.bodyFontFace,
         fontSize: element.fontSize,
-        border: { color: element.borderColor ?? 'D1D5DB', width: 1 },
+        border: { color: element.borderColor ?? 'D1D5DB', pt: 1 },
         margin: 0.08,
         colW: element.columnWidths,
         autoPage: false,
@@ -237,7 +237,7 @@ export async function compilePresentation(spec: PresentationSpec, targetPath = s
     pptx.company = spec.company ?? '';
     pptx.subject = spec.subject ?? spec.story.coreMessage;
     pptx.title = spec.title;
-    pptx.lang = 'zh-CN';
+    (pptx as unknown as { lang: string }).lang = 'zh-CN';
     pptx.theme = { headFontFace: spec.theme.headFontFace, bodyFontFace: spec.theme.bodyFontFace };
 
     for (const slideSpec of spec.slides) {
