@@ -1212,10 +1212,10 @@ const ToolCallBlock = memo(function ToolCallBlock({
                             mime={img.mime}
                             alt={inlineImages.caption || 'Tool image result'}
                             className="max-w-full max-h-[60vh] cursor-pointer rounded-lg border object-contain transition-opacity hover:opacity-90"
-                            onClick={dataUrl => {
+                            onClick={src => {
                                 window.lightboxWindow
                                     ?.open({
-                                        images: [{ id: `${part.toolCallId}-img-${idx}`, mediaType: img.mime, url: dataUrl, threadId }],
+                                        images: [{ id: `${part.toolCallId}-img-${idx}`, mediaType: img.mime, url: src, threadId }],
                                         currentIndex: 0,
                                     })
                                     .catch(error => console.error('Failed to open tool image in lightbox:', error));
@@ -2416,10 +2416,10 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                                     mime={img.mime}
                                                     alt={payload.caption || 'Tool image result'}
                                                     className="max-w-full max-h-[60vh] cursor-pointer rounded-lg border object-contain transition-opacity hover:opacity-90"
-                                                    onClick={dataUrl => {
+                                                    onClick={src => {
                                                         window.lightboxWindow
                                                             ?.open({
-                                                                images: [{ id: `${segKey}-img-${pi}-${k}`, mediaType: img.mime, url: dataUrl, threadId }],
+                                                                images: [{ id: `${segKey}-img-${pi}-${k}`, mediaType: img.mime, url: src, threadId }],
                                                                 currentIndex: 0,
                                                             })
                                                             .catch(error => console.error('Failed to open tool image in lightbox:', error));

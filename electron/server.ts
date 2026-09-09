@@ -81,6 +81,7 @@ import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName } from './tools/pluginTools';
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
 import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/toolCallRepair';
+import { createHostedProviderToolMiddleware } from './tools/hostedProviderTools';
 import { ptcSessionManager } from './tools/ptcSession';
 import { injectPtcExecutor as injectPtcExecutorShared, isPtcDenylisted, isPtcEnabled as isPtcEnabledShared, setPtcApiBaseUrl } from './tools/ptcExecutorTool';
 import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/ptcResultShaping';
@@ -9805,7 +9806,34 @@ export class APIServer {
             }
         }
 
+        // Normalize provider-executed ("hosted") tools the upstream runs on its
+        // own side — image_generation, web_search, code_interpreter … Alma never
+        // declares them, so without this the AI SDK kills the turn with
+        // NoSuchToolError while the result (e.g. a 3 MB base64 PNG) still lands
+        // in the message as raw "Large output". See hostedProviderTools.ts.
+        if ((model as { specificationVersion?: string })?.specificationVersion === 'v3') {
+            model = wrapLanguageModel({
+                model,
+                middleware: this.getHostedProviderToolMiddleware() as any,
+            });
+        }
+
         return model;
+    }
+
+    private hostedProviderToolMiddleware?: ReturnType<typeof createHostedProviderToolMiddleware>;
+
+    /**
+     * Lazily built so it shares this server's data-URL → gallery_cache memo
+     * (identical payloads are decoded and written once).
+     */
+    private getHostedProviderToolMiddleware() {
+        if (!this.hostedProviderToolMiddleware) {
+            this.hostedProviderToolMiddleware = createHostedProviderToolMiddleware((base64, mediaType) =>
+                this.persistInlineDataUrlToCache(`data:${mediaType};base64,${base64}`, mediaType)
+            );
+        }
+        return this.hostedProviderToolMiddleware;
     }
 
     // Provider-agnostic improvement for text files and documents:

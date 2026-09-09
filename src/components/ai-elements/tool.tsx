@@ -876,15 +876,19 @@ export type ToolOutputProps = ComponentProps<'div'> & {
 };
 
 export interface ToolImagePayload {
+    /** Exactly one of `base64` (inline payload) or `url` (already persisted to gallery_cache) is set. */
     images: Array<{ base64?: string; url?: string; mime: string }>;
     caption?: string;
 }
 
 // Detect image output so callers can render thumbnails instead of dumping the
-// base64 string as JSON. Two shapes:
+// base64 string as JSON. Three shapes:
 //   (1) Alma's built-in Read / Screenshot: flat { image_base64, mime_type }
 //   (2) MCP spec: { content: [{type:'text',text}, {type:'image',data,mimeType}, ...] }
 //       — computer-use MCP server, Playwright MCP, etc.
+//   (3) Hosted provider tools (OpenAI Responses image_generation): the base64 is
+//       swapped for a gallery_cache URL before the message is stored, so the
+//       result arrives as { image_url, mime_type } — see hostedProviderTools.ts.
 // eslint-disable-next-line react-refresh/only-export-components
 export const extractToolImagePayload = (output: unknown): ToolImagePayload | null => {
     if (!isPlainObject(output)) return null;
@@ -898,7 +902,9 @@ export const extractToolImagePayload = (output: unknown): ToolImagePayload | nul
         return { images: [{ base64: flatB64, mime: flatMime }], caption };
     }
     if (typeof flatUrl === 'string' && flatUrl.length > 0 && typeof flatMime === 'string') {
-        const caption = typeof output.content === 'string' ? output.content : undefined;
+        // Hosted image tools caption with `revised_prompt` (the prompt the
+        // provider actually rendered), everything else with `content`.
+        const caption = typeof output.content === 'string' ? output.content : typeof output.revised_prompt === 'string' ? output.revised_prompt : undefined;
         return { images: [{ url: flatUrl, mime: flatMime }], caption };
     }
 

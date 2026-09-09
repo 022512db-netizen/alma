@@ -1146,6 +1146,10 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
                                 result: {
                                     result: value.partial_image_b64,
                                 } satisfies z.infer<typeof imageGenerationOutputSchema>,
+                                // Progressive preview, not the finished image: without
+                                // this flag the SDK treats the partial as the final
+                                // output and the last preview sticks in the message.
+                                preliminary: true,
                             });
                         } else if (isResponseCodeInterpreterCallCodeDeltaChunk(value)) {
                             const toolCall = ongoingToolCalls[value.output_index];
