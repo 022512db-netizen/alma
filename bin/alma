@@ -228,6 +228,11 @@ function resolveCronJob(jobs, id) {
     process.exit(1);
 }
 
+// Gemini-only ranking: this list is applied to ids fetched from Google's own
+// /models endpoint (the `alma image-model` command and the last-resort Google
+// path). The cross-provider "Auto" order — which is what `alma image generate`
+// and the settings picker actually use — lives in
+// electron/image-model-selection.ts (AUTO_IMAGE_MODEL_PRIORITY).
 const IMAGE_MODEL_PRIORITY = ['nano-banana-2', 'nano-banana-pro', 'nano-banana', 'gemini-3-pro-image', 'gemini-2.5-flash-image', 'gemini-2.0-flash'];
 
 async function getEnabledGoogleProvider() {

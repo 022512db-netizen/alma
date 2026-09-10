@@ -182,7 +182,7 @@ import {
     type ModelCapabilities,
 } from './model-capabilities';
 import { fetchOpenRouterModelCatalog, getOpenRouterApiCapabilities, buildOpenRouterImageRequest, openRouterImageResponseToDataUrl } from './openrouter-images';
-import { isImageModelForPicker } from './image-model-selection';
+import { isImageModelForPicker, pickAutoImageModel } from './image-model-selection';
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection } from './contextLimits';
@@ -24593,9 +24593,7 @@ Never:
     // (dynamic fetch, plain ids) AND OpenAI-compatible image models like GPT Image / DALL·E / Flux
     // (as `providerId:modelId`, matching `bin/alma`'s --model routing). UI and CLI agree.
     private async getImageModels(_req: express.Request, res: express.Response) {
-        const IMAGE_MODEL_PRIORITY = ['nano-banana-2', 'nano-banana-pro', 'nano-banana', 'gemini-3-pro-image', 'gemini-2.5-flash-image', 'gemini-2.0-flash'];
         const out: Array<{ value: string; label: string; provider: string }> = [];
-        let best: string | null = null;
         try {
             const providers = (databaseService.getAllProviders() || []) as Array<{
                 id: string;
@@ -24633,14 +24631,6 @@ Never:
                             .map(m => m.name.replace(/^models\//, ''))
                             .filter(id => enabledGoogleModels.has(id));
                         for (const id of gem) out.push({ value: id, label: id, provider: 'Gemini' });
-                        for (const prefix of IMAGE_MODEL_PRIORITY) {
-                            const match = gem.find(id => id.includes(prefix));
-                            if (match) {
-                                best = match;
-                                break;
-                            }
-                        }
-                        if (!best) best = gem[0] || null;
                         hasGoogle = gem.length > 0;
                     }
                 } catch {
@@ -24696,11 +24686,12 @@ Never:
                 /* registry unavailable — DB providers already listed */
             }
 
-            // "Auto" must name whatever actually runs, not "Gemini or bust". With no
-            // Gemini model available the auto pick is simply the first model that IS
-            // available; the CLI resolves its auto path through this same value, so the
-            // settings label and the command agree (alma-releases#65).
-            if (!best && out.length > 0) best = out[0].value;
+            // "Auto" must name whatever actually runs, and be ranked across every
+            // provider — not "whichever Gemini model exists, else the first of the
+            // rest", which is what ranking inside the Gemini branch above used to mean.
+            // The CLI resolves its auto path through this same value, so the settings
+            // label and the command always agree (alma-releases#65).
+            const best = pickAutoImageModel(out.map(entry => entry.value));
 
             res.json({ models: out, best, hasGoogle });
         } catch (error) {
