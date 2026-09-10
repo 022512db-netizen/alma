@@ -9,7 +9,7 @@ import crypto from 'crypto';
 import imageSize from 'image-size';
 import JSZip from 'jszip';
 import { app, BrowserWindow } from 'electron';
-import { getNotificationsManager } from './notifications-manager';
+import { getNotificationsManager, hasNotificationsManager } from './notifications-manager';
 import { focusMainWindowAndNavigateToThread } from './main-window-ref';
 import { captureComposedViaRenderer, defaultCaptureFileName, type HeadlessCaptureOptions } from './services/windowCaptureService';
 import { getAppInfo, checkForUpdatesManually, downloadUpdate, quitAndInstall } from './auto-updater';
@@ -766,6 +766,9 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
             preview = clamp(firstParagraph);
         }
         if (!preview) return;
+        // Headless has no renderer, so no notifications manager -- and that is a
+        // supported way to run, not a fault. Leave quietly instead of throwing.
+        if (!hasNotificationsManager()) return;
         const thread = databaseService.getThreadById(threadId);
         const title = thread?.title?.trim() || 'Alma';
 

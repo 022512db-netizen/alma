@@ -590,3 +590,18 @@ export function getNotificationsManager(): NotificationsManager {
     if (!instance) throw new Error('NotificationsManager not initialized — call initNotificationsManager() first');
     return instance;
 }
+
+/**
+ * Whether desktop notifications are available at all.
+ *
+ * The manager needs an Electron renderer (rendererDist, a preload script, a
+ * window to show), so it is never initialized in headless mode -- and headless
+ * is not a broken state, it is a supported way to run the server. Callers that
+ * fire an OPTIONAL notification should check this instead of calling
+ * `getNotificationsManager()` and catching the throw: the throw path logs a
+ * scary "not initialized" line on a perfectly healthy run, once per background
+ * reply (29 times in one benchmark run), burying the errors that do matter.
+ */
+export function hasNotificationsManager(): boolean {
+    return instance !== null;
+}
