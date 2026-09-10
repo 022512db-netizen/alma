@@ -31,8 +31,14 @@ Everything else — including "the list showed a model that looks better", "the
 first entry is Google", "being explicit seems safer" — is **not** a reason.
 There is no "best" model to prefer; only the user's configuration decides.
 
-If the configured model turns out to be unavailable, say so and ask before
-switching, rather than substituting one silently.
+This is enforced, not just advised: when you pass `--model` and the user's own
+message never mentioned a model, the command **drops your flag**, generates with
+the configured model, and says so on stderr. So a `--model` you volunteered will
+not do what you intended — it will only add noise to the tool card.
+
+If the configured model turns out to be unavailable, the command says so on
+stderr and falls back to an automatic pick — surface that to the user instead of
+passing the substitution off as what they asked for.
 
 ## List Available Models
 

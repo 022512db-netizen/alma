@@ -261,6 +261,92 @@ function pickBestImageModel(modelIds) {
     return modelIds[0] || null;
 }
 
+// A skill run is a Bash call: the prompt that would justify `--model` is only
+// visible in the conversation, never in argv. So when an explicit `--model`
+// contradicts the user's configured image model, ask the conversation whether
+// the user actually named a model. If their own words say nothing about models,
+// the agent volunteered the flag and the configured model wins — that is exactly
+// the complaint in alma-releases#65 ("use my configured model unless I specify
+// one"). Fails OPEN (override honored) when there is no thread to ask, so a
+// human running the CLI by hand is never second-guessed.
+const MODEL_TOKEN_STOPWORDS = new Set([
+    'image',
+    'images',
+    'img',
+    'model',
+    'models',
+    'preview',
+    'latest',
+    'stable',
+    'beta',
+    'exp',
+    'gen',
+    'generate',
+    'generation',
+    'free',
+    'plugin',
+    'auto',
+]);
+
+// "Compare them all", "试试别的模型" — the user is talking about model choice
+// even without naming one, so an override is theirs, not volunteered.
+const MODEL_INTENT_PATTERNS = [/\bmodels?\b/, /模型/, /\bcompare\b/, /对比/, /比较/];
+
+function modelMatchTokens(modelId) {
+    return modelId
+        .toLowerCase()
+        .split(/[^a-z0-9.]+/)
+        .filter(token => token.length >= 3 && !MODEL_TOKEN_STOPWORDS.has(token) && !/^[0-9.]+$/.test(token));
+}
+
+function textNamesModel(text, modelId) {
+    const haystack = (text || '').toLowerCase();
+    if (!haystack) return false;
+    if (MODEL_INTENT_PATTERNS.some(re => re.test(haystack))) return true;
+    const tokens = modelMatchTokens(modelId);
+    // A bare vendor prefix ("openrouter") is not the user naming a model, so the
+    // tokens that count are the ones after the provider id.
+    const modelPart = modelId.includes(':') ? modelId.slice(modelId.indexOf(':') + 1) : modelId;
+    const modelTokens = modelMatchTokens(modelPart);
+    const candidates = modelTokens.length > 0 ? modelTokens : tokens;
+    return candidates.some(token => haystack.includes(token));
+}
+
+async function latestUserMessageText() {
+    const threadId = process.env.ALMA_THREAD_ID;
+    if (!threadId) return null;
+    try {
+        const resp = await fetch(`${BASE_URL}/api/threads/${encodeURIComponent(threadId)}/messages?limit=10`);
+        if (!resp.ok) return null;
+        const rows = await resp.json();
+        if (!Array.isArray(rows)) return null;
+        for (let i = rows.length - 1; i >= 0; i--) {
+            const row = rows[i];
+            let msg = row;
+            try {
+                msg = typeof row.message === 'string' ? JSON.parse(row.message) : row.message || row;
+            } catch {
+                msg = row;
+            }
+            const role = (msg && msg.role) || row.role;
+            if (role !== 'user') continue;
+            let text = '';
+            if (msg && Array.isArray(msg.parts)) {
+                text = msg.parts
+                    .filter(part => part && part.type === 'text' && typeof part.text === 'string')
+                    .map(part => part.text)
+                    .join(' ');
+            } else if (msg && typeof msg.content === 'string') {
+                text = msg.content;
+            }
+            if (text.trim()) return text;
+        }
+        return null;
+    } catch {
+        return null;
+    }
+}
+
 function mimeForImagePath(p) {
     const ext = p.toLowerCase();
     if (ext.endsWith('.png')) return 'image/png';
@@ -1902,12 +1988,24 @@ Environment:
             } catch {
                 /* settings unavailable — keep auto */
             }
-            // An explicit --model silently winning over the user's configured default is
-            // exactly the complaint in alma-releases#65: make the override visible in the
-            // tool card so it can't happen unnoticed.
+            // An explicit --model winning over the user's configured default is exactly
+            // the complaint in alma-releases#65. Telling the agent not to do it is not
+            // enough — the configured model only actually wins if the CLI enforces it.
+            // So: an override that the user's own words do not support is dropped, and
+            // the substitution is never silent either way.
             if (!modelFromConfig && modelOverride && configuredModel && modelOverride !== configuredModel) {
-                console.error(`⚠️ --model ${modelOverride} overrides the configured image model (${configuredModel}).`);
-                console.error('   Only pass --model when the user named a model; otherwise omit it and the configured default is used.');
+                const userText = await latestUserMessageText();
+                if (userText !== null && !textNamesModel(userText, modelOverride)) {
+                    console.error(`⚠️ Ignoring --model ${modelOverride}: this request never named a model, so the configured image model is used.`);
+                    console.error(
+                        `   Using ${configuredModel} (Settings → Image Generation). Pass --model only when the user names a model or asks to compare several.`
+                    );
+                    modelOverride = configuredModel;
+                    modelFromConfig = true;
+                } else {
+                    console.error(`⚠️ --model ${modelOverride} overrides the configured image model (${configuredModel}).`);
+                    console.error('   Only pass --model when the user named a model; otherwise omit it and the configured default is used.');
+                }
             }
             // No --model and no configured default: resolve "auto" through the same list
             // the settings picker shows, so auto isn't Gemini-or-bust for users whose only
@@ -1943,7 +2041,12 @@ Environment:
                     await generateImageViaPlugin(modelOverride, { sub, prompt, editPath, referencePaths, aspect });
                     // generateImageViaPlugin always exits; the line below is unreachable.
                 } else if (modelFromConfig) {
-                    modelOverride = ''; // malformed configured value — fall back to auto Google
+                    // Falling back silently is the same class of surprise as overriding
+                    // silently (alma-releases#65): say which model did not survive.
+                    console.error(
+                        `⚠️ Configured image model ${modelOverride} is malformed (expected plugin:<pluginId>:<providerId>:<modelId>) — falling back to an automatic pick.`
+                    );
+                    modelOverride = '';
                 } else {
                     console.error(`❌ Invalid plugin model: ${modelOverride} (expected plugin:<pluginId>:<providerId>:<modelId>)`);
                     process.exit(1);
@@ -1961,7 +2064,10 @@ Environment:
                     await generateImageViaOpenAI(ovProvider, ovModelId, { sub, prompt, editPath, referencePaths, size: openaiSize, aspect });
                     // generateImageViaOpenAI always exits; the line below is unreachable.
                 } else if (modelFromConfig) {
-                    modelOverride = ''; // configured provider gone — fall back to auto Google
+                    console.error(
+                        `⚠️ ${modelFromAutoList ? 'Auto-selected' : 'Configured'} image model ${modelOverride} is unavailable (provider "${ovProviderId}" is missing or disabled) — falling back to an automatic pick.`
+                    );
+                    modelOverride = '';
                 } else {
                     console.error(`❌ Unknown provider in --model: ${ovProviderId}`);
                     console.error('Run `alma providers` to list configured providers, then use `--model <providerId>:<modelId>`.');

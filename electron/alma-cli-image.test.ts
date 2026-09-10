@@ -141,6 +141,87 @@ describe('alma image CLI', () => {
         }
     });
 
+    // alma-releases#65: a skill run is a Bash call, so the only evidence that the
+    // user asked for a different model lives in the conversation. Telling the
+    // agent "don't pass --model" is not enforcement; these two pin the actual
+    // collar, in both directions.
+    function imageServerWithThread(userText: string, record: { model?: string }) {
+        const server = createServer(async (req, res) => {
+            const url = req.url || '';
+            if (url === '/api/settings') {
+                sendJson(res, { imageGen: { model: 'openrouter:microsoft/mai-image-2.6' } });
+                return;
+            }
+            if (url.startsWith('/api/threads/')) {
+                sendJson(res, [
+                    { role: 'assistant', message: JSON.stringify({ role: 'assistant', parts: [{ type: 'text', text: 'sure' }] }) },
+                    { role: 'user', message: JSON.stringify({ role: 'user', parts: [{ type: 'text', text: userText }] }) },
+                ]);
+                return;
+            }
+            if (url === '/api/providers') {
+                const address = server.address();
+                if (!address || typeof address === 'string') throw new Error('Test server did not bind to TCP');
+                sendJson(res, [
+                    {
+                        id: 'openrouter',
+                        name: 'OpenRouter',
+                        type: 'openrouter',
+                        apiKey: 'test-key',
+                        baseURL: `http://127.0.0.1:${address.port}/v1`,
+                        enabled: true,
+                    },
+                ]);
+                return;
+            }
+            record.model = ((await readJson(req)) as { model?: string }).model;
+            sendJson(res, { data: [{ b64_json: Buffer.from('generated-image').toString('base64'), media_type: 'image/webp' }] });
+        });
+        return server;
+    }
+
+    it('drops a --model the user never asked for and generates with the configured model', async () => {
+        const record: { model?: string } = {};
+        const server = imageServerWithThread('帮我画一只猫', record);
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+
+        try {
+            const address = server.address();
+            if (!address || typeof address === 'string') throw new Error('Test server did not bind to TCP');
+            const { stdout, stderr } = await execFileAsync(
+                process.execPath,
+                [cliPath, 'image', 'generate', '--model', 'openrouter:google/gemini-3.1-flash-image', 'a cat'],
+                { env: { ...process.env, ALMA_API_URL: `http://127.0.0.1:${address.port}`, ALMA_THREAD_ID: 'thread-1' } }
+            );
+            generatedPaths.push(stdout.trim());
+            expect(stderr).toContain('Ignoring --model openrouter:google/gemini-3.1-flash-image');
+            expect(record.model).toBe('microsoft/mai-image-2.6');
+        } finally {
+            await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
+        }
+    });
+
+    it('honors --model when the user named that model in the request', async () => {
+        const record: { model?: string } = {};
+        const server = imageServerWithThread('用 gemini 画一只猫', record);
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+
+        try {
+            const address = server.address();
+            if (!address || typeof address === 'string') throw new Error('Test server did not bind to TCP');
+            const { stdout, stderr } = await execFileAsync(
+                process.execPath,
+                [cliPath, 'image', 'generate', '--model', 'openrouter:google/gemini-3.1-flash-image', 'a cat'],
+                { env: { ...process.env, ALMA_API_URL: `http://127.0.0.1:${address.port}`, ALMA_THREAD_ID: 'thread-1' } }
+            );
+            generatedPaths.push(stdout.trim());
+            expect(stderr).not.toContain('Ignoring --model');
+            expect(record.model).toBe('google/gemini-3.1-flash-image');
+        } finally {
+            await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
+        }
+    });
+
     it('warns loudly when an explicit --model overrides the configured image model', async () => {
         const server = createServer(async (req, res) => {
             if (req.url === '/api/settings') {
