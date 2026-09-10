@@ -27,14 +27,54 @@ export interface PickedElementInfo {
     rect?: { x: number; y: number; width: number; height: number };
     attrs?: Record<string, string>;
     react?: { components: string[]; source?: string | null } | null;
-    /** 'region' = a freeform user-drawn box (marquee), not a single element. */
-    kind?: 'region';
+    /** Non-DOM pick kinds used by artifact editors. */
+    kind?: 'region' | 'presentation' | 'presentation-region';
     /** Region only: rect in page coordinates (scroll-independent). */
     pageRect?: { x: number; y: number; width: number; height: number };
     /** Region only: sampled elements inside the box, for code locality. */
     anchors?: Array<{ selector: string; label: string; rect: { x: number; y: number; width: number; height: number } }>;
     /** Region only: smallest element fully containing the box. */
     container?: { selector: string; label: string } | null;
+    /** Presentation only: durable structured location used for targeted edits. */
+    presentation?:
+        | {
+              target: 'element';
+              presentationId: string;
+              statePath: string;
+              revision: number;
+              slideId: string;
+              slideNumber: number;
+              elementId: string;
+              elementType: string;
+              label: string;
+          }
+        | {
+              target: 'chart-point';
+              presentationId: string;
+              statePath: string;
+              revision: number;
+              slideId: string;
+              slideNumber: number;
+              pointId: string;
+              chartElementId: string;
+              seriesIndex: number;
+              pointIndex: number;
+              seriesName: string;
+              category: string;
+              value: number;
+              seriesColor?: string;
+              pointColor?: string | null;
+          }
+        | {
+              target: 'region';
+              presentationId: string;
+              statePath: string;
+              revision: number;
+              slideId: string;
+              slideNumber: number;
+              region: { x: number; y: number; width: number; height: number };
+              intersectingElements: Array<{ id: string; type: string; label: string }>;
+          };
 }
 
 export interface PickedElementCssRule {
@@ -88,6 +128,13 @@ export const elementPickHiddenContextsAtom = atom<Record<string, string>>({});
 
 /** A short human label for an element, e.g. `button#submit` or `div.card`. */
 function shortElementLabel(el: PickedElementInfo): string {
+    if (el.kind === 'presentation' && el.presentation?.target === 'element') return `${el.presentation.elementType}#${el.presentation.elementId}`;
+    if (el.kind === 'presentation' && el.presentation?.target === 'chart-point') {
+        return `${el.presentation.seriesName} · ${el.presentation.category}`;
+    }
+    if (el.kind === 'presentation-region' && el.presentation?.target === 'region') {
+        return `slide region ${el.presentation.region.width.toFixed(1)}×${el.presentation.region.height.toFixed(1)}`;
+    }
     if (el.kind === 'region') {
         const r = el.rect;
         return r ? `region ${Math.round(r.width)}×${Math.round(r.height)}` : 'region';
@@ -101,6 +148,48 @@ function shortElementLabel(el: PickedElementInfo): string {
 function elementDetailLines(item: PickedElementItem, indent: string): string[] {
     const el = item.element;
     const lines: string[] = [];
+    if ((el.kind === 'presentation' || el.kind === 'presentation-region') && el.presentation) {
+        const p = el.presentation;
+        lines.push(`${indent}- presentation id: ${p.presentationId}`);
+        lines.push(`${indent}- durable state: ${p.statePath}`);
+        lines.push(`${indent}- revision: ${p.revision}`);
+        lines.push(`${indent}- slide: ${p.slideNumber} (id: ${p.slideId})`);
+        if (p.target === 'element') {
+            lines.push(`${indent}- element: ${p.elementType} (id: ${p.elementId}, label: "${p.label}")`);
+        } else if (p.target === 'chart-point') {
+            lines.push(`${indent}- chart element: chart (id: ${p.chartElementId})`);
+            lines.push(
+                `${indent}- exact data point: series[${p.seriesIndex}] "${p.seriesName}", point[${p.pointIndex}] category "${p.category}", value ${p.value}`
+            );
+            lines.push(`${indent}- current series color: ${p.seriesColor ?? 'theme accent (inherited)'}`);
+            lines.push(`${indent}- current point color override: ${p.pointColor ?? 'none (inherits series color)'}`);
+        } else {
+            lines.push(
+                `${indent}- selected slide region: ${p.region.width.toFixed(2)}×${p.region.height.toFixed(2)} at (${p.region.x.toFixed(2)}, ${p.region.y.toFixed(2)}) inches`
+            );
+            if (p.intersectingElements.length > 0) {
+                lines.push(`${indent}- elements intersecting the selected region:`);
+                p.intersectingElements.forEach((element, index) => {
+                    lines.push(`${indent}  ${index + 1}. ${element.type}#${element.id} — "${element.label}"`);
+                });
+            } else {
+                lines.push(`${indent}- elements intersecting the selected region: none (the request may add a new element here)`);
+            }
+        }
+        if (p.target !== 'region' && el.rect) {
+            lines.push(
+                `${indent}- slide box: ${el.rect.width.toFixed(2)}×${el.rect.height.toFixed(2)} at (${el.rect.x.toFixed(2)}, ${el.rect.y.toFixed(2)}) inches`
+            );
+        }
+        lines.push(
+            p.target === 'element'
+                ? `${indent}- edit rule: read the durable state, change only this target, preserve every unrelated slide and element, then checkpoint with PresentationUpsertSlide`
+                : p.target === 'chart-point'
+                  ? `${indent}- edit rule: change only this data point. For point styling, set series[${p.seriesIndex}].pointColors[${p.pointIndex}] and keep every other pointColors entry unchanged or null; never change series.color unless the user explicitly asks for the whole series. Preserve all values, categories, other elements, and slides, then checkpoint with PresentationUpsertSlide`
+                  : `${indent}- edit rule: read the durable state, apply the request inside this region (editing intersecting elements or adding elements as needed), preserve content outside the region and every unrelated slide, then checkpoint with PresentationUpsertSlide`
+        );
+        return lines;
+    }
     if (el.kind === 'region') {
         lines.push(`${indent}- kind: freeform REGION the user drew with a marquee — an area, not a single element`);
         if (el.rect) {
@@ -179,6 +268,12 @@ export interface PickedElementCardItem {
     sel?: string; // full CSS selector, used to re-highlight the element in the preview
     r?: { x: number; y: number; width: number; height: number }; // region pageRect — hover highlights this exact box
     sh?: string; // thumbnail URL of what was picked (attachment-cache URL, not base64)
+    p?: {
+        presentationId: string;
+        slideId: string;
+        elementId?: string;
+        region?: { x: number; y: number; width: number; height: number };
+    }; // presentation target for hover highlighting
 }
 
 function pickCardData(item: PickedElementItem): PickedElementCardItem {
@@ -196,6 +291,20 @@ function pickCardData(item: PickedElementItem): PickedElementCardItem {
         // Only ever a URL. A base64 thumbnail here would ride into the model's
         // context on every send, for a picture only the user looks at.
         sh: item.cardShot && !item.cardShot.startsWith('data:') ? item.cardShot : undefined,
+        p:
+            (el.kind === 'presentation' || el.kind === 'presentation-region') && el.presentation
+                ? {
+                      presentationId: el.presentation.presentationId,
+                      slideId: el.presentation.slideId,
+                      elementId:
+                          el.presentation.target === 'element'
+                              ? el.presentation.elementId
+                              : el.presentation.target === 'chart-point'
+                                ? el.presentation.pointId
+                                : undefined,
+                      region: el.presentation.target === 'region' ? el.presentation.region : undefined,
+                  }
+                : undefined,
     };
 }
 
@@ -204,7 +313,17 @@ function pickCardData(item: PickedElementItem): PickedElementCardItem {
  * artifact Preview panel watches this and draws the inspector overlay over the
  * matching element in its <webview>, so hovering a row lights up the element.
  */
-export type PreviewHighlight = string | { pageRect: { x: number; y: number; width: number; height: number } };
+export type PreviewHighlight =
+    | string
+    | { pageRect: { x: number; y: number; width: number; height: number } }
+    | {
+          presentation: {
+              presentationId: string;
+              slideId: string;
+              elementId?: string;
+              region?: { x: number; y: number; width: number; height: number };
+          };
+      };
 export const previewHighlightAtom = atom<PreviewHighlight | null>(null);
 
 /** Marker prefix the message card looks for on a `<system-reminder>` line. */
@@ -225,12 +344,19 @@ export function buildElementPickMessage(p: PickedElementPayload): { content: str
     const single = items.length === 1;
 
     const hasRegion = items.some(it => it.element.kind === 'region');
+    const hasPresentation = items.some(it => it.element.kind === 'presentation' || it.element.kind === 'presentation-region');
     const single1 = single && !hasRegion;
-    const intro = single1
-        ? "The user point-and-clicked this element in the artifact preview browser and described what should change about it. Use the location details below (selector, viewport box, matched CSS source, React owner) to locate the source in this thread's workspace that renders/styles this element, and make the change."
-        : single
-          ? "The user drew a region over the artifact preview browser and described what should change inside it. Use the location details below (containing element, elements inside the region, viewport box) — plus the attached region screenshot, if any — to locate the source in this thread's workspace and make the change."
-          : `The user marked ${items.length} elements/regions in the artifact preview browser and described a change for each. For every numbered item below, use its location details (selector or containing element, viewport box, matched CSS source, React owner) to locate the source in this thread's workspace and make the requested change.`;
+    const intro = hasPresentation
+        ? single
+            ? items[0].element.kind === 'presentation-region'
+                ? "The user drew a freeform region in Alma's structured PowerPoint preview and described what should change there. Use the durable presentation state, exact slide coordinates, and intersecting element IDs below. Preserve everything outside the selected region and every unrelated slide."
+                : "The user selected one editable element in Alma's structured PowerPoint preview and described what should change. Use the durable presentation state plus the stable slide and element IDs below to make a surgical edit. Preserve every unrelated slide and element."
+            : `The user selected ${items.length} elements or regions in Alma's structured PowerPoint preview. Apply each requested change to its stable target, preserving unrelated content.`
+        : single1
+          ? "The user point-and-clicked this element in the artifact preview browser and described what should change about it. Use the location details below (selector, viewport box, matched CSS source, React owner) to locate the source in this thread's workspace that renders/styles this element, and make the change."
+          : single
+            ? "The user drew a region over the artifact preview browser and described what should change inside it. Use the location details below (containing element, elements inside the region, viewport box) — plus the attached region screenshot, if any — to locate the source in this thread's workspace and make the change."
+            : `The user marked ${items.length} elements/regions in the artifact preview browser and described a change for each. For every numbered item below, use its location details (selector or containing element, viewport box, matched CSS source, React owner) to locate the source in this thread's workspace and make the requested change.`;
     const lines: string[] = [intro, ''];
     if (p.url) lines.push(`page: ${p.url}${p.title ? ` (${p.title})` : ''}`, '');
 

@@ -236,6 +236,7 @@ export function Chat({
         setIsOpen: setArtifactSidebarOpen,
         setActiveTab: setArtifactSidebarTab,
         setExplorerCollapsed,
+        setPresentationProgress,
         isOpen: isArtifactSidebarOpen,
         width: artifactSidebarWidth,
         workspaceId,
@@ -2039,6 +2040,7 @@ export function Chat({
             if (presentationProgress) {
                 if (!processedPresentationToolCallsRef.current.has(toolPart.toolCallId)) {
                     processedPresentationToolCallsRef.current.add(toolPart.toolCallId);
+                    setPresentationProgress(presentationProgress);
                     lastAutoSelectedFileRef.current = presentationProgress.outputPath;
                     selectFile(presentationProgress.outputPath);
                     if (!autoOpenedPresentationRef.current) {
@@ -2113,6 +2115,7 @@ export function Chat({
         setArtifactSidebarOpen,
         setArtifactSidebarTab,
         setExplorerCollapsed,
+        setPresentationProgress,
     ]);
 
     const scrollToBottom = useCallback(() => {

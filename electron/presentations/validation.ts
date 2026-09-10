@@ -174,6 +174,15 @@ function validateSlide(slide: SlideSpec, spec: PresentationSpec, issues: Present
                         elementId: element.id,
                     });
                 }
+                if (series.pointColors && series.pointColors.length !== series.values.length) {
+                    issues.push({
+                        severity: 'error',
+                        code: 'chart_point_color_length_mismatch',
+                        message: `Chart series ${series.name} has ${series.pointColors.length} point colors for ${series.values.length} values`,
+                        slideId: slide.id,
+                        elementId: element.id,
+                    });
+                }
             }
         }
 

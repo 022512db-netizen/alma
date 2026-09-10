@@ -2,6 +2,8 @@ export interface PresentationToolProgress {
     presentationId: string;
     outputPath: string;
     revision: number;
+    slideId: string;
+    slideCount: number;
 }
 
 function objectOutput(output: unknown): Record<string, unknown> | null {
@@ -22,8 +24,17 @@ export function getPresentationToolProgress(toolName: string, state: string, out
     const presentationId = value.presentation_id;
     const outputPath = value.output_path;
     const revision = value.revision;
-    if (typeof presentationId !== 'string' || typeof outputPath !== 'string' || !outputPath.toLowerCase().endsWith('.pptx') || typeof revision !== 'number') {
+    const slideId = value.slide_id;
+    const slideCount = value.slide_count;
+    if (
+        typeof presentationId !== 'string' ||
+        typeof outputPath !== 'string' ||
+        !outputPath.toLowerCase().endsWith('.pptx') ||
+        typeof revision !== 'number' ||
+        typeof slideId !== 'string' ||
+        typeof slideCount !== 'number'
+    ) {
         return null;
     }
-    return { presentationId, outputPath, revision };
+    return { presentationId, outputPath, revision, slideId, slideCount };
 }

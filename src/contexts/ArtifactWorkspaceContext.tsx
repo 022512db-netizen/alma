@@ -6,6 +6,7 @@ import { workspaceApiClient, type FileTreeNode, type PreviewServerInfo } from '@
 import { chatApiClient } from '@/services';
 import { publishWorkspaceFiles } from '@/lib/fileReference';
 import { publishPreviewOpener } from '@/lib/previewLink';
+import type { PresentationToolProgress } from '@/lib/presentationToolProgress';
 
 // Module-level state to persist across component remounts (e.g., React StrictMode)
 let globalInitializedWorkspaceId: string | null = null;
@@ -92,6 +93,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const [isLoadingFiles, setIsLoadingFiles] = useState(false);
     const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
     const [selectedFileRevision, setSelectedFileRevision] = useState(0);
+    const [presentationProgress, setPresentationProgress] = useState<PresentationToolProgress | null>(null);
     const [isExternalFile, setIsExternalFile] = useState(false);
     const [explorerCollapsed, setExplorerCollapsed] = useState(false);
     const [showHiddenFiles, setShowHiddenFilesState] = useState(false);
@@ -663,6 +665,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 setFileTree([]);
                 setSelectedFilePath(null);
                 setSelectedFileRevision(0);
+                setPresentationProgress(null);
                 setSelectedFileContent(null);
                 setSelectedFileLanguage(null);
                 setSelectedFileSize(null);
@@ -840,6 +843,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         setCurrentThreadId(null);
         setFileTree([]);
         setSelectedFilePath(null);
+        setSelectedFileRevision(0);
+        setPresentationProgress(null);
         setSelectedFileContent(null);
         setSelectedFileLanguage(null);
         setSelectedFileSize(null);
@@ -918,6 +923,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 isLoadingFiles,
                 selectedFilePath,
                 selectedFileRevision,
+                presentationProgress,
+                setPresentationProgress,
                 isExternalFile,
                 explorerCollapsed,
                 setExplorerCollapsed,

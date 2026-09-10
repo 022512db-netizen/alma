@@ -540,34 +540,77 @@ function animationTimingXml(slideXml: string, slideSpec: PresentationSpec['slide
     return `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${groupXml}</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst><p:bldLst>${buildList}</p:bldLst></p:timing>`;
 }
 
+function chartPointXml(index: number, color: string): string {
+    return `<c:dPt><c:idx val="${index}"/><c:spPr><a:solidFill><a:srgbClr val="${color}"/></a:solidFill></c:spPr></c:dPt>`;
+}
+
+function applyChartPointColors(xml: string, chart: Extract<SlideElement, { type: 'chart' }>): string {
+    let seriesIndex = 0;
+    return xml.replace(/<c:ser\b[\s\S]*?<\/c:ser>/g, block => {
+        const series = chart.series[seriesIndex++];
+        if (!series?.pointColors?.some(Boolean)) return block;
+        const withoutExistingPoints = block.replace(/<c:dPt\b[\s\S]*?<\/c:dPt>\s*/g, '');
+        const points = series.pointColors.map((color, index) => (color ? chartPointXml(index, color) : '')).join('');
+        if (!points) return withoutExistingPoints;
+        if (/<c:dLbls\b/.test(withoutExistingPoints)) return withoutExistingPoints.replace(/(<c:dLbls\b)/, `${points}$1`);
+        if (/<c:cat\b/.test(withoutExistingPoints)) return withoutExistingPoints.replace(/(<c:cat\b)/, `${points}$1`);
+        return withoutExistingPoints.replace(/(<\/c:ser>)/, `${points}$1`);
+    });
+}
+
 async function applyNativeSlideEnhancements(targetPath: string, spec: PresentationSpec): Promise<void> {
-    if (!spec.slides.some(slide => slide.backgroundGradient || slide.transition || slide.elements.some(element => element.animations.length))) return;
+    const hasSlideEnhancements = spec.slides.some(
+        slide => slide.backgroundGradient || slide.transition || slide.elements.some(element => element.animations.length)
+    );
+    const charts = spec.slides.flatMap(slide =>
+        [...slide.elements]
+            .sort((a, b) => a.zIndex - b.zIndex)
+            .filter((element): element is Extract<SlideElement, { type: 'chart' }> => element.type === 'chart')
+    );
+    const hasChartPointColors = charts.some(chart => chart.series.some(series => series.pointColors?.some(Boolean)));
+    if (!hasSlideEnhancements && !hasChartPointColors) return;
     const zip = await JSZip.loadAsync(await fs.readFile(targetPath));
-    for (const [index, slideSpec] of spec.slides.entries()) {
-        if (!slideSpec.backgroundGradient && !slideSpec.transition && !slideSpec.elements.some(element => element.animations.length)) continue;
-        const slidePath = `ppt/slides/slide${index + 1}.xml`;
-        const entry = zip.file(slidePath);
-        if (!entry) throw new Error(`Generated presentation is missing ${slidePath}`);
+    if (hasSlideEnhancements) {
+        for (const [index, slideSpec] of spec.slides.entries()) {
+            if (!slideSpec.backgroundGradient && !slideSpec.transition && !slideSpec.elements.some(element => element.animations.length)) continue;
+            const slidePath = `ppt/slides/slide${index + 1}.xml`;
+            const entry = zip.file(slidePath);
+            if (!entry) throw new Error(`Generated presentation is missing ${slidePath}`);
+            const xml = await entry.async('text');
+            const background = slideSpec.backgroundGradient ? gradientXml(slideSpec.backgroundGradient) : undefined;
+            const withBackground = background
+                ? /<p:bg>[\s\S]*?<\/p:bg>/i.test(xml)
+                    ? xml.replace(/<p:bg>[\s\S]*?<\/p:bg>/i, background)
+                    : xml.replace(/(<p:cSld\b[^>]*>)/i, `$1${background}`)
+                : xml;
+            const withoutExistingTransition = withBackground.replace(/<p:transition\b[\s\S]*?<\/p:transition>/i, '');
+            const withTransition = slideSpec.transition
+                ? withoutExistingTransition.replace(/(<\/p:clrMapOvr>)/i, `$1${transitionXml(slideSpec.transition)}`)
+                : withoutExistingTransition;
+            const withoutExistingTiming = withTransition.replace(/<p:timing\b[\s\S]*?<\/p:timing>/i, '');
+            const timing = animationTimingXml(withoutExistingTiming, slideSpec);
+            const updated = timing
+                ? /<\/p:transition>/i.test(withoutExistingTiming)
+                    ? withoutExistingTiming.replace(/(<\/p:transition>)/i, `$1${timing}`)
+                    : withoutExistingTiming.replace(/(<\/p:clrMapOvr>)/i, `$1${timing}`)
+                : withoutExistingTiming;
+            if (updated === xml) throw new Error(`Could not apply native slide enhancements to slide ${slideSpec.id}`);
+            zip.file(slidePath, updated);
+        }
+    }
+    const chartPaths = Object.keys(zip.files)
+        .filter(name => /^ppt\/charts\/chart\d+\.xml$/.test(name))
+        .sort((a, b) => Number(a.match(/chart(\d+)\.xml$/)?.[1] ?? 0) - Number(b.match(/chart(\d+)\.xml$/)?.[1] ?? 0));
+    for (const [index, chart] of charts.entries()) {
+        if (!chart.series.some(series => series.pointColors?.some(Boolean))) continue;
+        const chartPath = chartPaths[index];
+        if (!chartPath) throw new Error(`Generated presentation is missing the OOXML part for chart ${chart.id}`);
+        const entry = zip.file(chartPath);
+        if (!entry) throw new Error(`Generated presentation is missing ${chartPath}`);
         const xml = await entry.async('text');
-        const background = slideSpec.backgroundGradient ? gradientXml(slideSpec.backgroundGradient) : undefined;
-        const withBackground = background
-            ? /<p:bg>[\s\S]*?<\/p:bg>/i.test(xml)
-                ? xml.replace(/<p:bg>[\s\S]*?<\/p:bg>/i, background)
-                : xml.replace(/(<p:cSld\b[^>]*>)/i, `$1${background}`)
-            : xml;
-        const withoutExistingTransition = withBackground.replace(/<p:transition\b[\s\S]*?<\/p:transition>/i, '');
-        const withTransition = slideSpec.transition
-            ? withoutExistingTransition.replace(/(<\/p:clrMapOvr>)/i, `$1${transitionXml(slideSpec.transition)}`)
-            : withoutExistingTransition;
-        const withoutExistingTiming = withTransition.replace(/<p:timing\b[\s\S]*?<\/p:timing>/i, '');
-        const timing = animationTimingXml(withoutExistingTiming, slideSpec);
-        const updated = timing
-            ? /<\/p:transition>/i.test(withoutExistingTiming)
-                ? withoutExistingTiming.replace(/(<\/p:transition>)/i, `$1${timing}`)
-                : withoutExistingTiming.replace(/(<\/p:clrMapOvr>)/i, `$1${timing}`)
-            : withoutExistingTiming;
-        if (updated === xml) throw new Error(`Could not apply native slide enhancements to slide ${slideSpec.id}`);
-        zip.file(slidePath, updated);
+        const updated = applyChartPointColors(xml, chart);
+        if (updated === xml) throw new Error(`Could not apply point colors to chart ${chart.id}`);
+        zip.file(chartPath, updated);
     }
     await fs.writeFile(targetPath, await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
 }
@@ -601,4 +644,4 @@ export async function compilePresentation(spec: PresentationSpec, targetPath = s
     await applyNativeSlideEnhancements(targetPath, spec);
 }
 
-export const presentationCompilerInternals = { animationTimingXml, gradientXml, safeSvgData, transitionXml };
+export const presentationCompilerInternals = { animationTimingXml, applyChartPointColors, gradientXml, safeSvgData, transitionXml };

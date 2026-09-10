@@ -147,6 +147,8 @@ export const FilePreview = memo(function FilePreview({
     const {
         selectedFilePath,
         selectedFileRevision,
+        presentationProgress,
+        isGenerating,
         selectedFileContent,
         selectedFileLanguage,
         isLoadingFileContent,
@@ -322,6 +324,8 @@ export const FilePreview = memo(function FilePreview({
                         workspaceId={workspaceId ?? undefined}
                         isExternal={isExternalFile}
                         revision={selectedFileRevision}
+                        progress={presentationProgress?.outputPath === selectedFilePath ? presentationProgress : null}
+                        isGenerating={isGenerating}
                     />
                 );
             case 'zip':

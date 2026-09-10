@@ -357,10 +357,10 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
     useEffect(() => {
         const iab = getIabBridge();
         if (!workspaceId || !currentUrl || !iab?.highlightElement || !iab.clearHighlight) return;
-        if (highlightSelector && typeof highlightSelector === 'object') {
+        if (highlightSelector && typeof highlightSelector === 'object' && 'pageRect' in highlightSelector) {
             // A region pick: highlight the exact drawn box, not an element.
             void iab.highlightRegion?.(workspaceId, highlightSelector.pageRect);
-        } else if (highlightSelector) {
+        } else if (typeof highlightSelector === 'string') {
             void iab.highlightElement(workspaceId, highlightSelector);
         } else {
             void iab.clearHighlight(workspaceId);

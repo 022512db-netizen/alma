@@ -1,8 +1,12 @@
-import { memo, useState, useEffect, useCallback, useRef } from 'react';
-import { Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { memo, useState, useEffect, useCallback, useId, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useAtomValue, useSetAtom } from 'jotai';
+import { Loader2, ChevronLeft, ChevronRight, Layers3, MousePointer2, Send, X } from 'lucide-react';
 import { useTheme } from '@/hooks';
 import { cn } from '@/lib/utils';
-import { workspaceApiClient } from '@/services/workspaceApiClient';
+import { workspaceApiClient, type PresentationElementModel, type PresentationModel } from '@/services/workspaceApiClient';
+import type { PresentationToolProgress } from '@/lib/presentationToolProgress';
+import { makePendingElementPick, pendingElementPickAtom, previewHighlightAtom } from '@/atoms/elementPick';
+import { presentationRegionFromClientPoints, type PresentationRegion } from '@/lib/presentationRegionSelection';
 import {
     assertPptxFallbackActive,
     assertSafePptxFallbackArchive,
@@ -15,6 +19,12 @@ import {
 // Virtual canvas dimensions - slide is always rendered at this size then scaled
 const VIRTUAL_WIDTH = 960;
 const VIRTUAL_HEIGHT = 540;
+const REGION_DRAG_THRESHOLD_PX = 4;
+
+interface ClientPoint {
+    x: number;
+    y: number;
+}
 
 interface PptxPreviewProps {
     src: string;
@@ -22,6 +32,8 @@ interface PptxPreviewProps {
     workspaceId?: string;
     isExternal: boolean;
     revision?: number;
+    progress?: PresentationToolProgress | null;
+    isGenerating?: boolean;
 }
 
 interface TextRun {
@@ -240,15 +252,39 @@ async function parsePptx(arrayBuffer: ArrayBuffer, isCancelled: () => boolean): 
     return { slides, objectUrls };
 }
 
-export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceId, isExternal, revision }: PptxPreviewProps) {
+export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceId, isExternal, revision, progress, isGenerating }: PptxPreviewProps) {
+    const previewSessionId = useId();
     const [slides, setSlides] = useState<SlideData[]>([]);
     const [renderedSlides, setRenderedSlides] = useState<string[]>([]);
+    const [presentationModel, setPresentationModel] = useState<PresentationModel | null>(null);
     const [currentSlide, setCurrentSlide] = useState(0);
     const [isLoading, setIsLoading] = useState(true);
+    const [isRefreshing, setIsRefreshing] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [isDesignMode, setIsDesignMode] = useState(false);
+    const [showLayers, setShowLayers] = useState(false);
+    const [selectedElement, setSelectedElement] = useState<PresentationElementModel | null>(null);
+    const [selectedRegion, setSelectedRegion] = useState<PresentationRegion | null>(null);
+    const [editRequest, setEditRequest] = useState('');
     const { effectiveTheme } = useTheme();
     const containerRef = useRef<HTMLDivElement>(null);
+    const marqueeRef = useRef<HTMLDivElement>(null);
+    const regionDragRef = useRef<{
+        pointerId: number;
+        bounds: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
+        start: ClientPoint;
+        didDrag: boolean;
+        latestRegion: PresentationRegion | null;
+    } | null>(null);
+    const suppressNextClickRef = useRef(false);
+    const renderedSlidesRef = useRef<string[]>([]);
+    const fallbackSlidesRef = useRef<SlideData[]>([]);
     const [scale, setScale] = useState(0);
+    const setPendingElementPick = useSetAtom(pendingElementPickAtom);
+    const previewHighlight = useAtomValue(previewHighlightAtom);
+
+    renderedSlidesRef.current = renderedSlides;
+    fallbackSlidesRef.current = slides;
 
     // Measure container and compute scale to fit the virtual slide.
     // Depends on isLoading because the container div is only mounted after loading finishes.
@@ -275,18 +311,59 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
         const controller = new AbortController();
 
         const load = async () => {
+            const hasRenderedPreview = renderedSlidesRef.current.length > 0;
+            const hasExistingPreview = hasRenderedPreview || fallbackSlidesRef.current.length > 0;
+            const modelPromise = workspaceId
+                ? workspaceApiClient
+                      .getPresentationModel({ workspaceId, filePath, isExternal, presentationId: progress?.presentationId }, controller.signal)
+                      .catch(modelError => {
+                          if (controller.signal.aborted) return null;
+                          console.warn('[PptxPreview] Structured presentation model unavailable', modelError);
+                          return null;
+                      })
+                : Promise.resolve(null);
             try {
-                setIsLoading(true);
+                if (hasExistingPreview) setIsRefreshing(true);
+                else setIsLoading(true);
                 setError(null);
-                setRenderedSlides([]);
 
                 try {
-                    const preview = await workspaceApiClient.getPresentationPreview({ workspaceId, filePath, isExternal });
+                    // A presentation checkpoint tells us exactly which slide
+                    // changed. Keep every existing bitmap on screen and only
+                    // rasterize that page; initial/final loads still render the
+                    // complete deck.
+                    const checkpointModel = hasRenderedPreview && progress?.slideId ? await modelPromise : null;
+                    const checkpointSlideIndex = checkpointModel?.slides.findIndex(item => item.id === progress?.slideId) ?? -1;
+                    const targetedSlideIndex = checkpointSlideIndex >= 0 ? checkpointSlideIndex : undefined;
+                    const preview = await workspaceApiClient.getPresentationPreview(
+                        {
+                            workspaceId,
+                            filePath,
+                            isExternal,
+                            slideIndex: targetedSlideIndex,
+                            previewSessionId,
+                        },
+                        controller.signal
+                    );
                     if (mounted) {
+                        const model = checkpointModel ?? (await modelPromise);
                         setSlides([]);
-                        setRenderedSlides(preview.slideUrls);
-                        setCurrentSlide(0);
+                        if (targetedSlideIndex !== undefined && preview.slideUrls[0]) {
+                            setRenderedSlides(previous =>
+                                Array.from({ length: preview.slideCount }, (_, index) =>
+                                    index === targetedSlideIndex ? preview.slideUrls[0] : (previous[index] ?? '')
+                                )
+                            );
+                        } else {
+                            setRenderedSlides(preview.slideUrls);
+                        }
+                        setPresentationModel(model);
+                        setCurrentSlide(previous => {
+                            const changedIndex = targetedSlideIndex ?? (progress?.slideId ? model?.slides.findIndex(item => item.id === progress.slideId) : -1);
+                            return changedIndex !== undefined && changedIndex >= 0 ? changedIndex : Math.min(previous, preview.slideUrls.length - 1);
+                        });
                         setIsLoading(false);
+                        setIsRefreshing(false);
                     }
                     return;
                 } catch (previewError) {
@@ -315,14 +392,23 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
                 objectUrls = parsed.objectUrls;
 
                 if (mounted) {
+                    const model = await modelPromise;
                     setSlides(parsed.slides);
-                    setCurrentSlide(0);
+                    setRenderedSlides([]);
+                    setPresentationModel(model);
+                    setCurrentSlide(previous => {
+                        const changedIndex = progress?.slideId ? model?.slides.findIndex(item => item.id === progress.slideId) : -1;
+                        return changedIndex !== undefined && changedIndex >= 0 ? changedIndex : Math.min(previous, parsed.slides.length - 1);
+                    });
                     setIsLoading(false);
+                    setIsRefreshing(false);
                 }
             } catch (err) {
                 if (mounted) {
-                    setError(err instanceof Error ? err.message : 'Failed to load presentation');
+                    if (!hasExistingPreview) setError(err instanceof Error ? err.message : 'Failed to load presentation');
+                    else console.warn('[PptxPreview] Keeping previous preview after refresh failure', err);
                     setIsLoading(false);
+                    setIsRefreshing(false);
                 }
             }
         };
@@ -333,26 +419,220 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
             controller.abort();
             for (const objectUrl of objectUrls) URL.revokeObjectURL(objectUrl);
         };
-    }, [filePath, isExternal, revision, src, workspaceId]);
+    }, [filePath, isExternal, previewSessionId, progress?.presentationId, progress?.slideId, revision, src, workspaceId]);
 
     const totalSlides = renderedSlides.length || slides.length;
 
     // Keyboard navigation
     const handleKeyDown = useCallback(
         (e: KeyboardEvent) => {
+            if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+            if (e.key === 'Escape' && isDesignMode) {
+                setSelectedElement(null);
+                setSelectedRegion(null);
+                setEditRequest('');
+                setIsDesignMode(false);
+                return;
+            }
             if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
                 setCurrentSlide(prev => Math.min(totalSlides - 1, prev + 1));
             } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
                 setCurrentSlide(prev => Math.max(0, prev - 1));
             }
         },
-        [totalSlides]
+        [isDesignMode, totalSlides]
     );
 
     useEffect(() => {
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [handleKeyDown]);
+
+    useEffect(() => {
+        setSelectedElement(null);
+        setSelectedRegion(null);
+        setEditRequest('');
+        setShowLayers(false);
+    }, [currentSlide]);
+
+    useEffect(() => {
+        if (!previewHighlight || typeof previewHighlight !== 'object' || !('presentation' in previewHighlight)) return;
+        if (previewHighlight.presentation.presentationId !== presentationModel?.id) return;
+        const slideIndex = presentationModel.slides.findIndex(item => item.id === previewHighlight.presentation.slideId);
+        if (slideIndex >= 0) setCurrentSlide(slideIndex);
+    }, [presentationModel, previewHighlight]);
+
+    const currentSlideModel = presentationModel?.slides[currentSlide];
+    const slideWidthInches = presentationModel?.layout === 'standard' ? 10 : 13.333;
+    const slideHeightInches = 7.5;
+    const highlightedElementId =
+        previewHighlight &&
+        typeof previewHighlight === 'object' &&
+        'presentation' in previewHighlight &&
+        previewHighlight.presentation.presentationId === presentationModel?.id &&
+        previewHighlight.presentation.slideId === currentSlideModel?.id
+            ? previewHighlight.presentation.elementId
+            : null;
+
+    const highlightedRegion =
+        previewHighlight &&
+        typeof previewHighlight === 'object' &&
+        'presentation' in previewHighlight &&
+        previewHighlight.presentation.presentationId === presentationModel?.id &&
+        previewHighlight.presentation.slideId === currentSlideModel?.id
+            ? (previewHighlight.presentation.region ?? null)
+            : null;
+
+    const submitDesignEdit = useCallback(() => {
+        const request = editRequest.trim();
+        if (!request || (!selectedElement && !selectedRegion) || !presentationModel || !currentSlideModel) return;
+        const item = selectedElement
+            ? {
+                  message: request,
+                  element: {
+                      kind: 'presentation' as const,
+                      selector: `presentation://${presentationModel.id}/${currentSlideModel.id}/${selectedElement.id}`,
+                      tag: selectedElement.type,
+                      id: selectedElement.id,
+                      text: selectedElement.label,
+                      rect: { x: selectedElement.x, y: selectedElement.y, width: selectedElement.w, height: selectedElement.h },
+                      presentation: selectedElement.chartPoint
+                          ? {
+                                target: 'chart-point' as const,
+                                presentationId: presentationModel.id,
+                                statePath: presentationModel.statePath,
+                                revision: presentationModel.revision,
+                                slideId: currentSlideModel.id,
+                                slideNumber: currentSlide + 1,
+                                pointId: selectedElement.id,
+                                ...selectedElement.chartPoint,
+                            }
+                          : {
+                                target: 'element' as const,
+                                presentationId: presentationModel.id,
+                                statePath: presentationModel.statePath,
+                                revision: presentationModel.revision,
+                                slideId: currentSlideModel.id,
+                                slideNumber: currentSlide + 1,
+                                elementId: selectedElement.id,
+                                elementType: selectedElement.type,
+                                label: selectedElement.label,
+                            },
+                  },
+              }
+            : {
+                  message: request,
+                  element: {
+                      kind: 'presentation-region' as const,
+                      selector: `presentation://${presentationModel.id}/${currentSlideModel.id}/region`,
+                      tag: 'region',
+                      rect: selectedRegion!,
+                      presentation: {
+                          target: 'region' as const,
+                          presentationId: presentationModel.id,
+                          statePath: presentationModel.statePath,
+                          revision: presentationModel.revision,
+                          slideId: currentSlideModel.id,
+                          slideNumber: currentSlide + 1,
+                          region: selectedRegion!,
+                          intersectingElements: currentSlideModel.elements
+                              .filter(element => !element.chartPoint)
+                              .filter(
+                                  element =>
+                                      element.x < selectedRegion!.x + selectedRegion!.width &&
+                                      element.x + element.w > selectedRegion!.x &&
+                                      element.y < selectedRegion!.y + selectedRegion!.height &&
+                                      element.y + element.h > selectedRegion!.y
+                              )
+                              .map(element => ({ id: element.id, type: element.type, label: element.label })),
+                      },
+                  },
+              };
+        setPendingElementPick(
+            makePendingElementPick({
+                workspaceId,
+                title: presentationModel.title,
+                items: [item],
+            })
+        );
+        setSelectedElement(null);
+        setSelectedRegion(null);
+        setEditRequest('');
+    }, [currentSlide, currentSlideModel, editRequest, presentationModel, selectedElement, selectedRegion, setPendingElementPick, workspaceId]);
+
+    const hideMarquee = useCallback(() => {
+        if (marqueeRef.current) marqueeRef.current.style.opacity = '0';
+    }, []);
+
+    const handleRegionPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        const pointerId = event.pointerId;
+        regionDragRef.current = {
+            pointerId,
+            bounds: { left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height },
+            start: { x: event.clientX, y: event.clientY },
+            didDrag: false,
+            latestRegion: null,
+        };
+    }, []);
+
+    const handleRegionPointerMove = useCallback(
+        (event: ReactPointerEvent<HTMLDivElement>) => {
+            const drag = regionDragRef.current;
+            if (!drag || drag.pointerId !== event.pointerId) return;
+            if (!drag.didDrag && Math.hypot(event.clientX - drag.start.x, event.clientY - drag.start.y) < REGION_DRAG_THRESHOLD_PX) return;
+            if (!drag.didDrag) {
+                drag.didDrag = true;
+                event.currentTarget.setPointerCapture?.(event.pointerId);
+                setSelectedElement(null);
+                setSelectedRegion(null);
+                setEditRequest('');
+                setShowLayers(false);
+            }
+            const region = presentationRegionFromClientPoints(
+                drag.bounds,
+                drag.start,
+                { x: event.clientX, y: event.clientY },
+                slideWidthInches,
+                slideHeightInches
+            );
+            drag.latestRegion = region;
+            const marquee = marqueeRef.current;
+            if (marquee) {
+                marquee.style.left = `${(region.x / slideWidthInches) * 100}%`;
+                marquee.style.top = `${(region.y / slideHeightInches) * 100}%`;
+                marquee.style.width = `${(region.width / slideWidthInches) * 100}%`;
+                marquee.style.height = `${(region.height / slideHeightInches) * 100}%`;
+                marquee.style.opacity = '1';
+            }
+            event.preventDefault();
+        },
+        [slideHeightInches, slideWidthInches]
+    );
+
+    const finishRegionPointer = useCallback(
+        (event: ReactPointerEvent<HTMLDivElement>, cancelled = false) => {
+            const drag = regionDragRef.current;
+            if (!drag || drag.pointerId !== event.pointerId) return;
+            if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture?.(event.pointerId);
+            regionDragRef.current = null;
+            hideMarquee();
+            if (!cancelled && drag.didDrag && drag.latestRegion && drag.latestRegion.width > 0.02 && drag.latestRegion.height > 0.02) {
+                suppressNextClickRef.current = true;
+                // Browsers normally omit `click` after a real drag. Limit the
+                // suppression to this pointer sequence so the next intentional
+                // element click is never swallowed.
+                window.setTimeout(() => {
+                    suppressNextClickRef.current = false;
+                }, 0);
+                setSelectedElement(null);
+                setSelectedRegion(drag.latestRegion);
+                setEditRequest('');
+            }
+        },
+        [hideMarquee]
+    );
 
     const isDark = effectiveTheme === 'dark';
 
@@ -389,13 +669,93 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
     const scaledH = VIRTUAL_HEIGHT * scale;
 
     return (
-        <div className="flex flex-col h-full">
+        <div className="relative flex h-full flex-col">
             {/* Slide */}
-            <div ref={containerRef} className="flex-1 flex items-center justify-center min-h-0 overflow-hidden">
+            <div ref={containerRef} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
+                {presentationModel && (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setIsDesignMode(value => !value);
+                            setShowLayers(false);
+                            setSelectedElement(null);
+                            setSelectedRegion(null);
+                            setEditRequest('');
+                        }}
+                        aria-pressed={isDesignMode}
+                        title="Click an element or drag any area, then ask Alma to change it"
+                        className={cn(
+                            'absolute right-3 top-3 z-20 flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium shadow-sm backdrop-blur-sm transition-[color,background-color,border-color,opacity] duration-200 motion-reduce:transition-none',
+                            isDesignMode
+                                ? 'border-primary/50 bg-primary text-primary-foreground'
+                                : 'border-border/70 bg-background/85 text-muted-foreground hover:bg-background hover:text-foreground'
+                        )}
+                    >
+                        <MousePointer2 className="size-3.5" />
+                        Design
+                    </button>
+                )}
+                {isDesignMode && currentSlideModel && (
+                    <>
+                        <button
+                            type="button"
+                            onClick={() => setShowLayers(value => !value)}
+                            aria-expanded={showLayers}
+                            title="Choose any element, including layers hidden behind other elements"
+                            className="absolute right-[102px] top-3 z-20 flex items-center gap-1.5 rounded-lg border border-border/70 bg-background/85 px-2.5 py-1.5 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-sm transition-colors duration-200 hover:bg-background hover:text-foreground motion-reduce:transition-none"
+                        >
+                            <Layers3 className="size-3.5" />
+                            {currentSlideModel.elements.length}
+                        </button>
+                        {showLayers && (
+                            <div className="absolute right-[102px] top-12 z-30 max-h-64 w-64 overflow-y-auto rounded-xl border border-border bg-background/95 p-1.5 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-1 duration-150 motion-reduce:animate-none">
+                                <div className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    Slide {currentSlide + 1} layers
+                                </div>
+                                {[...currentSlideModel.elements]
+                                    .sort((a, b) => b.zIndex - a.zIndex)
+                                    .map(element => (
+                                        <button
+                                            key={element.id}
+                                            type="button"
+                                            onClick={() => {
+                                                setSelectedElement(element);
+                                                setSelectedRegion(null);
+                                                setEditRequest('');
+                                                setShowLayers(false);
+                                            }}
+                                            className={cn(
+                                                'flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted',
+                                                selectedElement?.id === element.id && 'bg-primary/10 text-primary'
+                                            )}
+                                        >
+                                            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">{element.type}</span>
+                                            <span className="min-w-0 flex-1 truncate text-xs" title={element.label}>
+                                                {element.label || element.id}
+                                            </span>
+                                        </button>
+                                    ))}
+                            </div>
+                        )}
+                    </>
+                )}
+                {(isRefreshing || (isGenerating && progress)) && (
+                    <div className="absolute left-3 top-3 z-20 flex items-center gap-2 rounded-full border border-border/60 bg-background/85 px-2.5 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur-sm">
+                        {isRefreshing ? (
+                            <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
+                        ) : (
+                            <span className="size-1.5 rounded-full bg-primary motion-safe:animate-pulse" />
+                        )}
+                        {isRefreshing ? `Updating slide ${currentSlide + 1}` : `${progress?.slideCount ?? totalSlides} slides ready`}
+                    </div>
+                )}
                 {/* Wrapper sized to the scaled dimensions so it participates in layout correctly */}
                 <div className="flex-shrink-0" style={{ width: scaledW, height: scaledH }}>
                     <div
-                        className="rounded-lg shadow-lg border border-border/50 overflow-hidden"
+                        className={cn(
+                            'relative overflow-hidden rounded-lg border border-border/50 shadow-lg transition-opacity duration-200 motion-reduce:transition-none',
+                            isRefreshing && 'opacity-90'
+                        )}
                         style={{
                             width: VIRTUAL_WIDTH,
                             height: VIRTUAL_HEIGHT,
@@ -405,7 +765,12 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
                         }}
                     >
                         {renderedSlide ? (
-                            <img src={renderedSlide} alt={`Slide ${currentSlide + 1}`} className="block size-full bg-white object-contain" />
+                            <img
+                                key={renderedSlide}
+                                src={renderedSlide}
+                                alt={`Slide ${currentSlide + 1}`}
+                                className="block size-full animate-in bg-white object-contain fade-in duration-200 motion-reduce:animate-none"
+                            />
                         ) : (
                             <div className="w-full h-full p-10 flex flex-col overflow-hidden">
                                 {sortedShapes.map((shape, si) => (
@@ -454,8 +819,134 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
                                 )}
                             </div>
                         )}
+
+                        {isDesignMode && currentSlideModel && (
+                            <div
+                                className="absolute inset-0 z-10 touch-none select-none cursor-crosshair"
+                                aria-label={`Editable elements and regions on slide ${currentSlide + 1}`}
+                                onPointerDownCapture={handleRegionPointerDown}
+                                onPointerMove={handleRegionPointerMove}
+                                onPointerUp={event => finishRegionPointer(event)}
+                                onPointerCancel={event => finishRegionPointer(event, true)}
+                                onClickCapture={event => {
+                                    if (!suppressNextClickRef.current) return;
+                                    suppressNextClickRef.current = false;
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                }}
+                            >
+                                {[...currentSlideModel.elements]
+                                    .sort((a, b) => a.zIndex - b.zIndex)
+                                    .map(element => {
+                                        const selected = selectedElement?.id === element.id;
+                                        const highlighted = highlightedElementId === element.id;
+                                        return (
+                                            <button
+                                                key={element.id}
+                                                type="button"
+                                                title={`${element.type}: ${element.label}`}
+                                                aria-label={`Select ${element.type} ${element.label}`}
+                                                onClick={event => {
+                                                    event.stopPropagation();
+                                                    setSelectedElement(element);
+                                                    setSelectedRegion(null);
+                                                    setEditRequest('');
+                                                }}
+                                                className={cn(
+                                                    'absolute border-2 bg-primary/0 transition-[border-color,background-color,box-shadow] duration-150 motion-reduce:transition-none',
+                                                    'border-transparent hover:border-primary/70 hover:bg-primary/10',
+                                                    element.chartPoint && 'rounded-sm',
+                                                    (selected || highlighted) && 'border-primary bg-primary/10 shadow-[0_0_0_2px_hsl(var(--background)/0.8)]'
+                                                )}
+                                                style={{
+                                                    left: `${(element.x / slideWidthInches) * 100}%`,
+                                                    top: `${(element.y / slideHeightInches) * 100}%`,
+                                                    width: `${(element.w / slideWidthInches) * 100}%`,
+                                                    height: `${(element.h / slideHeightInches) * 100}%`,
+                                                    zIndex: element.chartPoint ? 10_000 + Math.trunc(element.zIndex) : Math.trunc(element.zIndex) + 1,
+                                                }}
+                                            />
+                                        );
+                                    })}
+                                {(selectedRegion || highlightedRegion) && (
+                                    <div
+                                        aria-label={selectedRegion ? 'Selected slide region' : 'Highlighted slide region'}
+                                        className="pointer-events-none absolute border-2 border-primary bg-primary/15 shadow-[0_0_0_2px_hsl(var(--background)/0.8)] transition-[left,top,width,height] duration-150 motion-reduce:transition-none"
+                                        style={{
+                                            left: `${(((selectedRegion || highlightedRegion)!.x / slideWidthInches) * 100).toFixed(4)}%`,
+                                            top: `${(((selectedRegion || highlightedRegion)!.y / slideHeightInches) * 100).toFixed(4)}%`,
+                                            width: `${(((selectedRegion || highlightedRegion)!.width / slideWidthInches) * 100).toFixed(4)}%`,
+                                            height: `${(((selectedRegion || highlightedRegion)!.height / slideHeightInches) * 100).toFixed(4)}%`,
+                                            zIndex: 10002,
+                                        }}
+                                    />
+                                )}
+                                <div
+                                    ref={marqueeRef}
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute border-2 border-primary bg-primary/15 opacity-0 shadow-[0_0_0_1px_hsl(var(--background)/0.65)]"
+                                    style={{ zIndex: 10003 }}
+                                />
+                            </div>
+                        )}
                     </div>
                 </div>
+
+                {(selectedElement || selectedRegion) && currentSlideModel && (
+                    <form
+                        onSubmit={event => {
+                            event.preventDefault();
+                            submitDesignEdit();
+                        }}
+                        className="absolute bottom-3 left-1/2 z-30 w-[min(440px,calc(100%-24px))] -translate-x-1/2 rounded-xl border border-border bg-background/95 p-2.5 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-200 motion-reduce:animate-none"
+                    >
+                        <div className="mb-2 flex items-center gap-2 px-0.5">
+                            <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+                                {selectedElement
+                                    ? selectedElement.chartPoint
+                                        ? `Slide ${currentSlide + 1} · ${selectedElement.chartPoint.seriesName} · ${selectedElement.chartPoint.category}`
+                                        : `Slide ${currentSlide + 1} · ${selectedElement.type}#${selectedElement.id}`
+                                    : `Slide ${currentSlide + 1} · region ${selectedRegion!.width.toFixed(1)}×${selectedRegion!.height.toFixed(1)} in`}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSelectedElement(null);
+                                    setSelectedRegion(null);
+                                    setEditRequest('');
+                                }}
+                                aria-label="Cancel presentation edit"
+                                className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                            >
+                                <X className="size-3.5" />
+                            </button>
+                        </div>
+                        <div className="flex items-end gap-2">
+                            <textarea
+                                autoFocus
+                                rows={2}
+                                value={editRequest}
+                                onChange={event => setEditRequest(event.target.value)}
+                                onKeyDown={event => {
+                                    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                                        event.preventDefault();
+                                        submitDesignEdit();
+                                    }
+                                }}
+                                placeholder={selectedRegion ? 'Describe what to change in this area…' : 'Describe what to change…'}
+                                className="min-h-16 flex-1 resize-none rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary"
+                            />
+                            <button
+                                type="submit"
+                                disabled={!editRequest.trim()}
+                                aria-label="Send presentation edit to Alma"
+                                className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity disabled:cursor-not-allowed disabled:opacity-35"
+                            >
+                                <Send className="size-4" />
+                            </button>
+                        </div>
+                    </form>
+                )}
             </div>
 
             {/* Navigation */}

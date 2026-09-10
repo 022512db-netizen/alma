@@ -189,6 +189,8 @@ export const chartElementSchema = baseElementSchema.extend({
                 name: z.string().min(1),
                 values: z.array(z.number().finite()).min(1).max(100),
                 color: hexColor.optional(),
+                /** Per-data-point fill overrides. null inherits the series color. */
+                pointColors: z.array(hexColor.nullable()).min(1).max(100).optional(),
             })
         )
         .min(1)

@@ -1,5 +1,6 @@
 import { createContext } from 'react';
 import type { FileTreeNode, PreviewServerInfo } from '@/services/workspaceApiClient';
+import type { PresentationToolProgress } from '@/lib/presentationToolProgress';
 
 export type { FileTreeNode, PreviewServerInfo };
 export type ArtifactSidebarTab = 'files' | 'diff' | 'commit' | 'terminal' | 'preview' | 'tools' | 'mentions';
@@ -54,6 +55,9 @@ export interface ArtifactWorkspaceContextValue {
     selectedFilePath: string | null;
     /** Increments whenever the selected file is reselected or changes on disk. Binary previews use it to reload the same path. */
     selectedFileRevision: number;
+    /** Latest structured slide checkpoint emitted by the active thread. */
+    presentationProgress: PresentationToolProgress | null;
+    setPresentationProgress: (progress: PresentationToolProgress | null) => void;
     /** True when the selected file is an absolute path outside the workspace (previewed via the absolute-path endpoints). */
     isExternalFile: boolean;
     /** Whether the in-tab file Explorer is collapsed (so the preview uses the full width). */

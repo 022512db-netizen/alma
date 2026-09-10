@@ -5,7 +5,7 @@ import path from 'node:path';
 import { inspectPresentationTemplate } from './templateInspector';
 import { renderPresentationOffMainThread } from './rendererClient';
 
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 const DEFAULT_CACHE_LIMIT = 16;
 const DEFAULT_MAX_FILE_BYTES = 250 * 1024 * 1024;
 const DEFAULT_MAX_SLIDES = 200;
@@ -15,6 +15,7 @@ interface PreviewManifest {
     width: number;
     height: number;
     images: string[];
+    slideCount: number;
 }
 
 export interface PresentationPreviewResult {
@@ -51,13 +52,14 @@ async function readCachedPreview(directory: string): Promise<Omit<PresentationPr
         if (!images) return null;
         await Promise.all(images.map(image => fs.access(image)));
         await fs.utimes(path.join(directory, 'manifest.json'), new Date(), new Date()).catch(() => undefined);
-        return { images, slideCount: images.length, width: manifest.width, height: manifest.height };
+        if (!Number.isInteger(manifest.slideCount) || manifest.slideCount < images.length) return null;
+        return { images, slideCount: manifest.slideCount, width: manifest.width, height: manifest.height };
     } catch {
         return null;
     }
 }
 
-async function cacheKey(input: { presentationPath: string; rendererPath: string; width: number; height: number }): Promise<string> {
+async function cacheKey(input: { presentationPath: string; rendererPath: string; width: number; height: number; slideIndex?: number }): Promise<string> {
     const [presentationStat, rendererStat] = await Promise.all([fs.stat(input.presentationPath), fs.stat(input.rendererPath)]);
     if (!presentationStat.isFile()) throw new Error('Presentation preview source is not a file');
     if (presentationStat.size > DEFAULT_MAX_FILE_BYTES) {
@@ -74,6 +76,7 @@ async function cacheKey(input: { presentationPath: string; rendererPath: string;
                 rendererMtimeMs: rendererStat.mtimeMs,
                 width: input.width,
                 height: input.height,
+                slideIndex: input.slideIndex ?? null,
             })
         )
         .digest('hex');
@@ -106,13 +109,21 @@ export async function renderPresentationPreview(
         height?: number;
         cacheRoot?: string;
         cacheLimit?: number;
+        /** Render only this zero-based slide while retaining total deck metadata. */
+        slideIndex?: number;
+        supersedeKey?: string;
+        signal?: AbortSignal;
     },
     dependencies: PreviewDependencies = defaultDependencies
 ): Promise<PresentationPreviewResult> {
     const width = input.width ?? 1280;
     const height = input.height ?? 720;
     const cacheRoot = input.cacheRoot ?? path.join(os.tmpdir(), 'alma-presentation-preview-cache');
-    const key = await cacheKey({ presentationPath: input.presentationPath, rendererPath: input.rendererPath, width, height });
+    input.signal?.throwIfAborted();
+    if (input.slideIndex !== undefined && (!Number.isInteger(input.slideIndex) || input.slideIndex < 0)) {
+        throw new Error('Presentation preview slideIndex must be a non-negative integer');
+    }
+    const key = await cacheKey({ presentationPath: input.presentationPath, rendererPath: input.rendererPath, width, height, slideIndex: input.slideIndex });
     const directory = path.join(cacheRoot, key);
     const cached = await readCachedPreview(directory);
     if (cached) return { ...cached, cacheHit: true };
@@ -123,10 +134,16 @@ export async function renderPresentationPreview(
     const operation = (async (): Promise<PresentationPreviewResult> => {
         await fs.mkdir(cacheRoot, { recursive: true });
         const inspection = await dependencies.inspect(input.presentationPath);
+        input.signal?.throwIfAborted();
         if (inspection.slideCount < 1) throw new Error('Presentation contains no slides');
         if (inspection.slideCount > DEFAULT_MAX_SLIDES) {
             throw new Error(`Presentation has too many slides to preview safely (${inspection.slideCount}; limit ${DEFAULT_MAX_SLIDES})`);
         }
+        if (input.slideIndex !== undefined && input.slideIndex >= inspection.slideCount) {
+            throw new Error(`Presentation preview slideIndex ${input.slideIndex} is outside the ${inspection.slideCount}-slide deck`);
+        }
+        const pageIndexes = input.slideIndex === undefined ? undefined : [input.slideIndex];
+        const expectedRenderedPages = pageIndexes?.length ?? inspection.slideCount;
         const temporary = path.join(cacheRoot, `.${key}-${randomUUID()}`);
         try {
             await fs.mkdir(temporary, { recursive: true });
@@ -135,14 +152,17 @@ export async function renderPresentationPreview(
                 presentationPath: input.presentationPath,
                 outputDir: temporary,
                 slideIds: Array.from({ length: inspection.slideCount }, (_, index) => `slide-${index + 1}`),
+                pageIndexes,
                 width,
                 height,
+                supersedeKey: input.supersedeKey,
+                signal: input.signal,
             });
-            if (rendered.length !== inspection.slideCount) {
-                throw new Error(`Presentation preview rendered ${rendered.length} page(s), expected ${inspection.slideCount}`);
+            if (rendered.length !== expectedRenderedPages) {
+                throw new Error(`Presentation preview rendered ${rendered.length} page(s), expected ${expectedRenderedPages}`);
             }
             const imageNames = rendered.map(image => path.basename(image));
-            const manifest: PreviewManifest = { version: CACHE_VERSION, width, height, images: imageNames };
+            const manifest: PreviewManifest = { version: CACHE_VERSION, width, height, images: imageNames, slideCount: inspection.slideCount };
             await fs.writeFile(path.join(temporary, 'manifest.json'), `${JSON.stringify(manifest)}\n`, 'utf8');
             await fs.rm(directory, { recursive: true, force: true });
             await fs.rename(temporary, directory);

@@ -110,6 +110,59 @@ export async function loadPresentationState(workspaceRoot: string, presentationI
     return presentationSchema.parse(JSON.parse(raw));
 }
 
+/**
+ * Resolve the durable Alma presentation behind a PPTX path. The explicit id is
+ * the fast path used while a deck is being generated; the bounded scan keeps
+ * Design Mode available after reopening an older generated deck.
+ */
+export async function findPresentationStateByOutputPath(workspaceRoot: string, outputPath: string, presentationId?: string): Promise<PresentationSpec | null> {
+    const resolvedOutput = path.resolve(outputPath);
+    const matches = (spec: PresentationSpec) => path.resolve(workspaceRoot, spec.outputPath) === resolvedOutput;
+
+    if (presentationId) {
+        try {
+            const spec = await loadPresentationState(workspaceRoot, presentationId);
+            if (matches(spec)) return spec;
+        } catch {
+            // Fall through to discovery. A stale UI checkpoint must not make an
+            // otherwise valid generated deck lose its edit metadata.
+        }
+    }
+
+    const root = path.join(workspaceRoot, '.alma', 'presentations');
+    let entries: import('node:fs').Dirent[];
+    try {
+        entries = await fs.readdir(root, { withFileTypes: true });
+    } catch {
+        return null;
+    }
+    let latestMatch: PresentationSpec | null = null;
+    for (const entry of entries.slice(0, 500)) {
+        if (!entry.isDirectory()) continue;
+        try {
+            const spec = await loadPresentationState(workspaceRoot, entry.name);
+            if (!matches(spec)) continue;
+            // A model can restart a deck at the same output path, leaving an
+            // earlier durable state beside the final one. Directory order is
+            // not chronological, so returning the first match can expose only
+            // a partial deck and silently disable Design Mode on later slides.
+            const specUpdatedAt = Date.parse(spec.updatedAt) || 0;
+            const latestUpdatedAt = latestMatch ? Date.parse(latestMatch.updatedAt) || 0 : -1;
+            if (
+                !latestMatch ||
+                specUpdatedAt > latestUpdatedAt ||
+                (specUpdatedAt === latestUpdatedAt && spec.revision > latestMatch.revision) ||
+                (specUpdatedAt === latestUpdatedAt && spec.revision === latestMatch.revision && spec.slides.length > latestMatch.slides.length)
+            ) {
+                latestMatch = spec;
+            }
+        } catch {
+            // Ignore malformed or half-written state directories individually.
+        }
+    }
+    return latestMatch;
+}
+
 export async function upsertSlide(input: {
     workspaceRoot: string;
     presentationId: string;

@@ -1539,7 +1539,7 @@ const PickedElementsCard = memo(function PickedElementsCard({ meta }: { meta: Pi
                             '-mx-1.5 flex items-start gap-2.5 rounded-lg px-1.5 py-1 transition-colors',
                             el.sel && 'cursor-default hover:bg-muted/50'
                         )}
-                        onMouseEnter={() => setHighlight(el.r ? { pageRect: el.r } : (el.sel ?? null))}
+                        onMouseEnter={() => setHighlight(el.p ? { presentation: el.p } : el.r ? { pageRect: el.r } : (el.sel ?? null))}
                     >
                         {multi && (
                             <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">

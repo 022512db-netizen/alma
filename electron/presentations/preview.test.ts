@@ -21,9 +21,10 @@ describe('presentation preview cache', () => {
         await fs.writeFile(rendererPath, 'renderer');
 
         const inspect = vi.fn(async () => ({ slideCount: 2, colors: {}, layouts: [] }));
-        const render = vi.fn(async (input: { outputDir: string; slideIds: string[] }) => {
-            const outputs = input.slideIds.map((id, index) => path.join(input.outputDir, `${String(index + 1).padStart(3, '0')}-${id}.png`));
-            await Promise.all(outputs.map((output, index) => fs.writeFile(output, `page ${index + 1}`)));
+        const render = vi.fn(async (input: { outputDir: string; slideIds: string[]; pageIndexes?: number[] }) => {
+            const indexes = input.pageIndexes ?? input.slideIds.map((_, index) => index);
+            const outputs = indexes.map(index => path.join(input.outputDir, `${String(index + 1).padStart(3, '0')}-${input.slideIds[index]}.png`));
+            await Promise.all(outputs.map((output, index) => fs.writeFile(output, `page ${indexes[index] + 1}`)));
             return outputs;
         });
 
@@ -39,5 +40,36 @@ describe('presentation preview cache', () => {
         expect(third.cacheHit).toBe(false);
         expect(render).toHaveBeenCalledTimes(2);
         expect(third.images).not.toEqual(first.images);
+    });
+
+    it('caches a current-page refresh separately and retains the total slide count', async () => {
+        const root = await fs.mkdtemp(path.join(os.tmpdir(), 'alma-pptx-preview-page-'));
+        tempDirs.push(root);
+        const presentationPath = path.join(root, 'deck.pptx');
+        const rendererPath = path.join(root, 'soffice');
+        const cacheRoot = path.join(root, 'cache');
+        await fs.writeFile(presentationPath, 'three slide revision');
+        await fs.writeFile(rendererPath, 'renderer');
+
+        const inspect = vi.fn(async () => ({ slideCount: 3, colors: {}, layouts: [] }));
+        const render = vi.fn(async (input: { outputDir: string; slideIds: string[]; pageIndexes?: number[] }) => {
+            const indexes = input.pageIndexes ?? input.slideIds.map((_, index) => index);
+            const outputs = indexes.map(index => path.join(input.outputDir, `${String(index + 1).padStart(3, '0')}-${input.slideIds[index]}.png`));
+            await Promise.all(outputs.map(output => fs.writeFile(output, 'page')));
+            return outputs;
+        });
+
+        const controller = new AbortController();
+        const first = await renderPresentationPreview(
+            { presentationPath, rendererPath, cacheRoot, slideIndex: 1, supersedeKey: 'preview-surface-1', signal: controller.signal },
+            { inspect, render }
+        );
+        const second = await renderPresentationPreview({ presentationPath, rendererPath, cacheRoot, slideIndex: 1 }, { inspect, render });
+
+        expect(first.images.map(image => path.basename(image))).toEqual(['002-slide-2.png']);
+        expect(first.slideCount).toBe(3);
+        expect(second.cacheHit).toBe(true);
+        expect(render).toHaveBeenCalledTimes(1);
+        expect(render).toHaveBeenCalledWith(expect.objectContaining({ pageIndexes: [1], supersedeKey: 'preview-surface-1', signal: controller.signal }));
     });
 });

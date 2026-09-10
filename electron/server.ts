@@ -123,6 +123,8 @@ import { resolveAcpSpawn } from './acp-utils';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache } from './acp-launch';
 import { resolvePresentationRenderer } from './presentations/rendererInstall';
 import { renderPresentationPreview } from './presentations/preview';
+import { findPresentationStateByOutputPath, getPresentationStatePath } from './presentations/store';
+import { buildPresentationElementModels } from './presentations/model';
 
 /**
  * Apply an ACP `session/set_config_option` (configId/value) on a live provider session.
@@ -6023,6 +6025,7 @@ export class APIServer {
         this.app.get('/api/workspaces/:id/files/{*filePath}', this.getWorkspaceFileContent.bind(this));
         this.app.get('/api/workspaces/:id/files-binary/{*filePath}', this.getWorkspaceFileBinary.bind(this));
         this.app.post('/api/presentations/preview', this.previewPresentationFile.bind(this));
+        this.app.post('/api/presentations/model', this.getPresentationModel.bind(this));
         // Absolute-path file routes (preview agent outputs that live outside the workspace, e.g. /tmp)
         this.app.get('/api/files-abs', this.getAbsoluteFileContent.bind(this));
         this.app.get('/api/files-abs-binary', this.getAbsoluteFileBinary.bind(this));
@@ -26399,14 +26402,68 @@ Never:
         }
     }
 
-    private async previewPresentationFile(req: express.Request, res: express.Response) {
+    private async getPresentationModel(req: express.Request, res: express.Response) {
         try {
-            const { workspaceId, filePath, isExternal } = (req.body || {}) as {
+            const { workspaceId, filePath, isExternal, presentationId } = (req.body || {}) as {
                 workspaceId?: string;
                 filePath?: string;
                 isExternal?: boolean;
+                presentationId?: string;
+            };
+            if (!workspaceId || typeof workspaceId !== 'string') return res.status(400).json({ error: 'workspaceId is required' });
+            if (!filePath || typeof filePath !== 'string') return res.status(400).json({ error: 'filePath is required' });
+            const workspace = databaseService.getWorkspaceById(workspaceId);
+            if (!workspace) return res.status(404).json({ error: 'Workspace not found' });
+            if (workspace.remoteHostId) return res.json({ presentation: null });
+
+            const workspaceRoot = path.resolve(workspace.path);
+            const resolvedPath = isExternal ? path.resolve(filePath) : path.resolve(workspaceRoot, filePath);
+            if (!isExternal) {
+                const relative = path.relative(workspaceRoot, resolvedPath);
+                if (relative.startsWith('..') || path.isAbsolute(relative)) return res.status(403).json({ error: 'Access denied' });
+            } else if (!path.isAbsolute(filePath)) {
+                return res.status(400).json({ error: 'External presentation path must be absolute' });
+            }
+
+            const spec = await findPresentationStateByOutputPath(workspaceRoot, resolvedPath, presentationId);
+            if (!spec) return res.json({ presentation: null });
+            res.json({
+                presentation: {
+                    id: spec.id,
+                    revision: spec.revision,
+                    title: spec.title,
+                    layout: spec.layout,
+                    statePath: path.relative(workspaceRoot, getPresentationStatePath(workspaceRoot, spec.id)),
+                    slides: spec.slides.map((slide, index) => ({
+                        id: slide.id,
+                        index,
+                        elements: buildPresentationElementModels(slide.elements),
+                    })),
+                },
+            });
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            console.error('Error loading presentation model:', error);
+            res.status(500).json({ error: `Failed to load presentation model: ${message}` });
+        }
+    }
+
+    private async previewPresentationFile(req: express.Request, res: express.Response) {
+        try {
+            const { workspaceId, filePath, isExternal, slideIndex, previewSessionId } = (req.body || {}) as {
+                workspaceId?: string;
+                filePath?: string;
+                isExternal?: boolean;
+                slideIndex?: number;
+                previewSessionId?: string;
             };
             if (!filePath || typeof filePath !== 'string') return res.status(400).json({ error: 'filePath is required' });
+            if (slideIndex !== undefined && (!Number.isInteger(slideIndex) || slideIndex < 0)) {
+                return res.status(400).json({ error: 'slideIndex must be a non-negative integer' });
+            }
+            if (previewSessionId !== undefined && (typeof previewSessionId !== 'string' || previewSessionId.length > 200)) {
+                return res.status(400).json({ error: 'previewSessionId must be a string no longer than 200 characters' });
+            }
 
             let resolvedPath: string;
             if (isExternal) {
@@ -26433,7 +26490,18 @@ Never:
             const rendererPath = await resolvePresentationRenderer(process.resourcesPath, process.defaultApp ? process.cwd() : undefined, {
                 install: false,
             });
-            const preview = await renderPresentationPreview({ presentationPath: resolvedPath, rendererPath });
+            const controller = new AbortController();
+            const cancelDisconnectedPreview = () => {
+                if (!res.writableEnded) controller.abort();
+            };
+            res.once('close', cancelDisconnectedPreview);
+            const preview = await renderPresentationPreview({
+                presentationPath: resolvedPath,
+                rendererPath,
+                slideIndex,
+                supersedeKey: previewSessionId,
+                signal: controller.signal,
+            }).finally(() => res.off('close', cancelDisconnectedPreview));
             res.json({
                 imagePaths: preview.images,
                 slideCount: preview.slideCount,
@@ -26443,6 +26511,10 @@ Never:
             });
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
+            if (error instanceof Error && error.name === 'AbortError') {
+                if (!res.destroyed && !res.headersSent && !res.writableEnded) res.status(409).json({ error: message });
+                return;
+            }
             console.error('Error rendering presentation preview:', error);
             if (message.includes('too large') || message.includes('too many slides')) return res.status(413).json({ error: message });
             if (message.includes('renderer is unavailable')) return res.status(503).json({ error: message });

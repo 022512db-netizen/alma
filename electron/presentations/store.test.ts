@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { slideSchema } from './schema';
-import { presentationStoreInternals } from './store';
+import { createPresentationState, findPresentationStateByOutputPath, presentationStoreInternals } from './store';
 
 const tempDirs: string[] = [];
 
@@ -12,6 +12,80 @@ afterEach(async () => {
 });
 
 describe('presentation asset store', () => {
+    it('finds durable presentation metadata by output path after the generating turn', async () => {
+        const workspaceRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'alma-presentation-find-'));
+        tempDirs.push(workspaceRoot);
+        const outputPath = path.join(workspaceRoot, 'outputs', 'deck.pptx');
+        const created = await createPresentationState({
+            workspaceRoot,
+            outputPath,
+            title: 'Deck',
+            layout: 'wide',
+            theme: {
+                name: 'Test',
+                headFontFace: 'Aptos Display',
+                bodyFontFace: 'Aptos',
+                background: 'FFFFFF',
+                foreground: '111111',
+                accent: '3366FF',
+                muted: '777777',
+            },
+            story: { audience: 'Team', purpose: 'Review', coreMessage: 'Progress', narrative: ['Start'] },
+            design: {
+                visualDirection: 'Editorial',
+                imageDirection: 'Minimal',
+                density: 'airy',
+                minimumBodyFontSize: 17,
+                minimumTitleFontSize: 32,
+            },
+        });
+
+        await expect(findPresentationStateByOutputPath(workspaceRoot, outputPath, created.id)).resolves.toMatchObject({ id: created.id });
+        await expect(findPresentationStateByOutputPath(workspaceRoot, outputPath)).resolves.toMatchObject({ id: created.id });
+        await expect(findPresentationStateByOutputPath(workspaceRoot, path.join(workspaceRoot, 'other.pptx'))).resolves.toBeNull();
+    });
+
+    it('chooses the newest durable deck when a restarted generation reused the same output path', async () => {
+        const workspaceRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'alma-presentation-restarted-'));
+        tempDirs.push(workspaceRoot);
+        const outputPath = path.join(workspaceRoot, 'outputs', 'deck.pptx');
+        const common = {
+            workspaceRoot,
+            outputPath,
+            title: 'Deck',
+            layout: 'wide' as const,
+            theme: {
+                name: 'Test',
+                headFontFace: 'Aptos Display',
+                bodyFontFace: 'Aptos',
+                background: 'FFFFFF',
+                foreground: '111111',
+                accent: '3366FF',
+                muted: '777777',
+            },
+            story: { audience: 'Team', purpose: 'Review', coreMessage: 'Progress', narrative: ['Start'] },
+            design: {
+                visualDirection: 'Editorial',
+                imageDirection: 'Minimal',
+                density: 'airy' as const,
+                minimumBodyFontSize: 17,
+                minimumTitleFontSize: 32,
+            },
+        };
+        const partial = await createPresentationState(common);
+        const complete = await createPresentationState(common);
+        await fs.writeFile(
+            path.join(workspaceRoot, '.alma', 'presentations', partial.id, 'presentation.json'),
+            JSON.stringify({ ...partial, revision: 1, updatedAt: '2026-09-10T17:59:34.505Z' })
+        );
+        await fs.writeFile(
+            path.join(workspaceRoot, '.alma', 'presentations', complete.id, 'presentation.json'),
+            JSON.stringify({ ...complete, revision: 30, updatedAt: '2026-09-10T18:12:41.815Z' })
+        );
+
+        await expect(findPresentationStateByOutputPath(workspaceRoot, outputPath)).resolves.toMatchObject({ id: complete.id, revision: 30 });
+    });
+
     it('copies image inputs into a content-addressed durable presentation directory', async () => {
         const workspaceRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'alma-presentation-assets-'));
         tempDirs.push(workspaceRoot);

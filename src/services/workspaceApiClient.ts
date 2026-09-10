@@ -140,6 +140,37 @@ export interface PresentationPreviewResponse {
     cacheHit: boolean;
 }
 
+export interface PresentationElementModel {
+    id: string;
+    type: string;
+    label: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    zIndex: number;
+    parentElementId?: string;
+    chartPoint?: {
+        chartElementId: string;
+        seriesIndex: number;
+        pointIndex: number;
+        seriesName: string;
+        category: string;
+        value: number;
+        seriesColor?: string;
+        pointColor?: string | null;
+    };
+}
+
+export interface PresentationModel {
+    id: string;
+    revision: number;
+    title: string;
+    layout: 'wide' | 'standard';
+    statePath: string;
+    slides: Array<{ id: string; index: number; elements: PresentationElementModel[] }>;
+}
+
 class WorkspaceAPIClient {
     private baseURL: string | null = null;
 
@@ -317,16 +348,42 @@ class WorkspaceAPIClient {
         return `${this.baseURL}/api/workspaces/${workspaceId}/files-binary/${encodedPath}`;
     }
 
-    async getPresentationPreview(input: { workspaceId?: string; filePath: string; isExternal: boolean }): Promise<PresentationPreviewResponse> {
+    async getPresentationPreview(
+        input: {
+            workspaceId?: string;
+            filePath: string;
+            isExternal: boolean;
+            slideIndex?: number;
+            previewSessionId?: string;
+        },
+        signal?: AbortSignal
+    ): Promise<PresentationPreviewResponse> {
         const result = await this.request<{
             imagePaths: string[];
             slideCount: number;
             width: number;
             height: number;
             cacheHit: boolean;
-        }>('/api/presentations/preview', { method: 'POST', body: JSON.stringify(input) }, 160_000);
+        }>('/api/presentations/preview', { method: 'POST', body: JSON.stringify(input), signal }, 160_000);
         const slideUrls = await Promise.all(result.imagePaths.map(imagePath => this.getExternalFileUrl(imagePath)));
         return { ...result, slideUrls };
+    }
+
+    async getPresentationModel(
+        input: {
+            workspaceId: string;
+            filePath: string;
+            isExternal: boolean;
+            presentationId?: string;
+        },
+        signal?: AbortSignal
+    ): Promise<PresentationModel | null> {
+        const result = await this.request<{ presentation: PresentationModel | null }>('/api/presentations/model', {
+            method: 'POST',
+            body: JSON.stringify(input),
+            signal,
+        });
+        return result.presentation;
     }
 
     /** Read text content of an arbitrary absolute file (agent outputs outside the workspace). */

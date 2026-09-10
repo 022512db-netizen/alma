@@ -66,4 +66,37 @@ describe('presentation renderer', () => {
         expect(images.every(image => image.subarray(1, 4).toString() === 'PNG')).toBe(true);
         expect(images[0].equals(images[1])).toBe(false);
     });
+
+    it('rasterizes only the requested PDF page while preserving its deck index in the filename', async () => {
+        const outputDir = await fs.mkdtemp(path.join(os.tmpdir(), 'alma-pdf-render-page-'));
+        tempDirs.push(outputDir);
+        const outputs = await presentationRendererInternals.renderPdfToPng({
+            pdfData: twoPagePdf(),
+            outputDir,
+            slideIds: ['cover', 'evidence'],
+            pageIndexes: [1],
+            width: 800,
+            height: 450,
+            timeoutMs: 10_000,
+        });
+        expect(outputs.map(output => path.basename(output))).toEqual(['002-evidence.png']);
+    });
+
+    it('stops rasterizing a superseded preview before starting another page', async () => {
+        const outputDir = await fs.mkdtemp(path.join(os.tmpdir(), 'alma-pdf-render-cancelled-'));
+        tempDirs.push(outputDir);
+        const controller = new AbortController();
+        controller.abort();
+        await expect(
+            presentationRendererInternals.renderPdfToPng({
+                pdfData: twoPagePdf(),
+                outputDir,
+                slideIds: ['cover', 'evidence'],
+                width: 800,
+                height: 450,
+                timeoutMs: 10_000,
+                signal: controller.signal,
+            })
+        ).rejects.toMatchObject({ name: 'AbortError' });
+    });
 });

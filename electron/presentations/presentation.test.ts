@@ -104,6 +104,27 @@ describe('presentation compiler', () => {
         expect(zip.file('ppt/notesSlides/notesSlide1.xml')).toBeTruthy();
     });
 
+    it('keeps a chart series editable while overriding only one data point color', async () => {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'alma-presentation-chart-point-'));
+        tempDirs.push(dir);
+        const outputPath = path.join(dir, 'chart-point.pptx');
+        const spec = makeSpec(outputPath);
+        const chart = spec.slides[1].elements.find(element => element.type === 'chart');
+        if (!chart || chart.type !== 'chart') throw new Error('Fixture chart is missing');
+        chart.series[0].color = '16171A';
+        chart.series[0].pointColors = [null, null, 'EC4899'];
+
+        await compilePresentation(spec);
+
+        const zip = await JSZip.loadAsync(await fs.readFile(outputPath));
+        const chartPath = Object.keys(zip.files).find(name => /^ppt\/charts\/chart\d+\.xml$/.test(name));
+        expect(chartPath).toBeTruthy();
+        const chartXml = await zip.file(chartPath!)!.async('text');
+        expect(chartXml).toContain('<a:srgbClr val="16171A"/>');
+        expect(chartXml).toContain('<c:dPt><c:idx val="2"/><c:spPr><a:solidFill><a:srgbClr val="EC4899"/></a:solidFill></c:spPr></c:dPt>');
+        expect(chartXml.match(/<c:dPt>/g)).toHaveLength(1);
+    });
+
     it('preserves rich text, hyperlinks, vector artwork, QR codes, code, and connectors', async () => {
         const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'alma-presentation-rich-'));
         tempDirs.push(dir);
@@ -260,6 +281,16 @@ describe('presentation compiler', () => {
         const result = validatePresentation(spec);
         expect(result.valid).toBe(false);
         expect(result.errors.map(error => error.code)).toEqual(expect.arrayContaining(['off_canvas', 'chart_length_mismatch']));
+    });
+
+    it('rejects chart point color arrays that do not map one-to-one to values', () => {
+        const spec = makeSpec('/tmp/deck.pptx');
+        const chart = spec.slides[1].elements.find(element => element.type === 'chart');
+        if (!chart || chart.type !== 'chart') throw new Error('Fixture chart is missing');
+        chart.series[0].pointColors = ['EC4899'];
+
+        const result = validatePresentation(spec);
+        expect(result.errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'chart_point_color_length_mismatch', elementId: 'chart' })]));
     });
 
     it('warns when a catalog layout conflicts with the slide role', () => {
