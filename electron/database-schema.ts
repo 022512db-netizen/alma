@@ -597,6 +597,8 @@ export interface StoredProviderModel {
     customHeaders?: string | null;
     /** Per-model extra JSON body fields (JSON string) — merged into every request body (model value wins). */
     extraBody?: string | null;
+    /** Override the provider's image request mode for this model. */
+    imageGenerationMode?: 'sync' | 'async' | null;
 }
 
 export const providers = sqliteTable('providers', {
@@ -633,6 +635,7 @@ export const providers = sqliteTable('providers', {
     useMaxCompletionTokens: integer('use_max_completion_tokens', { mode: 'boolean' }).default(false), // Use max_completion_tokens instead of max_tokens for custom providers
 
     customHeaders: text('custom_headers'), // Custom HTTP headers in JSON format
+    imageGenerationMode: text('image_generation_mode', { enum: ['sync', 'async'] }).default('sync'),
     apiFormat: text('api_format', { enum: ['openai-chat', 'openai-responses', 'anthropic'] }), // API format for custom providers
     // ACP (Agent Communication Protocol) provider fields
     acpCommand: text('acp_command'), // The command to run (e.g., 'claude-code-acp', 'gemini')

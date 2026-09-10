@@ -1028,8 +1028,18 @@ export function NewProvidersSettings() {
         apiFormat: 'openai-chat' | 'openai-responses' | 'anthropic';
         customHeaders: string;
         useMaxCompletionTokens: boolean;
+        imageGenerationMode: 'sync' | 'async';
         icon: string | null;
-    }>({ customHeaders: '', name: '', baseURL: '', apiKey: '', apiFormat: 'openai-chat', useMaxCompletionTokens: false, icon: null });
+    }>({
+        customHeaders: '',
+        name: '',
+        baseURL: '',
+        apiKey: '',
+        apiFormat: 'openai-chat',
+        useMaxCompletionTokens: false,
+        imageGenerationMode: 'sync',
+        icon: null,
+    });
     const [showCustomACPDialog, setShowCustomACPDialog] = useState(false);
     const [customACPProvider, setCustomACPProvider] = useState({ name: '', acpCommand: '', acpArgs: '' });
     const [searchQuery, setSearchQuery] = useState('');
@@ -1077,6 +1087,7 @@ export function NewProvidersSettings() {
     const [modelOptionsJson, setModelOptionsJson] = useState('');
     const [modelHeadersJson, setModelHeadersJson] = useState('');
     const [modelExtraBodyJson, setModelExtraBodyJson] = useState('');
+    const [modelImageGenerationMode, setModelImageGenerationMode] = useState<'inherit' | 'sync' | 'async'>('inherit');
     const [modelOptionsError, setModelOptionsError] = useState<string | null>(null);
     // Model capabilities editing state
     const [editingCapabilities, setEditingCapabilities] = useState<ModelCapabilities>({});
@@ -1443,6 +1454,16 @@ export function NewProvidersSettings() {
         }
     };
 
+    const handleImageGenerationModeChange = async (providerId: string, imageGenerationMode: 'sync' | 'async') => {
+        setProviders(prev => prev.map(p => (p.id === providerId ? { ...p, imageGenerationMode } : p)));
+        try {
+            await apiClient.updateProvider(providerId, { imageGenerationMode });
+        } catch (error) {
+            console.error('Failed to update image generation mode:', error);
+            await refreshProviders();
+        }
+    };
+
     const handleApiFormatChange = async (providerId: string, apiFormat: 'openai-chat' | 'openai-responses' | 'anthropic') => {
         try {
             await apiClient.updateProvider(providerId, { apiFormat });
@@ -1605,6 +1626,7 @@ export function NewProvidersSettings() {
         setModelOptionsJson(existingOptions ? JSON.stringify(existingOptions, null, 2) : '{\n  \n}');
         setModelHeadersJson(availableModel?.customHeaders ? availableModel.customHeaders : '');
         setModelExtraBodyJson(availableModel?.extraBody ? availableModel.extraBody : '');
+        setModelImageGenerationMode(availableModel?.imageGenerationMode ?? 'inherit');
         let modelWithCaps = provider?.availableModelsWithCapabilities.find(m => m.id === model.id);
 
         // If autoDetectedCapabilities is not available locally, fetch from API
@@ -1743,6 +1765,7 @@ export function NewProvidersSettings() {
                     capabilityOverrides: newCapabilities,
                     customHeaders: headersStr,
                     extraBody: extraBodyStr,
+                    imageGenerationMode: modelImageGenerationMode === 'inherit' ? null : modelImageGenerationMode,
                 };
                 // Remove the old capabilities field to avoid confusion
                 delete updated.capabilities;
@@ -1840,6 +1863,7 @@ export function NewProvidersSettings() {
                 apiFormat: customProvider.apiFormat,
                 useMaxCompletionTokens: customProvider.useMaxCompletionTokens,
                 customHeaders: customProvider.customHeaders.trim() || null,
+                imageGenerationMode: customProvider.imageGenerationMode,
                 icon: customProvider.icon,
                 models: [],
                 enabled: true,
@@ -1848,7 +1872,16 @@ export function NewProvidersSettings() {
             track(AnalyticsEvents.PROVIDER_CUSTOM_ADDED, {
                 provider_name: customProvider.name.trim(),
             });
-            setCustomProvider({ name: '', baseURL: '', apiKey: '', apiFormat: 'openai-chat', customHeaders: '', useMaxCompletionTokens: false, icon: null });
+            setCustomProvider({
+                name: '',
+                baseURL: '',
+                apiKey: '',
+                apiFormat: 'openai-chat',
+                customHeaders: '',
+                useMaxCompletionTokens: false,
+                imageGenerationMode: 'sync',
+                icon: null,
+            });
             setShowCustomDialog(false);
             // Switch to the newly created provider
             setActiveTab(newProvider.id);
@@ -3285,6 +3318,18 @@ export function NewProvidersSettings() {
                                                         />
                                                     </div>
                                                 )}
+                                                <div className="flex items-center justify-between rounded-md border border-border/60 p-3">
+                                                    <div className="pr-4">
+                                                        <p className="text-sm font-medium">{i18n.t('settings.providersUi.asyncImageGeneration')}</p>
+                                                        <p className="text-xs text-muted-foreground">
+                                                            {i18n.t('settings.providersUi.asyncImageGenerationHint')}
+                                                        </p>
+                                                    </div>
+                                                    <Switch
+                                                        checked={provider.imageGenerationMode === 'async'}
+                                                        onCheckedChange={checked => handleImageGenerationModeChange(provider.id, checked ? 'async' : 'sync')}
+                                                    />
+                                                </div>
                                                 <div className="mt-4 mb-4">
                                                     <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.customHeadersJson')}</label>
                                                     <Textarea
@@ -4386,6 +4431,16 @@ export function NewProvidersSettings() {
                                 />
                             </div>
                         )}
+                        <div className="flex items-center justify-between rounded-md border border-border/60 p-3">
+                            <div className="pr-4">
+                                <p className="text-sm font-medium">{i18n.t('settings.providersUi.asyncImageGeneration')}</p>
+                                <p className="text-xs text-muted-foreground">{i18n.t('settings.providersUi.asyncImageGenerationHint')}</p>
+                            </div>
+                            <Switch
+                                checked={customProvider.imageGenerationMode === 'async'}
+                                onCheckedChange={checked => setCustomProvider(prev => ({ ...prev, imageGenerationMode: checked ? 'async' : 'sync' }))}
+                            />
+                        </div>
                         <div className="mt-4 mb-2">
                             <label className="block text-sm font-medium mb-2">{i18n.t('settings.providersUi.customHeadersJson')}</label>
                             <Textarea
@@ -4614,6 +4669,26 @@ export function NewProvidersSettings() {
                                 </div>
                             </div>
                         </div>
+
+                        {editingCapabilities.imageOutput && (
+                            <div className="space-y-2">
+                                <label className="text-sm font-medium">{i18n.t('settings.providersUi.imageGenerationRequestMode')}</label>
+                                <Select
+                                    value={modelImageGenerationMode}
+                                    onValueChange={value => setModelImageGenerationMode(value as 'inherit' | 'sync' | 'async')}
+                                >
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="inherit">{i18n.t('settings.providersUi.imageGenerationModeInherit')}</SelectItem>
+                                        <SelectItem value="sync">{i18n.t('settings.providersUi.imageGenerationModeSync')}</SelectItem>
+                                        <SelectItem value="async">{i18n.t('settings.providersUi.imageGenerationModeAsync')}</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                                <p className="text-xs text-muted-foreground">{i18n.t('settings.providersUi.imageGenerationRequestModeHint')}</p>
+                            </div>
+                        )}
 
                         {/* Provider Options JSON Section */}
                         <div className="space-y-2">

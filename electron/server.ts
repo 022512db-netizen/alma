@@ -23,6 +23,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOpenaiCompatible as createCopilotSDK, type OpenaiCompatibleProvider as CopilotSDKProvider } from './copilot-sdk';
 import { createAihubmix } from '@aihubmix/ai-sdk-provider';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
+import { generateImageAsynchronously } from './async-image-generation';
 import { createDeepSeek } from '@ai-sdk/deepseek';
 import { createAzure } from '@ai-sdk/azure';
 import { createACPProvider, acpTools } from '@mcpc-tech/acp-ai-provider';
@@ -7016,6 +7017,7 @@ export class APIServer {
                 isResponseAPI,
                 useMaxCompletionTokens,
                 customHeaders,
+                imageGenerationMode,
                 icon,
             } = req.body;
 
@@ -7043,6 +7045,7 @@ export class APIServer {
             if (isResponseAPI !== undefined) additionalUpdates.isResponseAPI = isResponseAPI;
             if (useMaxCompletionTokens !== undefined) additionalUpdates.useMaxCompletionTokens = useMaxCompletionTokens;
             if (customHeaders !== undefined) additionalUpdates.customHeaders = customHeaders;
+            if (imageGenerationMode !== undefined) additionalUpdates.imageGenerationMode = imageGenerationMode;
             if (icon !== undefined) additionalUpdates.icon = icon;
 
             if (Object.keys(additionalUpdates).length > 0) {
@@ -9003,6 +9006,9 @@ export class APIServer {
                         capabilityOverrides: existing?.capabilityOverrides,
                         // Preserve providerOptions if set by user
                         providerOptions: existing?.providerOptions,
+                        customHeaders: existing?.customHeaders,
+                        extraBody: existing?.extraBody,
+                        imageGenerationMode: existing?.imageGenerationMode,
                     };
                 }),
                 // Manual models that are not in fetched results (keep all their existing fields)
@@ -9015,6 +9021,9 @@ export class APIServer {
                         apiFormat: m.apiFormat,
                         capabilityOverrides: m.capabilityOverrides,
                         providerOptions: m.providerOptions,
+                        customHeaders: m.customHeaders,
+                        extraBody: m.extraBody,
+                        imageGenerationMode: m.imageGenerationMode,
                     })),
             ];
 
@@ -9135,6 +9144,9 @@ export class APIServer {
                         isManual: m.isManual,
                         apiFormat: m.apiFormat ?? existing?.apiFormat,
                         providerOptions: m.providerOptions,
+                        customHeaders: 'customHeaders' in m ? m.customHeaders : existing?.customHeaders,
+                        extraBody: 'extraBody' in m ? m.extraBody : existing?.extraBody,
+                        imageGenerationMode: 'imageGenerationMode' in m ? m.imageGenerationMode : existing?.imageGenerationMode,
                         // If frontend explicitly set capabilityOverrides:
                         // - null means "reset to default" (clear overrides) -> store undefined
                         // - object means user customizations -> store the object
@@ -22421,7 +22433,75 @@ Never:
                 /* settings unavailable — model default */
             }
 
-            if ((provider as { type?: string }).type === 'plugin') {
+            const storedImageModel = provider.availableModels?.find((model: StoredProviderModel) => model.id === modelId);
+            const imageGenerationMode = storedImageModel?.imageGenerationMode ?? provider.imageGenerationMode ?? 'sync';
+
+            if (imageGenerationMode === 'async' && (provider as { type?: string }).type !== 'plugin') {
+                const baseURL = (provider.baseURL || '').replace(/\/+$/, '');
+                if (!baseURL) throw new Error('Async image generation requires a provider Base URL');
+
+                const parseHeaders = (raw: string | null | undefined): Record<string, string> => {
+                    if (!raw) return {};
+                    try {
+                        const value = JSON.parse(raw) as unknown;
+                        if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+                        return Object.fromEntries(
+                            Object.entries(value as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+                        );
+                    } catch (error) {
+                        console.warn('[ImageGeneration] Ignoring invalid custom headers for async request:', error);
+                        return {};
+                    }
+                };
+                const parseExtraBody = (raw: string | null | undefined): Record<string, unknown> => {
+                    if (!raw) return {};
+                    try {
+                        const value = JSON.parse(raw) as unknown;
+                        return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+                    } catch (error) {
+                        console.warn('[ImageGeneration] Ignoring invalid extra body for async request:', error);
+                        return {};
+                    }
+                };
+                const customHeaders = {
+                    ...parseHeaders(provider.customHeaders),
+                    ...parseHeaders(storedImageModel?.customHeaders),
+                };
+                const requestBody: Record<string, unknown> = {
+                    ...parseExtraBody(storedImageModel?.extraBody),
+                    model: modelId,
+                    prompt,
+                    ...(rawAspect && rawAspect !== 'auto' ? { size: rawAspect } : imgSize ? { size: imgSize } : {}),
+                    ...(referenceImages.length > 0 ? { image_urls: referenceImages, reference_images: referenceImages } : {}),
+                };
+
+                console.log(`[ImageGeneration] Submitting async image task to ${baseURL}/images/generations`);
+                const asyncResult = await generateImageAsynchronously({
+                    baseURL,
+                    apiKey: provider.apiKey,
+                    body: requestBody,
+                    customHeaders,
+                    fetch: openaiNetworkFetch,
+                    signal: this.activeGenerations.get(threadId)?.signal,
+                });
+                if (asyncResult.b64Json) {
+                    imageDataUrl = `data:${asyncResult.mimeType || 'image/png'};base64,${asyncResult.b64Json}`;
+                } else if (asyncResult.url?.startsWith('data:')) {
+                    imageDataUrl = asyncResult.url;
+                } else if (asyncResult.url) {
+                    const imgResponse = await openaiNetworkFetch(asyncResult.url, {
+                        signal: this.activeGenerations.get(threadId)?.signal,
+                    });
+                    if (!imgResponse.ok) {
+                        throw new Error(`Failed to download generated image: ${imgResponse.status}`);
+                    }
+                    const imgBuffer = Buffer.from(await imgResponse.arrayBuffer());
+                    const contentType = imgResponse.headers.get('content-type') || asyncResult.mimeType || 'image/png';
+                    imageDataUrl = `data:${contentType};base64,${imgBuffer.toString('base64')}`;
+                } else {
+                    throw new Error('Async image generation completed without image data');
+                }
+            } else if ((provider as { type?: string }).type === 'plugin') {
                 // Plugin providers (e.g. xAI grok-imagine via SuperGrok OAuth): the
                 // registry's SDK config carries the real baseURL plus a fetch that
                 // injects the OAuth credential. Request shape mirrors the official

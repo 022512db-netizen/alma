@@ -1841,6 +1841,13 @@ export class DatabaseService {
         // This replaces the old deepseek/copilot specific migrations
         this.migrateProvidersTableRemoveTypeConstraint();
 
+        // Custom image services may submit a task first and require status polling.
+        // Run this after the legacy table recreation above so the column cannot be
+        // dropped during that one-time migration.
+        try {
+            this.sqlite.exec("ALTER TABLE providers ADD COLUMN image_generation_mode TEXT DEFAULT 'sync'");
+        } catch {}
+
         // Migration: move only the old/implicit built-in AiHubMix endpoint to
         // the accessible backup domain. Preserve user-supplied proxy URLs.
         this.migrateAihubmixBackupDomain();

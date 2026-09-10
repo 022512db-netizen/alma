@@ -55,6 +55,8 @@ export interface ProviderModel {
     customHeaders?: string | null;
     /** Per-model extra JSON body fields (JSON string) merged into every request body. */
     extraBody?: string | null;
+    /** Override the provider-level image generation request mode. */
+    imageGenerationMode?: 'sync' | 'async' | null;
 }
 
 export interface ModelWithCapabilities {
@@ -127,6 +129,7 @@ export interface ProviderConfig {
     isResponseAPI?: boolean | null; // Use Azure OpenAI Responses API instead of Chat Completions API
     useMaxCompletionTokens?: boolean | null; // Use max_completion_tokens instead of max_tokens for custom providers
     customHeaders?: string | null; // Custom HTTP headers in JSON format
+    imageGenerationMode?: 'sync' | 'async' | null; // Whether image generation returns an image inline or an async task ID
     apiFormat?: 'openai-chat' | 'openai-responses' | 'anthropic' | null; // API format for custom providers
     // ACP (Agent Communication Protocol) provider fields
     acpCommand?: string | null; // The command to run (e.g., 'claude-code-acp', 'gemini')

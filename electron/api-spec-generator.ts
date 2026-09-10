@@ -482,6 +482,7 @@ interface Provider {
   apiVersion?: string;                     // For Azure OpenAI
   isResponseAPI?: boolean;                 // Azure OpenAI Responses API
   useMaxCompletionTokens?: boolean;        // Custom providers
+  imageGenerationMode?: 'sync' | 'async';  // Image generation request mode
 
   // ACP-specific fields
   acpCommand?: string;
@@ -519,6 +520,9 @@ interface StoredProviderModel {
   isManual?: boolean;
   apiFormat?: 'openai-chat' | 'anthropic';
   providerOptions?: Record<string, any>;
+  customHeaders?: string | null;
+  extraBody?: string | null;
+  imageGenerationMode?: 'sync' | 'async' | null;
 }
 \`\`\`
 
