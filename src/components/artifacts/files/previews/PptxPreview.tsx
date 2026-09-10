@@ -1,6 +1,28 @@
 import { memo, useState, useEffect, useCallback, useId, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { Loader2, ChevronLeft, ChevronRight, Layers3, MousePointer2, Send, X } from 'lucide-react';
+import {
+    AlignLeft,
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    FileText,
+    Focus,
+    ImagePlus,
+    Layers3,
+    Loader2,
+    Maximize2,
+    MousePointer2,
+    Palette,
+    Play,
+    Redo2,
+    Send,
+    Sparkles,
+    Type,
+    Undo2,
+    X,
+    ZoomIn,
+    ZoomOut,
+} from 'lucide-react';
 import { useTheme } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { workspaceApiClient, type PresentationElementModel, type PresentationModel } from '@/services/workspaceApiClient';
@@ -20,6 +42,21 @@ import {
 const VIRTUAL_WIDTH = 960;
 const VIRTUAL_HEIGHT = 540;
 const REGION_DRAG_THRESHOLD_PX = 4;
+const MIN_ZOOM = 0.6;
+const MAX_ZOOM = 1.8;
+const ZOOM_STEP = 0.1;
+
+type PresentationRibbonTab = 'home' | 'insert' | 'beautify' | 'transition' | 'animation' | 'slideshow' | 'view';
+
+const PRESENTATION_RIBBON_TABS: Array<{ id: PresentationRibbonTab; label: string }> = [
+    { id: 'home', label: 'Home' },
+    { id: 'insert', label: 'Insert' },
+    { id: 'beautify', label: 'Beautify' },
+    { id: 'transition', label: 'Transitions' },
+    { id: 'animation', label: 'Animations' },
+    { id: 'slideshow', label: 'Slideshow' },
+    { id: 'view', label: 'View' },
+];
 
 interface ClientPoint {
     x: number;
@@ -266,6 +303,8 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
     const [selectedElement, setSelectedElement] = useState<PresentationElementModel | null>(null);
     const [selectedRegion, setSelectedRegion] = useState<PresentationRegion | null>(null);
     const [editRequest, setEditRequest] = useState('');
+    const [activeRibbonTab, setActiveRibbonTab] = useState<PresentationRibbonTab>('home');
+    const [zoomFactor, setZoomFactor] = useState(1);
     const { effectiveTheme } = useTheme();
     const containerRef = useRef<HTMLDivElement>(null);
     const marqueeRef = useRef<HTMLDivElement>(null);
@@ -279,7 +318,7 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
     const suppressNextClickRef = useRef(false);
     const renderedSlidesRef = useRef<string[]>([]);
     const fallbackSlidesRef = useRef<SlideData[]>([]);
-    const [scale, setScale] = useState(0);
+    const [fitScale, setFitScale] = useState(0);
     const setPendingElementPick = useSetAtom(pendingElementPickAtom);
     const previewHighlight = useAtomValue(previewHighlightAtom);
 
@@ -298,12 +337,12 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
             const availW = width - padding;
             const availH = height - padding;
             if (availW <= 0 || availH <= 0) return;
-            setScale(Math.min(availW / VIRTUAL_WIDTH, availH / VIRTUAL_HEIGHT, 2));
+            setFitScale(Math.min(availW / VIRTUAL_WIDTH, availH / VIRTUAL_HEIGHT, 2));
         });
 
         observer.observe(container);
         return () => observer.disconnect();
-    }, [isLoading]);
+    }, []);
 
     useEffect(() => {
         let mounted = true;
@@ -635,26 +674,10 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
     );
 
     const isDark = effectiveTheme === 'dark';
-
-    if (isLoading) {
-        return (
-            <div className="flex items-center justify-center h-full">
-                <Loader2 className="size-8 animate-spin text-muted-foreground" />
-            </div>
-        );
-    }
-
-    if (error) {
-        return (
-            <div className="flex items-center justify-center h-full text-destructive">
-                <p>Failed to load presentation: {error}</p>
-            </div>
-        );
-    }
+    const scale = Math.min(fitScale * zoomFactor, 2.5);
 
     const renderedSlide = renderedSlides[currentSlide];
     const slide = slides[currentSlide];
-    if (!renderedSlide && !slide) return null;
 
     // Sort shapes: titles first, then subtitles, then body
     const sortedShapes = [...(slide?.shapes ?? [])].sort((a, b) => {
@@ -667,48 +690,193 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
 
     const scaledW = VIRTUAL_WIDTH * scale;
     const scaledH = VIRTUAL_HEIGHT * scale;
+    const presentationName = filePath.split(/[\\/]/).pop() || 'Presentation.pptx';
+    const zoomPercent = Math.max(1, Math.round(scale * 100));
+
+    const changeZoom = (delta: number) => {
+        setZoomFactor(value => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number((value + delta).toFixed(2)))));
+    };
 
     return (
-        <div className="relative flex h-full flex-col">
-            {/* Slide */}
-            <div ref={containerRef} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
-                {presentationModel && (
+        <div className="@container/ppt-workbench relative flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground">
+            <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border/70 px-3">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-orange-500/15 text-orange-500">
+                    <FileText className="size-3.5" />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-xs font-semibold" title={presentationName}>
+                    {presentationName}
+                </span>
+                {(isGenerating || isRefreshing) && (
+                    <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-primary/10 px-2 py-1 text-[10px] font-medium text-primary">
+                        <span className="size-1.5 rounded-full bg-primary motion-safe:animate-pulse" />
+                        {isRefreshing ? `Updating page ${currentSlide + 1}` : `${progress?.slideCount ?? totalSlides} pages ready`}
+                    </span>
+                )}
+            </div>
+
+            <div className="flex h-9 shrink-0 items-end gap-0.5 overflow-x-auto border-b border-border/70 px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {PRESENTATION_RIBBON_TABS.map(tab => (
                     <button
+                        key={tab.id}
                         type="button"
-                        onClick={() => {
-                            setIsDesignMode(value => !value);
-                            setShowLayers(false);
-                            setSelectedElement(null);
-                            setSelectedRegion(null);
-                            setEditRequest('');
-                        }}
-                        aria-pressed={isDesignMode}
-                        title="Click an element or drag any area, then ask Alma to change it"
+                        onClick={() => setActiveRibbonTab(tab.id)}
+                        aria-pressed={activeRibbonTab === tab.id}
                         className={cn(
-                            'absolute right-3 top-3 z-20 flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium shadow-sm backdrop-blur-sm transition-[color,background-color,border-color,opacity] duration-200 motion-reduce:transition-none',
-                            isDesignMode
-                                ? 'border-primary/50 bg-primary text-primary-foreground'
-                                : 'border-border/70 bg-background/85 text-muted-foreground hover:bg-background hover:text-foreground'
+                            'relative h-full shrink-0 px-2 text-[11px] text-muted-foreground transition-colors duration-150 hover:text-foreground motion-reduce:transition-none',
+                            activeRibbonTab === tab.id &&
+                                'font-medium text-foreground after:absolute after:inset-x-1 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary'
                         )}
                     >
-                        <MousePointer2 className="size-3.5" />
-                        Design
+                        {tab.label}
                     </button>
-                )}
-                {isDesignMode && currentSlideModel && (
-                    <>
-                        <button
-                            type="button"
-                            onClick={() => setShowLayers(value => !value)}
-                            aria-expanded={showLayers}
-                            title="Choose any element, including layers hidden behind other elements"
-                            className="absolute right-[102px] top-3 z-20 flex items-center gap-1.5 rounded-lg border border-border/70 bg-background/85 px-2.5 py-1.5 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-sm transition-colors duration-200 hover:bg-background hover:text-foreground motion-reduce:transition-none"
-                        >
-                            <Layers3 className="size-3.5" />
-                            {currentSlideModel.elements.length}
-                        </button>
-                        {showLayers && (
-                            <div className="absolute right-[102px] top-12 z-30 max-h-64 w-64 overflow-y-auto rounded-xl border border-border bg-background/95 p-1.5 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-1 duration-150 motion-reduce:animate-none">
+                ))}
+            </div>
+
+            <div className="flex h-12 shrink-0 items-center gap-1 overflow-x-auto border-b border-border/70 bg-muted/20 px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <button
+                    type="button"
+                    disabled
+                    title="Undo becomes available after an edit"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-35"
+                >
+                    <Undo2 className="size-3.5" />
+                </button>
+                <button
+                    type="button"
+                    disabled
+                    title="Redo becomes available after an edit"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-35"
+                >
+                    <Redo2 className="size-3.5" />
+                </button>
+                <span className="mx-1 h-7 w-px shrink-0 bg-border" />
+                <div className="flex shrink-0 items-center gap-3 px-1 text-muted-foreground">
+                    {activeRibbonTab === 'insert' ? (
+                        <>
+                            <Type className="size-4" />
+                            <ImagePlus className="size-4" />
+                        </>
+                    ) : activeRibbonTab === 'beautify' ? (
+                        <>
+                            <Sparkles className="size-4 text-primary" />
+                            <Palette className="size-4" />
+                        </>
+                    ) : activeRibbonTab === 'slideshow' ? (
+                        <Play className="size-4" />
+                    ) : activeRibbonTab === 'view' ? (
+                        <Focus className="size-4" />
+                    ) : (
+                        <>
+                            <Type className="size-4" />
+                            <AlignLeft className="size-4" />
+                            <Palette className="size-4" />
+                        </>
+                    )}
+                    <ChevronDown className="size-3" />
+                </div>
+            </div>
+
+            <div className="flex min-h-0 flex-1 overflow-hidden">
+                <aside className="flex w-[104px] shrink-0 flex-col border-r border-border/70 bg-muted/10 @md/ppt-workbench:w-[136px]">
+                    <div className="flex h-10 shrink-0 items-center px-2">
+                        <span className="text-[10px] font-medium text-muted-foreground">Slides</span>
+                        <span className="ml-auto rounded bg-muted px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">{totalSlides}</span>
+                    </div>
+                    <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 [scrollbar-width:thin]">
+                        {Array.from({ length: totalSlides }, (_, index) => {
+                            const thumbnail = renderedSlides[index];
+                            const fallback = slides[index];
+                            const fallbackLabel = fallback?.shapes
+                                .flatMap(shape => shape.paragraphs)
+                                .flatMap(paragraph => paragraph.runs)
+                                .map(run => run.text)
+                                .join(' ')
+                                .trim();
+                            return (
+                                <button
+                                    key={index}
+                                    type="button"
+                                    onClick={() => setCurrentSlide(index)}
+                                    aria-label={`Open slide ${index + 1}`}
+                                    aria-current={currentSlide === index ? 'page' : undefined}
+                                    className="group mb-2 flex w-full items-start gap-1.5 text-left"
+                                >
+                                    <span className="w-3 shrink-0 pt-1 text-right font-mono text-[9px] text-muted-foreground">{index + 1}</span>
+                                    <span
+                                        className={cn(
+                                            'relative block aspect-video min-w-0 flex-1 overflow-hidden rounded-[4px] border bg-white shadow-sm transition-[border-color,box-shadow] duration-150 motion-reduce:transition-none',
+                                            currentSlide === index
+                                                ? 'border-primary shadow-[0_0_0_1px_hsl(var(--primary))]'
+                                                : 'border-border/80 group-hover:border-primary/60 group-hover:shadow-md'
+                                        )}
+                                    >
+                                        {thumbnail ? (
+                                            <img src={thumbnail} alt={`Slide ${index + 1} thumbnail`} className="size-full object-cover" loading="lazy" />
+                                        ) : (
+                                            <span className="flex size-full items-center justify-center overflow-hidden px-1 text-center text-[7px] leading-tight text-zinc-600">
+                                                {fallbackLabel || `Slide ${index + 1}`}
+                                            </span>
+                                        )}
+                                        {isRefreshing && currentSlide === index && (
+                                            <span className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-primary/15">
+                                                <span className="block h-full w-1/2 bg-primary motion-safe:animate-pulse" />
+                                            </span>
+                                        )}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </aside>
+
+                <section className="flex min-w-0 flex-1 flex-col">
+                    <div className="relative flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/50 px-2">
+                        <span className="flex min-w-0 items-center gap-1.5 truncate text-[10px] text-muted-foreground">
+                            {isRefreshing ? <Loader2 className="size-3 shrink-0 animate-spin motion-reduce:animate-none" /> : null}
+                            {isGenerating
+                                ? `Generating · ${totalSlides} ${totalSlides === 1 ? 'page' : 'pages'} ready`
+                                : `${totalSlides} ${totalSlides === 1 ? 'page' : 'pages'}`}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1">
+                            {currentSlideModel ? (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowLayers(value => !value)}
+                                    aria-expanded={showLayers}
+                                    title="Choose any element, including layers hidden behind other elements"
+                                    className="flex h-7 items-center gap-1 rounded-md border border-border/70 bg-background px-2 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+                                >
+                                    <Layers3 className="size-3" />
+                                    {currentSlideModel.elements.length}
+                                </button>
+                            ) : null}
+                            {presentationModel ? (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setIsDesignMode(value => !value);
+                                        setShowLayers(false);
+                                        setSelectedElement(null);
+                                        setSelectedRegion(null);
+                                        setEditRequest('');
+                                    }}
+                                    aria-pressed={isDesignMode}
+                                    title="Click an element or drag any area, then ask Alma to change it"
+                                    className={cn(
+                                        'flex h-7 items-center gap-1 rounded-md border px-2 text-[10px] font-medium transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none',
+                                        isDesignMode
+                                            ? 'border-primary/50 bg-primary text-primary-foreground shadow-sm'
+                                            : 'border-border/70 bg-background text-muted-foreground hover:text-foreground'
+                                    )}
+                                >
+                                    <MousePointer2 className="size-3" />
+                                    Freeform select
+                                </button>
+                            ) : null}
+                        </div>
+
+                        {showLayers && currentSlideModel ? (
+                            <div className="absolute right-2 top-9 z-40 max-h-72 w-64 overflow-y-auto rounded-xl border border-border bg-background/95 p-1.5 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-1 duration-150 motion-reduce:animate-none">
                                 <div className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                                     Slide {currentSlide + 1} layers
                                 </div>
@@ -719,6 +887,7 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
                                             key={element.id}
                                             type="button"
                                             onClick={() => {
+                                                setIsDesignMode(true);
                                                 setSelectedElement(element);
                                                 setSelectedRegion(null);
                                                 setEditRequest('');
@@ -736,243 +905,293 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
                                         </button>
                                     ))}
                             </div>
-                        )}
-                    </>
-                )}
-                {(isRefreshing || (isGenerating && progress)) && (
-                    <div className="absolute left-3 top-3 z-20 flex items-center gap-2 rounded-full border border-border/60 bg-background/85 px-2.5 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur-sm">
-                        {isRefreshing ? (
-                            <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
-                        ) : (
-                            <span className="size-1.5 rounded-full bg-primary motion-safe:animate-pulse" />
-                        )}
-                        {isRefreshing ? `Updating slide ${currentSlide + 1}` : `${progress?.slideCount ?? totalSlides} slides ready`}
+                        ) : null}
                     </div>
-                )}
-                {/* Wrapper sized to the scaled dimensions so it participates in layout correctly */}
-                <div className="flex-shrink-0" style={{ width: scaledW, height: scaledH }}>
-                    <div
-                        className={cn(
-                            'relative overflow-hidden rounded-lg border border-border/50 shadow-lg transition-opacity duration-200 motion-reduce:transition-none',
-                            isRefreshing && 'opacity-90'
-                        )}
-                        style={{
-                            width: VIRTUAL_WIDTH,
-                            height: VIRTUAL_HEIGHT,
-                            transform: `scale(${scale})`,
-                            transformOrigin: 'top left',
-                            backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
-                        }}
-                    >
-                        {renderedSlide ? (
-                            <img
-                                key={renderedSlide}
-                                src={renderedSlide}
-                                alt={`Slide ${currentSlide + 1}`}
-                                className="block size-full animate-in bg-white object-contain fade-in duration-200 motion-reduce:animate-none"
-                            />
-                        ) : (
-                            <div className="w-full h-full p-10 flex flex-col overflow-hidden">
-                                {sortedShapes.map((shape, si) => (
-                                    <div key={si} className={cn('mb-3', shape.isTitle && 'mb-5')}>
-                                        {shape.paragraphs.map((para, pi) => {
-                                            const align = para.alignment === 'ctr' ? 'center' : para.alignment === 'r' ? 'right' : undefined;
-
-                                            return (
-                                                <div
-                                                    key={pi}
-                                                    className={cn(
-                                                        'leading-relaxed',
-                                                        shape.isTitle && 'text-3xl font-bold mb-1',
-                                                        shape.isSubtitle && 'text-xl text-muted-foreground'
-                                                    )}
-                                                    style={{
-                                                        textAlign: align,
-                                                        paddingLeft: (para.level || 0) * 24,
-                                                    }}
-                                                >
-                                                    {para.isBullet && <span className="inline-block w-5 text-center mr-1">•</span>}
-                                                    {para.runs.map((run, ri) => (
-                                                        <span
-                                                            key={ri}
-                                                            className={cn(run.bold && 'font-bold', run.italic && 'italic')}
-                                                            style={{
-                                                                fontSize: run.fontSize ? `${Math.min(run.fontSize, 48)}pt` : undefined,
-                                                            }}
-                                                        >
-                                                            {run.text}
-                                                        </span>
-                                                    ))}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                ))}
-
-                                {/* Images */}
-                                {slide && slide.images.length > 0 && (
-                                    <div className="flex-1 flex items-center justify-center gap-4 min-h-0 mt-2">
-                                        {slide.images.map((dataUrl, i) => (
-                                            <img key={i} src={dataUrl} alt="" className="max-w-full max-h-full object-contain rounded" />
-                                        ))}
-                                    </div>
-                                )}
+                    {/* Slide */}
+                    <div ref={containerRef} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-muted/20">
+                        {isLoading ? (
+                            <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                                <Loader2 className="size-6 animate-spin motion-reduce:animate-none" />
+                                <span className="text-[11px]">Preparing presentation…</span>
                             </div>
-                        )}
+                        ) : error ? (
+                            <div className="max-w-sm rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-center text-xs text-destructive">
+                                Failed to load presentation: {error}
+                            </div>
+                        ) : renderedSlide || slide ? (
+                            <>
+                                {/* Wrapper sized to the scaled dimensions so it participates in layout correctly */}
+                                <div className="flex-shrink-0" style={{ width: scaledW, height: scaledH }}>
+                                    <div
+                                        className={cn(
+                                            'relative overflow-hidden rounded-lg border border-border/50 shadow-lg transition-opacity duration-200 motion-reduce:transition-none',
+                                            isRefreshing && 'opacity-90'
+                                        )}
+                                        style={{
+                                            width: VIRTUAL_WIDTH,
+                                            height: VIRTUAL_HEIGHT,
+                                            transform: `scale(${scale})`,
+                                            transformOrigin: 'top left',
+                                            backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
+                                        }}
+                                    >
+                                        {renderedSlide ? (
+                                            <img
+                                                key={renderedSlide}
+                                                src={renderedSlide}
+                                                alt={`Slide ${currentSlide + 1}`}
+                                                className="block size-full animate-in bg-white object-contain fade-in duration-200 motion-reduce:animate-none"
+                                            />
+                                        ) : (
+                                            <div className="w-full h-full p-10 flex flex-col overflow-hidden">
+                                                {sortedShapes.map((shape, si) => (
+                                                    <div key={si} className={cn('mb-3', shape.isTitle && 'mb-5')}>
+                                                        {shape.paragraphs.map((para, pi) => {
+                                                            const align = para.alignment === 'ctr' ? 'center' : para.alignment === 'r' ? 'right' : undefined;
 
-                        {isDesignMode && currentSlideModel && (
-                            <div
-                                className="absolute inset-0 z-10 touch-none select-none cursor-crosshair"
-                                aria-label={`Editable elements and regions on slide ${currentSlide + 1}`}
-                                onPointerDownCapture={handleRegionPointerDown}
-                                onPointerMove={handleRegionPointerMove}
-                                onPointerUp={event => finishRegionPointer(event)}
-                                onPointerCancel={event => finishRegionPointer(event, true)}
-                                onClickCapture={event => {
-                                    if (!suppressNextClickRef.current) return;
-                                    suppressNextClickRef.current = false;
-                                    event.preventDefault();
-                                    event.stopPropagation();
-                                }}
-                            >
-                                {[...currentSlideModel.elements]
-                                    .sort((a, b) => a.zIndex - b.zIndex)
-                                    .map(element => {
-                                        const selected = selectedElement?.id === element.id;
-                                        const highlighted = highlightedElementId === element.id;
-                                        return (
-                                            <button
-                                                key={element.id}
-                                                type="button"
-                                                title={`${element.type}: ${element.label}`}
-                                                aria-label={`Select ${element.type} ${element.label}`}
-                                                onClick={event => {
+                                                            return (
+                                                                <div
+                                                                    key={pi}
+                                                                    className={cn(
+                                                                        'leading-relaxed',
+                                                                        shape.isTitle && 'text-3xl font-bold mb-1',
+                                                                        shape.isSubtitle && 'text-xl text-muted-foreground'
+                                                                    )}
+                                                                    style={{
+                                                                        textAlign: align,
+                                                                        paddingLeft: (para.level || 0) * 24,
+                                                                    }}
+                                                                >
+                                                                    {para.isBullet && <span className="inline-block w-5 text-center mr-1">•</span>}
+                                                                    {para.runs.map((run, ri) => (
+                                                                        <span
+                                                                            key={ri}
+                                                                            className={cn(run.bold && 'font-bold', run.italic && 'italic')}
+                                                                            style={{
+                                                                                fontSize: run.fontSize ? `${Math.min(run.fontSize, 48)}pt` : undefined,
+                                                                            }}
+                                                                        >
+                                                                            {run.text}
+                                                                        </span>
+                                                                    ))}
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                ))}
+
+                                                {/* Images */}
+                                                {slide && slide.images.length > 0 && (
+                                                    <div className="flex-1 flex items-center justify-center gap-4 min-h-0 mt-2">
+                                                        {slide.images.map((dataUrl, i) => (
+                                                            <img key={i} src={dataUrl} alt="" className="max-w-full max-h-full object-contain rounded" />
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        {isDesignMode && currentSlideModel && (
+                                            <div
+                                                className="absolute inset-0 z-10 touch-none select-none cursor-crosshair"
+                                                aria-label={`Editable elements and regions on slide ${currentSlide + 1}`}
+                                                onPointerDownCapture={handleRegionPointerDown}
+                                                onPointerMove={handleRegionPointerMove}
+                                                onPointerUp={event => finishRegionPointer(event)}
+                                                onPointerCancel={event => finishRegionPointer(event, true)}
+                                                onClickCapture={event => {
+                                                    if (!suppressNextClickRef.current) return;
+                                                    suppressNextClickRef.current = false;
+                                                    event.preventDefault();
                                                     event.stopPropagation();
-                                                    setSelectedElement(element);
+                                                }}
+                                            >
+                                                {[...currentSlideModel.elements]
+                                                    .sort((a, b) => a.zIndex - b.zIndex)
+                                                    .map(element => {
+                                                        const selected = selectedElement?.id === element.id;
+                                                        const highlighted = highlightedElementId === element.id;
+                                                        return (
+                                                            <button
+                                                                key={element.id}
+                                                                type="button"
+                                                                title={`${element.type}: ${element.label}`}
+                                                                aria-label={`Select ${element.type} ${element.label}`}
+                                                                onClick={event => {
+                                                                    event.stopPropagation();
+                                                                    setSelectedElement(element);
+                                                                    setSelectedRegion(null);
+                                                                    setEditRequest('');
+                                                                }}
+                                                                className={cn(
+                                                                    'absolute border-2 bg-primary/0 transition-[border-color,background-color,box-shadow] duration-150 motion-reduce:transition-none',
+                                                                    'border-transparent hover:border-primary/70 hover:bg-primary/10',
+                                                                    element.chartPoint && 'rounded-sm',
+                                                                    (selected || highlighted) &&
+                                                                        'border-primary bg-primary/10 shadow-[0_0_0_2px_hsl(var(--background)/0.8)]'
+                                                                )}
+                                                                style={{
+                                                                    left: `${(element.x / slideWidthInches) * 100}%`,
+                                                                    top: `${(element.y / slideHeightInches) * 100}%`,
+                                                                    width: `${(element.w / slideWidthInches) * 100}%`,
+                                                                    height: `${(element.h / slideHeightInches) * 100}%`,
+                                                                    zIndex: element.chartPoint
+                                                                        ? 10_000 + Math.trunc(element.zIndex)
+                                                                        : Math.trunc(element.zIndex) + 1,
+                                                                }}
+                                                            />
+                                                        );
+                                                    })}
+                                                {(selectedRegion || highlightedRegion) && (
+                                                    <div
+                                                        aria-label={selectedRegion ? 'Selected slide region' : 'Highlighted slide region'}
+                                                        className="pointer-events-none absolute border-2 border-primary bg-primary/15 shadow-[0_0_0_2px_hsl(var(--background)/0.8)] transition-[left,top,width,height] duration-150 motion-reduce:transition-none"
+                                                        style={{
+                                                            left: `${(((selectedRegion || highlightedRegion)!.x / slideWidthInches) * 100).toFixed(4)}%`,
+                                                            top: `${(((selectedRegion || highlightedRegion)!.y / slideHeightInches) * 100).toFixed(4)}%`,
+                                                            width: `${(((selectedRegion || highlightedRegion)!.width / slideWidthInches) * 100).toFixed(4)}%`,
+                                                            height: `${(((selectedRegion || highlightedRegion)!.height / slideHeightInches) * 100).toFixed(4)}%`,
+                                                            zIndex: 10002,
+                                                        }}
+                                                    />
+                                                )}
+                                                <div
+                                                    ref={marqueeRef}
+                                                    aria-hidden="true"
+                                                    className="pointer-events-none absolute border-2 border-primary bg-primary/15 opacity-0 shadow-[0_0_0_1px_hsl(var(--background)/0.65)]"
+                                                    style={{ zIndex: 10003 }}
+                                                />
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {(selectedElement || selectedRegion) && currentSlideModel && (
+                                    <form
+                                        onSubmit={event => {
+                                            event.preventDefault();
+                                            submitDesignEdit();
+                                        }}
+                                        className="absolute bottom-3 left-1/2 z-30 w-[min(440px,calc(100%-24px))] -translate-x-1/2 rounded-xl border border-border bg-background/95 p-2.5 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-200 motion-reduce:animate-none"
+                                    >
+                                        <div className="mb-2 flex items-center gap-2 px-0.5">
+                                            <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+                                                {selectedElement
+                                                    ? selectedElement.chartPoint
+                                                        ? `Slide ${currentSlide + 1} · ${selectedElement.chartPoint.seriesName} · ${selectedElement.chartPoint.category}`
+                                                        : `Slide ${currentSlide + 1} · ${selectedElement.type}#${selectedElement.id}`
+                                                    : `Slide ${currentSlide + 1} · region ${selectedRegion!.width.toFixed(1)}×${selectedRegion!.height.toFixed(1)} in`}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectedElement(null);
                                                     setSelectedRegion(null);
                                                     setEditRequest('');
                                                 }}
-                                                className={cn(
-                                                    'absolute border-2 bg-primary/0 transition-[border-color,background-color,box-shadow] duration-150 motion-reduce:transition-none',
-                                                    'border-transparent hover:border-primary/70 hover:bg-primary/10',
-                                                    element.chartPoint && 'rounded-sm',
-                                                    (selected || highlighted) && 'border-primary bg-primary/10 shadow-[0_0_0_2px_hsl(var(--background)/0.8)]'
-                                                )}
-                                                style={{
-                                                    left: `${(element.x / slideWidthInches) * 100}%`,
-                                                    top: `${(element.y / slideHeightInches) * 100}%`,
-                                                    width: `${(element.w / slideWidthInches) * 100}%`,
-                                                    height: `${(element.h / slideHeightInches) * 100}%`,
-                                                    zIndex: element.chartPoint ? 10_000 + Math.trunc(element.zIndex) : Math.trunc(element.zIndex) + 1,
+                                                aria-label="Cancel presentation edit"
+                                                className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                            >
+                                                <X className="size-3.5" />
+                                            </button>
+                                        </div>
+                                        <div className="flex items-end gap-2">
+                                            <textarea
+                                                autoFocus
+                                                rows={2}
+                                                value={editRequest}
+                                                onChange={event => setEditRequest(event.target.value)}
+                                                onKeyDown={event => {
+                                                    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                                                        event.preventDefault();
+                                                        submitDesignEdit();
+                                                    }
                                                 }}
+                                                placeholder={selectedRegion ? 'Describe what to change in this area…' : 'Describe what to change…'}
+                                                className="min-h-16 flex-1 resize-none rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary"
                                             />
-                                        );
-                                    })}
-                                {(selectedRegion || highlightedRegion) && (
-                                    <div
-                                        aria-label={selectedRegion ? 'Selected slide region' : 'Highlighted slide region'}
-                                        className="pointer-events-none absolute border-2 border-primary bg-primary/15 shadow-[0_0_0_2px_hsl(var(--background)/0.8)] transition-[left,top,width,height] duration-150 motion-reduce:transition-none"
-                                        style={{
-                                            left: `${(((selectedRegion || highlightedRegion)!.x / slideWidthInches) * 100).toFixed(4)}%`,
-                                            top: `${(((selectedRegion || highlightedRegion)!.y / slideHeightInches) * 100).toFixed(4)}%`,
-                                            width: `${(((selectedRegion || highlightedRegion)!.width / slideWidthInches) * 100).toFixed(4)}%`,
-                                            height: `${(((selectedRegion || highlightedRegion)!.height / slideHeightInches) * 100).toFixed(4)}%`,
-                                            zIndex: 10002,
-                                        }}
-                                    />
+                                            <button
+                                                type="submit"
+                                                disabled={!editRequest.trim()}
+                                                aria-label="Send presentation edit to Alma"
+                                                className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity disabled:cursor-not-allowed disabled:opacity-35"
+                                            >
+                                                <Send className="size-4" />
+                                            </button>
+                                        </div>
+                                    </form>
                                 )}
-                                <div
-                                    ref={marqueeRef}
-                                    aria-hidden="true"
-                                    className="pointer-events-none absolute border-2 border-primary bg-primary/15 opacity-0 shadow-[0_0_0_1px_hsl(var(--background)/0.65)]"
-                                    style={{ zIndex: 10003 }}
-                                />
+                            </>
+                        ) : (
+                            <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                                <FileText className="size-7 opacity-40" />
+                                <span className="text-[11px]">Waiting for the first page…</span>
                             </div>
                         )}
                     </div>
-                </div>
-
-                {(selectedElement || selectedRegion) && currentSlideModel && (
-                    <form
-                        onSubmit={event => {
-                            event.preventDefault();
-                            submitDesignEdit();
-                        }}
-                        className="absolute bottom-3 left-1/2 z-30 w-[min(440px,calc(100%-24px))] -translate-x-1/2 rounded-xl border border-border bg-background/95 p-2.5 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-200 motion-reduce:animate-none"
-                    >
-                        <div className="mb-2 flex items-center gap-2 px-0.5">
-                            <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-                                {selectedElement
-                                    ? selectedElement.chartPoint
-                                        ? `Slide ${currentSlide + 1} · ${selectedElement.chartPoint.seriesName} · ${selectedElement.chartPoint.category}`
-                                        : `Slide ${currentSlide + 1} · ${selectedElement.type}#${selectedElement.id}`
-                                    : `Slide ${currentSlide + 1} · region ${selectedRegion!.width.toFixed(1)}×${selectedRegion!.height.toFixed(1)} in`}
-                            </span>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setSelectedElement(null);
-                                    setSelectedRegion(null);
-                                    setEditRequest('');
-                                }}
-                                aria-label="Cancel presentation edit"
-                                className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                            >
-                                <X className="size-3.5" />
-                            </button>
-                        </div>
-                        <div className="flex items-end gap-2">
-                            <textarea
-                                autoFocus
-                                rows={2}
-                                value={editRequest}
-                                onChange={event => setEditRequest(event.target.value)}
-                                onKeyDown={event => {
-                                    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-                                        event.preventDefault();
-                                        submitDesignEdit();
-                                    }
-                                }}
-                                placeholder={selectedRegion ? 'Describe what to change in this area…' : 'Describe what to change…'}
-                                className="min-h-16 flex-1 resize-none rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary"
-                            />
-                            <button
-                                type="submit"
-                                disabled={!editRequest.trim()}
-                                aria-label="Send presentation edit to Alma"
-                                className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity disabled:cursor-not-allowed disabled:opacity-35"
-                            >
-                                <Send className="size-4" />
-                            </button>
-                        </div>
-                    </form>
-                )}
+                    <div className="hidden h-9 shrink-0 items-center border-t border-border/60 bg-background/60 px-3 text-[10px] text-muted-foreground @md/ppt-workbench:flex">
+                        Click the canvas to select an element, or drag any area to ask Alma for a precise change.
+                    </div>
+                </section>
             </div>
 
-            {/* Navigation */}
-            {totalSlides > 1 && (
-                <div className="flex items-center justify-center gap-4 p-3 border-t border-border/50">
+            <div className="flex h-8 shrink-0 items-center border-t border-border/70 bg-background px-2 text-[10px] text-muted-foreground">
+                <span className="mr-auto font-mono">
+                    Page {Math.min(currentSlide + 1, Math.max(totalSlides, 1))} / {Math.max(totalSlides, 1)}
+                </span>
+                <div className="flex items-center gap-0.5">
+                    <button
+                        type="button"
+                        onClick={() => setZoomFactor(1)}
+                        title="Fit slide to workspace"
+                        aria-label="Fit slide to workspace"
+                        className="flex size-6 items-center justify-center rounded hover:bg-muted hover:text-foreground"
+                    >
+                        <Maximize2 className="size-3" />
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => changeZoom(-ZOOM_STEP)}
+                        disabled={zoomFactor <= MIN_ZOOM}
+                        title="Zoom out"
+                        aria-label="Zoom out"
+                        className="flex size-6 items-center justify-center rounded hover:bg-muted hover:text-foreground disabled:opacity-30"
+                    >
+                        <ZoomOut className="size-3" />
+                    </button>
+                    <span className="w-9 text-center font-mono">{zoomPercent}%</span>
+                    <button
+                        type="button"
+                        onClick={() => changeZoom(ZOOM_STEP)}
+                        disabled={zoomFactor >= MAX_ZOOM}
+                        title="Zoom in"
+                        aria-label="Zoom in"
+                        className="flex size-6 items-center justify-center rounded hover:bg-muted hover:text-foreground disabled:opacity-30"
+                    >
+                        <ZoomIn className="size-3" />
+                    </button>
                     <button
                         type="button"
                         onClick={() => setCurrentSlide(prev => Math.max(0, prev - 1))}
                         disabled={currentSlide === 0}
-                        className="p-1.5 rounded-md hover:bg-muted disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                        title="Previous slide"
+                        aria-label="Previous slide"
+                        className="ml-1 flex size-6 items-center justify-center rounded hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
                     >
-                        <ChevronLeft className="size-4" />
+                        <ChevronLeft className="size-3.5" />
                     </button>
-                    <span className="text-xs text-muted-foreground font-mono">
-                        {currentSlide + 1} / {totalSlides}
-                    </span>
                     <button
                         type="button"
                         onClick={() => setCurrentSlide(prev => Math.min(totalSlides - 1, prev + 1))}
-                        disabled={currentSlide === totalSlides - 1}
-                        className="p-1.5 rounded-md hover:bg-muted disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                        disabled={totalSlides <= 1 || currentSlide === totalSlides - 1}
+                        title="Next slide"
+                        aria-label="Next slide"
+                        className="flex size-6 items-center justify-center rounded hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
                     >
-                        <ChevronRight className="size-4" />
+                        <ChevronRight className="size-3.5" />
                     </button>
                 </div>
-            )}
+            </div>
         </div>
     );
 });
