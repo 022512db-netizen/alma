@@ -143,8 +143,8 @@ export const readTool = tool({
     // Multimodal models "see" tool results as a list of content blocks.
     // AI SDK v6 routes this through `toModelOutput`, which produces a
     // `ToolResultOutput` — for images we emit a `content` output containing
-    // a text summary plus an `image-data` part so the base64 reaches the
-    // provider as a real visual input, not as JSON text.
+    // a text summary plus a `file` part so the base64 reaches the provider as
+    // a real visual input, not as JSON text.
     toModelOutput: ({ output }) => {
         // Older DB records may have stored this output as a truncated JSON
         // string instead of an object. Never return value:undefined — AI SDK's
@@ -178,7 +178,7 @@ export const readTool = tool({
                 type: 'content' as const,
                 value: [
                     { type: 'text' as const, text: output.content ?? '' },
-                    { type: 'image-data' as const, data: output.image_base64, mediaType: output.mime_type },
+                    { type: 'file' as const, data: { type: 'data' as const, data: output.image_base64 }, mediaType: output.mime_type },
                 ],
             };
         }

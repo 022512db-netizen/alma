@@ -627,11 +627,14 @@ class MCPClientManager extends EventEmitter {
                         }
                     },
                     // Translate MCP content parts into AI SDK v6 tool result
-                    // output. MCP spec content types:
+                    // output. Binary payloads use the `file` part with tagged
+                    // data; the flat `image-data` / `file-data` shapes this used
+                    // to emit are deprecated and warn once per request.
+                    // MCP spec content types:
                     //   text    → { type: 'text', text }
-                    //   image   → { type: 'image-data', data: base64, mediaType }
-                    //   audio   → { type: 'file-data', data: base64, mediaType }
-                    //   resource (with text or blob) → text with URI / file-data
+                    //   image   → { type: 'file', mediaType, data: { type: 'data', data } }
+                    //   audio   → { type: 'file', mediaType, data: { type: 'data', data } }
+                    //   resource (with text or blob) → text with URI / file
                     toModelOutput: ({ output }) => {
                         if (output && typeof output === 'object' && '__mcp_error' in output) {
                             return {
@@ -647,9 +650,7 @@ class MCPClientManager extends EventEmitter {
                         }
 
                         const parts: Array<
-                            | { type: 'text'; text: string }
-                            | { type: 'image-data'; data: string; mediaType: string }
-                            | { type: 'file-data'; data: string; mediaType: string; filename?: string }
+                            { type: 'text'; text: string } | { type: 'file'; data: { type: 'data'; data: string }; mediaType: string; filename?: string }
                         > = [];
 
                         for (const c of contentArr) {
@@ -660,12 +661,12 @@ class MCPClientManager extends EventEmitter {
                                     break;
                                 case 'image':
                                     if (typeof c.data === 'string' && typeof c.mimeType === 'string') {
-                                        parts.push({ type: 'image-data', data: c.data, mediaType: c.mimeType });
+                                        parts.push({ type: 'file', data: { type: 'data', data: c.data }, mediaType: c.mimeType });
                                     }
                                     break;
                                 case 'audio':
                                     if (typeof c.data === 'string' && typeof c.mimeType === 'string') {
-                                        parts.push({ type: 'file-data', data: c.data, mediaType: c.mimeType });
+                                        parts.push({ type: 'file', data: { type: 'data', data: c.data }, mediaType: c.mimeType });
                                     }
                                     break;
                                 case 'resource': {
@@ -676,8 +677,8 @@ class MCPClientManager extends EventEmitter {
                                         parts.push({ type: 'text', text: res.uri ? `[${res.uri}]\n${res.text}` : res.text });
                                     } else if (typeof res.blob === 'string' && typeof res.mimeType === 'string') {
                                         parts.push({
-                                            type: 'file-data',
-                                            data: res.blob,
+                                            type: 'file',
+                                            data: { type: 'data', data: res.blob },
                                             mediaType: res.mimeType,
                                             filename: res.uri,
                                         });

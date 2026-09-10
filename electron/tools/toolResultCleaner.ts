@@ -434,13 +434,27 @@ function cleanValue(
     return Object.fromEntries(entries);
 }
 
-// Both the MCP spec types and the AI SDK v6 tool-result-content types
-// we emit downstream. Keep in sync with mcp-client.ts and read.ts.
+// Both the MCP spec types and the AI SDK tool-result-content types we emit
+// downstream. Keep in sync with mcp-client.ts, read.ts, screenshot.ts and
+// browser.ts.
+//
+// `file` is the shape the SDK actually wants now, and it carries its payload
+// one level down in a tagged union (`data: { type: 'data', data }`). Leaving it
+// out of this set was not merely untidy: the guard below is what stops the
+// cleaner from descending into a base64 payload and rewriting it, and a rewrite
+// there is exactly the corruption that wedges a thread forever (P0 0c1678ef).
+// Screenshot and browser already emitted `file` parts, so they were walking in
+// unprotected. The guard copies the whole `data` value verbatim, which skips
+// the tagged object and its payload together.
+//
+// The deprecated flat shapes stay listed: old rows in the database still carry
+// them, and they are replayed on every later turn of those threads.
 const BINARY_CONTENT_BLOCK_TYPES = new Set([
     'image', // MCP spec
     'audio', // MCP spec
-    'image-data', // AI SDK v6
-    'file-data', // AI SDK v6
+    'file', // AI SDK, current
+    'image-data', // AI SDK, deprecated -- still present in stored rows
+    'file-data', // AI SDK, deprecated -- still present in stored rows
 ]);
 
 export function getToolResultSafetyMode(toolName: string): ToolResultSafetyMode {

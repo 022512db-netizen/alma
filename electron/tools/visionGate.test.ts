@@ -66,7 +66,17 @@ describe('Read.toModelOutput', () => {
         expect(out.type).toBe('content');
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const parts = out.value as any[];
-        expect(parts.some(p => p.type === 'image-data' && p.data === IMAGE_OUTPUT.image_base64)).toBe(true);
+        expect(parts.some(p => p.type === 'file' && p.data?.type === 'data' && p.data?.data === IMAGE_OUTPUT.image_base64)).toBe(true);
+    });
+
+    it('emits no deprecated part shape', () => {
+        // The flat `image-data` / `file-data` shapes still work, but the SDK
+        // warns once per request and the warning has no coordinate in it, so a
+        // regression here is invisible until someone reads a benchmark log.
+        const out = withVision(true, () => toModelOutput(readTool, IMAGE_OUTPUT));
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const parts = out.value as any[];
+        expect(parts.some(p => p.type === 'image-data' || p.type === 'file-data')).toBe(false);
     });
 });
 

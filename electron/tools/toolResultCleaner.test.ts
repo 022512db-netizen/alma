@@ -109,6 +109,39 @@ describe('cleanToolResult', () => {
         expect(cleaned).toEqual(input);
     });
 
+    it("leaves a `file` content block's tagged base64 untouched", () => {
+        // The current AI SDK part shape nests the payload one level down. It was
+        // missing from the binary-block guard, so a long payload was walked and
+        // compacted like ordinary text -- and a rewritten base64 wedges the
+        // thread on every later turn (P0 0c1678ef).
+        const payload = 'a'.repeat(200_000);
+        const input = {
+            content: [
+                { type: 'text', text: 'here you go' },
+                { type: 'file', mediaType: 'image/png', data: { type: 'data', data: payload } },
+            ],
+        };
+
+        const cleaned = cleanToolResult('some__mcp_tool', input) as typeof input;
+
+        expect(cleaned.content[1]).toEqual(input.content[1]);
+    });
+
+    it('still protects payloads stored in the deprecated flat shapes', () => {
+        // Old rows keep the old shape and are replayed on every later turn.
+        const payload = 'b'.repeat(200_000);
+        const input = {
+            content: [
+                { type: 'image-data', mediaType: 'image/png', data: payload },
+                { type: 'file-data', mediaType: 'audio/wav', data: payload },
+            ],
+        };
+
+        const cleaned = cleanToolResult('some__mcp_tool', input) as typeof input;
+
+        expect(cleaned).toEqual(input);
+    });
+
     it('applies default compaction to long MCP string results', () => {
         const cleaned = cleanToolResult('github__search_code', 'result '.repeat(600)) as string;
 
