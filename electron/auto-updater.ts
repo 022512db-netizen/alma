@@ -8,6 +8,7 @@ import * as https from 'node:https';
 import { createHash } from 'node:crypto';
 import type { AppUpdater, UpdateInfo } from 'electron-updater';
 import { applyRpmUpdaterPatch } from './rpm-updater-patch';
+import { pickRescueArtifact, updaterCacheBaseDir } from './update-artifact';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult } from '../src/types/auto-update';
 import { applyProxyToSession, getNetworkSettings, getProxyNodeAgent, onNetworkSettingsChanged } from './network';
 
@@ -127,9 +128,21 @@ function registerAutoUpdaterListeners() {
         // transfer (changed blocks), which is much smaller than the full
         // package. Latch the flag so the dialog can show an "Incremental"
         // indicator and use the real (smaller) total throughout the download.
-        if (!cachedIncremental && cachedTotalSize !== undefined && progress.total > 0 && progress.total < cachedTotalSize * INCREMENTAL_RATIO_THRESHOLD) {
-            cachedIncremental = true;
-            AUTO_UPDATE_LOGGER.info(`Differential download detected: ${progress.total} bytes to transfer vs ${cachedTotalSize} full package`);
+        if (cachedTotalSize !== undefined && progress.total > 0) {
+            const looksDifferential = progress.total < cachedTotalSize * INCREMENTAL_RATIO_THRESHOLD;
+            if (looksDifferential && !cachedIncremental) {
+                cachedIncremental = true;
+                AUTO_UPDATE_LOGGER.info(`Differential download detected: ${progress.total} bytes to transfer vs ${cachedTotalSize} full package`);
+            } else if (!looksDifferential && cachedIncremental) {
+                // electron-updater gave up on the diff (bad old blockmap, a
+                // sha512 mismatch at the end of the patched file, a dropped
+                // range request) and restarted as a full download. Un-latch,
+                // or the dialog keeps claiming "Incremental" while the bar
+                // resets to 0% against a total that just grew by an order of
+                // magnitude — which reads as "it's downloading forever".
+                cachedIncremental = false;
+                AUTO_UPDATE_LOGGER.warn(`Differential download fell back to a full download (${progress.total} bytes)`);
+            }
         }
         // Surface the real per-event total — for differential this is the
         // delta size, for full it's the package size. The progress bar should
@@ -280,14 +293,15 @@ export function initializeAutoUpdater() {
 }
 
 // ---------------------------------------------------------------------------
-// Update cache pre-warming (Mac differential bootstrap)
+// Updater cache location + pre-warming (Mac differential bootstrap)
 // ---------------------------------------------------------------------------
 
-function getMacUpdaterCacheDir(): string {
-    // electron-updater's `downloadedUpdateHelper.cacheDir` on Mac maps to
-    // `~/Library/Caches/{updaterCacheDirName}`. Prefer the exact dir name from
-    // app-update.yml (electron-builder writes the lowercased package name there);
-    // the app.getName() fallback only matches on case-insensitive filesystems.
+function getUpdaterCacheDir(): string {
+    // `{updaterCacheBaseDir()}/{updaterCacheDirName}` — see update-artifact.ts
+    // for why this is not app.getPath('userData').
+    // Prefer the exact dir name from app-update.yml (electron-builder writes
+    // the lowercased package name there); the app.getName() fallback only
+    // matches on case-insensitive filesystems.
     let dirName = `${app.getName()}-updater`;
     try {
         const yamlPath = app.isPackaged ? join(process.resourcesPath, 'app-update.yml') : DEV_UPDATE_CONFIG_PATH;
@@ -299,13 +313,13 @@ function getMacUpdaterCacheDir(): string {
     } catch {
         /* fall back to app name */
     }
-    return join(homedir(), 'Library', 'Caches', dirName);
+    return join(updaterCacheBaseDir(process.platform, process.env, homedir(), join), dirName);
 }
 
 function getMacUpdateZipCachePath(): string {
     // The diff base is always `update.zip` within the updater cache dir
     // (see MacUpdater.CURRENT_MAC_APP_ZIP_FILE_NAME).
-    return join(getMacUpdaterCacheDir(), 'update.zip');
+    return join(getUpdaterCacheDir(), 'update.zip');
 }
 
 function getUpdatesBaseUrl(): string | undefined {
@@ -597,30 +611,33 @@ function hashFileSha512Base64(filePath: string): Promise<string> {
 
 /**
  * Rescue path when electron-updater's own download fails on an unstable
- * connection (issue alma-releases#35 item 9): download the full update zip
- * ourselves with breakpoint-resume into electron-updater's pending cache
- * (`{cacheDir}/pending/` + `update-info.json`), then re-run downloadUpdate()
- * — its DownloadedUpdateHelper validates the cached file's sha512 and skips
- * the network entirely. The .part file survives app restarts, so even a
- * repeatedly-dropped 100MB+ download eventually completes.
+ * connection (issue alma-releases#35 item 9): download the full update
+ * artifact ourselves with breakpoint-resume into electron-updater's pending
+ * cache (`{cacheDir}/pending/` + `update-info.json`), then re-run
+ * downloadUpdate() — its DownloadedUpdateHelper validates the cached file's
+ * sha512 and skips the network entirely. The .part file survives app
+ * restarts, so even a repeatedly-dropped download eventually completes.
+ *
+ * This is not a Mac luxury. electron-updater's own downloader restarts from
+ * byte 0 on every dropped connection, and the Windows installer is ~900MB
+ * since LibreOffice was bundled in v0.4.32 — on a link that drops even once
+ * per 900MB, a plain download provably never finishes ("无尽下载").
  */
 async function rescueDownloadWithResume(): Promise<boolean> {
-    if (process.platform !== 'darwin' || !app.isPackaged) return false;
+    if (!app.isPackaged) return false;
+    if (process.platform !== 'darwin' && process.platform !== 'win32') return false;
     const info = lastUpdateInfo;
     if (!info?.files?.length) return false;
     const baseUrl = getUpdatesBaseUrl();
     if (!baseUrl) return false;
 
     try {
-        // Pick the zip for our arch — MacUpdater installs from the zip.
-        const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
-        const zips = info.files.filter(f => f.url.endsWith('.zip'));
-        const fileEntry = zips.find(f => f.url.includes(`-${arch}`)) ?? zips[0];
+        const fileEntry = pickRescueArtifact(process.platform, process.arch === 'arm64' ? 'arm64' : 'x64', info.files);
         if (!fileEntry?.sha512) return false;
 
         const fileName = decodeURIComponent(basename(fileEntry.url));
         const url = new URL(fileEntry.url, baseUrl).toString();
-        const cacheDir = getMacUpdaterCacheDir();
+        const cacheDir = getUpdaterCacheDir();
         const stagingDir = join(cacheDir, 'resume-staging');
         mkdirSync(stagingDir, { recursive: true });
         const stagedPath = join(stagingDir, fileName);
@@ -669,7 +686,8 @@ async function rescueDownloadWithResume(): Promise<boolean> {
         writeFileSync(join(pendingDir, 'update-info.json'), JSON.stringify({ fileName, sha512 }));
         AUTO_UPDATE_LOGGER.info(`Resumable rescue: ${fileName} staged into pending cache, re-running downloadUpdate`);
 
-        // Validates the cached file (sha512) and completes without network.
+        // Validates the cached file (sha512) and completes without network
+        // (executeDownload -> validateDownloadedPath -> getValidCachedUpdateFile).
         await getAutoUpdater().downloadUpdate();
         return true;
     } catch (error) {
@@ -699,7 +717,11 @@ export async function downloadUpdate(): Promise<{ success: boolean; error?: stri
             AUTO_UPDATE_LOGGER.warn('Checksum mismatch detected, clearing update cache and retrying...');
             try {
                 const { rmSync } = await import('fs');
-                const cachePath = join(app.getPath('userData'), 'pending');
+                // Must be the updater's cache dir, not userData: on Windows
+                // that is %LOCALAPPDATA%\{updaterCacheDirName}\pending, so
+                // clearing userData/pending left the bad file in place and the
+                // retry re-downloaded the full installer only to fail again.
+                const cachePath = join(getUpdaterCacheDir(), 'pending');
                 rmSync(cachePath, { recursive: true, force: true });
                 AUTO_UPDATE_LOGGER.info('Cleared update cache, retrying download...');
                 const updater2 = getAutoUpdater();
