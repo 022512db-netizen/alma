@@ -370,7 +370,7 @@ const PREDEFINED_PROVIDERS = [
         type: 'deepseek' as const,
         descriptionKey: 'settings.providersUi.providerDescriptions.deepseek',
         baseURL: 'https://api.deepseek.com',
-        models: ['deepseek-chat', 'deepseek-reasoner'],
+        models: ['deepseek-flash', 'deepseek-v4-pro'],
     },
     {
         id: 'moonshot',

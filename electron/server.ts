@@ -204,7 +204,7 @@ import { generateToolGroupSummary, type ToolGroupCall } from './tool-group-summa
 import { parseModelString, extractModelId } from './model-utils';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
-import { createDeepSeekLanguageModel } from './deepseek-language-model';
+import { createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from './stateless-responses';
 import {
     createOpenCodeGoFetch,
@@ -8194,7 +8194,7 @@ export class APIServer {
                     } catch (error) {
                         console.error('Error fetching DeepSeek models:', error);
                         // Fallback to known models if API call fails
-                        const fallbackModels = ['deepseek-chat', 'deepseek-reasoner'];
+                        const fallbackModels = ['deepseek-flash', 'deepseek-v4-pro'];
                         modelsWithCapabilities = await Promise.all(
                             fallbackModels.map(async id => ({
                                 id,
@@ -9267,7 +9267,6 @@ export class APIServer {
         options?: {
             parallelToolCalls?: boolean;
             withTools?: boolean;
-            visionInput?: boolean;
             // ACP-specific options
             threadId?: string;
             workspacePath?: string;
@@ -9357,11 +9356,9 @@ export class APIServer {
                 break;
             }
             case 'deepseek': {
-                const vision = options?.visionInput ?? (await resolveModelCapabilities(provider.id, modelId).catch(() => null))?.vision === true;
                 model = createDeepSeekLanguageModel({
                     provider,
                     modelId,
-                    vision,
                     fetch: openaiNetworkFetch,
                 });
                 break;
@@ -17392,8 +17389,7 @@ ${memoryList}`;
                     databaseProviderModelType = 'anthropic';
                 }
                 const effectiveProviderType = pluginSdkType || databaseProviderModelType;
-                const deepSeekVisionEnabled =
-                    provider?.type === 'deepseek' && (await resolveModelCapabilities(providerId, modelId).catch(() => null))?.vision === true;
+                const deepSeekResponsesEnabled = provider?.type === 'deepseek' && supportsDeepSeekResponsesApi(modelId);
 
                 // === PARALLEL ANALYSIS SETUP: Extract common data for tool/memory/skill analysis ===
                 // Get user message text for analysis (shared by all three operations)
@@ -19733,12 +19729,11 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     );
                 }
 
-                // Vision-enabled DeepSeek runs through its Responses endpoint
-                // so a Read image remains an input_image inside
-                // function_call_output. DeepSeek Responses is stateless; force
-                // local replay after user options are merged so this invariant
-                // cannot be accidentally overridden with store=true.
-                if (deepSeekVisionEnabled) {
+                // All officially supported DeepSeek models run through the
+                // Responses endpoint. It is stateless, so force local replay
+                // after user options are merged and prevent store=true from
+                // reintroducing upstream item references.
+                if (deepSeekResponsesEnabled) {
                     providerOptions.openai = {
                         ...(providerOptions.openai || {}),
                         store: false,
@@ -20005,7 +20000,6 @@ Never:
                     aiModel = await this.getAIModel(provider!, modelId, {
                         parallelToolCalls: disableParallelToolCalls ? false : undefined,
                         withTools: hasTools,
-                        visionInput: deepSeekVisionEnabled,
                         // ACP-specific options
                         threadId,
                         workspacePath: workspacePath || undefined,

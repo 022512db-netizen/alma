@@ -8,7 +8,6 @@ import type { SharedV4ProviderOptions, JSONObject } from '@ai-sdk/provider';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { resolveModelCapabilities } from './resolve-model-capabilities';
 import { pickCustomUserAgent, forceCustomUserAgent } from './services/customUserAgent';
 import { createAihubmix } from '@aihubmix/ai-sdk-provider';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
@@ -20,7 +19,7 @@ import { claudeSubscriptionService } from './claude-subscription-service';
 import { providerRegistry } from './plugins/providerRegistry';
 import { createOpenCodeGoLanguageModel } from './opencode-go-provider';
 import { resolveAihubmixSdkRootURL } from '../src/lib/aihubmix';
-import { createDeepSeekLanguageModel } from './deepseek-language-model';
+import { createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 
@@ -67,11 +66,9 @@ export async function getAIModel(provider: Provider, modelId: string, options?: 
             return openrouter(modelId);
         }
         case 'deepseek': {
-            const caps = await resolveModelCapabilities(provider.id, modelId).catch(() => null);
             return createDeepSeekLanguageModel({
                 provider,
                 modelId,
-                vision: caps?.vision === true,
                 fetch: openaiNetworkFetch,
             });
         }
@@ -580,15 +577,10 @@ export async function getStatelessResponsesProviderOptions(modelString: string |
             };
         }
 
-        // Vision-enabled DeepSeek models use the Responses transport so Read
-        // can return actual input_image content instead of JSON/OCR text. Keep
-        // those auxiliary agent loops stateless for the same reason as the
-        // primary chat path.
-        if (provider.type === 'deepseek') {
-            const capabilities = await resolveModelCapabilities(provider.id, modelId).catch(() => null);
-            if (capabilities?.vision) {
-                return { openai: { store: false } };
-            }
+        // Every DeepSeek model supported by /responses uses stateless local
+        // replay, including the text-only Pro model and vision-capable Flash.
+        if (provider.type === 'deepseek' && supportsDeepSeekResponsesApi(modelId)) {
+            return { openai: { store: false } };
         }
 
         // Copilot's custom SDK reads providerOptions under the "copilot" key.
