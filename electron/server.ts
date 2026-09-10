@@ -2414,6 +2414,31 @@ export class APIServer {
     private generationFirstSeenAt = new WeakMap<AbortController, number>();
     /** Threads whose goal is being evaluated right now, so a repeated end-of-turn broadcast cannot double-spend. */
     private goalEvaluationsInFlight = new Set<string>();
+
+    /**
+     * Threads whose current turn has already paid for its end-of-turn hooks.
+     *
+     * A turn ends once, but nine separate places announce it: the normal
+     * finish, three error paths, two retry-exhausted paths, the image-generation
+     * exit, the enclosing `finally` safety net, and the user's Stop. Today they
+     * are mutually exclusive — each one either returns or is fenced by a
+     * `threadTakenOverByAnotherGeneration` / DB `isGenerating` check, and live
+     * runs of the happy path, the provider-error path and the Stop path each
+     * announced exactly once. That exclusivity is an emergent property of nine
+     * scattered early returns, not a stated rule, and the two hooks downstream
+     * that spend small-model calls — 结晶 and 线索摘要 — only hold a 400ms and
+     * 600ms debounce, so the day a tenth exit (or a reordered return) lets two
+     * announcements through more than 600ms apart, one turn silently buys two
+     * rounds of background model work.
+     *
+     * So state the rule instead of relying on the arrangement: one real turn,
+     * one fan-out. Entries are cleared when the thread starts generating again
+     * (every generation broadcasts its start unconditionally), so the gate
+     * re-opens exactly once per turn, and an end with no start on record still
+     * fans out — this can only ever drop a duplicate, never a first
+     * announcement.
+     */
+    private turnEndFannedOut = new Set<string>();
     /** One timer drives every loop; see ensureLoopTimer. */
     private loopTimer: NodeJS.Timeout | null = null;
     /** Threads with a live loop, so a tick never scans the whole table. */
@@ -13860,9 +13885,19 @@ export class APIServer {
         // 'reset' is excluded on purpose: a state resync is not a turn ending
         // (postmortem 012 — never hang turn-finished side effects on a bare
         // thread_generating:false).
+        // A turn starting re-opens the gate below: from here to the next
+        // `isGenerating:false`, exactly one fan-out is owed.
+        if (type === 'thread_generating' && (data as any)?.isGenerating === true) {
+            const startedThreadId = (data as any)?.id as string | undefined;
+            if (startedThreadId) this.turnEndFannedOut.delete(startedThreadId);
+        }
+
         if (type === 'thread_generating' && (data as any)?.isGenerating === false && (data as any)?.reason !== 'reset') {
             const goalThreadId = (data as any)?.id as string | undefined;
-            if (goalThreadId) {
+            // See turnEndFannedOut: the same turn end is announced by several
+            // exits, and the hooks below spend small-model calls.
+            if (goalThreadId && !this.turnEndFannedOut.has(goalThreadId)) {
+                this.turnEndFannedOut.add(goalThreadId);
                 queueMicrotask(() => {
                     void this.evaluateGoalAfterTurn(goalThreadId).catch(err => console.error('[Goal] evaluation failed:', err));
                 });
