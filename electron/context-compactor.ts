@@ -382,6 +382,79 @@ function sanitizeModelMessagesForCompactionOutput(messages: ModelMessage[]): Mod
     });
 }
 
+const OMITTED_INLINE_IMAGE_NOTICE =
+    '[Inline image omitted by automatic context compaction. If its visual details are still required, read a smaller crop or resized copy.]';
+
+/**
+ * Remove model-visible binary from tool results, oldest message first, until a
+ * provider request fits the requested budget. This is the final availability
+ * fence: an inline Read/Screenshot result is useful only if the next model call
+ * can actually be made. The textual result and tool-call metadata remain, and
+ * the replacement explicitly tells the model how to recover visual detail.
+ */
+function fitToolResultImagesToBudget(
+    messages: ModelMessage[],
+    targetTokenLimit: number,
+    estimate: (message: ModelMessage) => number
+): { messages: ModelMessage[]; omittedImages: number } {
+    const fitted = sanitizeModelMessagesForCompactionOutput(messages);
+    let total = fitted.reduce((sum, message) => sum + estimate(message), 0);
+    if (total <= targetTokenLimit) return { messages: fitted, omittedImages: 0 };
+
+    let omittedImages = 0;
+    for (let messageIndex = 0; messageIndex < fitted.length && total > targetTokenLimit; messageIndex++) {
+        const message = fitted[messageIndex];
+        if (!Array.isArray(message.content)) continue;
+
+        let changed = false;
+        const content = message.content.map(part => {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const partAny = part as any;
+            if (partAny?.type !== 'tool-result') return part;
+            const output = partAny.output ?? partAny.result;
+            if (!output || typeof output !== 'object') return part;
+
+            // AI SDK v7 ToolResultOutput content shape, used by Read images.
+            if (output.type === 'content' && Array.isArray(output.value)) {
+                let outputChanged = false;
+                const value = output.value.map((item: unknown) => {
+                    if (!item || typeof item !== 'object') return item;
+                    const candidate = item as { type?: string };
+                    if (candidate.type !== 'file' && candidate.type !== 'image' && candidate.type !== 'image-data') return item;
+                    outputChanged = true;
+                    omittedImages++;
+                    return { type: 'text', text: OMITTED_INLINE_IMAGE_NOTICE };
+                });
+                if (!outputChanged) return part;
+                changed = true;
+                const nextOutput = { ...output, value };
+                return 'output' in partAny ? { ...partAny, output: nextOutput } : { ...partAny, result: nextOutput };
+            }
+
+            // Legacy Read/Screenshot output shape.
+            if (typeof output.image_base64 === 'string') {
+                const { image_base64: _discarded, ...rest } = output as Record<string, unknown>;
+                changed = true;
+                omittedImages++;
+                const nextOutput = {
+                    ...rest,
+                    content: `${typeof rest.content === 'string' ? rest.content : ''}\n${OMITTED_INLINE_IMAGE_NOTICE}`.trim(),
+                };
+                return 'output' in partAny ? { ...partAny, output: nextOutput } : { ...partAny, result: nextOutput };
+            }
+
+            return part;
+        });
+
+        if (changed) {
+            fitted[messageIndex] = { ...message, content } as ModelMessage;
+            total = fitted.reduce((sum, candidate) => sum + estimate(candidate), 0);
+        }
+    }
+
+    return { messages: fitted, omittedImages };
+}
+
 /**
  * Result of a compaction operation
  */
@@ -906,10 +979,14 @@ export async function compactModelMessages(
 
         const summaryMessage = createSummaryModelMessage(summary);
         const continuationMessage = createContinuationModelMessage(latestObjective);
-        const compactedMessages = [summaryMessage, continuationMessage, ...sanitizeModelMessagesForCompactionOutput(messagesToKeep)];
+        const fitted = fitToolResultImagesToBudget([summaryMessage, continuationMessage, ...messagesToKeep], targetTokenLimit, estimate);
+        const compactedMessages = fitted.messages;
         const compactedTokenCount = compactedMessages.reduce((sum, m) => sum + estimate(m), 0);
 
-        onProgress?.('completed', `Compacted ${messagesToCompact.length} messages`);
+        onProgress?.(
+            'completed',
+            `Compacted ${messagesToCompact.length} messages${fitted.omittedImages ? ` and omitted ${fitted.omittedImages} oversized inline image(s)` : ''}`
+        );
 
         return {
             messages: compactedMessages,
@@ -922,7 +999,31 @@ export async function compactModelMessages(
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error during compaction';
         console.error('[ContextCompactor] ModelMessage compaction failed:', errorMessage);
-        onProgress?.('error', `Compaction failed: ${errorMessage}`);
-        return null;
+        onProgress?.('error', `AI summary failed; applying deterministic safety fallback: ${errorMessage}`);
+
+        // Never return the original over-limit request merely because the
+        // summarizer failed. That made the outer prepareStep hook continue as
+        // if no compaction were needed, and the provider rejected the very next
+        // call. Keep the recent tail, preserve the latest objective, and make a
+        // truthful degradation notice. This trades old detail for a live turn.
+        const fallbackSummary =
+            'Automatic AI summarization failed while the context was over its safe limit. Earlier messages and completed tool steps were removed so the active task could continue.';
+        const fitted = fitToolResultImagesToBudget(
+            [createSummaryModelMessage(fallbackSummary), createContinuationModelMessage(latestObjective), ...messagesToKeep],
+            targetTokenLimit,
+            estimate
+        );
+        const compactedTokenCount = fitted.messages.reduce((sum, message) => sum + estimate(message), 0);
+        if (compactedTokenCount >= originalTokenCount) {
+            return null;
+        }
+        return {
+            messages: fitted.messages,
+            compactedCount: messagesToCompact.length,
+            summary: fallbackSummary,
+            originalTokenCount,
+            compactedTokenCount,
+            splitWithinTurn,
+        };
     }
 }

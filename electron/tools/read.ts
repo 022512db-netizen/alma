@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { resolveWorkspacePath, getWorkspaceHostId, isHashlineEnabled } from './utils';
@@ -15,19 +16,17 @@ const execFileAsync = promisify(execFile);
 const MAX_LINES = 2000;
 const MAX_BYTES = 50 * 1024; // 50KB per read (text only)
 
-// Keep image payloads under ~400KB base64 so tool-result context doesn't blow up.
-// sips `-Z N` resamples to fit within N px on the longest side, preserving aspect.
+// Keep image payloads bounded so tool-result context cannot blow up. The canvas
+// encoder resamples to fit within this longest side while preserving aspect.
 const MAX_IMAGE_LONGEST_SIDE = 1600;
 
-// The resize pipeline below is /usr/bin/sips, which exists ONLY on macOS. On
-// Linux and Windows the probe throws, `needsResize` computes false against a
-// zero size, and the file is inlined at full size -- the 1600px cap this tool
-// advertises is silently a no-op off-Mac. So the byte cap is enforced
-// independently of any resize: it is the invariant, the resize is the
-// optimisation. 1.5 MB of raw image is ~2 MB of base64, comfortably under
-// every provider's per-image limit (Anthropic 5 MB, OpenAI 20 MB) while still
-// bounded enough that one Read cannot dominate a context window.
-const MAX_IMAGE_BYTES = 1_500_000;
+// Some OpenAI-compatible gateways count inline base64 almost as ordinary text.
+// 320 KiB raw is ~437K encoded characters: large enough for a legible 1600px
+// screenshot, but bounded enough that one Read cannot consume a 1M-token
+// window by itself. The cross-platform canvas pipeline enforces this on macOS,
+// Windows, and Linux; unlike the old /usr/bin/sips path, Windows cannot silently
+// fall back to the full original PNG.
+export const MAX_MODEL_IMAGE_BYTES = 320 * 1024;
 
 const IMAGE_EXTENSIONS: Record<string, 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp' | 'image/bmp' | 'image/tiff' | 'image/heic'> = {
     '.jpg': 'image/jpeg',
@@ -80,13 +79,13 @@ export const readTool = tool({
                 const tmpPath = path.join(tmpdir(), `alma-remote-read-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`);
                 await fs.writeFile(tmpPath, remoteBytes);
                 try {
-                    const image = await readImage(tmpPath, imageMime);
+                    const image = await readImageForModel(tmpPath, imageMime);
                     return { ...image, content: image.content.replace(tmpPath, resolved) };
                 } finally {
                     fs.unlink(tmpPath).catch(() => {});
                 }
             }
-            return await readImage(resolved, imageMime);
+            return await readImageForModel(resolved, imageMime);
         }
 
         const buffer = await wfsReadFile(resolved);
@@ -195,90 +194,75 @@ export const readTool = tool({
 /**
  * Read + downsample an image for model consumption.
  *
- * We always re-encode through sips with `-Z MAX_IMAGE_LONGEST_SIDE` so:
+ * We always re-encode through @napi-rs/canvas so:
  *   • a huge screenshot doesn't blow up the model's context window, and
  *   • HEIC / TIFF / BMP are all normalised to something every multimodal
  *     model is guaranteed to understand (JPEG).
- *
- * For tiny images (< MAX_IMAGE_LONGEST_SIDE on both axes) we still re-encode
- * to JPEG if the source isn't already a web-safe format — simpler than
- * tracking per-format passthrough rules.
  */
-async function readImage(resolved: string, originalMime: string): Promise<z.infer<typeof readOutputSchema>> {
-    // Probe original dimensions.
-    let origW = 0;
-    let origH = 0;
+export async function readImageForModel(resolved: string, originalMime: string): Promise<z.infer<typeof readOutputSchema>> {
+    const sourceBytes = await fs.readFile(resolved);
+    let image: Awaited<ReturnType<typeof loadImage>>;
     try {
-        const { stdout: sipsOut } = await execFileAsync('/usr/bin/sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', resolved], {
-            encoding: 'utf8',
-            timeout: 10_000,
-            windowsHide: true,
-        });
-        origW = parseInt(sipsOut.match(/pixelWidth:\s*(\d+)/)?.[1] ?? '0', 10) || 0;
-        origH = parseInt(sipsOut.match(/pixelHeight:\s*(\d+)/)?.[1] ?? '0', 10) || 0;
-    } catch {
-        /* sips not installed / unreadable — fall through to raw read */
-    }
-
-    const longest = Math.max(origW, origH);
-    const needsResize = longest > MAX_IMAGE_LONGEST_SIDE;
-    const needsReencode = originalMime !== 'image/jpeg' && originalMime !== 'image/png';
-
-    let bytes: Buffer;
-    let finalMime: string;
-    let finalW = origW;
-    let finalH = origH;
-
-    if (needsResize || needsReencode) {
-        const outPath = path.join(tmpdir(), `alma-read-img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`);
-        try {
-            await execFileAsync(
-                '/usr/bin/sips',
-                [
-                    '-s',
-                    'format',
-                    'jpeg',
-                    '-s',
-                    'formatOptions',
-                    '80',
-                    ...(needsResize ? ['-Z', String(MAX_IMAGE_LONGEST_SIDE)] : []),
-                    resolved,
-                    '--out',
-                    outPath,
-                ],
-                {
-                    timeout: 15_000,
-                    windowsHide: true,
-                }
-            );
-            bytes = await fs.readFile(outPath);
-            finalMime = 'image/jpeg';
-            if (needsResize && origW > 0 && origH > 0) {
-                const ratio = MAX_IMAGE_LONGEST_SIDE / longest;
-                finalW = Math.round(origW * ratio);
-                finalH = Math.round(origH * ratio);
-            }
-            try {
-                await fs.unlink(outPath);
-            } catch {
-                /* ignore */
-            }
-        } catch {
-            // Resize / re-encode failed; fall back to raw bytes in the
-            // original format. Very large images will blow past model
-            // context limits, but that's better than an opaque failure.
-            bytes = await fs.readFile(resolved);
-            finalMime = originalMime;
+        image = await loadImage(sourceBytes);
+    } catch (error) {
+        // Skia does not decode every HEIC/TIFF variant that macOS supports.
+        // Preserve that existing Mac capability without making sips the main
+        // path (or allowing Windows to fall back to unbounded raw bytes).
+        if (process.platform !== 'darwin') {
+            const detail = error instanceof Error ? error.message : String(error);
+            return { content: `Image ${resolved}: NOT LOADED: image decoder failed (${detail}).` };
         }
-    } else {
-        bytes = await fs.readFile(resolved);
-        finalMime = originalMime;
+        const convertedPath = path.join(tmpdir(), `alma-read-decode-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`);
+        try {
+            await execFileAsync('/usr/bin/sips', ['-s', 'format', 'jpeg', resolved, '--out', convertedPath], {
+                timeout: 15_000,
+                windowsHide: true,
+            });
+            image = await loadImage(await fs.readFile(convertedPath));
+        } catch (fallbackError) {
+            const detail = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
+            return { content: `Image ${resolved}: NOT LOADED: image decoder failed (${detail}).` };
+        } finally {
+            fs.unlink(convertedPath).catch(() => {});
+        }
     }
 
+    const origW = image.width;
+    const origH = image.height;
+    const longest = Math.max(origW, origH);
+    let scale = longest > MAX_IMAGE_LONGEST_SIDE ? MAX_IMAGE_LONGEST_SIDE / longest : 1;
+    let finalW = Math.max(1, Math.round(origW * scale));
+    let finalH = Math.max(1, Math.round(origH * scale));
+    let bytes: Buffer = Buffer.alloc(0);
+
+    // First reduce JPEG quality, then dimensions. Screenshots and slide sheets
+    // can be visually simple yet very large as PNG; always transcoding prevents
+    // a sub-1600px PNG (the exact reported failure) from bypassing the cap.
+    const qualities = [84, 76, 68, 58];
+    for (let sizeAttempt = 0; sizeAttempt < 5; sizeAttempt++) {
+        const canvas = createCanvas(finalW, finalH);
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#ffffff';
+        context.fillRect(0, 0, finalW, finalH);
+        context.drawImage(image, 0, 0, finalW, finalH);
+
+        for (const quality of qualities) {
+            bytes = await canvas.encode('jpeg', quality);
+            if (bytes.byteLength <= MAX_MODEL_IMAGE_BYTES) break;
+        }
+        if (bytes.byteLength <= MAX_MODEL_IMAGE_BYTES) break;
+
+        const nextLongest = Math.max(320, Math.round(Math.max(finalW, finalH) * 0.78));
+        scale = Math.min(1, nextLongest / longest);
+        finalW = Math.max(1, Math.round(origW * scale));
+        finalH = Math.max(1, Math.round(origH * scale));
+    }
+
+    const finalMime = 'image/jpeg';
     const sizeKB = (bytes.byteLength / 1024).toFixed(1);
-    const dimsNote = finalW && finalH ? `${finalW}×${finalH}` : '(dimensions unknown)';
-    const resizeNote = needsResize ? ` (resized from ${origW}×${origH} for context budget)` : '';
-    const descriptor = `Image ${resolved}: ${dimsNote}, ${finalMime}, ${sizeKB}KB${resizeNote}.`;
+    const resized = finalW !== origW || finalH !== origH || originalMime !== finalMime;
+    const resizeNote = resized ? ` (optimized from ${origW}×${origH} ${originalMime} for context budget)` : '';
+    const descriptor = `Image ${resolved}: ${finalW}×${finalH}, ${finalMime}, ${sizeKB}KB${resizeNote}.`;
 
     // Two ways an inlined image poisons a thread instead of helping it, both
     // observed in a benchmark run where a single Read of a 710KB PNG on a
@@ -300,12 +284,11 @@ async function readImage(resolved: string, originalMime: string): Promise<z.infe
         );
     }
 
-    if (bytes.byteLength > MAX_IMAGE_BYTES) {
-        const capKB = (MAX_IMAGE_BYTES / 1024).toFixed(0);
+    if (bytes.byteLength > MAX_MODEL_IMAGE_BYTES) {
+        const capKB = (MAX_MODEL_IMAGE_BYTES / 1024).toFixed(0);
         return refuse(
-            `NOT LOADED: exceeds the ${capKB}KB per-image cap` +
-                (needsResize ? '' : ' and could not be downscaled on this platform') +
-                '. Resize or crop it first (e.g. with ImageMagick/ffmpeg/Python) and Read the smaller file.'
+            `NOT LOADED: could not be reduced below the ${capKB}KB per-image context cap. ` +
+                'Crop it into smaller regions and Read only the region needed for the current decision.'
         );
     }
 

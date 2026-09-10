@@ -383,4 +383,67 @@ describe('compactModelMessages', () => {
         const keptOutput = (result!.messages[5].content as Array<{ output?: unknown }>)[0].output as { type?: string };
         expect(keptOutput.type).toBe('content');
     });
+
+    it('omits an atomic latest Read image when it alone exceeds the post-compaction budget', async () => {
+        const oversizedBase64 = 'A'.repeat(1_253_200); // reported 939.9 KiB PNG, encoded for the provider
+        const messages: ModelMessage[] = [
+            asModelMessage({ role: 'user', content: 'Build and review the deck.' }),
+            asModelMessage({
+                role: 'assistant',
+                content: [{ type: 'tool-call', toolName: 'Read', toolCallId: 'sheet', input: { file_path: 'sheet1.png' } }],
+            }),
+            asModelMessage({
+                role: 'tool',
+                content: [
+                    {
+                        type: 'tool-result',
+                        toolCallId: 'sheet',
+                        toolName: 'Read',
+                        output: {
+                            type: 'content',
+                            value: [
+                                { type: 'text', text: 'Rendered slide sheet.' },
+                                { type: 'file', data: { type: 'data', data: oversizedBase64 }, mediaType: 'image/png' },
+                            ],
+                        },
+                    },
+                ],
+            }),
+        ];
+
+        const result = await compactModelMessages(messages, '', {
+            targetTokenLimit: Math.floor(1_048_576 * 0.6),
+            keepRecentMessages: 1,
+            wireSafeBinary: true,
+            model: {} as never,
+        });
+
+        expect(result).not.toBeNull();
+        expect(result?.splitWithinTurn).toBe(true);
+        expect(result!.compactedTokenCount).toBeLessThan(Math.floor(1_048_576 * 0.6));
+        expect(JSON.stringify(result!.messages)).not.toContain(oversizedBase64);
+        expect(JSON.stringify(result!.messages)).toContain('Inline image omitted by automatic context compaction');
+    });
+
+    it('uses a deterministic reduced-context fallback when the summary model fails', async () => {
+        generateTextMock.mockRejectedValueOnce(new Error('summary provider unavailable'));
+        const messages: ModelMessage[] = [
+            asModelMessage({ role: 'user', content: `Old objective ${'x'.repeat(20_000)}` }),
+            asModelMessage({ role: 'assistant', content: `Old result ${'y'.repeat(20_000)}` }),
+            asModelMessage({ role: 'user', content: 'Continue the current build.' }),
+            asModelMessage({ role: 'assistant', content: `Current work ${'z'.repeat(2_000)}` }),
+        ];
+
+        const result = await compactModelMessages(messages, '', {
+            targetTokenLimit: 2_000,
+            keepRecentMessages: 1,
+            model: {} as never,
+        });
+
+        expect(result).not.toBeNull();
+        expect(result?.compactedCount).toBe(2);
+        expect(result?.summary).toContain('summarization failed');
+        expect(result!.messages.some(message => JSON.stringify(message).includes('Continue the current build.'))).toBe(true);
+        expect(result!.compactedTokenCount).toBeLessThan(result!.originalTokenCount);
+    });
 });
