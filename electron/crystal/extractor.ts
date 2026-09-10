@@ -60,9 +60,25 @@ export function parseExtractedTerms(raw: string | null): string[] {
 const pendingThreads = new Set<string>();
 
 /**
- * Turn-end entry: extract appellations from this thread's UNPROCESSED user
- * turns, feed the passive counters, run the slotted-seed scans. Debounced per
- * thread like the recipe evaluator; wholly async and failure-tolerant.
+ * How many unprocessed user turns one turn-end run may spend the clerk on.
+ *
+ * This is a TURN-end hook: the material it exists to read is the turn that
+ * just ended, plus whatever steering folded into it. Everything behind that
+ * is history, and history is never swept automatically — the same rule the
+ * brief pipeline holds to, where the only way in is the user pointing at a
+ * thread. Without this bound the first turn-end on a thread that predates
+ * 结晶 backfilled the WHOLE conversation, one small-model call per user
+ * message: threads were reported spending 3 and 11 unrequested tool-model
+ * calls on a single turn, which is also what started tripping free-tier
+ * rate limits.
+ */
+const MAX_TURNS_PER_RUN = 3;
+
+/**
+ * Turn-end entry: extract appellations from the user turns that just ended
+ * (see MAX_TURNS_PER_RUN), feed the passive counters, run the slotted-seed
+ * scans. Debounced per thread like the recipe evaluator; wholly async and
+ * failure-tolerant.
  */
 export function scheduleCrystalExtraction(threadId: string, broadcast: Broadcast): void {
     if (pendingThreads.has(threadId)) return;
@@ -79,10 +95,17 @@ async function extractForThread(threadId: string, broadcast: Broadcast): Promise
     const thread = databaseService.getThreadWithMessages(threadId);
     if (!thread) return;
     const config = getCrystalConfig();
-    for (const row of thread.messages) {
-        if (row.message.role !== 'user') continue;
+
+    const unprocessed = thread.messages.filter(row => row.message.role === 'user' && !databaseService.crystalAnchorProcessed(row.id));
+    // The backlog is marked read rather than read: it is fenced off in one
+    // cheap DB write each, so it neither costs a call now nor queues up to
+    // cost one on the next turn.
+    for (const stale of unprocessed.slice(0, -MAX_TURNS_PER_RUN)) {
+        databaseService.crystalMarkAnchorProcessed(stale.id);
+    }
+
+    for (const row of unprocessed.slice(-MAX_TURNS_PER_RUN)) {
         const anchorId = row.id;
-        if (databaseService.crystalAnchorProcessed(anchorId)) continue;
         databaseService.crystalMarkAnchorProcessed(anchorId);
 
         const rawText = uiMessageText(row.message) ?? '';

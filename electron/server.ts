@@ -13717,9 +13717,15 @@ export class APIServer {
                 return res.status(400).json({ error: 'Tool model provider not found, disabled, or not authenticated' });
             }
 
-            // Test message that should require Bash tool
+            // The probe asks something that cannot be answered without touching
+            // the filesystem. What is being tested is whether the model reaches
+            // for a tool at all — not whether it picks the one tool we would
+            // have picked. Counting folders under a path is a legitimate job
+            // for Glob as well as for Bash, and models that answered Glob were
+            // being failed as "capability too weak" for a correct answer.
             const testMessage = '~/Downloads 下有多少文件夹';
-            const expectedTool = 'Bash';
+            const acceptedTools = ['Bash', 'Glob'] as const;
+            const expectedTool = acceptedTools.join(' or ');
 
             // Use tool analysis to test if model can correctly identify the required tool.
             // Race against a hard timeout: a provider whose request never settles
@@ -13742,7 +13748,7 @@ export class APIServer {
 
             const totalTime = performance.now() - startTime;
             const selectedTools = analysisResult.tools;
-            const hasExpectedTool = selectedTools.includes(expectedTool as AnalyzableToolKey);
+            const hasExpectedTool = acceptedTools.some(tool => selectedTools.includes(tool as AnalyzableToolKey));
 
             // Get model pricing (costs per million tokens)
             const pricing = await getModelPricing(modelId, providerType);
