@@ -12,7 +12,20 @@
  * only shapes that are credentials and nothing else, plus config values whose
  * KEY says it is a secret. An agent that needs to *use* a token still can — it
  * passes through the shell, not through the model's context.
+ *
+ * That last sentence used to be aspirational. Redaction removed the value and
+ * left the agent nothing it could hand back, so a task that required the exact
+ * bytes -- rewriting a leaked key out of a repository -- degraded into guessing
+ * a regex for the shape, running it, and re-checking with the same regex that
+ * had already failed to match. The check agreed with itself and the work was
+ * reported done. So every mask now carries a reference token: the model sees
+ * {{alma-secret:<id>}} instead of the value, and a tool argument containing
+ * that token gets the real value substituted back on the way to execution.
+ * The trust boundary is unchanged -- the value reaches the shell, never the
+ * transcript -- and substitution is limited to tools that act locally.
  */
+
+import { createHash } from 'node:crypto';
 
 /** Well-known credential formats. Matching one of these is not a guess. */
 const CREDENTIAL_PATTERNS: Array<{ re: RegExp; keep: number }> = [
@@ -53,8 +66,56 @@ function looksLikeCredentialValue(value: string): boolean {
 }
 const BEARER_RE = /\b(authorization\s*[:=]\s*["']?(?:bearer|token)\s+)([^\s"',}]{8,})/gi;
 
-/** Keep a short prefix so the value stays identifiable without being usable. */
-const mask = (value: string, keep: number): string => `${value.slice(0, keep)}…[redacted ${value.length} chars]`;
+/**
+ * Reference tokens for redacted values.
+ *
+ * The id is derived from the value, so the same credential seen twice gets the
+ * same token and an agent can correlate occurrences. The map is process-local
+ * and bounded; a token that has fallen out of it simply does not substitute,
+ * which fails closed.
+ */
+const SECRET_REF_LIMIT = 500;
+const secretRefs = new Map<string, string>();
+
+function secretRefFor(value: string): string {
+    const id = createHash('sha256').update(value).digest('hex').slice(0, 10);
+    if (!secretRefs.has(id)) {
+        if (secretRefs.size >= SECRET_REF_LIMIT) {
+            const oldest = secretRefs.keys().next();
+            if (!oldest.done) secretRefs.delete(oldest.value);
+        }
+        secretRefs.set(id, value);
+    }
+    return id;
+}
+
+/** Exposed for tests; also lets a caller drop references between sessions. */
+export function clearSecretRefs(): void {
+    secretRefs.clear();
+}
+
+/**
+ * Keep a short prefix so the value stays identifiable without being usable, and
+ * name the token that passes the real value back through a tool argument.
+ */
+const mask = (value: string, keep: number): string =>
+    `${value.slice(0, keep)}…[redacted ${value.length} chars; write {{alma-secret:${secretRefFor(value)}}} in a tool argument to use the real value]`;
+
+/** The whole mask, so a model that pastes it back verbatim still resolves. */
+const MASK_RE = /[^\s"'`]*…\[redacted \d+ chars; write \{\{alma-secret:([0-9a-f]{10})\}\} in a tool argument to use the real value\]/g;
+/** The token on its own, which is what the mask actually tells the model to write. */
+const SECRET_REF_RE = /\{\{alma-secret:([0-9a-f]{10})\}\}/g;
+
+/**
+ * Put real values back into a tool argument on the way to execution.
+ *
+ * Unknown ids are left exactly as written: a token this process never issued
+ * must not silently become empty string, and it is not ours to invent.
+ */
+export function restoreSecretRefs(text: string): string {
+    if (!text || !text.includes('alma-secret:')) return text;
+    return text.replace(MASK_RE, (m, id: string) => secretRefs.get(id) ?? m).replace(SECRET_REF_RE, (m, id: string) => secretRefs.get(id) ?? m);
+}
 
 /**
  * Long base64 runs (screenshots, data: URLs, encoded files) are opaque binary,

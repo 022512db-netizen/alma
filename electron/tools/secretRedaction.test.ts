@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { redactSecrets, containsSecret } from './secretRedaction';
+import { redactSecrets, containsSecret, restoreSecretRefs, clearSecretRefs } from './secretRedaction';
 import { cleanToolResult } from './toolResultCleaner';
 
 // Shaped like the real thing, valid nowhere.
@@ -109,5 +109,41 @@ describe('cleanToolResult redacts on every return path', () => {
     it('leaves clean results untouched by identity', () => {
         const input = { content: 'no credentials in here at all' };
         expect(cleanToolResult('Read', input)).toBe(input);
+    });
+});
+
+describe('secret reference tokens', () => {
+    // The mask used to be a dead end: an agent asked to rewrite a leaked key out
+    // of a repository could not name the bytes it had to replace, guessed a
+    // regex for the shape, re-checked with the same regex that had already
+    // failed, and reported the repo clean. The token gives it the exact value
+    // back on the way to the shell without putting it in the transcript.
+    it('round-trips a redacted value through the token the mask names', () => {
+        clearSecretRefs();
+        const masked = redactSecrets(`AWS_SECRET_ACCESS_KEY=${CLASSIC}`);
+        expect(masked).not.toContain(CLASSIC);
+
+        const id = masked.match(/\{\{alma-secret:([0-9a-f]{10})\}\}/)?.[1];
+        expect(id).toBeTruthy();
+
+        const command = `sed -i "s|{{alma-secret:${id}}}|REDACTED|g" .env`;
+        expect(restoreSecretRefs(command)).toBe(`sed -i "s|${CLASSIC}|REDACTED|g" .env`);
+    });
+
+    it('resolves the whole mask when the model pastes it back verbatim', () => {
+        clearSecretRefs();
+        const masked = redactSecrets(`token: ${CLASSIC}`).replace('token: ', '');
+        expect(restoreSecretRefs(`grep -F '${masked}' .`)).toBe(`grep -F '${CLASSIC}' .`);
+    });
+
+    it('leaves a token this process never issued exactly as written', () => {
+        clearSecretRefs();
+        const text = 'echo {{alma-secret:0123456789}}';
+        expect(restoreSecretRefs(text)).toBe(text);
+    });
+
+    it('is a no-op on text with no token', () => {
+        const text = 'ls -la /app';
+        expect(restoreSecretRefs(text)).toBe(text);
     });
 });

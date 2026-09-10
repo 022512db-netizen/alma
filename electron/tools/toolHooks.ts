@@ -11,6 +11,7 @@ import { rearview, toolToWaypoint } from '../rearview';
 import { pluginHooks, triggerWithCancel, type ToolOnErrorOutput } from '../plugins/hooks';
 import { isToolPermissionDeniedError } from './toolErrors';
 import { cleanToolResult, redactToolResult } from './toolResultCleaner';
+import { restoreSecretRefs } from './secretRedaction';
 import { beginDiagnosticOperation } from '../services/responsivenessDiagnostics';
 
 export interface ToolExecutionContext {
@@ -36,6 +37,31 @@ export interface ToolExecutionContext {
      * being conservative is one text line the agent can act on.
      */
     visionInput?: boolean;
+}
+
+/**
+ * Tools whose arguments may carry a {{alma-secret:<id>}} token back to the real
+ * value. Redaction protects the transcript, not the machine: a shell command or
+ * a file edit already runs with the user's credentials, so substituting there
+ * changes nothing about what the agent can reach. A network tool is different --
+ * a token pasted into a URL or a request body would put the credential somewhere
+ * the user never chose -- so those keep the mask.
+ */
+const SECRET_REF_TOOLS = new Set(['Bash', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'run_script']);
+
+function restoreSecretRefsInInput(toolName: string, input: unknown): unknown {
+    if (!SECRET_REF_TOOLS.has(toolName)) return input;
+    const walk = (value: unknown): unknown => {
+        if (typeof value === 'string') return restoreSecretRefs(value);
+        if (Array.isArray(value)) return value.map(walk);
+        if (value && typeof value === 'object') {
+            const out: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = walk(v);
+            return out;
+        }
+        return value;
+    };
+    return walk(input);
 }
 
 // Use AsyncLocalStorage to maintain context across async operations
@@ -266,8 +292,9 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                 throw new Error(`Tool execution cancelled by plugin hook: ${toolName}`);
             }
 
-            // Use modified args if provided by hook
-            const effectiveInput = willExecuteOutput?.args ?? toolInput;
+            // Use modified args if provided by hook, then put back any redacted
+            // credential the model referenced by token (see secretRedaction).
+            const effectiveInput = restoreSecretRefsInInput(toolName, willExecuteOutput?.args ?? toolInput);
 
             const visionBlock = visionToolBlockReason(toolName, effectiveInput, capturedContext.visionInput);
             if (visionBlock) {
