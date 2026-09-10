@@ -26,7 +26,15 @@ export interface ToolExecutionContext {
      * redaction still applies (that is a security property, not a size one).
      */
     rawToolResults?: boolean;
-    /** Explicit image-input capability of the model executing this tool. */
+    /**
+     * Explicit image-input capability of the model executing this tool.
+     * `undefined` means capabilities are unknown -- treat that as "cannot see",
+     * not as "probably can": the cost of guessing wrong is an unrecoverable
+     * thread (a text-only model receives an inlined image as raw base64 TEXT,
+     * the prompt grows ~10x in one atomic part that no compaction can split,
+     * and every later turn dies with 502 / socket hang up), while the cost of
+     * being conservative is one text line the agent can act on.
+     */
     visionInput?: boolean;
 }
 
@@ -65,6 +73,26 @@ class ToolHooksContextManager {
 }
 
 export const toolHooksContext = new ToolHooksContextManager();
+
+/**
+ * The single gate every image-producing tool must pass before emitting an
+ * `image-data` / `file` content part.
+ *
+ * Answering "can the model driving this turn see an image?" in one place matters
+ * because the failure is silent and terminal: a text-only model receives an
+ * inlined image as raw base64 TEXT, the prompt grows ~10x, the provider starts
+ * returning 502s, and no compaction pass can shrink it back because the payload
+ * is a single atomic tool-result part. Unknown capabilities answer `false` --
+ * being wrong the conservative way costs one line of text the agent can route
+ * around, being wrong the other way costs the whole conversation.
+ *
+ * Gate in `toModelOutput`, not only in `execute`: `toModelOutput` is what
+ * actually builds the provider payload, so it also covers an image captured
+ * earlier on a vision model and replayed after the user switched models.
+ */
+export function modelCanSeeImages(): boolean {
+    return toolHooksContext.getContext()?.visionInput === true;
+}
 
 /** 倒后镜: chain key for the current execution context (subagent line vs turn line). */
 function rearviewKey(ctx: ToolExecutionContext): string {

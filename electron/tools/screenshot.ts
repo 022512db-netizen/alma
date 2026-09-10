@@ -1,5 +1,6 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
+import { modelCanSeeImages } from './toolHooks';
 import { execSync } from 'child_process';
 import { readFileSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
@@ -99,6 +100,12 @@ export const screenshotTool = tool({
             return { type: 'text' as const, value: typeof output === 'string' ? output : String(output ?? '') };
         }
         if (output.success && output.image_base64) {
+            if (!modelCanSeeImages()) {
+                return {
+                    type: 'text' as const,
+                    value: `Screenshot captured (${output.width}x${output.height}) and saved at: ${output.full_image_path}\n[image not loaded: the current model has no vision capability]`,
+                };
+            }
             return {
                 type: 'content' as const,
                 value: [

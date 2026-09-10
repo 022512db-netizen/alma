@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { resolveWorkspacePath, getWorkspaceHostId, isHashlineEnabled } from './utils';
 import { wfsReadFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
 import { computeLineHash } from './hashline';
+import { modelCanSeeImages } from './toolHooks';
 
 const MAX_LINES = 2000;
 const MAX_BYTES = 50 * 1024; // 50KB per read (text only)
@@ -14,6 +15,16 @@ const MAX_BYTES = 50 * 1024; // 50KB per read (text only)
 // Keep image payloads under ~400KB base64 so tool-result context doesn't blow up.
 // sips `-Z N` resamples to fit within N px on the longest side, preserving aspect.
 const MAX_IMAGE_LONGEST_SIDE = 1600;
+
+// The resize pipeline below is /usr/bin/sips, which exists ONLY on macOS. On
+// Linux and Windows the probe throws, `needsResize` computes false against a
+// zero size, and the file is inlined at full size -- the 1600px cap this tool
+// advertises is silently a no-op off-Mac. So the byte cap is enforced
+// independently of any resize: it is the invariant, the resize is the
+// optimisation. 1.5 MB of raw image is ~2 MB of base64, comfortably under
+// every provider's per-image limit (Anthropic 5 MB, OpenAI 20 MB) while still
+// bounded enough that one Read cannot dominate a context window.
+const MAX_IMAGE_BYTES = 1_500_000;
 
 const IMAGE_EXTENSIONS: Record<string, 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp' | 'image/bmp' | 'image/tiff' | 'image/heic'> = {
     '.jpg': 'image/jpeg',
@@ -154,6 +165,15 @@ export const readTool = tool({
                     value: `${output.content ?? ''}\n[image payload unavailable: stored data is corrupted; re-run Read on the file to view it]`.trim(),
                 };
             }
+            // An image stored on an earlier turn (vision model) must not be
+            // replayed to a model that cannot see it -- the switch would wedge
+            // the thread exactly as a fresh Read would.
+            if (!modelCanSeeImages()) {
+                return {
+                    type: 'text' as const,
+                    value: `${output.content ?? ''}\n[image not loaded: the current model has no vision capability]`.trim(),
+                };
+            }
             return {
                 type: 'content' as const,
                 value: [
@@ -230,16 +250,44 @@ async function readImage(resolved: string, originalMime: string): Promise<z.infe
         finalMime = originalMime;
     }
 
-    const base64 = bytes.toString('base64');
     const sizeKB = (bytes.byteLength / 1024).toFixed(1);
     const dimsNote = finalW && finalH ? `${finalW}×${finalH}` : '(dimensions unknown)';
     const resizeNote = needsResize ? ` (resized from ${origW}×${origH} for context budget)` : '';
-    const content = `Image ${resolved}: ${dimsNote}, ${finalMime}, ${sizeKB}KB${resizeNote}.`;
+    const descriptor = `Image ${resolved}: ${dimsNote}, ${finalMime}, ${sizeKB}KB${resizeNote}.`;
+
+    // Two ways an inlined image poisons a thread instead of helping it, both
+    // observed in a benchmark run where a single Read of a 710KB PNG on a
+    // text-only model ended the task: the provider 502s on every subsequent
+    // request, and nothing downstream can undo it because the payload is one
+    // atomic tool-result part. Refuse up front in both cases and hand the agent
+    // a sentence it can act on -- an unreadable image it knows about beats a
+    // wedged conversation it doesn't.
+    const refuse = (reason: string) => ({ content: `${descriptor}\n${reason}` });
+
+    if (!modelCanSeeImages()) {
+        return refuse(
+            'NOT LOADED: the model running this turn has no vision capability (or its ' +
+                'capabilities could not be determined), so this image cannot enter the ' +
+                'conversation -- inlining it would send raw base64 as text and break the ' +
+                'thread. Work with the file programmatically instead (parse/inspect it with ' +
+                'Bash), or switch to a vision-capable model. If this model does support ' +
+                'images, set a vision capability override for it in Settings.'
+        );
+    }
+
+    if (bytes.byteLength > MAX_IMAGE_BYTES) {
+        const capKB = (MAX_IMAGE_BYTES / 1024).toFixed(0);
+        return refuse(
+            `NOT LOADED: exceeds the ${capKB}KB per-image cap` +
+                (needsResize ? '' : ' and could not be downscaled on this platform') +
+                '. Resize or crop it first (e.g. with ImageMagick/ffmpeg/Python) and Read the smaller file.'
+        );
+    }
 
     return {
-        content,
+        content: descriptor,
         is_image: true,
-        image_base64: base64,
+        image_base64: bytes.toString('base64'),
         mime_type: finalMime,
         width: finalW || undefined,
         height: finalH || undefined,
