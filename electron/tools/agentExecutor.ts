@@ -487,7 +487,11 @@ Your goal is to autonomously implement code changes — fix bugs, add features, 
 - If tests exist, run them after making changes
 - If you're unsure about something, explore the codebase first using Grep/Glob
 - When fixing bugs, identify the root cause before applying a fix
-- Write clear commit-ready code — no TODOs or placeholder comments unless explicitly asked`,
+- Write clear commit-ready code — no TODOs or placeholder comments unless explicitly asked
+- Clean up the intermediates you created (compiled binaries, object files, scratch scripts, test scaffolding) before reporting done — a directory you were asked to produce a specific deliverable in should end up holding that deliverable, not your scaffolding
+- Only remove your own byproducts — never delete pre-existing files, files the task asked for, or an output when producing that output is the task
+- When the task states an exact criterion (a tolerance, a named tool with named flags, an expected output, a file that must or must not exist), verify against that criterion as written, not against your own restatement of it — the common failure is a self-consistent check of the wrong decomposition, which passes your review and fails the real one
+- Where the task leaves a genuine ambiguity, do not pick one reading and self-certify: check your answer holds across the ambiguity, or state which reading you took`,
 
     'alma-operator': `You are the Alma configuration operator agent.
 Your goal is to read and modify Alma's runtime configuration via its REST API.
