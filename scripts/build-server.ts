@@ -59,6 +59,12 @@ const result = await esbuild.build({
         'utf-8-validate',
         '@fugood/whisper.node',
         'jieba-wasm',
+        // @napi-rs/canvas dispatches at runtime to a platform-specific
+        // `@napi-rs/canvas-<os>-<arch>` package that ships a raw .node binary.
+        // esbuild has no loader for those, so bundling it fails the whole
+        // build; keep the dispatcher external and let Node resolve the right
+        // binary from node_modules on whatever host the server runs on.
+        '@napi-rs/canvas',
 
         // sqlite-vec platform-specific packages
         'sqlite-vec-darwin-arm64',
