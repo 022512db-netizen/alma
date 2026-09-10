@@ -100,9 +100,22 @@ const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes for memory cache refresh
 const MODELS_DEV_API_URL = 'https://models.dev/api.json';
 const FETCH_TIMEOUT_MS = 10_000; // 10 seconds timeout for API fetch
 
+// Backoff after a failed models.dev fetch. Without this, a failure leaves
+// `capabilitiesCache` null, so `ensureCacheLoaded()` takes its "no cache at all,
+// must wait for fetch" branch on EVERY subsequent call and blocks on another
+// doomed request. On an air-gapped or allowlisted host that is not theoretical:
+// one 30-task benchmark run logged 1,424 identical
+// "Failed to fetch capabilities from API" failures, each one an awaited network
+// round trip on the turn's critical path. Capabilities are also consulted per
+// turn to decide whether images may be sent, so the stall is paid where the user
+// feels it. Retry on a schedule instead, and let callers fall back to the
+// heuristics immediately in between.
+const FETCH_RETRY_BACKOFF_MS = 5 * 60 * 1000; // 5 minutes between failed attempts
+
 let capabilitiesCache: CapabilitiesCache | null = null;
 let fetchPromise: Promise<void> | null = null;
 let dbCacheLoaded = false;
+let lastFetchFailureAt = 0;
 
 /**
  * Transform API model data to our ModelCapabilities format
@@ -234,10 +247,19 @@ async function fetchCapabilitiesFromApi(): Promise<void> {
             console.error('[ModelCapabilities] Failed to persist capabilities to database:', dbError);
         }
 
+        lastFetchFailureAt = 0;
         console.log(`[ModelCapabilities] Cached ${Object.keys(capabilities).length} model capabilities from API`);
     } catch (error) {
-        console.error('[ModelCapabilities] Failed to fetch capabilities from API:', error);
-        // Keep existing cache if fetch fails
+        // Record the failure so ensureCacheLoaded() stops awaiting a fetch that is
+        // currently guaranteed to fail. Keep any existing cache.
+        const firstFailure = lastFetchFailureAt === 0;
+        lastFetchFailureAt = Date.now();
+        if (firstFailure) {
+            console.error('[ModelCapabilities] Failed to fetch capabilities from API:', error);
+            console.warn(`[ModelCapabilities] Falling back to heuristics; will not retry for ${FETCH_RETRY_BACKOFF_MS / 1000}s.`);
+        } else {
+            console.warn('[ModelCapabilities] models.dev still unreachable; still using heuristics.');
+        }
     }
 }
 
@@ -260,6 +282,12 @@ async function ensureCacheLoaded(): Promise<void> {
     // If already fetching, wait for that request
     if (fetchPromise) {
         await fetchPromise;
+        return;
+    }
+
+    // A recent fetch failed: do not pay for another one yet. Callers get whatever
+    // cache exists (possibly none, which means heuristics) and move on.
+    if (lastFetchFailureAt !== 0 && now - lastFetchFailureAt < FETCH_RETRY_BACKOFF_MS) {
         return;
     }
 
@@ -374,6 +402,40 @@ function extractKnownModelId(modelId: string): string | undefined {
 const DEFAULT_CAPABILITIES: ModelCapabilities = {
     streaming: true,
 };
+
+/**
+ * Last-resort vision detection by model name, used only when nothing
+ * authoritative answered: no hardcoded entry, no models.dev cache, no DB cache.
+ *
+ * This matters because `vision` is now a gate, not a hint — a tool that can
+ * return an image refuses to inline one unless capabilities say the model can
+ * see it (see `modelCanSeeImages` in tools/toolHooks.ts). Without a name-based
+ * fallback, ANY host that cannot reach models.dev — offline, air-gapped, behind
+ * an egress allowlist — silently loses image reading on GPT-4o, Claude and
+ * Gemini alike, because DEFAULT_CAPABILITIES leaves `vision` undefined and the
+ * gate reads undefined as "cannot see".
+ *
+ * Deliberately conservative: match only families that are vision-capable across
+ * the board, and leave everything else undefined so the gate stays closed. A
+ * user whose model is missing here can still turn it on with a per-model
+ * capability override, which the refusal message points them to.
+ */
+const VISION_MODEL_NAME_PATTERN =
+    /(?:gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-4-vision|gpt-5|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-(?:1\.5|2|3)|llama-?3\.2-vision|pixtral|qwen[\w.-]*-?vl|internvl|llava)/i;
+
+function inferVisionFromModelId(modelId: string): boolean | undefined {
+    return VISION_MODEL_NAME_PATTERN.test(modelId) ? true : undefined;
+}
+
+/**
+ * Fill in `vision` from the model name when no authoritative source supplied it.
+ * Never overrides a source that did answer -- an explicit `false` stays false.
+ */
+function withInferredVision(modelId: string, capabilities: ModelCapabilities): ModelCapabilities {
+    if (capabilities.vision !== undefined) return capabilities;
+    const inferred = inferVisionFromModelId(modelId);
+    return inferred === undefined ? capabilities : { ...capabilities, vision: inferred };
+}
 
 /** Hardcoded capability overrides for specific models (pattern -> partial capabilities) */
 const HARDCODED_CAPABILITY_OVERRIDES: Array<{ pattern: RegExp; overrides: Partial<ModelCapabilities> }> = [
@@ -511,7 +573,7 @@ export async function getModelCapabilities(modelId: string, providerType?: strin
     }
 
     // Return default for unknown models (also apply overrides in case default needs modification)
-    return applyCapabilityOverrides(modelId, DEFAULT_CAPABILITIES);
+    return withInferredVision(modelId, applyCapabilityOverrides(modelId, DEFAULT_CAPABILITIES));
 }
 
 /**
@@ -547,7 +609,7 @@ export function getModelCapabilitiesSync(modelId: string, providerType?: string)
 
     // Skip extractKnownModelId for sync version - it's O(n) per call and causes performance issues
     // For unknown models, just return defaults
-    return applyCapabilityOverrides(modelId, DEFAULT_CAPABILITIES);
+    return withInferredVision(modelId, applyCapabilityOverrides(modelId, DEFAULT_CAPABILITIES));
 }
 
 /**
