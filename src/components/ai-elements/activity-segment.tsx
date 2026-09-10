@@ -432,6 +432,10 @@ export const ActivitySegment = memo(function ActivitySegment({
     const secondsForThinkingPhase = (phase: ActivityPhase): number | undefined =>
         phaseThinkingSeconds(phase) ?? (thinkingPhaseCount === 1 ? thinkingSeconds : undefined);
 
+    // The segment's root element: the scroll-anchor for expand/collapse below,
+    // and the visibility anchor for the group summary just after.
+    const rootRef = useRef<HTMLDivElement | null>(null);
+
     // Model-generated one-line summary of the whole group (persisted server-side,
     // stable across reloads) replaces the bare "N tools used" once available.
     const { getCurrentLanguage } = useI18n();
@@ -448,6 +452,8 @@ export const ActivitySegment = memo(function ActivitySegment({
         toolCallIds,
         sealed: !isLive,
         enabled: summariesEnabled && !allThinking && toolCallIds.length >= 1,
+        // Only groups the reader actually scrolls to are worth a model call.
+        anchorRef: rootRef,
     });
     const summaryTitle = pickToolGroupTitle(groupSummaries, getCurrentLanguage());
 
@@ -471,7 +477,6 @@ export const ActivitySegment = memo(function ActivitySegment({
     // thread — without compensation the scroller (or its follow-bottom
     // logic) yanks the clicked header away. Capture the header's viewport
     // position before a toggle and restore it in the same frame after.
-    const rootRef = useRef<HTMLDivElement | null>(null);
     const pendingAnchorRef = useRef<number | null>(null);
     const anchorBeforeToggle = () => {
         pendingAnchorRef.current = rootRef.current?.getBoundingClientRect().top ?? null;
