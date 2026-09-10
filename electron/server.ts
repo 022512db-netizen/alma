@@ -24635,14 +24635,20 @@ Never:
             }
 
             // 3) Plugin providers — authenticated ones exposing imageOutput models
-            // (e.g. grok-imagine via the SuperGrok OAuth plugin).
+            // (e.g. grok-imagine via the SuperGrok OAuth plugin). Intersect with the
+            // user's enabled-model list exactly like /api/models does: a plugin model
+            // switched off in provider settings must not keep showing up in the Image
+            // Generation picker (alma-releases#65).
             try {
                 const pluginProviders = await providerRegistry.getAllProvidersInfo();
                 for (const info of pluginProviders) {
-                    if (!info.isAuthenticated) continue;
+                    if (!info.isAuthenticated && info.authType !== 'none') continue;
+                    const enabledPluginModels = new Set(this.getPluginProviderEnabledModels(info.id));
+                    if (enabledPluginModels.size === 0) continue;
                     try {
                         const pluginModels = await providerRegistry.getModels(info.id);
                         for (const m of pluginModels) {
+                            if (!enabledPluginModels.has(m.id)) continue;
                             if (m.capabilities?.imageOutput) {
                                 out.push({ value: `${info.id}:${m.id}`, label: `${m.id} · ${info.name}`, provider: info.name });
                             }
@@ -24654,6 +24660,12 @@ Never:
             } catch {
                 /* registry unavailable — DB providers already listed */
             }
+
+            // "Auto" must name whatever actually runs, not "Gemini or bust". With no
+            // Gemini model available the auto pick is simply the first model that IS
+            // available; the CLI resolves its auto path through this same value, so the
+            // settings label and the command agree (alma-releases#65).
+            if (!best && out.length > 0) best = out[0].value;
 
             res.json({ models: out, best, hasGoogle });
         } catch (error) {

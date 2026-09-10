@@ -10,15 +10,41 @@ allowed-tools:
 
 Use the `alma image` command to generate or edit images. It handles API keys, model selection, and everything automatically.
 
+## Which Model Runs (READ THIS BEFORE ADDING `--model`)
+
+**The user's configured image model is authoritative. Do NOT pass `--model`.**
+
+`alma image generate` / `alma image edit` already resolve the model themselves:
+they use the model the user chose in Settings → Image Generation
+(`imageGen.model`), and only fall back to an automatic pick when the user chose
+"Auto". Adding `--model` yourself overrides that setting and silently generates
+with a model the user did not ask for.
+
+Pass `--model` in exactly two cases:
+
+1. The user named a model in this request ("use nano-banana", "generate it with
+   GPT Image").
+2. The user asked to compare several models — then run the command once per
+   model they asked for.
+
+Everything else — including "the list showed a model that looks better", "the
+first entry is Google", "being explicit seems safer" — is **not** a reason.
+There is no "best" model to prefer; only the user's configuration decides.
+
+If the configured model turns out to be unavailable, say so and ask before
+switching, rather than substituting one silently.
+
 ## List Available Models
 
 ```bash
 alma image models
 ```
 
-This lists enabled image models from every configured provider. Use the exact
-`provider:model` value shown under a provider model when passing `--model`. The
-line prefixed with `*` is the current auto-selected Gemini model, when present.
+This lists enabled image models from every configured provider, and marks the
+model that runs when you omit `--model` with `*`. Use it to *answer questions*
+about what's available or to resolve a model the user named — not as a menu to
+pick from on your own. The exact value printed under each entry is what
+`--model` accepts, in the two cases above.
 
 ## Generate an Image
 
@@ -26,7 +52,9 @@ line prefixed with `*` is the current auto-selected Gemini model, when present.
 alma image generate "detailed prompt describing the image"
 ```
 
-Specify a model explicitly:
+That is the normal, correct form — no `--model`.
+
+Only when the user named a model:
 
 ```bash
 alma image generate --model nano-banana-2 "detailed prompt describing the image"
@@ -58,7 +86,7 @@ directly, OpenAI GPT-Image buckets it to its nearest supported size.
 alma image edit /path/to/source.jpg "describe the changes you want"
 ```
 
-Specify a model explicitly:
+Only when the user named a model:
 
 ```bash
 alma image edit --model gemini-2.5-flash-image /path/to/source.jpg "describe the changes you want"
@@ -72,7 +100,7 @@ For selfies, use the **selfie** skill instead — it handles face consistency, a
 - Always write detailed prompts: style, setting, lighting, composition
 - After generating, send the image with `alma send photo <path>` — do NOT just paste the path in text
 - If you get rate limit errors, wait a moment and retry
-- The command auto-selects the best available Gemini image model, but you can override it with any exact model value shown by `alma image models`
+- The command picks the model on its own from the user's settings — omit `--model` unless the user named one (see "Which Model Runs" above)
 - **Always save selfies** to build up your album for better face consistency over time
 - The `--reference` flag works with `generate` to inject a reference image for the AI to maintain appearance
 - **NEVER assume the API is broken based on past errors.** API errors (rate limits, temporary failures) are transient. ALWAYS try the command — never tell the user "the API is down" or "the key is invalid" without actually running the command first. Each attempt is independent.

@@ -26,9 +26,14 @@ afterEach(async () => {
 });
 
 describe('alma image CLI', () => {
-    it('lists image models from every provider exposed by the app', async () => {
+    it('lists image models from every provider exposed by the app, marking the configured default', async () => {
+        const seen: string[] = [];
         const server = createServer((req, res) => {
-            expect(req.url).toBe('/api/image/models');
+            seen.push(req.url || '');
+            if (req.url === '/api/settings') {
+                sendJson(res, { imageGen: { model: 'openrouter:microsoft/mai-image-2.6' } });
+                return;
+            }
             sendJson(res, {
                 models: [
                     {
@@ -36,8 +41,13 @@ describe('alma image CLI', () => {
                         label: 'microsoft/mai-image-2.6-flash · OpenRouter',
                         provider: 'OpenRouter',
                     },
+                    {
+                        value: 'openrouter:microsoft/mai-image-2.6',
+                        label: 'microsoft/mai-image-2.6 · OpenRouter',
+                        provider: 'OpenRouter',
+                    },
                 ],
-                best: null,
+                best: 'openrouter:microsoft/mai-image-2.6-flash',
                 hasGoogle: false,
             });
         });
@@ -49,8 +59,14 @@ describe('alma image CLI', () => {
             const { stdout } = await execFileAsync(process.execPath, [cliPath, 'image', 'models'], {
                 env: { ...process.env, ALMA_API_URL: `http://127.0.0.1:${address.port}` },
             });
+            expect(seen).toEqual(['/api/image/models', '/api/settings']);
             expect(stdout).toContain('microsoft/mai-image-2.6-flash · OpenRouter');
             expect(stdout).toContain('openrouter:microsoft/mai-image-2.6-flash');
+            // The `*` marks what runs when --model is omitted: the user's configured
+            // default, NOT the server's auto pick (alma-releases#65).
+            expect(stdout).toContain('* microsoft/mai-image-2.6 · OpenRouter');
+            expect(stdout).toContain("* openrouter:microsoft/mai-image-2.6 — used when you omit --model (the user's configured default)");
+            expect(stdout).not.toContain('* microsoft/mai-image-2.6-flash · OpenRouter');
         } finally {
             await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
         }
@@ -121,6 +137,47 @@ describe('alma image CLI', () => {
             expect(await readFile(outputPath, 'utf8')).toBe('generated-image');
         } finally {
             await rm(tempDir, { recursive: true, force: true });
+            await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
+        }
+    });
+
+    it('warns loudly when an explicit --model overrides the configured image model', async () => {
+        const server = createServer(async (req, res) => {
+            if (req.url === '/api/settings') {
+                sendJson(res, { imageGen: { model: 'openrouter:microsoft/mai-image-2.6' } });
+                return;
+            }
+            if (req.url === '/api/providers') {
+                const address = server.address();
+                if (!address || typeof address === 'string') throw new Error('Test server did not bind to TCP');
+                sendJson(res, [
+                    {
+                        id: 'openrouter',
+                        name: 'OpenRouter',
+                        type: 'openrouter',
+                        apiKey: 'test-key',
+                        baseURL: `http://127.0.0.1:${address.port}/v1`,
+                        enabled: true,
+                    },
+                ]);
+                return;
+            }
+            await readJson(req);
+            sendJson(res, { data: [{ b64_json: Buffer.from('generated-image').toString('base64'), media_type: 'image/webp' }] });
+        });
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+
+        try {
+            const address = server.address();
+            if (!address || typeof address === 'string') throw new Error('Test server did not bind to TCP');
+            const { stdout, stderr } = await execFileAsync(
+                process.execPath,
+                [cliPath, 'image', 'generate', '--model', 'openrouter:google/gemini-3.1-flash-image', 'a cat'],
+                { env: { ...process.env, ALMA_API_URL: `http://127.0.0.1:${address.port}` } }
+            );
+            generatedPaths.push(stdout.trim());
+            expect(stderr).toContain('overrides the configured image model (openrouter:microsoft/mai-image-2.6)');
+        } finally {
             await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
         }
     });

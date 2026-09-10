@@ -1785,13 +1785,30 @@ Environment:
                 console.error('❌ No image generation model found');
                 process.exit(1);
             }
+            // The `*` must mark what actually runs when `--model` is omitted — i.e. the
+            // user's configured default (settings.imageGen.model), falling back to the
+            // auto pick. Marking the auto pick unconditionally is what taught agents to
+            // volunteer a `--model` that contradicted the user's setting
+            // (alma-releases#65).
+            let configuredDefault = '';
+            try {
+                const settings = await api('GET', '/api/settings');
+                configuredDefault = ((settings && settings.imageGen && settings.imageGen.model) || '').replace(/^models\//, '');
+            } catch {
+                /* settings unavailable — fall back to showing the auto pick */
+            }
+            const effectiveDefault = configuredDefault || result.best || '';
             console.log('Available image generation models:');
             for (const model of models) {
-                const mark = model.value === result.best ? '*' : ' ';
+                const mark = model.value === effectiveDefault ? '*' : ' ';
                 console.log(`${mark} ${model.label || model.value}`);
                 if (model.label && model.label !== model.value) console.log(`    ${model.value}`);
             }
-            console.error('\nTip: use `alma image generate --model <model-id> "prompt"` to force a model');
+            if (effectiveDefault) {
+                const origin = configuredDefault ? "the user's configured default" : 'auto-selected — no default configured';
+                console.log(`\n* ${effectiveDefault} — used when you omit --model (${origin})`);
+            }
+            console.error('\nDo NOT pass --model unless the user named a model or asked to compare several: omitting it uses the default above.');
             process.exit(0);
         }
         if (sub === 'generate' || sub === 'gen' || sub === 'edit') {
@@ -1867,23 +1884,47 @@ Environment:
             // targeting any OpenAI-compatible provider (e.g. openai:gpt-image-1). It's then
             // treated like --model below, but with SOFT fallback to auto if unset/unavailable.
             let modelFromConfig = false;
+            let modelFromAutoList = false;
+            let configuredModel = '';
             // Effective aspect ratio: --aspect/--size flag wins, else the configured default
             // (settings.imageGen.aspectRatio). "auto"/empty → no constraint.
             let aspect = aspectOverride;
             try {
                 const settings = await api('GET', '/api/settings');
-                if (!modelOverride) {
-                    const configured = ((settings && settings.imageGen && settings.imageGen.model) || '').replace(/^models\//, '');
-                    if (configured) {
-                        modelOverride = configured;
-                        modelFromConfig = true;
-                    }
+                configuredModel = ((settings && settings.imageGen && settings.imageGen.model) || '').replace(/^models\//, '');
+                if (!modelOverride && configuredModel) {
+                    modelOverride = configuredModel;
+                    modelFromConfig = true;
                 }
                 if (!aspect && settings && settings.imageGen && settings.imageGen.aspectRatio) {
                     aspect = settings.imageGen.aspectRatio;
                 }
             } catch {
                 /* settings unavailable — keep auto */
+            }
+            // An explicit --model silently winning over the user's configured default is
+            // exactly the complaint in alma-releases#65: make the override visible in the
+            // tool card so it can't happen unnoticed.
+            if (!modelFromConfig && modelOverride && configuredModel && modelOverride !== configuredModel) {
+                console.error(`⚠️ --model ${modelOverride} overrides the configured image model (${configuredModel}).`);
+                console.error('   Only pass --model when the user named a model; otherwise omit it and the configured default is used.');
+            }
+            // No --model and no configured default: resolve "auto" through the same list
+            // the settings picker shows, so auto isn't Gemini-or-bust for users whose only
+            // image providers are OpenAI-compatible or plugin ones.
+            if (!modelOverride) {
+                try {
+                    const listed = await api('GET', '/api/image/models');
+                    const listedModels = Array.isArray(listed && listed.models) ? listed.models : [];
+                    const auto = ((listed && listed.best) || (listedModels[0] && listedModels[0].value) || '').replace(/^models\//, '');
+                    if (auto) {
+                        modelOverride = auto;
+                        modelFromConfig = true; // soft: an unusable auto pick falls back to the Gemini path
+                        modelFromAutoList = true;
+                    }
+                } catch {
+                    /* list unavailable — fall through to the Gemini auto path below */
+                }
             }
             if (aspect === 'auto') aspect = '';
             const openaiSize = aspectToOpenAISize(aspect);
@@ -1955,7 +1996,7 @@ Environment:
                 const contains = exact ? null : modelIds.find(id => id.includes(modelOverride));
                 if (exact || contains) {
                     model = exact || contains;
-                    modelSource = modelFromConfig ? 'configured' : 'manual';
+                    modelSource = modelFromAutoList ? 'auto' : modelFromConfig ? 'configured' : 'manual';
                 } else if (!modelFromConfig) {
                     console.error(`❌ Unknown image model: ${modelOverride}`);
                     console.error('Available models:');
