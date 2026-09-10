@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     getProviderByIdFromDatabaseOnly: vi.fn(),
+    resolveModelCapabilities: vi.fn(),
 }));
 
 vi.mock('./database-sqlite', () => ({
@@ -29,11 +30,16 @@ vi.mock('./claude-subscription-service', () => ({
     claudeSubscriptionService: {},
 }));
 
+vi.mock('./resolve-model-capabilities', () => ({
+    resolveModelCapabilities: mocks.resolveModelCapabilities,
+}));
+
 import { getStatelessResponsesProviderOptions } from './ai-model';
 
 describe('getStatelessResponsesProviderOptions', () => {
     beforeEach(() => {
         mocks.getProviderByIdFromDatabaseOnly.mockReset();
+        mocks.resolveModelCapabilities.mockReset();
     });
 
     it('uses stateless Responses replay for future OpenAI model names such as gpt-6-astra', async () => {
@@ -50,5 +56,29 @@ describe('getStatelessResponsesProviderOptions', () => {
                 reasoningSummary: 'auto',
             },
         });
+    });
+
+    it('uses stateless Responses replay for vision-enabled DeepSeek models', async () => {
+        mocks.getProviderByIdFromDatabaseOnly.mockReturnValue({
+            id: 'deepseek',
+            type: 'deepseek',
+            enabled: true,
+        });
+        mocks.resolveModelCapabilities.mockResolvedValue({ vision: true });
+
+        await expect(getStatelessResponsesProviderOptions('deepseek:deepseek-flash')).resolves.toEqual({
+            openai: { store: false },
+        });
+    });
+
+    it('keeps text-only DeepSeek models off the Responses stateless policy', async () => {
+        mocks.getProviderByIdFromDatabaseOnly.mockReturnValue({
+            id: 'deepseek',
+            type: 'deepseek',
+            enabled: true,
+        });
+        mocks.resolveModelCapabilities.mockResolvedValue({ vision: false });
+
+        await expect(getStatelessResponsesProviderOptions('deepseek:deepseek-reasoner')).resolves.toBeUndefined();
     });
 });

@@ -24,7 +24,6 @@ import { createOpenaiCompatible as createCopilotSDK, type OpenaiCompatibleProvid
 import { createAihubmix } from '@aihubmix/ai-sdk-provider';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { generateImageAsynchronously } from './async-image-generation';
-import { createDeepSeek } from '@ai-sdk/deepseek';
 import { createAzure } from '@ai-sdk/azure';
 import { createACPProvider, acpTools } from '@mcpc-tech/acp-ai-provider';
 import {
@@ -205,6 +204,7 @@ import { generateToolGroupSummary, type ToolGroupCall } from './tool-group-summa
 import { parseModelString, extractModelId } from './model-utils';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
+import { createDeepSeekLanguageModel } from './deepseek-language-model';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from './stateless-responses';
 import {
     createOpenCodeGoFetch,
@@ -9267,6 +9267,7 @@ export class APIServer {
         options?: {
             parallelToolCalls?: boolean;
             withTools?: boolean;
+            visionInput?: boolean;
             // ACP-specific options
             threadId?: string;
             workspacePath?: string;
@@ -9356,12 +9357,13 @@ export class APIServer {
                 break;
             }
             case 'deepseek': {
-                const deepseek = createDeepSeek({
-                    apiKey: provider.apiKey,
-                    baseURL: provider.baseURL || undefined,
+                const vision = options?.visionInput ?? (await resolveModelCapabilities(provider.id, modelId).catch(() => null))?.vision === true;
+                model = createDeepSeekLanguageModel({
+                    provider,
+                    modelId,
+                    vision,
                     fetch: openaiNetworkFetch,
                 });
-                model = deepseek(modelId);
                 break;
             }
             case 'moonshot': {
@@ -17390,6 +17392,8 @@ ${memoryList}`;
                     databaseProviderModelType = 'anthropic';
                 }
                 const effectiveProviderType = pluginSdkType || databaseProviderModelType;
+                const deepSeekVisionEnabled =
+                    provider?.type === 'deepseek' && (await resolveModelCapabilities(providerId, modelId).catch(() => null))?.vision === true;
 
                 // === PARALLEL ANALYSIS SETUP: Extract common data for tool/memory/skill analysis ===
                 // Get user message text for analysis (shared by all three operations)
@@ -19729,6 +19733,18 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     );
                 }
 
+                // Vision-enabled DeepSeek runs through its Responses endpoint
+                // so a Read image remains an input_image inside
+                // function_call_output. DeepSeek Responses is stateless; force
+                // local replay after user options are merged so this invariant
+                // cannot be accidentally overridden with store=true.
+                if (deepSeekVisionEnabled) {
+                    providerOptions.openai = {
+                        ...(providerOptions.openai || {}),
+                        store: false,
+                    };
+                }
+
                 // The SDK replays full assistant text when store=false, but it
                 // also retains the response's msg_* ID on that message. Strict
                 // Responses endpoints resolve that ID server-side and return a
@@ -19989,6 +20005,7 @@ Never:
                     aiModel = await this.getAIModel(provider!, modelId, {
                         parallelToolCalls: disableParallelToolCalls ? false : undefined,
                         withTools: hasTools,
+                        visionInput: deepSeekVisionEnabled,
                         // ACP-specific options
                         threadId,
                         workspacePath: workspacePath || undefined,

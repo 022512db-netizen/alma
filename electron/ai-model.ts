@@ -12,7 +12,6 @@ import { resolveModelCapabilities } from './resolve-model-capabilities';
 import { pickCustomUserAgent, forceCustomUserAgent } from './services/customUserAgent';
 import { createAihubmix } from '@aihubmix/ai-sdk-provider';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
-import { createDeepSeek } from '@ai-sdk/deepseek';
 import { createAzure } from '@ai-sdk/azure';
 import { type Provider } from './database-sqlite';
 import { networkFetch, wrapFetchWithProxy, wrapFetchWithOpenAIStreamFix } from './network';
@@ -21,6 +20,7 @@ import { claudeSubscriptionService } from './claude-subscription-service';
 import { providerRegistry } from './plugins/providerRegistry';
 import { createOpenCodeGoLanguageModel } from './opencode-go-provider';
 import { resolveAihubmixSdkRootURL } from '../src/lib/aihubmix';
+import { createDeepSeekLanguageModel } from './deepseek-language-model';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 
@@ -67,32 +67,13 @@ export async function getAIModel(provider: Provider, modelId: string, options?: 
             return openrouter(modelId);
         }
         case 'deepseek': {
-            // @ai-sdk/deepseek's message converter flattens user content to a
-            // plain string and silently DROPS image/file parts — it predates
-            // DeepSeek's multimodal models (deepseek-v4-flash-vision-exp), so a
-            // vision-enabled model never received its images (reported: vision
-            // toggle on, model can't see the image). DeepSeek's API is
-            // OpenAI-compatible, so vision-capable models go through the
-            // OpenAI-compatible adapter, which passes image_url parts through.
             const caps = await resolveModelCapabilities(provider.id, modelId).catch(() => null);
-            if (caps?.vision) {
-                // DeepSeek serves /chat/completions with or without the /v1
-                // prefix, so the configured baseURL passes through unchanged
-                // (same default as createDeepSeek).
-                const deepseekVision = createOpenAICompatible({
-                    name: 'deepseek',
-                    apiKey: provider.apiKey ?? '',
-                    baseURL: provider.baseURL || 'https://api.deepseek.com',
-                    fetch: openaiNetworkFetch,
-                });
-                return deepseekVision(modelId);
-            }
-            const deepseek = createDeepSeek({
-                apiKey: provider.apiKey,
-                baseURL: provider.baseURL || undefined,
+            return createDeepSeekLanguageModel({
+                provider,
+                modelId,
+                vision: caps?.vision === true,
                 fetch: openaiNetworkFetch,
             });
-            return deepseek(modelId);
         }
         case 'aihubmix': {
             // Custom fetch wrapper to add APP-Code header
@@ -597,6 +578,17 @@ export async function getStatelessResponsesProviderOptions(modelString: string |
                     reasoningSummary: 'auto',
                 },
             };
+        }
+
+        // Vision-enabled DeepSeek models use the Responses transport so Read
+        // can return actual input_image content instead of JSON/OCR text. Keep
+        // those auxiliary agent loops stateless for the same reason as the
+        // primary chat path.
+        if (provider.type === 'deepseek') {
+            const capabilities = await resolveModelCapabilities(provider.id, modelId).catch(() => null);
+            if (capabilities?.vision) {
+                return { openai: { store: false } };
+            }
         }
 
         // Copilot's custom SDK reads providerOptions under the "copilot" key.
