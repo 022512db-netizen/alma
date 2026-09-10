@@ -428,7 +428,17 @@ async function collectUsage(threadId) {
             tok.reasoning += u.reasoningTokens ?? 0;
         }
     }
-    return { thread, traces, tokens: tok, steps, llmCalls, source };
+    // Alma records how each turn actually ended (op.status / op.errorMessage).
+    // waitForTurn cannot see that -- it only watches isGenerating flip to false,
+    // which happens identically whether the agent finished its work or the
+    // provider killed the stream. Reporting "finished" for the second case is
+    // how a trial whose model calls all failed got scored as an ordinary agent
+    // failure. Carry the recorded verdict out so the trial record can't lie.
+    const errored = traces.filter(t => t?.op?.status === 'error');
+    const turnStatus = errored.length ? 'error' : traces.length ? (traces[traces.length - 1]?.op?.status ?? null) : null;
+    const turnError = errored.length ? String(errored[errored.length - 1].op.errorMessage ?? '').split('\n')[0].slice(0, 300) : null;
+
+    return { thread, traces, tokens: tok, steps, llmCalls, source, turnStatus, turnError };
 }
 
 async function readProxyUsage(sinceMs, agentDir) {
@@ -504,6 +514,8 @@ async function run() {
         startedAt: new Date().toISOString(),
         finishedAt: null,
         finished: false,
+        turnStatus: null,
+        turnError: null,
         timedOut: false,
         error: null,
         threadId: null,
@@ -576,6 +588,14 @@ async function run() {
         result.steps = usage.steps;
         result.llmCalls = usage.llmCalls;
         result.usageSource = usage.source;
+        result.turnStatus = usage.turnStatus;
+        result.turnError = usage.turnError;
+        // "The agent stopped generating" is not "the agent finished". A turn the
+        // provider aborted must not be reported as a completed attempt.
+        if (usage.turnStatus === 'error') {
+            result.finished = false;
+            result.error = result.error || `turn ended in error: ${usage.turnError || 'unspecified'}`;
+        }
         const evidenceDir = path.join(path.dirname(out), 'alma-thread');
         fs.mkdirSync(evidenceDir, { recursive: true });
         fs.writeFileSync(path.join(evidenceDir, 'thread.json'), JSON.stringify(usage.thread, null, 1));
@@ -591,7 +611,7 @@ async function run() {
     for (const [kind, id] of [['workspaces', ids.wsId], ['remote-hosts', ids.hostId]]) {
         if (id) await api('DELETE', `/api/${kind}/${id}`).catch(() => {});
     }
-    log(`done: finished=${result.finished} timedOut=${result.timedOut} steps=${result.steps} tokens=${JSON.stringify(result.tokens)} proxy=${JSON.stringify(result.proxyUsage)}`);
+    log(`done: finished=${result.finished} turnStatus=${result.turnStatus ?? 'n/a'}${result.turnError ? ` turnError=${result.turnError}` : ''} timedOut=${result.timedOut} steps=${result.steps} tokens=${JSON.stringify(result.tokens)} proxy=${JSON.stringify(result.proxyUsage)}`);
     if (result.error) process.exitCode = 3;
 }
 
