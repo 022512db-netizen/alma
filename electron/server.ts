@@ -458,6 +458,30 @@ interface InactivityTimeoutOptions<T> {
      * was aborted instead of the bare 'unrecorded' sentinel.
      */
     abortReasonRef?: { current: string | null };
+    /**
+     * Shorter streaming timeout to use once the transport has PROVEN it emits
+     * byte-level activity for this turn (see `isTransportChatty`).
+     *
+     * The long streaming timeouts exist for one reason: some providers think in
+     * total silence and give the watchdog nothing to see, so anything less than
+     * minutes kills legitimate turns. That reasoning does not apply to a
+     * transport that has been feeding the SSE-activity keepalive all turn — for
+     * that one, silence is not thought, it is a dead socket, and every second
+     * spent waiting it out is dead wall clock. One 30-task benchmark run lost
+     * 240s three times over this; each retry then reconnected and produced
+     * tokens immediately, which is what a dead socket looks like.
+     *
+     * Only applied when `isTransportChatty()` returns true, so a provider that
+     * never emits keepalive bytes (native subprocess transports, plugin
+     * transports) keeps the generous timeout it needs.
+     */
+    chattyTransportTimeoutMs?: number;
+    /**
+     * Whether raw transport activity has been observed during this turn. False
+     * until the first keepalive arrives, so the generous timeout governs the
+     * window where we genuinely cannot tell silence from thought.
+     */
+    isTransportChatty?: () => boolean;
 }
 
 /**
@@ -518,10 +542,23 @@ async function* withInactivityTimeout<T>(
         }, ms);
     };
 
+    const streamingTimeout = () => {
+        // A transport that has been emitting keepalive bytes and then stops is
+        // not thinking, it is gone. Don't sit out a thinker's timeout for it.
+        const chatty = options?.chattyTransportTimeoutMs;
+        if (chatty !== undefined && chatty < timeoutMs && options?.isTransportChatty?.()) return chatty;
+        return timeoutMs;
+    };
+
     const resetTimer = () => {
         // Use the appropriate timeout based on whether a tool is executing
-        const activeTimeout = inToolExecution ? toolTimeout : timeoutMs;
-        const reason = inToolExecution ? `Tool execution produced no output for ${toolTimeout}ms` : `No LLM streaming data for ${timeoutMs}ms`;
+        const streaming = streamingTimeout();
+        const activeTimeout = inToolExecution ? toolTimeout : streaming;
+        const reason = inToolExecution
+            ? `Tool execution produced no output for ${toolTimeout}ms`
+            : streaming === timeoutMs
+              ? `No LLM streaming data for ${streaming}ms`
+              : `No LLM streaming data for ${streaming}ms on a transport that had been sending keepalives (treating as a dead stream rather than a slow one)`;
         startTimer(activeTimeout, reason);
     };
 
@@ -16598,6 +16635,23 @@ ${memoryList}`;
         // Track user message ID for snapshot association later (declared here for proper scoping)
         let savedUserMessageId: string | undefined;
         const _genStart = Date.now();
+        // The `[PERF] ... took Nms` lines below used to print `Date.now() - _genStart`,
+        // which is time since the turn began, not the cost of the phase they name.
+        // Inside `executeGeneration` that is not just imprecise, it is wrong: the
+        // retry loop re-runs that function without resetting the clock, so a turn
+        // that had already burned a 240s stream timeout announced "pre-analysis
+        // setup took 597354ms" -- ten minutes attributed to a phase that takes
+        // milliseconds. A perf line reporting the wrong quantity is worse than no
+        // line, because it sends whoever reads the log after the wrong phase.
+        // Measure the interval since the previous mark, and say separately how far
+        // into the turn we are.
+        let _phaseMark = _genStart;
+        const _perfPhase = (label: string) => {
+            const now = Date.now();
+            const phaseMs = now - _phaseMark;
+            _phaseMark = now;
+            console.log(`[PERF] generateChatResponse: ${label} took ${phaseMs}ms (${now - _genStart}ms into the turn)`);
+        };
 
         // A real user message takes priority over the automated background-resume flow.
         // (1) If a background-resume turn is streaming right now, abort it — its system
@@ -16713,7 +16767,7 @@ ${memoryList}`;
             }
         }
 
-        console.log(`[PERF] generateChatResponse: user message save took ${Date.now() - _genStart}ms`);
+        _perfPhase('user message save');
 
         // Step 2: Read messages from database for generation
         // Use getThreadWithMessages to get only messages in the active path (handles branching correctly)
@@ -17161,7 +17215,7 @@ ${memoryList}`;
 
         console.log(`[Workspace] Final workspacePath for thread ${threadId}: ${workspacePath || 'null'}`);
 
-        console.log(`[PERF] generateChatResponse: workspace setup took ${Date.now() - _genStart}ms`);
+        _perfPhase('workspace setup');
 
         // Start workspace snapshot creation concurrently (runs in parallel with analysis phase).
         // Must resolve before the LLM stream starts to capture the "before" state.
@@ -17198,6 +17252,10 @@ ${memoryList}`;
         // Execute the generation within the workspace context
         const executeGeneration = async () => {
             capturedStreamError = null;
+            // Each retry attempt measures itself. Without this the first phase of
+            // attempt 2 absorbs everything attempt 1 spent, including the stream
+            // timeout that caused the retry.
+            _phaseMark = Date.now();
             // Declare messageStorageId before try so it's accessible in catch for stuck tool cleanup
             let messageStorageId: string | undefined;
             let retryReplacementStorageId: string | null = null;
@@ -17332,7 +17390,7 @@ ${memoryList}`;
                     }
                 }
 
-                console.log(`[PERF] generateChatResponse: pre-analysis setup took ${Date.now() - _genStart}ms`);
+                _perfPhase('pre-analysis setup');
 
                 // Load skills (cached for 30s, see skillsManager)
                 // Load skills even when not using auto-selection, so always-inject skills are available
@@ -17416,7 +17474,7 @@ ${memoryList}`;
                         : Promise.resolve(undefined),
                 ]);
 
-                console.log(`[PERF] generateChatResponse: tool model pre-resolution took ${Date.now() - _genStart}ms`);
+                _perfPhase('tool model pre-resolution');
 
                 const toolAnalysisPromise =
                     useAutoToolSelection && userTextForAnalysis.trim()
@@ -20580,10 +20638,26 @@ Never:
                     // Tool execution timeout: if a tool produces no output for this duration, abort.
                     // Cron jobs get a longer tool timeout since they may run heavy tasks.
                     const toolTimeout = isCronJob ? TOOL_EXECUTION_TIMEOUT_MS * 2 : TOOL_EXECUTION_TIMEOUT_MS;
+                    // Set by the SSE keepalive below on the first raw byte of this
+                    // turn. Once it is true, the transport has shown it reports
+                    // activity, so silence means the stream died rather than that
+                    // the model is thinking quietly -- and we stop waiting out a
+                    // thinker's timeout for a corpse.
+                    let sawTransportActivity = false;
                     const timeoutWrappedStream = withInactivityTimeout(coalesceLatest(messageStream), streamTimeout, abortController, `thread:${threadId}`, {
                         externalResetRef: inactivityTimerResetRef,
                         toolTimeoutMs: toolTimeout,
                         abortReasonRef: streamAbortReasonRef,
+                        chattyTransportTimeoutMs: isCronJob ? STREAM_INACTIVITY_TIMEOUT_MS * 2 : STREAM_INACTIVITY_TIMEOUT_MS,
+                        // The SSE keepalive feed is global: every listener hears
+                        // every turn's bytes. So `sawTransportActivity` alone
+                        // cannot tell our provider's chatter from a concurrent
+                        // thread's, and mistaking one for the other would shorten
+                        // the timeout of a turn whose provider really does think
+                        // in silence. Require that ours is the only generation
+                        // running, which makes the feed unambiguously ours; with
+                        // several in flight we keep the generous timeout.
+                        isTransportChatty: () => sawTransportActivity && this.activeGenerations.size <= 1,
                         // Switch to tool-execution timeout while tools are executing.
                         // Tool parts with state 'input-available' means the tool is running.
                         // Tools that produce streaming output (bash, subagents) reset the timer
@@ -20630,6 +20704,7 @@ Never:
                     // listener, so a concurrent thread finishing its own
                     // generation can no longer silently disarm ours.
                     const removeSSEActivityListener = addSSEActivityListener(() => {
+                        sawTransportActivity = true;
                         inactivityTimerResetRef.current?.();
                     });
 
