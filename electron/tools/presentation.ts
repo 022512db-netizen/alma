@@ -140,7 +140,7 @@ const renderInputSchema = z.object({
 
 export const presentationRenderTool = tool({
     description:
-        'Render every slide from the actual PPTX file to PNG using Alma managed LibreOffice runtime (downloaded once on first use). Use the images for visual review; this is the authoritative rendering check, not the approximate PPTX preview.',
+        'Render every slide from the actual PPTX file to PNG using Alma managed LibreOffice runtime (downloaded once on first use). Returns image paths for user delivery or external/manual inspection. For model visual QA use PresentationReview; do not load every rendered slide with Read.',
     inputSchema: zodSchema(renderInputSchema),
     outputSchema: zodSchema(
         z.object({

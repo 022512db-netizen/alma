@@ -35,7 +35,7 @@ Create presentation files with Alma's durable presentation tools. Do not generat
 9. Add slides one at a time with `PresentationUpsertSlide`. Pass the latest returned `revision` as `expected_revision`, then use the new returned revision for the next page. Every slide needs one clear purpose and a stable `layoutKey`. Each successful page atomically checkpoints the whole deck.
 10. Call `PresentationValidate`. Fix every error and resolve warnings that affect readability.
 11. Call `PresentationReview`. It renders the actual PPTX revision and uses the configured vision model for strict structured production QA. Repair every blocker and major issue using the returned slide and element IDs, then call `PresentationValidate` and `PresentationReview` again. Do not deliver while `passed` is false.
-12. Deliver the generated `.pptx` file only after the final validation and `PresentationReview` pass. Use `PresentationRender` as an additional manual inspection tool when needed.
+12. Deliver the generated `.pptx` file only after the final validation and `PresentationReview` pass. `PresentationRender` returns file paths for the user or an external reviewer; rendering is not permission to load every slide back into the chat model.
 
 ## Design standard
 
@@ -55,5 +55,8 @@ Create presentation files with Alma's durable presentation tools. Do not generat
 
 - If a slide fails validation, repair that slide instead of rebuilding the entire deck.
 - If the chosen chat model cannot inspect images, never pretend it reviewed rendered slides.
+- If `PresentationReview` reports that no dedicated vision model is available, stop visual QA and disclose that limitation. Do not bypass the capability check with `PresentationRender` followed by repeated `Read` calls. Configure a vision model and retry `PresentationReview` instead.
+- `Read` an image only when the current model genuinely needs that specific image as input. If an image or rendered slide only needs to be shown to the user, use `alma send photo <path>`; send-file delivery is zero-context, while `Read` injects base64 image data into the model context.
+- Never inspect a rendered deck by reading every slide image into one agent turn. Use `PresentationReview`, which owns batching and the dedicated vision context.
 - Never hide missing sources, unsupported data, failed image generation, or an unavailable renderer.
 - If no image model is configured or generation fails after a real attempt, switch that page to a strong typographic or native-data composition and disclose the limitation. Never invent an image path or claim an asset was generated.

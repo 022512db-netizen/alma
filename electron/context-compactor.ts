@@ -129,7 +129,11 @@ function extractTextFromModelContent(content: ModelMessage['content']): string {
             } else if (part?.type === 'tool-result') {
                 // Preserve what the tool returned — results held the actual data and were dropped.
                 const name = partAny.toolName || partAny.name || 'tool';
-                const output = stringifyToolPayload(partAny.output ?? partAny.result);
+                const rawOutput = partAny.output ?? partAny.result;
+                const output =
+                    rawOutput !== undefined && rawOutput !== null && typeof rawOutput !== 'string'
+                        ? stringifyWithBinaryPlaceholders(rawOutput)
+                        : stringifyToolPayload(rawOutput);
                 if (output) parts.push(`[Tool Result: ${name}]\n  result: ${clipForSummary(output, MAX_TOOL_RESULT_CHARS)}`);
             }
         }
@@ -263,7 +267,17 @@ export function getBudgetAwareKeepIndex(messages: UIMessage[], keepTurns: number
  * counted keys/punctuation and full base64, so the budget boundary was computed
  * on a different scale than compactContext's.
  */
-function estimateModelMessageTokens(message: ModelMessage): number {
+/**
+ * Estimate ModelMessage tokens for a provider request.
+ *
+ * `wireSafeBinary=true` deliberately prices inline base64 at one token per
+ * encoded character. Native multimodal providers tokenize decoded images much
+ * more cheaply, but OpenAI-compatible endpoints may count a tool result's
+ * encoded payload as ordinary JSON/text. The conservative mode is used by the
+ * mid-turn guard, where under-counting can make the next step fail before the
+ * provider gets a chance to report usage.
+ */
+export function estimateModelMessageTokens(message: ModelMessage, wireSafeBinary = false): number {
     const content = message.content;
     if (typeof content === 'string') {
         return estimateTokensFromText(content) + 10;
@@ -283,16 +297,47 @@ function estimateModelMessageTokens(message: ModelMessage): number {
             total += estimateTokensFromText(stringifyToolPayload(partAny.input ?? partAny.args)) + 8;
         } else if (partAny.type === 'tool-result') {
             const payload = partAny.output ?? partAny.result;
-            const text = typeof payload === 'string' ? payload : stringifyWithBinaryPlaceholders(payload ?? '');
-            total += estimateTokensFromText(text) + 8;
+            if (wireSafeBinary) {
+                total += estimateTokensFromText(stringifyWithBinaryPlaceholders(payload ?? ''));
+                total += estimateInlineBinaryTokens(payload);
+            } else {
+                const text = typeof payload === 'string' ? payload : stringifyWithBinaryPlaceholders(payload ?? '');
+                total += estimateTokensFromText(text);
+            }
+            total += 8;
         } else if (partAny.type === 'image' || partAny.type === 'file') {
             const data = typeof partAny.image === 'string' ? partAny.image : typeof partAny.data === 'string' ? partAny.data : '';
-            total += Math.ceil(data.length / 4) || 100;
+            total += (wireSafeBinary ? data.length : Math.ceil(data.length / 4)) || 100;
         } else {
             total += estimateTokensFromText(stringifyToolPayload(partAny));
         }
     }
     return total;
+}
+
+function estimateInlineBinaryTokens(value: unknown, key = '', seen = new Set<object>()): number {
+    if (typeof value === 'string') {
+        if (value.length <= 4_000) return 0;
+        const binaryKey = key === 'image_base64' || key === 'audio_base64' || key === 'file_base64' || key === 'blob' || key === 'binary' || key === 'data';
+        return binaryKey && /^[A-Za-z0-9+/=\-_]+$/.test(value.slice(0, 256)) ? value.length : 0;
+    }
+    if (!value || typeof value !== 'object') return 0;
+    if (seen.has(value as object)) return 0;
+    seen.add(value as object);
+
+    if (Array.isArray(value)) {
+        return value.reduce((sum, item) => sum + estimateInlineBinaryTokens(item, key, seen), 0);
+    }
+
+    let total = 0;
+    for (const [childKey, child] of Object.entries(value as Record<string, unknown>)) {
+        total += estimateInlineBinaryTokens(child, childKey, seen);
+    }
+    return total;
+}
+
+export function estimateModelMessagesTokens(messages: ModelMessage[], wireSafeBinary = false): number {
+    return messages.reduce((sum, message) => sum + estimateModelMessageTokens(message, wireSafeBinary), 0);
 }
 
 function sanitizeModelMessagesForCompactionOutput(messages: ModelMessage[]): ModelMessage[] {
@@ -308,7 +353,15 @@ function sanitizeModelMessagesForCompactionOutput(messages: ModelMessage[]): Mod
             if (part?.type === 'tool-result') {
                 const rawResult = partAny.result ?? partAny.output;
                 if (rawResult !== undefined && rawResult !== null && typeof rawResult !== 'string') {
-                    const serializedResult = JSON.stringify(rawResult);
+                    // AI SDK v7 structured outputs (`text`, `json`, `content`,
+                    // etc.) are already valid ModelMessage data. In particular,
+                    // `content` is how Read exposes an image as a real file part;
+                    // stringifying it turns base64 into prompt text and can add
+                    // hundreds of thousands of tokens.
+                    if ('output' in partAny && typeof rawResult.type === 'string') {
+                        return partAny;
+                    }
+                    const serializedResult = stringifyWithBinaryPlaceholders(rawResult);
                     if ('result' in partAny) {
                         return { ...partAny, result: serializedResult };
                     }
@@ -365,6 +418,8 @@ export interface CompactionOptions {
     model: LanguageModel;
     /** Callback for progress updates */
     onProgress?: (stage: string, message: string) => void;
+    /** Count inline binary conservatively for OpenAI-compatible endpoints. */
+    wireSafeBinary?: boolean;
 }
 
 /**
@@ -722,6 +777,8 @@ export interface ModelMessageCompactionResult {
     originalTokenCount: number;
     /** Estimated tokens of the message array AFTER compaction */
     compactedTokenCount: number;
+    /** True when completed tool steps inside the active user turn were summarized. */
+    splitWithinTurn: boolean;
 }
 
 /**
@@ -781,11 +838,37 @@ export async function compactModelMessages(
     _systemPrompt: string,
     options: CompactionOptions
 ): Promise<ModelMessageCompactionResult | null> {
-    const { keepRecentMessages, targetTokenLimit, model, onProgress } = options;
+    const { keepRecentMessages, targetTokenLimit, model, onProgress, wireSafeBinary = false } = options;
+    const estimate = (message: ModelMessage) => estimateModelMessageTokens(message, wireSafeBinary);
+    const keptBudget = Math.max(Math.floor(targetTokenLimit * 0.8), 1);
 
     // Split by conversational turns (always keep at least 1 turn), shrinking the kept
     // tail until it fits the token budget
-    const keepStartIndex = budgetAwareKeepIndex(messages, Math.max(keepRecentMessages, 1), targetTokenLimit, estimateModelMessageTokens);
+    let keepStartIndex = budgetAwareKeepIndex(messages, Math.max(keepRecentMessages, 1), targetTokenLimit, estimate);
+    let splitWithinTurn = false;
+
+    // A long-running agent can exceed the window without receiving another user
+    // message: assistant tool call -> tool result -> assistant tool call ... is
+    // still one conversational turn. If that active turn alone exceeds the
+    // budget, summarize completed steps inside it and retain a valid recent tail.
+    // A tail may start at an assistant tool-call, but never at an orphaned tool
+    // result; the injected continuation user message supplies the turn boundary.
+    const keptTokens = messages.slice(keepStartIndex).reduce((sum, message) => sum + estimate(message), 0);
+    if (keptTokens > keptBudget) {
+        const lastTurnIndex = getKeepIndexByTurns(messages, 1);
+        const candidateStart = Math.max(keepStartIndex, lastTurnIndex);
+        let bestIndex = -1;
+        for (let i = candidateStart + 1; i < messages.length; i++) {
+            if (messages[i].role !== 'assistant') continue;
+            const tailTokens = messages.slice(i).reduce((sum, message) => sum + estimate(message), 0);
+            bestIndex = i;
+            if (tailTokens <= keptBudget) break;
+        }
+        if (bestIndex > keepStartIndex) {
+            keepStartIndex = bestIndex;
+            splitWithinTurn = true;
+        }
+    }
 
     // If nothing to compact, return null
     if (keepStartIndex <= 0) {
@@ -795,7 +878,7 @@ export async function compactModelMessages(
     const messagesToKeep = messages.slice(keepStartIndex);
     const messagesToCompact = messages.slice(0, keepStartIndex);
     const latestObjective = extractLatestUserObjective(messages);
-    const originalTokenCount = messages.reduce((sum, m) => sum + estimateModelMessageTokens(m), 0);
+    const originalTokenCount = messages.reduce((sum, m) => sum + estimate(m), 0);
 
     onProgress?.('preparing', 'Preparing messages for summarization...');
 
@@ -824,7 +907,7 @@ export async function compactModelMessages(
         const summaryMessage = createSummaryModelMessage(summary);
         const continuationMessage = createContinuationModelMessage(latestObjective);
         const compactedMessages = [summaryMessage, continuationMessage, ...sanitizeModelMessagesForCompactionOutput(messagesToKeep)];
-        const compactedTokenCount = compactedMessages.reduce((sum, m) => sum + estimateModelMessageTokens(m), 0);
+        const compactedTokenCount = compactedMessages.reduce((sum, m) => sum + estimate(m), 0);
 
         onProgress?.('completed', `Compacted ${messagesToCompact.length} messages`);
 
@@ -834,6 +917,7 @@ export async function compactModelMessages(
             summary,
             originalTokenCount,
             compactedTokenCount,
+            splitWithinTurn,
         };
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error during compaction';

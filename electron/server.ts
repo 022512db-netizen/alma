@@ -186,6 +186,7 @@ import { isImageModelForPicker, pickAutoImageModel } from './image-model-selecti
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection } from './contextLimits';
+import { resolveNativeContextManagement } from './native-context-management';
 import { buildEffectiveMessages } from './compaction-view';
 import { spillOverflow } from './tools/overflowStore';
 import {
@@ -301,6 +302,7 @@ import {
     compactContext,
     fallbackCompaction,
     compactModelMessages,
+    estimateModelMessagesTokens,
     getKeepIndexByTurns,
     getBudgetAwareKeepIndex,
     type CompactionResult,
@@ -18909,6 +18911,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
 
                 // Hoist these for prepareStep access
                 let contextWindow: number | undefined;
+                let autoCompactMaxOutputTokens: number | undefined;
                 let summaryAiModel: LanguageModel | undefined;
 
                 if (autoCompactSettings?.enabled) {
@@ -18926,6 +18929,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     // could sail past 1.1M tokens on a model whose plugin claimed
                     // far more than the endpoint accepts.
                     contextWindow = effectiveContextWindow(modelId, modelCapabilities.contextWindow);
+                    autoCompactMaxOutputTokens = modelCapabilities.maxOutputTokens;
 
                     // Pre-initialize summary model for potential use in prepareStep.
                     // Prefer the user's dedicated compaction model, else the CONVERSATION model — the
@@ -19428,6 +19432,24 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
 
                 // Build provider options based on provider type
                 const providerOptions: Record<string, any> = {};
+                let usesNativeContextManagement = false;
+                // Client-managed compaction is the compatibility path for every
+                // provider without a verified native API. Price inline binary
+                // at its worst-case wire size here, independent of provider
+                // name: an adapter or gateway may serialize structured tool
+                // output as JSON text even when the underlying model supports
+                // images. Native-managed providers return before this estimate.
+                const useWireSafeBinaryCompactionEstimate = true;
+                const nativeContextManagement = resolveNativeContextManagement({
+                    providerType: effectiveProviderType,
+                    modelId,
+                    baseURL: provider?.baseURL,
+                    isPluginProvider,
+                    enabled: autoCompactSettings?.enabled === true,
+                    contextWindow,
+                    thresholdPercent: autoCompactSettings?.threshold || 80,
+                    maxOutputTokens: autoCompactMaxOutputTokens,
+                });
 
                 // Google provider options (for both database providers and plugin providers with google SDK type)
                 if (provider?.type === 'google' || pluginSdkType === 'google') {
@@ -19480,6 +19502,15 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                             budgetTokens: getThinkingBudget(effectiveReasoningEffort),
                         },
                     };
+                }
+
+                if (nativeContextManagement?.providerKey === 'anthropic') {
+                    providerOptions.anthropic = {
+                        ...(providerOptions.anthropic || {}),
+                        ...nativeContextManagement.options,
+                    };
+                    usesNativeContextManagement = true;
+                    console.log(`[AutoCompact:native] Enabled Anthropic context management at ${nativeContextManagement.thresholdTokens} tokens`);
                 }
 
                 // OpenRouter provider options (reasoning) - skip for plugin providers
@@ -19562,6 +19593,17 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                             include: ['reasoning.encrypted_content'],
                             reasoningSummary: 'auto',
                         };
+                        // AI SDK forwards this to Responses API as
+                        // context_management. Keep custom base URLs out: an
+                        // OpenAI-compatible API may silently ignore the field
+                        // (DeepSeek currently documents it as unsupported).
+                        if (nativeContextManagement?.providerKey === 'openai') {
+                            Object.assign(providerOptions.openai, nativeContextManagement.options);
+                            usesNativeContextManagement = true;
+                            console.log(
+                                `[AutoCompact:native] Enabled OpenAI Responses context management at ${nativeContextManagement.thresholdTokens} tokens`
+                            );
+                        }
                         console.log(`[ProviderOptions] Set stateless OpenAI Responses API options for model: ${modelId}`);
                     }
 
@@ -19679,6 +19721,12 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                             console.log(`[ProviderOptions] Merged user-configured options (fallback) for model ${modelId}:`, userOptions);
                         }
                     }
+                }
+
+                if (nativeContextManagement) {
+                    usesNativeContextManagement = Boolean(
+                        (providerOptions[nativeContextManagement.providerKey] as Record<string, unknown> | undefined)?.contextManagement
+                    );
                 }
 
                 // The SDK replays full assistant text when store=false, but it
@@ -20009,9 +20057,7 @@ Never:
                 // Mid-turn compaction gating: a single once-per-call latch left long agentic
                 // runs that overflowed AGAIN after one compaction to walk straight into the
                 // provider rejection. Allow re-compaction, spaced out to prevent thrash.
-                let prepareStepCompactionCount = 0;
                 let lastPrepareStepCompactionStep = -Infinity;
-                const MAX_PREPARE_STEP_COMPACTIONS = 3;
                 const MIN_STEPS_BETWEEN_COMPACTIONS = 2;
                 let allowOneExtraStepAfterCompaction = false;
 
@@ -20273,50 +20319,83 @@ Never:
                                 }
                             }
 
+                            // Provider-native context management runs inside the
+                            // model request and continues the same tool loop. Do
+                            // not pre-empt it with Alma's client-side summarizer.
+                            if (usesNativeContextManagement) {
+                                return result;
+                            }
+
                             // Check if auto compact is enabled and we have required context
                             if (!autoCompactSettings?.enabled || !contextWindow || !summaryAiModel) {
                                 return result;
                             }
-                            if (
-                                prepareStepCompactionCount >= MAX_PREPARE_STEP_COMPACTIONS ||
-                                stepNumber - lastPrepareStepCompactionStep < MIN_STEPS_BETWEEN_COMPACTIONS
-                            ) {
+                            if (stepNumber - lastPrepareStepCompactionStep < MIN_STEPS_BETWEEN_COMPACTIONS) {
                                 return result;
                             }
 
-                            // Get last step's token usage for overflow check
+                            // The previous step's usage describes the request
+                            // BEFORE its newly produced tool result. Price the
+                            // CURRENT messages too, otherwise a batch of inline
+                            // Read images can overflow the very next step before
+                            // usage is reported again.
                             const lastStepForUsage = steps[steps.length - 1];
                             const stepUsage = lastStepForUsage?.usage;
-                            if (!stepUsage?.inputTokens) {
-                                return result;
-                            }
-
-                            // Use opencode-style isOverflow check instead of percentage threshold
-                            const tokenUsage: TokenUsage = {
-                                inputTokens: stepUsage.inputTokens,
-                                outputTokens: stepUsage.outputTokens || 0,
-                                cacheReadTokens: stepUsage.inputTokenDetails.cacheReadTokens || 0,
-                            };
+                            const tokenUsage: TokenUsage | undefined = stepUsage?.inputTokens
+                                ? {
+                                      inputTokens: stepUsage.inputTokens,
+                                      outputTokens: stepUsage.outputTokens || 0,
+                                      cacheReadTokens: stepUsage.inputTokenDetails.cacheReadTokens || 0,
+                                  }
+                                : undefined;
 
                             // Get model's output limit for proper overflow calculation
                             // (resolveModelCapabilities honors the user's Max Output Tokens override).
                             const modelCaps = await resolveModelCapabilities(providerId, modelId);
                             const outputLimit = modelCaps.maxOutputTokens;
 
-                            // Check overflow using opencode's formula: count > (context - output_reserve)
-                            if (!isOverflow(tokenUsage, contextWindow, outputLimit, true)) {
+                            const messagesForCompaction = result.messages ?? sanitizedStepMessages;
+                            const activeToolNames = result.activeTools ?? initialActiveTools;
+                            const activeToolDefinitions = selectedTools
+                                ? activeToolNames
+                                    ? Object.fromEntries(Object.entries(selectedTools).filter(([name]) => activeToolNames.includes(name)))
+                                    : selectedTools
+                                : undefined;
+                            const toolDefinitionTokens = activeToolDefinitions ? estimateTokensFromText(JSON.stringify(activeToolDefinitions)) : 0;
+                            const estimatedCurrentTokens =
+                                estimateModelMessagesTokens(messagesForCompaction, useWireSafeBinaryCompactionEstimate) +
+                                estimateTokensFromText(systemPrompt) +
+                                toolDefinitionTokens +
+                                50;
+                            const actualPreviousTokens = tokenUsage
+                                ? computeTotalContextTokens(tokenUsage.inputTokens, tokenUsage.outputTokens, tokenUsage.cacheReadTokens)
+                                : 0;
+                            const outputReserve = Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
+                            const thresholdTokens = Math.floor(
+                                Math.max(
+                                    1,
+                                    Math.min(
+                                        contextWindow * (Math.max(1, Math.min(autoCompactSettings.threshold || 80, 95)) / 100),
+                                        contextWindow - outputReserve
+                                    )
+                                )
+                            );
+                            const shouldCompactCurrentMessages = estimatedCurrentTokens >= thresholdTokens;
+                            const previousRequestOverflowed = tokenUsage ? isOverflow(tokenUsage, contextWindow, outputLimit, true) : false;
+                            if (!shouldCompactCurrentMessages && !previousRequestOverflowed) {
                                 return result;
                             }
 
-                            const totalTokens = computeTotalContextTokens(tokenUsage.inputTokens, tokenUsage.outputTokens, tokenUsage.cacheReadTokens);
+                            const totalTokens = Math.max(actualPreviousTokens, estimatedCurrentTokens);
                             console.log(
-                                `[AutoCompact:prepareStep] Step ${stepNumber}: isOverflow=true (tokens=${totalTokens}, contextWindow=${contextWindow}, outputReserve=${Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX)}), initiating compaction...`
+                                `[AutoCompact:prepareStep] Step ${stepNumber}: current=${estimatedCurrentTokens}, previous=${actualPreviousTokens}, ` +
+                                    `trigger=${thresholdTokens}, contextWindow=${contextWindow}, outputReserve=${outputReserve}; initiating compaction...`
                             );
 
                             // Broadcast compaction start via websocket
                             broadcastThreadSync('context_compaction_started', {
                                 threadId,
-                                messageCount: messages.length,
+                                messageCount: messagesForCompaction.length,
                                 duringMultiTurn: true,
                             });
 
@@ -20334,16 +20413,16 @@ Never:
                                 const keepRecentMessages = Math.max(autoCompactSettings.keepRecentMessages || 4, 2);
 
                                 // Use compactModelMessages to directly handle ModelMessage[]
-                                const compactionResult = await compactModelMessages(messages, systemPrompt, {
+                                const compactionResult = await compactModelMessages(messagesForCompaction, systemPrompt, {
                                     targetTokenLimit: Math.floor(contextWindow * 0.6),
                                     keepRecentMessages,
+                                    wireSafeBinary: useWireSafeBinaryCompactionEstimate,
                                     model: summaryAiModel,
                                     onProgress: (stage, msg) => console.log(`[AutoCompact:prepareStep] ${stage}: ${msg}`),
                                 });
 
                                 if (compactionResult) {
                                     console.log(`[AutoCompact:prepareStep] Compacted ${compactionResult.compactedCount} messages`);
-                                    prepareStepCompactionCount++;
                                     lastPrepareStepCompactionStep = stepNumber;
                                     allowOneExtraStepAfterCompaction = true;
 
@@ -20375,6 +20454,18 @@ Never:
 
                                     // Persist compaction to DB so subsequent turns retain context
                                     try {
+                                        // A single DB assistant row can contain
+                                        // the whole live tool loop. There is no
+                                        // truthful subset of UI message IDs to
+                                        // mark when compaction split that active
+                                        // turn; persist it on the next normal
+                                        // turn, while using the compacted model
+                                        // messages immediately now.
+                                        if (compactionResult.splitWithinTurn) {
+                                            console.log('[AutoCompact:prepareStep] Active-turn compaction is live-only; skipping UI-row persistence');
+                                            result.messages = sanitizeStatelessResponseMessages(compactionResult.messages);
+                                            return result;
+                                        }
                                         // Compute which UIMessages were compacted with the SAME
                                         // budget-aware algorithm the live compaction used — the
                                         // turn-based split marked a different set of rows than what
@@ -20415,11 +20506,10 @@ Never:
 
                                 // Fallback: simple truncation (keep recent turns)
                                 const fallbackKeepTurns = Math.max(autoCompactSettings.keepRecentMessages || 4, 1);
-                                const fallbackKeepIndex = getKeepIndexByTurns(messages, fallbackKeepTurns);
+                                const fallbackKeepIndex = getKeepIndexByTurns(messagesForCompaction, fallbackKeepTurns);
                                 if (fallbackKeepIndex > 0) {
-                                    const truncatedMessages = messages.slice(fallbackKeepIndex);
+                                    const truncatedMessages = messagesForCompaction.slice(fallbackKeepIndex);
                                     console.log(`[AutoCompact:prepareStep] Fallback: truncated to ${truncatedMessages.length} messages`);
-                                    prepareStepCompactionCount++;
                                     lastPrepareStepCompactionStep = stepNumber;
                                     allowOneExtraStepAfterCompaction = true;
                                     result.messages = sanitizeStatelessResponseMessages(truncatedMessages);

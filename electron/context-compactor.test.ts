@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateText } from 'ai';
 import type { ModelMessage, UIMessage } from 'ai';
 
-import { compactModelMessages, getBudgetAwareKeepIndex, getKeepIndexByTurns } from './context-compactor';
+import { compactModelMessages, estimateModelMessagesTokens, getBudgetAwareKeepIndex, getKeepIndexByTurns } from './context-compactor';
 
 vi.mock('ai', async importOriginal => {
     const actual = await importOriginal<typeof import('ai')>();
@@ -324,5 +324,63 @@ describe('compactModelMessages', () => {
         expect(compacted).toHaveLength(8);
         expect(compacted[2].role).toBe('user');
         expect(compacted[7].role).toBe('assistant');
+    });
+
+    it('compacts completed tool steps inside one active turn before inline images overflow the next request', async () => {
+        const imageOutput = (char: string, rawBytes: number) => ({
+            type: 'content',
+            value: [
+                { type: 'text', text: 'Rendered slide preview.' },
+                {
+                    type: 'file',
+                    data: { type: 'data', data: char.repeat(Math.ceil(rawBytes / 3) * 4) },
+                    mediaType: 'image/png',
+                },
+            ],
+        });
+        // Raw PNG sizes from the reported PPT session: six initial slide reads,
+        // followed by two re-reads after edits. All eight happened after one
+        // user message, so a turn-only compactor previously kept every byte.
+        const rawImageBytes = [80_400, 162_200, 106_600, 173_400, 173_100, 159_600, 155_000, 104_100];
+        const messages: ModelMessage[] = [asModelMessage({ role: 'user', content: 'Create and visually review the presentation.' })];
+        rawImageBytes.forEach((rawBytes, index) => {
+            const id = `image-${index + 1}`;
+            messages.push(
+                asModelMessage({
+                    role: 'assistant',
+                    content: [{ type: 'tool-call', toolName: 'Read', toolCallId: id, input: { file_path: `slide-${index + 1}.png` } }],
+                }),
+                asModelMessage({
+                    role: 'tool',
+                    content: [
+                        {
+                            type: 'tool-result',
+                            toolCallId: id,
+                            toolName: 'Read',
+                            output: imageOutput(String.fromCharCode(65 + index), rawBytes),
+                        },
+                    ],
+                })
+            );
+        });
+
+        expect(estimateModelMessagesTokens(messages, true)).toBeGreaterThan(1_100_255);
+
+        const result = await compactModelMessages(messages, '', {
+            targetTokenLimit: Math.floor(1_048_576 * 0.6),
+            keepRecentMessages: 1,
+            wireSafeBinary: true,
+            model: {} as never,
+        });
+
+        expect(result).not.toBeNull();
+        expect(result?.splitWithinTurn).toBe(true);
+        expect(result?.compactedCount).toBe(13);
+        expect(result!.compactedTokenCount).toBeLessThan(result!.originalTokenCount);
+        expect(result!.messages).toHaveLength(6);
+        expect(result!.messages[2].role).toBe('assistant');
+        expect(result!.messages[3].role).toBe('tool');
+        const keptOutput = (result!.messages[5].content as Array<{ output?: unknown }>)[0].output as { type?: string };
+        expect(keptOutput.type).toBe('content');
     });
 });
