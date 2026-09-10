@@ -122,7 +122,7 @@ import { getRemoteDaemon, disposeRemoteDaemon } from './remote/daemonManager';
 import { getSnapshotService } from './snapshotService';
 import { resolveAcpSpawn } from './acp-utils';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache } from './acp-launch';
-import { resolvePresentationRenderer } from './presentations/renderer';
+import { resolvePresentationRenderer } from './presentations/rendererInstall';
 import { renderPresentationPreview } from './presentations/preview';
 
 /**
@@ -26301,7 +26301,12 @@ Never:
 
             if (path.extname(resolvedPath).toLowerCase() !== '.pptx') return res.status(400).json({ error: 'Only .pptx files can be previewed' });
             if (!fs.existsSync(resolvedPath)) return res.status(404).json({ error: 'File not found' });
-            const rendererPath = await resolvePresentationRenderer(process.resourcesPath, process.defaultApp ? process.cwd() : undefined);
+            // `install: false`: when the runtime is missing this starts the
+            // on-demand download in the background and answers 503 with its
+            // progress, instead of holding a preview request open for ~400MB.
+            const rendererPath = await resolvePresentationRenderer(process.resourcesPath, process.defaultApp ? process.cwd() : undefined, {
+                install: false,
+            });
             const preview = await renderPresentationPreview({ presentationPath: resolvedPath, rendererPath });
             res.json({
                 imagePaths: preview.images,

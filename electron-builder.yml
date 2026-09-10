@@ -58,12 +58,14 @@ extraResources:
     to: tts
   - from: electron/chrome-extension
     to: chrome-extension
+# NOTE: the LibreOffice presentation renderer is deliberately NOT in any
+# extraResources block. Bundling vendor/libreoffice took the Windows installer
+# from 502MB (v0.4.30) to 905MB (v0.4.32) and the mac zip to 788MB, which is
+# what made updates over a link that drops once look like they download forever
+# (alma-releases#65 follow-up). It is downloaded on demand at first use by
+# electron/presentations/rendererInstall.ts.
 mac:
   extraResources:
-    - from: vendor/libreoffice/darwin-${arch}
-      to: libreoffice
-      filter:
-        - "**/*"
     - from: vendor/bun/darwin-${arch}
       to: bun
       filter:
@@ -112,10 +114,6 @@ dmg:
   artifactName: '${name}-${version}-${os}-${arch}.${ext}'
 win:
   extraResources:
-    - from: vendor/libreoffice/win32-${arch}
-      to: libreoffice
-      filter:
-        - "**/*"
     - from: vendor/bun/win32-${arch}
       to: bun
       filter:
@@ -144,10 +142,6 @@ nsis:
   deleteAppDataOnUninstall: false
 linux:
   extraResources:
-    - from: vendor/libreoffice/linux-${arch}
-      to: libreoffice
-      filter:
-        - "**/*"
     - from: vendor/bun/linux-${arch}
       to: bun
       filter:

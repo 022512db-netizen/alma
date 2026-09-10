@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { designContractSchema, presentationThemeSchema, slideSchema, storyContractSchema } from '../presentations/schema';
 import { createPresentationState, getPresentationStatePath, loadPresentationState, upsertSlide } from '../presentations/store';
 import { validatePresentation } from '../presentations/validation';
-import { resolvePresentationRenderer } from '../presentations/renderer';
+import { resolvePresentationRenderer, startPresentationRendererInstall } from '../presentations/rendererInstall';
 import { renderPresentationOffMainThread } from '../presentations/rendererClient';
 import { inspectPresentationTemplate } from '../presentations/templateInspector';
 import { findPresentationDesigns } from '../presentations/designCatalog';
@@ -47,6 +47,10 @@ export const presentationCreateTool = tool({
     execute: async input => {
         const workspaceRoot = getWorkspaceRoot();
         const outputPath = resolveWorkspacePath(input.output_path.endsWith('.pptx') ? input.output_path : `${input.output_path}.pptx`);
+        // Fetch the LibreOffice runtime (no longer bundled) while the deck is
+        // being authored, so the render/review step at the end of the same turn
+        // does not stall on a ~400MB download.
+        startPresentationRendererInstall();
         const spec = await createPresentationState({ ...input, workspaceRoot, outputPath });
         return {
             presentation_id: spec.id,
@@ -136,7 +140,7 @@ const renderInputSchema = z.object({
 
 export const presentationRenderTool = tool({
     description:
-        'Render every slide from the actual PPTX file to PNG using Alma bundled LibreOffice runtime. Use the images for visual review; this is the authoritative rendering check, not the approximate PPTX preview.',
+        'Render every slide from the actual PPTX file to PNG using Alma managed LibreOffice runtime (downloaded once on first use). Use the images for visual review; this is the authoritative rendering check, not the approximate PPTX preview.',
     inputSchema: zodSchema(renderInputSchema),
     outputSchema: zodSchema(
         z.object({

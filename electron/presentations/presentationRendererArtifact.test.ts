@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LIBREOFFICE_VERSION, PRESENTATION_RENDERER_ARTIFACTS, presentationRendererArtifact } from '../../scripts/download-presentation-renderer';
+import { LIBREOFFICE_VERSION, PRESENTATION_RENDERER_ARTIFACTS, presentationRendererArtifact } from './rendererArtifacts';
 
 describe('presentation renderer release artifacts', () => {
     it('pins a checksum and packaged executable path for every release target', () => {
@@ -12,6 +12,6 @@ describe('presentation renderer release artifacts', () => {
     });
 
     it('rejects unsupported platforms instead of shipping without a renderer', () => {
-        expect(() => presentationRendererArtifact('freebsd', 'x64')).toThrow('No bundled presentation renderer');
+        expect(() => presentationRendererArtifact('freebsd', 'x64')).toThrow('No presentation renderer is available for freebsd-x64');
     });
 });

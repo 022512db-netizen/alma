@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { presentationRendererInternals } from './renderer';
+import { developmentRendererCandidates, packagedRendererCandidates } from './rendererArtifacts';
 
 const tempDirs: string[] = [];
 
@@ -38,13 +39,13 @@ function twoPagePdf(): Uint8Array {
 
 describe('presentation renderer', () => {
     it('only searches inside the packaged resources directory by default', () => {
-        const candidates = presentationRendererInternals.packagedRendererCandidates('/Applications/Alma.app/Contents/Resources');
+        const candidates = packagedRendererCandidates('/Applications/Alma.app/Contents/Resources');
         expect(candidates.length).toBeGreaterThan(0);
         expect(candidates.every(candidate => candidate.startsWith('/Applications/Alma.app/Contents/Resources'))).toBe(true);
     });
 
     it('resolves development renderers only from the explicit repository root', () => {
-        const candidates = presentationRendererInternals.developmentRendererCandidates('/repo/alma');
+        const candidates = developmentRendererCandidates('/repo/alma');
         expect(candidates.length).toBeGreaterThan(0);
         expect(candidates.every(candidate => candidate.startsWith(`/repo/alma/vendor/libreoffice/${process.platform}-${process.arch}`))).toBe(true);
     });

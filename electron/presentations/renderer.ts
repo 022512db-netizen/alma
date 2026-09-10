@@ -1,3 +1,10 @@
+/**
+ * Rasterize a PPTX via LibreOffice. This module runs inside a worker thread
+ * (workers/presentationRenderer.worker.ts), where `electron` is unavailable —
+ * so locating (and on-demand installing) the renderer lives in
+ * rendererInstall.ts and the executable path arrives as an input.
+ */
+
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -7,46 +14,6 @@ import { createCanvas } from '@napi-rs/canvas';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 const DEFAULT_RENDER_TIMEOUT_MS = 120_000;
-
-function packagedRendererCandidates(resourcesPath: string): string[] {
-    if (process.platform === 'win32') {
-        return [path.join(resourcesPath, 'libreoffice', 'program', 'soffice.exe')];
-    }
-    if (process.platform === 'darwin') {
-        return [
-            path.join(resourcesPath, 'libreoffice', 'LibreOffice.app', 'Contents', 'MacOS', 'soffice'),
-            path.join(resourcesPath, 'libreoffice', 'program', 'soffice'),
-        ];
-    }
-    return [path.join(resourcesPath, 'libreoffice', 'program', 'soffice')];
-}
-
-function developmentRendererCandidates(developmentRoot: string): string[] {
-    const root = path.join(developmentRoot, 'vendor', 'libreoffice', `${process.platform}-${process.arch}`);
-    if (process.platform === 'win32') return [path.join(root, 'program', 'soffice.exe')];
-    if (process.platform === 'darwin') {
-        return [path.join(root, 'LibreOffice.app', 'Contents', 'MacOS', 'soffice'), path.join(root, 'program', 'soffice')];
-    }
-    return [path.join(root, 'program', 'soffice')];
-}
-
-export async function resolvePresentationRenderer(resourcesPath: string, developmentRoot?: string): Promise<string> {
-    const explicitPath = process.env.ALMA_PRESENTATION_RENDERER_PATH;
-    const candidates = explicitPath
-        ? [explicitPath]
-        : [...packagedRendererCandidates(resourcesPath), ...(developmentRoot ? developmentRendererCandidates(developmentRoot) : [])];
-    for (const candidate of candidates) {
-        try {
-            await fs.access(candidate);
-            return candidate;
-        } catch {
-            // Try the next packaged location.
-        }
-    }
-    throw new Error(
-        'The bundled presentation renderer is unavailable. Install the Alma LibreOffice runtime bundle or set ALMA_PRESENTATION_RENDERER_PATH for development.'
-    );
-}
 
 function runWithTimeout(command: string, args: string[], timeoutMs: number): Promise<{ stdout: string; stderr: string }> {
     return new Promise((resolve, reject) => {
@@ -207,4 +174,4 @@ export async function renderPresentationToPng(input: {
     }
 }
 
-export const presentationRendererInternals = { packagedRendererCandidates, developmentRendererCandidates, renderPdfToPng };
+export const presentationRendererInternals = { renderPdfToPng };
