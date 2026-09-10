@@ -23787,6 +23787,14 @@ Never:
         this.initializeDefaultWorkspace();
         logServer('Default workspace initialized');
 
+        // Email channel runners need the database, so they start here rather than
+        // at route-setup time (which runs in the constructor).
+        try {
+            emailChannelManager.startRunners();
+        } catch (err) {
+            console.error('[Email] Failed to start email account runners:', err);
+        }
+
         // Note: resetStuckGenerations is called AFTER cleanupStaleToolStates (in server listen callback)
         // to properly detect "Interrupted (app restarted)" tool states
         logServer('Startup recovery will run after server is ready');

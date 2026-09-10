@@ -265,8 +265,21 @@ class EmailChannelManager {
     private runners = new Map<string, EmailAccountRunner>();
     private broadcast: BroadcastFn = () => {};
 
+    /**
+     * Register the broadcast channel. Deliberately does NOT start runners: this
+     * runs during route setup, which happens in the APIServer constructor --
+     * before `start()` opens the database. Calling syncRunners() here threw
+     * "Database not initialized" on every single launch, and because the throw
+     * was swallowed by the caller's try/catch, enabled email accounts silently
+     * never began polling until some later request happened to call syncRunners()
+     * itself. Call `startRunners()` once the database is up.
+     */
     initialize(broadcast: BroadcastFn): void {
         this.broadcast = broadcast;
+    }
+
+    /** Begin polling enabled accounts. Safe to call once the database is ready. */
+    startRunners(): void {
         this.syncRunners();
     }
 
