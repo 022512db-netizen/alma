@@ -1,10 +1,13 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { modelCanSeeImages } from './toolHooks';
-import { execSync } from 'child_process';
-import { readFileSync, unlinkSync } from 'fs';
+import { execFile } from 'child_process';
+import { readFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { promisify } from 'util';
+
+const execFileAsync = promisify(execFile);
 
 const screenshotInputSchema = z.object({
     region: z.enum(['full', 'window']).optional().default('full').describe('Capture full screen or a specific window. Default: full screen.'),
@@ -32,6 +35,9 @@ export const screenshotTool = tool({
     inputSchema: zodSchema(screenshotInputSchema),
     outputSchema: zodSchema(screenshotOutputSchema),
     execute: async ({ region }) => {
+        if (!modelCanSeeImages()) {
+            return { success: false, error: 'The current model does not support vision, so a screenshot would not be usable.' };
+        }
         try {
             const ts = Date.now();
             const fullFile = join(tmpdir(), `alma-screenshot-full-${ts}.jpg`);
@@ -39,14 +45,19 @@ export const screenshotTool = tool({
             const flags = region === 'window' ? '-w' : '';
 
             // Capture full resolution screenshot
-            execSync(`/usr/sbin/screencapture -x ${flags} -t jpg ${fullFile}`, { timeout: 10000 });
+            await execFileAsync('/usr/sbin/screencapture', ['-x', ...(flags ? [flags] : []), '-t', 'jpg', fullFile], {
+                timeout: 10_000,
+                windowsHide: true,
+            });
 
             // Get image dimensions via sips
             let width = 0;
             let height = 0;
             try {
-                const sipsOut = execSync(`/usr/bin/sips -g pixelWidth -g pixelHeight ${fullFile} 2>/dev/null`, {
+                const { stdout: sipsOut } = await execFileAsync('/usr/bin/sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', fullFile], {
                     encoding: 'utf8',
+                    timeout: 10_000,
+                    windowsHide: true,
                 });
                 const wMatch = sipsOut.match(/pixelWidth:\s*(\d+)/);
                 const hMatch = sipsOut.match(/pixelHeight:\s*(\d+)/);
@@ -60,21 +71,22 @@ export const screenshotTool = tool({
             let thumbBase64: string;
             if (width > MAX_MODEL_WIDTH) {
                 try {
-                    execSync(`/usr/bin/sips --resampleWidth ${MAX_MODEL_WIDTH} --setProperty formatOptions 60 ${fullFile} --out ${thumbFile} 2>/dev/null`, {
-                        timeout: 10000,
-                    });
-                    thumbBase64 = readFileSync(thumbFile).toString('base64');
-                    try {
-                        unlinkSync(thumbFile);
-                    } catch {
-                        /* ignore */
-                    }
+                    await execFileAsync(
+                        '/usr/bin/sips',
+                        ['--resampleWidth', String(MAX_MODEL_WIDTH), '--setProperty', 'formatOptions', '60', fullFile, '--out', thumbFile],
+                        {
+                            timeout: 10000,
+                            windowsHide: true,
+                        }
+                    );
+                    thumbBase64 = (await readFile(thumbFile)).toString('base64');
+                    await rm(thumbFile, { force: true });
                 } catch {
                     // Fallback: send full image if resize fails
-                    thumbBase64 = readFileSync(fullFile).toString('base64');
+                    thumbBase64 = (await readFile(fullFile)).toString('base64');
                 }
             } else {
-                thumbBase64 = readFileSync(fullFile).toString('base64');
+                thumbBase64 = (await readFile(fullFile)).toString('base64');
             }
 
             return {

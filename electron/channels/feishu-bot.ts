@@ -17,8 +17,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import { spawn, ChildProcess } from 'child_process';
+import { spawn, execFile, ChildProcess } from 'child_process';
+import { promisify } from 'util';
 import { getLarkCliManager, type LarkCliManager, type FeishuBrand } from './lark-cli-manager';
+
+const execFileAsync = promisify(execFile);
 
 export interface FeishuSettings {
     enabled: boolean;
@@ -503,15 +506,14 @@ export class FeishuBot {
                 if (whisperService.isModelDownloaded(modelId)) {
                     await whisperService.initialize(modelId, language);
 
-                    const { execFileSync } = await import('child_process');
                     const tmpWav = path.join(os.tmpdir(), `alma-feishu-stt-${Date.now()}.wav`);
                     try {
-                        execFileSync('ffmpeg', ['-y', '-i', audioPath, '-ac', '1', '-ar', '16000', '-f', 'wav', tmpWav], {
+                        await execFileAsync('ffmpeg', ['-y', '-i', audioPath, '-ac', '1', '-ar', '16000', '-f', 'wav', tmpWav], {
                             timeout: 30000,
-                            stdio: 'ignore',
+                            windowsHide: true,
                         });
 
-                        const wavBuffer = fs.readFileSync(tmpWav);
+                        const wavBuffer = await fs.promises.readFile(tmpWav);
                         const dataIdx = wavBuffer.indexOf(Buffer.from('data'));
                         if (dataIdx > 0) {
                             const dataSize = wavBuffer.readUInt32LE(dataIdx + 4);
@@ -525,11 +527,7 @@ export class FeishuBot {
                             if (transcribed) return transcribed;
                         }
                     } finally {
-                        try {
-                            fs.unlinkSync(tmpWav);
-                        } catch {
-                            /* ignore */
-                        }
+                        await fs.promises.rm(tmpWav, { force: true });
                     }
                 }
             } catch (err) {
@@ -549,7 +547,7 @@ export class FeishuBot {
             if (!apiKey) return null;
 
             const { networkFetch } = await import('../network');
-            const audioBytes = fs.readFileSync(audioPath);
+            const audioBytes = await fs.promises.readFile(audioPath);
             const formData = new FormData();
             formData.append('file', new Blob([audioBytes], { type: 'audio/ogg' }), 'voice.opus');
             formData.append('model', 'whisper-1');

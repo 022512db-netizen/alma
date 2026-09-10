@@ -2552,17 +2552,15 @@ export class APIServer {
         return mimeTypes[ext] || null;
     }
 
-    private appendPhotoMessageToThread(threadId: string, filePath: string, caption?: string): string {
+    private async appendPhotoMessageToThread(threadId: string, filePath: string, caption?: string): Promise<string> {
         const thread = databaseService.getThreadById(threadId);
         if (!thread) {
             throw new Error(`Thread not found: ${threadId}`);
         }
 
         const resolvedPath = path.resolve(filePath);
-        if (!fs.existsSync(resolvedPath)) {
-            throw new Error(`File not found: ${resolvedPath}`);
-        }
-        const stat = fs.statSync(resolvedPath);
+        const stat = await fs.promises.stat(resolvedPath).catch(() => null);
+        if (!stat) throw new Error(`File not found: ${resolvedPath}`);
         if (!stat.isFile()) {
             throw new Error(`Not a file: ${resolvedPath}`);
         }
@@ -2572,13 +2570,14 @@ export class APIServer {
             throw new Error(`Unsupported image type: ${path.extname(resolvedPath) || 'unknown'}`);
         }
 
-        const base64 = fs.readFileSync(resolvedPath).toString('base64');
+        const buffer = await fs.promises.readFile(resolvedPath);
+        const cachedUrl = await this.persistBufferToCache(buffer, mediaType);
         const parts: UIPart[] = [
             {
                 type: 'file',
                 filename: path.basename(resolvedPath),
                 mediaType,
-                url: `data:${mediaType};base64,${base64}`,
+                url: cachedUrl,
             } as UIPart,
         ];
 
@@ -2652,13 +2651,20 @@ export class APIServer {
      * command). Returns false when there's no matching live generation — the
      * caller then falls back to appending a standalone message.
      */
-    private tryInjectImageIntoInflightMessage(threadId: string, messageStorageId: string, filePath: string, caption?: string, toolCallId?: string): boolean {
+    private async tryInjectImageIntoInflightMessage(
+        threadId: string,
+        messageStorageId: string,
+        filePath: string,
+        caption?: string,
+        toolCallId?: string
+    ): Promise<boolean> {
         const inflight = this.inflightAssistantMessages.get(threadId);
         if (!inflight || inflight.messageStorageId !== messageStorageId) return false;
         if (!this.activeGenerations.has(threadId)) return false;
 
         const resolvedPath = path.resolve(filePath);
-        if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
+        const stat = await fs.promises.stat(resolvedPath).catch(() => null);
+        if (!stat?.isFile()) {
             throw new Error(`File not found: ${resolvedPath}`);
         }
         const mediaType = this.inferImageMediaTypeFromFilePath(resolvedPath);
@@ -2668,9 +2674,8 @@ export class APIServer {
 
         // Pre-persist to gallery cache so the delta broadcast + DB row carry a
         // light localhost URL instead of a multi-MB base64 string.
-        const base64 = fs.readFileSync(resolvedPath).toString('base64');
-        const dataUrl = `data:${mediaType};base64,${base64}`;
-        const url = this.persistInlineDataUrlToCache(dataUrl, mediaType) ?? dataUrl;
+        const buffer = await fs.promises.readFile(resolvedPath);
+        const url = await this.persistBufferToCache(buffer, mediaType);
 
         const anchor = toolCallId || null;
         const buf = this.pendingMessagePartInjections.get(messageStorageId) ?? [];
@@ -3230,6 +3235,26 @@ export class APIServer {
         return true;
     }
 
+    private async persistBufferToCache(buffer: Buffer, mediaType: string): Promise<string> {
+        const ext =
+            AttachmentImageExtensions[mediaType.toLowerCase()] ||
+            mediaType
+                .split('/')[1]
+                ?.replace(/[^a-z0-9]/gi, '')
+                .slice(0, 8) ||
+            'bin';
+        const hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 16);
+        const filename = `inline-${hash}.${ext}`;
+        const filePath = path.join(this.galleryCacheDir, filename);
+        await fs.promises.mkdir(this.galleryCacheDir, { recursive: true });
+        try {
+            await fs.promises.writeFile(filePath, buffer, { flag: 'wx' });
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        }
+        return `http://localhost:${this.port}/api/gallery/cache/${filename}`;
+    }
+
     /**
      * Decode a base64 data: URL once, write the binary to gallery_cache with a
      * content-hashed filename (idempotent, dedupes identical payloads), and
@@ -3666,7 +3691,7 @@ export class APIServer {
                     typeof body.output === 'string' && body.output.length > 0 && path.isAbsolute(body.output)
                         ? body.output
                         : path.join(os.tmpdir(), defaultCaptureFileName());
-                fs.writeFileSync(filePath, buffer);
+                await fs.promises.writeFile(filePath, buffer);
                 res.json({ path: filePath, bytes: buffer.length });
             } catch (error: any) {
                 res.status(500).json({ error: error.message || 'Window capture failed' });
@@ -3834,7 +3859,7 @@ export class APIServer {
                 }
                 const buf = Buffer.from(result.image_base64, 'base64');
                 const filePath = path.join(os.tmpdir(), `alma-screenshot-${Date.now()}.png`);
-                fs.writeFileSync(filePath, buf);
+                await fs.promises.writeFile(filePath, buf);
                 res.json({
                     path: filePath,
                     url: result.url,
@@ -5113,11 +5138,11 @@ export class APIServer {
                 // Preferred path: the command ran inside a live assistant turn —
                 // splice the photo inline into that message. Falls back to a
                 // standalone message when there's no matching live generation.
-                if (targetMessageId && this.tryInjectImageIntoInflightMessage(threadId, targetMessageId, filePath, caption, toolCallId)) {
+                if (targetMessageId && (await this.tryInjectImageIntoInflightMessage(threadId, targetMessageId, filePath, caption, toolCallId))) {
                     return res.json({ ok: true, messageId: targetMessageId, injected: true });
                 }
 
-                const messageId = this.appendPhotoMessageToThread(threadId, filePath, caption);
+                const messageId = await this.appendPhotoMessageToThread(threadId, filePath, caption);
                 res.json({ ok: true, messageId });
             } catch (error: any) {
                 const msg = error?.message || String(error);
@@ -5539,7 +5564,7 @@ export class APIServer {
                     }
 
                     // Build proxy env for HuggingFace model downloads
-                    const proxyEnv: Record<string, string> = { ...(process.env as Record<string, string>) };
+                    const proxyEnv: NodeJS.ProcessEnv = { ...process.env };
                     const proxySettings = settings?.network?.proxy;
                     if (proxySettings?.enabled && proxySettings?.host && proxySettings?.port) {
                         const auth = proxySettings.username ? `${proxySettings.username}:${proxySettings.password || ''}@` : '';
@@ -5551,20 +5576,22 @@ export class APIServer {
                         proxyEnv.https_proxy = proxyUrl;
                     }
 
-                    const { execSync } = await import('child_process');
-                    execSync(`"${python}" "${script}" --text ${JSON.stringify(text)} --voice ${voiceId} --output "${outputPath}"`, {
+                    const { execFile } = await import('child_process');
+                    const { promisify } = await import('util');
+                    await promisify(execFile)(python, [script, '--text', String(text), '--voice', String(voiceId), '--output', outputPath], {
                         timeout: 120000,
                         encoding: 'utf-8',
                         env: proxyEnv,
+                        windowsHide: true,
                     });
 
-                    if (!fs.existsSync(outputPath)) {
+                    const audioBuffer = await fs.promises.readFile(outputPath).catch(() => null);
+                    if (!audioBuffer) {
                         res.status(500).json({ error: 'TTS generation failed - no output file' });
                         return;
                     }
 
-                    const audioBuffer = fs.readFileSync(outputPath);
-                    fs.unlinkSync(outputPath);
+                    await fs.promises.rm(outputPath, { force: true });
                     res.set('Content-Type', 'audio/wav');
                     res.send(audioBuffer);
                 } else if (provider === 'openai') {
@@ -5711,18 +5738,13 @@ export class APIServer {
                 if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
                 // Send audio as voice bubble (convert to OGG/Opus first)
                 const fs = await import('fs');
-                const { execFileSync } = await import('child_process');
                 let audioBuffer: Buffer;
                 try {
-                    const tmpOgg = `/tmp/alma-voice-${Date.now()}.ogg`;
-                    execFileSync('ffmpeg', ['-i', filePath, '-c:a', 'libopus', '-b:a', '64k', '-y', tmpOgg], {
-                        timeout: 30000,
-                    });
-                    audioBuffer = fs.readFileSync(tmpOgg);
-                    fs.unlinkSync(tmpOgg);
+                    const { convertToOpus } = await import('./channels/tts-utils');
+                    audioBuffer = await convertToOpus(await fs.promises.readFile(filePath));
                 } catch {
                     // Fallback: send raw file
-                    audioBuffer = fs.readFileSync(filePath);
+                    audioBuffer = await fs.promises.readFile(filePath);
                 }
                 const messageId = await this.messageBridge.sendGroupVoice(chatId, audioBuffer);
                 res.json({ ok: true, messageId });
@@ -5757,7 +5779,7 @@ export class APIServer {
                 if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
                 if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
                 const fs = await import('fs');
-                const audioBuffer = fs.readFileSync(filePath);
+                const audioBuffer = await fs.promises.readFile(filePath);
                 const messageId = await this.messageBridge.sendGroupVoice(chatId, audioBuffer);
                 res.json({ ok: true, messageId });
             } catch (error: any) {
@@ -10196,7 +10218,7 @@ export class APIServer {
                 if (cacheName) {
                     const cachePath = path.join(this.galleryCacheDir, decodeURIComponent(cacheName));
                     if (fs.existsSync(cachePath)) {
-                        const buf = fs.readFileSync(cachePath);
+                        const buf = await fs.promises.readFile(cachePath);
                         // Prefer the actual bytes over the declared/stored media type:
                         // the cache filename's extension can disagree with the content
                         // (e.g. a JPEG saved as .png), and Anthropic rejects the mismatch.
@@ -16259,11 +16281,12 @@ Be precise - only select memories that truly match what the user wants to delete
                     if (!safeName || !safeFact) continue;
 
                     // Use alma people append to add the fact
-                    const { execSync } = await import('child_process');
-                    const escapedFact = safeFact.replace(/"/g, '\\"').replace(/\n/g, ' ');
-                    execSync(`alma people append "${safeName}" "${escapedFact}"`, {
+                    const { execFile } = await import('child_process');
+                    const { promisify } = await import('util');
+                    await promisify(execFile)('alma', ['people', 'append', safeName, safeFact.replace(/\n/g, ' ')], {
                         timeout: 5000,
                         env: { ...process.env, PATH: `${process.env.HOME}/.local/bin:/usr/local/bin:/opt/homebrew/bin:${process.env.PATH}` },
+                        windowsHide: true,
                     });
                     console.log(`[Memory] Routed to people profile: ${safeName} → "${safeFact.substring(0, 60)}..."`);
                 } catch (err) {
@@ -22485,7 +22508,7 @@ Never:
 
             // Extract reference images from a message's parts as base64 data URLs
             const referenceImages: string[] = [];
-            const collectImagesFromParts = (parts: UIMessage['parts'] | undefined): void => {
+            const collectImagesFromParts = async (parts: UIMessage['parts'] | undefined): Promise<void> => {
                 if (!parts) return;
                 for (const part of parts) {
                     if (part.type === 'file' && (part as any).mediaType?.startsWith('image/')) {
@@ -22501,7 +22524,7 @@ Never:
                             if (filename) {
                                 const filePath = path.join(this.galleryCacheDir, filename);
                                 if (fs.existsSync(filePath)) {
-                                    const buf = fs.readFileSync(filePath);
+                                    const buf = await fs.promises.readFile(filePath);
                                     referenceImages.push(`data:${mediaType};base64,${buf.toString('base64')}`);
                                 }
                             }
@@ -22509,7 +22532,7 @@ Never:
                     }
                 }
             };
-            collectImagesFromParts(lastUserMsg?.parts);
+            await collectImagesFromParts(lastUserMsg?.parts);
 
             // If the current message has no images, fall back to the most recent
             // message in history that contains one (usually the assistant's last
@@ -22520,7 +22543,7 @@ Never:
                 for (let i = messages.length - 1; i >= 0; i--) {
                     const msg = messages[i];
                     if (msg === lastUserMsg) continue;
-                    collectImagesFromParts(msg.parts);
+                    await collectImagesFromParts(msg.parts);
                     if (referenceImages.length > 0) {
                         console.log(
                             `[ImageGeneration] No images in current message; using ${referenceImages.length} reference image(s) from prior ${msg.role} message`
@@ -23802,7 +23825,7 @@ Never:
             const avatarPath = this.findPersonAvatarPath(name);
             if (!avatarPath) return res.status(404).json({ error: 'Avatar not found' });
             res.setHeader('Content-Type', 'image/jpeg');
-            res.send(fs.readFileSync(avatarPath));
+            res.send(await fs.promises.readFile(avatarPath));
         } catch (error) {
             console.error('Error getting avatar:', error);
             res.status(500).json({ error: `Failed to get avatar: ${error instanceof Error ? error.message : String(error)}` });
@@ -23815,10 +23838,10 @@ Never:
             const { data } = req.body as { data: string }; // base64 string
             if (!data) return res.status(400).json({ error: 'No image data provided' });
             const dir = this.getPeopleDir();
-            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+            await fs.promises.mkdir(dir, { recursive: true });
             // Strip data URL prefix if present
             const base64 = data.replace(/^data:image\/\w+;base64,/, '');
-            fs.writeFileSync(path.join(dir, `${name}.avatar.jpg`), Buffer.from(base64, 'base64'));
+            await fs.promises.writeFile(path.join(dir, `${name}.avatar.jpg`), Buffer.from(base64, 'base64'));
             res.json({ success: true });
         } catch (error) {
             console.error('Error uploading avatar:', error);
@@ -24533,7 +24556,7 @@ Never:
     // Attachment upload API — write raw image bytes to gallery_cache and return
     // an HTTP URL the renderer can drop straight into FileUIPart.url. Filenames
     // are content-hashed so re-uploading the same image is free.
-    private uploadAttachmentImage(req: express.Request, res: express.Response) {
+    private async uploadAttachmentImage(req: express.Request, res: express.Response) {
         try {
             const buffer = req.body as Buffer;
             if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
@@ -24549,9 +24572,11 @@ Never:
             const filePath = path.join(this.galleryCacheDir, filename);
 
             // Idempotent: same bytes → same file.
-            if (!fs.existsSync(filePath)) {
-                fs.mkdirSync(this.galleryCacheDir, { recursive: true });
-                fs.writeFileSync(filePath, buffer);
+            await fs.promises.mkdir(this.galleryCacheDir, { recursive: true });
+            try {
+                await fs.promises.writeFile(filePath, buffer, { flag: 'wx' });
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
             }
 
             let width: number | undefined;
@@ -24574,7 +24599,7 @@ Never:
         }
     }
 
-    private uploadAttachmentFile(req: express.Request, res: express.Response) {
+    private async uploadAttachmentFile(req: express.Request, res: express.Response) {
         try {
             const buffer = req.body as Buffer;
             if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
@@ -24582,7 +24607,7 @@ Never:
             }
 
             const encodedName = Array.isArray(req.headers['x-alma-filename']) ? req.headers['x-alma-filename'][0] : req.headers['x-alma-filename'];
-            res.json(persistBinaryAttachment(this.galleryCacheDir, buffer, encodedName));
+            res.json(await persistBinaryAttachment(this.galleryCacheDir, buffer, encodedName));
         } catch (error) {
             console.error('Error uploading attachment file:', error);
             res.status(500).json({ error: `Failed to upload file: ${error instanceof Error ? error.message : String(error)}` });
@@ -24702,7 +24727,9 @@ Never:
     // Agent discovery API
     private async getAgents(_req: express.Request, res: express.Response) {
         try {
-            const { execSync } = await import('child_process');
+            const { execFile } = await import('child_process');
+            const { promisify } = await import('util');
+            const execFileAsync = promisify(execFile);
             const { listTasks } = await import('./tools/taskManager');
 
             // Discover installed CLI agents
@@ -24714,23 +24741,28 @@ Never:
                 { name: 'Pi', bin: 'pi', type: 'coding', icon: '🥧' },
             ];
 
-            const discovered = [];
-            for (const def of agentDefs) {
-                try {
-                    const binPath = execSync(`which ${def.bin} 2>/dev/null`, { encoding: 'utf-8', timeout: 3000 }).trim();
-                    if (binPath) {
-                        let version = '';
-                        try {
-                            version = execSync(`${def.bin} --version 2>/dev/null`, { encoding: 'utf-8', timeout: 5000 }).trim();
-                        } catch {
-                            /* ignore */
+            const discovered = await Promise.all(
+                agentDefs.map(async def => {
+                    const locator = process.platform === 'win32' ? 'where' : 'which';
+                    try {
+                        const { stdout } = await execFileAsync(locator, [def.bin], { encoding: 'utf-8', timeout: 3000, windowsHide: true });
+                        const binPath = stdout.trim().split(/\r?\n/)[0];
+                        if (binPath) {
+                            let version = '';
+                            try {
+                                const result = await execFileAsync(binPath, ['--version'], { encoding: 'utf-8', timeout: 5000, windowsHide: true });
+                                version = result.stdout.trim();
+                            } catch {
+                                /* ignore */
+                            }
+                            return { ...def, installed: true, path: binPath, version };
                         }
-                        discovered.push({ ...def, installed: true, path: binPath, version });
+                    } catch {
+                        // handled below
                     }
-                } catch {
-                    discovered.push({ ...def, installed: false, path: null, version: null });
-                }
-            }
+                    return { ...def, installed: false, path: null, version: null };
+                })
+            );
 
             // List running/recent tasks (subagents spawned by Alma)
             const allTasks = listTasks();
@@ -30139,21 +30171,13 @@ Return a JSON array of 4-5 suggestion strings.`;
                 return res.json({ success: false, error: 'TTS generation failed' });
             }
 
-            // Send as voice via Telegram Bot API
-            // Write OGG to temp file and use curl for multipart upload
-            const tmpVoice = `/tmp/alma-cron-voice-${Date.now()}.ogg`;
-            fs.writeFileSync(tmpVoice, audioBuffer);
-            const { execSync } = await import('node:child_process');
-            const curlResult = execSync(
-                `curl -s -X POST "https://api.telegram.org/bot${botToken}/sendVoice" -F "chat_id=${targetChatId}" -F "voice=@${tmpVoice}"`,
-                { encoding: 'utf-8' }
-            );
-            try {
-                fs.unlinkSync(tmpVoice);
-            } catch {
-                /* ignore */
-            }
-            const tgResult = JSON.parse(curlResult);
+            // Send as voice via Telegram Bot API without synchronously invoking
+            // curl in Electron's main process.
+            const form = new FormData();
+            form.append('chat_id', String(targetChatId));
+            form.append('voice', new Blob([new Uint8Array(audioBuffer)], { type: 'audio/ogg' }), 'voice.ogg');
+            const telegramResponse = await networkFetch(`https://api.telegram.org/bot${botToken}/sendVoice`, { method: 'POST', body: form });
+            const tgResult = (await telegramResponse.json()) as { ok?: boolean };
             return res.json({ success: tgResult.ok === true });
         } catch (error) {
             return res.status(500).json({ success: false, error: String(error) });
@@ -30163,9 +30187,6 @@ Return a JSON array of 4-5 suggestion strings.`;
     private async generateTtsAudio(text: string, settings: Record<string, unknown>): Promise<Buffer | null> {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const tts = settings?.tts as any;
-        const { execSync } = await import('node:child_process');
-        const id = Date.now();
-
         try {
             let mp3Buffer: Buffer | null = null;
 
@@ -30198,20 +30219,10 @@ Return a JSON array of 4-5 suggestion strings.`;
                 mp3Buffer = Buffer.from(await resp.arrayBuffer());
             }
 
-            // Convert MP3 to OGG/Opus for Telegram
-            const tmpIn = `/tmp/alma-tts-cron-${id}.mp3`;
-            const tmpOut = `/tmp/alma-tts-cron-${id}.ogg`;
-            fs.writeFileSync(tmpIn, mp3Buffer);
-            execSync(`ffmpeg -y -i "${tmpIn}" -c:a libopus -b:a 64k "${tmpOut}" 2>/dev/null`);
-            const oggBuffer = fs.readFileSync(tmpOut);
-            // Cleanup
-            try {
-                fs.unlinkSync(tmpIn);
-                fs.unlinkSync(tmpOut);
-            } catch {
-                /* ignore */
-            }
-            return oggBuffer;
+            // Conversion is bounded and asynchronous so voice generation cannot
+            // stall every Alma window.
+            const { convertToOpus } = await import('./channels/tts-utils');
+            return await convertToOpus(mp3Buffer);
         } catch (err) {
             console.error('[TTS] Generation failed:', err instanceof Error ? err.message : err);
             return null;

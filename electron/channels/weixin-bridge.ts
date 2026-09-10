@@ -474,7 +474,7 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
                                 const buf = Buffer.from(match[2], 'base64');
                                 const ext = extensionFromMime(mime);
                                 const tmpPath = path.join(os.tmpdir(), `alma-weixin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`);
-                                fs.writeFileSync(tmpPath, buf);
+                                await fs.promises.writeFile(tmpPath, buf);
                                 mediaFiles.push(tmpPath);
                             }
                         }
@@ -548,7 +548,7 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
         if (voiceFiles.length > 0) {
             // AI generated audio files (e.g. via alma tts) — send as voice bubble
             try {
-                voiceBuffer = fs.readFileSync(voiceFiles[0]);
+                voiceBuffer = await fs.promises.readFile(voiceFiles[0]);
                 debugLog('[WeixinBridge] Using audio file as voice:', voiceFiles[0], voiceBuffer.length, 'bytes');
             } catch {
                 /* ignore */

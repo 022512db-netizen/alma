@@ -7,8 +7,27 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { execSync } from 'child_process';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { app } from 'electron';
+
+const execFileAsync = promisify(execFile);
+
+function findOnPath(command: string): string | null {
+    const pathEntries = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+    const extensions = process.platform === 'win32' ? (process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';') : [''];
+    for (const directory of pathEntries) {
+        for (const extension of extensions) {
+            const candidate = path.join(directory, process.platform === 'win32' ? `${command}${extension.toLowerCase()}` : command);
+            if (fs.existsSync(candidate)) return candidate;
+            if (process.platform === 'win32') {
+                const upperCandidate = path.join(directory, `${command}${extension.toUpperCase()}`);
+                if (fs.existsSync(upperCandidate)) return upperCandidate;
+            }
+        }
+    }
+    return null;
+}
 
 /**
  * Resolve the path to the uv binary.
@@ -39,15 +58,8 @@ export function resolveUvPath(): string | null {
     }
 
     // 3. System PATH
-    try {
-        const cmd = isWin ? 'where uv' : 'which uv';
-        const result = execSync(cmd, { encoding: 'utf-8', timeout: 5000 }).trim();
-        if (result && fs.existsSync(result.split('\n')[0])) {
-            return result.split('\n')[0];
-        }
-    } catch {
-        // not in PATH
-    }
+    const systemUv = findOnPath('uv');
+    if (systemUv) return systemUv;
 
     return null;
 }
@@ -88,27 +100,11 @@ export function resolvePythonPath(ttsDir: string): string | null {
         }
     }
 
-    // 3. System python3 (must be >= 3.10 for mlx-audio)
-    try {
-        const cmd = isWin ? 'where python' : 'which python3';
-        const result = execSync(cmd, { encoding: 'utf-8', timeout: 5000 }).trim();
-        if (result) {
-            const pythonExe = result.split('\n')[0];
-            const versionOutput = execSync(`"${pythonExe}" --version`, { timeout: 5000, encoding: 'utf-8' }).trim();
-            // Parse version: "Python 3.x.y" → check major.minor >= 3.10
-            const match = versionOutput.match(/Python\s+(\d+)\.(\d+)/);
-            if (match) {
-                const major = parseInt(match[1], 10);
-                const minor = parseInt(match[2], 10);
-                if (major >= 3 && minor >= 10) {
-                    return pythonExe;
-                }
-                // Python too old (e.g. 3.9), skip — will trigger uv download
-            }
-        }
-    } catch {
-        // not found
-    }
+    // 3. System Python. Version/dependency compatibility is validated by the
+    // async venv command instead of synchronously spawning from Electron's
+    // main thread during every settings/status read.
+    const systemPython = findOnPath(isWin ? 'python' : 'python3');
+    if (systemPython) return systemPython;
 
     return null;
 }
@@ -117,12 +113,7 @@ export function resolvePythonPath(ttsDir: string): string | null {
  * Check if system python3 is available.
  */
 export function hasSystemPython(): boolean {
-    try {
-        execSync('python3 --version', { timeout: 5000, encoding: 'utf-8' });
-        return true;
-    } catch {
-        return false;
-    }
+    return findOnPath(process.platform === 'win32' ? 'python' : 'python3') !== null;
 }
 
 /**
@@ -145,12 +136,13 @@ export async function ensurePython(ttsDir: string, onProgress: (msg: string) => 
     onProgress('Downloading Python runtime via uv...');
 
     const pythonInstallDir = path.join(ttsDir, 'python');
-    fs.mkdirSync(pythonInstallDir, { recursive: true });
+    await fs.promises.mkdir(pythonInstallDir, { recursive: true });
 
-    execSync(`"${uvPath}" python install 3.12 --python-preference only-managed --install-dir "${pythonInstallDir}"`, {
+    await execFileAsync(uvPath, ['python', 'install', '3.12', '--python-preference', 'only-managed', '--install-dir', pythonInstallDir], {
         timeout: 300000, // 5 minutes
         encoding: 'utf-8',
         env: proxyEnv,
+        windowsHide: true,
     });
 
     onProgress('Python runtime installed.');
@@ -205,37 +197,40 @@ export async function ensureVenv(ttsDir: string, pythonPath: string, onProgress:
         if (!venvExists) {
             // Create the venv only if it doesn't exist yet
             onProgress('Creating Python virtual environment (uv)...');
-            execSync(`"${uvPath}" venv --python "${pythonPath}" "${venvPath}"`, {
+            await execFileAsync(uvPath, ['venv', '--python', pythonPath, venvPath], {
                 timeout: 60000,
                 encoding: 'utf-8',
                 env: proxyEnv,
+                windowsHide: true,
             });
         }
 
         onProgress('Installing dependencies with uv (this is fast)...');
-        execSync(`"${uvPath}" pip install -r "${requirementsPath}" --python "${venvPython}"`, {
+        await execFileAsync(uvPath, ['pip', 'install', '-r', requirementsPath, '--python', venvPython], {
             timeout: 600000,
             encoding: 'utf-8',
             env: proxyEnv,
+            windowsHide: true,
         });
     } else {
         if (!venvExists) {
             // Fallback to standard python3 -m venv + pip
             onProgress('Creating Python virtual environment...');
-            execSync(`"${pythonPath}" -m venv "${venvPath}"`, { timeout: 60000 });
+            await execFileAsync(pythonPath, ['-m', 'venv', venvPath], { timeout: 60000, windowsHide: true });
         }
 
         onProgress('Installing dependencies (this may take a few minutes)...');
         const pipPath = path.join(venvPath, binDir, isWin ? 'pip.exe' : 'pip');
-        execSync(`"${pipPath}" install -r "${requirementsPath}"`, {
+        await execFileAsync(pipPath, ['install', '-r', requirementsPath], {
             timeout: 600000,
             encoding: 'utf-8',
             env: proxyEnv,
+            windowsHide: true,
         });
     }
 
     // Mark deps as successfully installed
-    fs.writeFileSync(depsMarker, new Date().toISOString(), 'utf-8');
+    await fs.promises.writeFile(depsMarker, new Date().toISOString(), 'utf-8');
 
     return venvPython;
 }

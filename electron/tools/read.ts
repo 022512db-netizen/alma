@@ -1,13 +1,16 @@
 import fs from 'node:fs/promises';
-import { execSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { resolveWorkspacePath, getWorkspaceHostId, isHashlineEnabled } from './utils';
 import { wfsReadFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
 import { computeLineHash } from './hashline';
 import { modelCanSeeImages } from './toolHooks';
+
+const execFileAsync = promisify(execFile);
 
 const MAX_LINES = 2000;
 const MAX_BYTES = 50 * 1024; // 50KB per read (text only)
@@ -67,6 +70,9 @@ export const readTool = tool({
         const ext = path.extname(resolved).toLowerCase();
         const imageMime = IMAGE_EXTENSIONS[ext];
         if (imageMime) {
+            if (!modelCanSeeImages()) {
+                return { content: `[image not loaded: the current model has no vision capability]` };
+            }
             // Remote workspace: pull the bytes down first, then run the local
             // resize/re-encode pipeline (sips) against a temp copy.
             if (getWorkspaceHostId()) {
@@ -203,7 +209,11 @@ async function readImage(resolved: string, originalMime: string): Promise<z.infe
     let origW = 0;
     let origH = 0;
     try {
-        const sipsOut = execSync(`/usr/bin/sips -g pixelWidth -g pixelHeight ${shellQuote(resolved)} 2>/dev/null`, { encoding: 'utf8' });
+        const { stdout: sipsOut } = await execFileAsync('/usr/bin/sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', resolved], {
+            encoding: 'utf8',
+            timeout: 10_000,
+            windowsHide: true,
+        });
         origW = parseInt(sipsOut.match(/pixelWidth:\s*(\d+)/)?.[1] ?? '0', 10) || 0;
         origH = parseInt(sipsOut.match(/pixelHeight:\s*(\d+)/)?.[1] ?? '0', 10) || 0;
     } catch {
@@ -222,10 +232,25 @@ async function readImage(resolved: string, originalMime: string): Promise<z.infe
     if (needsResize || needsReencode) {
         const outPath = path.join(tmpdir(), `alma-read-img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`);
         try {
-            const zFlag = needsResize ? `-Z ${MAX_IMAGE_LONGEST_SIDE}` : '';
-            execSync(`/usr/bin/sips -s format jpeg -s formatOptions 80 ${zFlag} ${shellQuote(resolved)} --out ${shellQuote(outPath)} 2>/dev/null`, {
-                timeout: 15_000,
-            });
+            await execFileAsync(
+                '/usr/bin/sips',
+                [
+                    '-s',
+                    'format',
+                    'jpeg',
+                    '-s',
+                    'formatOptions',
+                    '80',
+                    ...(needsResize ? ['-Z', String(MAX_IMAGE_LONGEST_SIDE)] : []),
+                    resolved,
+                    '--out',
+                    outPath,
+                ],
+                {
+                    timeout: 15_000,
+                    windowsHide: true,
+                }
+            );
             bytes = await fs.readFile(outPath);
             finalMime = 'image/jpeg';
             if (needsResize && origW > 0 && origH > 0) {
@@ -295,6 +320,3 @@ async function readImage(resolved: string, originalMime: string): Promise<z.infe
 }
 
 /** Minimal single-quote shell escaping for paths. */
-function shellQuote(s: string): string {
-    return `'${s.replace(/'/g, `'\\''`)}'`;
-}

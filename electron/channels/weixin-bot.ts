@@ -10,8 +10,12 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import * as crypto from 'crypto';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { BoundedSeenSet } from './inbound-dedupe';
 import { app } from 'electron';
+
+const execFileAsync = promisify(execFile);
 
 // ── Types ──
 
@@ -819,39 +823,26 @@ export class WeixinBot {
         const tmpInput = path.join(os.tmpdir(), `alma-voice-in-${ts}`);
         const tmpMp3 = path.join(os.tmpdir(), `alma-voice-${ts}.mp3`);
 
-        fs.writeFileSync(tmpInput, audioBuffer);
+        await fs.promises.writeFile(tmpInput, audioBuffer);
         try {
-            const { execFileSync } = await import('child_process');
-            execFileSync('ffmpeg', ['-i', tmpInput, '-c:a', 'libmp3lame', '-b:a', '128k', '-y', tmpMp3], {
+            await execFileAsync('ffmpeg', ['-i', tmpInput, '-c:a', 'libmp3lame', '-b:a', '128k', '-y', tmpMp3], {
                 timeout: 30_000,
+                windowsHide: true,
             });
             await this.sendMediaMessage(toUserID, tmpMp3);
             debugLog('[WeixinBot] Voice MP3 sent to', toUserID);
         } catch {
             // ffmpeg unavailable — send original audio as-is
             const tmpOgg = path.join(os.tmpdir(), `alma-voice-${ts}.ogg`);
-            fs.writeFileSync(tmpOgg, audioBuffer);
+            await fs.promises.writeFile(tmpOgg, audioBuffer);
             try {
                 await this.sendMediaMessage(toUserID, tmpOgg);
                 debugLog('[WeixinBot] Voice file sent to', toUserID);
             } finally {
-                try {
-                    fs.unlinkSync(tmpOgg);
-                } catch {
-                    /* ignore */
-                }
+                await fs.promises.rm(tmpOgg, { force: true });
             }
         } finally {
-            try {
-                fs.unlinkSync(tmpInput);
-            } catch {
-                /* ignore */
-            }
-            try {
-                fs.unlinkSync(tmpMp3);
-            } catch {
-                /* ignore */
-            }
+            await Promise.all([fs.promises.rm(tmpInput, { force: true }), fs.promises.rm(tmpMp3, { force: true })]);
         }
     }
 
@@ -893,7 +884,7 @@ export class WeixinBot {
     }> {
         if (!this.credentials) throw new Error('No credentials');
 
-        const plaintext = fs.readFileSync(filePath);
+        const plaintext = await fs.promises.readFile(filePath);
         const rawsize = plaintext.length;
         const rawfilemd5 = crypto.createHash('md5').update(plaintext).digest('hex');
         const ciphertextSize = Math.ceil((rawsize + 1) / 16) * 16; // AES-128-ECB PKCS7 padded size

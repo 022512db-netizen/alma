@@ -12,7 +12,11 @@ import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult, UpdateInfoPa
         const now = performance.now();
         const lagMs = Math.max(0, Math.round(now - expectedAt));
         expectedAt = now + intervalMs;
-        ipcRenderer.send('diagnostics:renderer-heartbeat', { lagMs });
+        ipcRenderer.send('diagnostics:renderer-heartbeat', {
+            lagMs,
+            visible: document.visibilityState === 'visible',
+            focused: document.hasFocus(),
+        });
     }, intervalMs);
 }
 

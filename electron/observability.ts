@@ -50,11 +50,12 @@ export function captureWarning(message: string, extra?: Record<string, unknown>)
  * breadcrumbs that may contain URLs, paths, or user-provided text. Callers are
  * responsible for passing a deliberately narrow numeric/enum payload.
  */
-export function captureDiagnosticWarning(message: string, extra: Record<string, unknown>): void {
+export function captureDiagnosticWarning(message: string, extra: Record<string, unknown>, tags?: Record<string, string>): void {
     console.error(message, extra);
     try {
         Sentry.withScope(scope => {
             scope.clearBreadcrumbs();
+            if (tags) scope.setTags(tags);
             Sentry.captureMessage(message, { level: 'warning', extra });
         });
     } catch {

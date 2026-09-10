@@ -495,7 +495,7 @@ export class TelegramBot {
                         const resp = await networkFetch(fileUrl);
                         const buffer = Buffer.from(await resp.arrayBuffer());
                         const localPath = path.join(mediaDir, `${chatId}_photo_${Date.now()}.jpg`);
-                        fs.writeFileSync(localPath, buffer);
+                        await fs.promises.writeFile(localPath, buffer);
                         groupMediaInfo = ` [image: ${localPath}]`;
                     }
                 } catch {
@@ -510,7 +510,7 @@ export class TelegramBot {
                         const buffer = Buffer.from(await resp.arrayBuffer());
                         const fileName = msg.document.file_name || `file_${Date.now()}`;
                         const localPath = path.join(mediaDir, `${chatId}_doc_${Date.now()}_${fileName}`);
-                        fs.writeFileSync(localPath, buffer);
+                        await fs.promises.writeFile(localPath, buffer);
                         groupMediaInfo += ` [file: ${localPath}]`;
                     }
                 } catch {
@@ -526,7 +526,7 @@ export class TelegramBot {
                         const buffer = Buffer.from(await resp.arrayBuffer());
                         const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
                         const localPath = path.join(mediaDir, `${chatId}_video_${Date.now()}.${ext}`);
-                        fs.writeFileSync(localPath, buffer);
+                        await fs.promises.writeFile(localPath, buffer);
                         groupMediaInfo += ` [video: ${localPath}] [System hint: Use \`alma video analyze "${localPath}"\` for native video understanding, NOT ffmpeg]`;
                     }
                 } catch {
@@ -542,7 +542,7 @@ export class TelegramBot {
                         const buffer = Buffer.from(await resp.arrayBuffer());
                         const ext = msg.voice ? 'ogg' : 'mp3';
                         const localPath = path.join(mediaDir, `${chatId}_audio_${Date.now()}.${ext}`);
-                        fs.writeFileSync(localPath, buffer);
+                        await fs.promises.writeFile(localPath, buffer);
                         groupMediaInfo += ` [audio: ${localPath}]`;
                         // Async transcription: update groupHistory with transcribed text (non-blocking)
                         this.transcribeGroupVoice(chatId, localPath, senderName, msg.message_id).catch(() => {});
@@ -566,7 +566,7 @@ export class TelegramBot {
                         const buffer = Buffer.from(await resp.arrayBuffer());
                         const ext = sticker.is_video ? 'webm' : sticker.is_animated ? 'tgs' : 'webp';
                         const localPath = path.join(mediaDir, `${chatId}_sticker_${Date.now()}.${ext}`);
-                        fs.writeFileSync(localPath, buffer);
+                        await fs.promises.writeFile(localPath, buffer);
                         groupMediaInfo += ` [sticker: ${sticker.emoji || '?'} set:${sticker.set_name || 'unknown'} file:${localPath}]`;
                     } else {
                         groupMediaInfo += ` [sticker: ${sticker.emoji || '?'} set:${sticker.set_name || 'unknown'}]`;
@@ -669,7 +669,7 @@ export class TelegramBot {
                     const buffer = Buffer.from(await resp.arrayBuffer());
                     const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
                     const localPath = `${mediaDir}/alma-telegram-photo-${Date.now()}-${msg.message_id}${ext}`;
-                    fs.writeFileSync(localPath, buffer);
+                    await fs.promises.writeFile(localPath, buffer);
                     downloadedPath = localPath;
                 }
             } catch (err) {
@@ -747,7 +747,7 @@ export class TelegramBot {
                     const buffer = Buffer.from(await resp.arrayBuffer());
                     const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
                     const localPath = `${mediaDir}/alma-telegram-video-${Date.now()}.${ext}`;
-                    fs.writeFileSync(localPath, buffer);
+                    await fs.promises.writeFile(localPath, buffer);
                     let caption = msg.caption?.trim() || 'User sent a video';
                     if (fwdPrefix) caption = `${fwdPrefix} ${caption}`;
                     if (replyContext) caption = `${replyContext} ${caption}`;
@@ -789,7 +789,7 @@ export class TelegramBot {
                     const buffer = Buffer.from(await resp.arrayBuffer());
                     const localPath = `${mediaDir}/alma-telegram-${Date.now()}-${fileName}`;
 
-                    fs.writeFileSync(localPath, buffer);
+                    await fs.promises.writeFile(localPath, buffer);
                     const caption = msg.caption?.trim() || '';
                     if (!isGroup) {
                         const sn = msg.from.first_name || msg.from.username || String(userId);
@@ -845,7 +845,7 @@ export class TelegramBot {
                     const buffer = Buffer.from(await resp.arrayBuffer());
                     const ext = sticker.is_video ? 'webm' : sticker.is_animated ? 'tgs' : 'webp';
                     stickerPath = `${mediaDir}/alma-telegram-sticker-${Date.now()}.${ext}`;
-                    fs.writeFileSync(stickerPath, buffer);
+                    await fs.promises.writeFile(stickerPath, buffer);
                 }
             } catch {
                 /* ignore download errors */
@@ -1363,7 +1363,7 @@ export class TelegramBot {
             const resp = await networkFetch(fileUrl);
             if (!resp.ok) return null;
             const buffer = Buffer.from(await resp.arrayBuffer());
-            fsMod.writeFileSync(avatarPath, buffer);
+            await fsMod.promises.writeFile(avatarPath, buffer);
             console.log(`[TelegramBot] Cached avatar for ${name} at ${avatarPath}`);
             return avatarPath;
         } catch (err) {
@@ -1405,7 +1405,7 @@ export class TelegramBot {
      */
     async sendPhoto(chatId: number, photoPath: string, caption?: string, messageThreadId?: number): Promise<number | null> {
         await this.sendChatAction(chatId, 'upload_photo', messageThreadId);
-        const fileBuffer = fs.readFileSync(photoPath);
+        const fileBuffer = await fs.promises.readFile(photoPath);
         const ext = path.extname(photoPath).toLowerCase();
         const mimeType = ext === '.png' ? 'image/png' : 'image/jpeg';
         const formData = new FormData();
@@ -1425,7 +1425,7 @@ export class TelegramBot {
 
     async sendDocument(chatId: number, filePath: string, caption?: string, messageThreadId?: number): Promise<number | null> {
         await this.sendChatAction(chatId, 'upload_document', messageThreadId);
-        const fileBuffer = fs.readFileSync(filePath);
+        const fileBuffer = await fs.promises.readFile(filePath);
         const fileName = path.basename(filePath);
         const formData = new FormData();
         formData.append('chat_id', String(chatId));
@@ -1444,7 +1444,7 @@ export class TelegramBot {
 
     async sendVideo(chatId: number, filePath: string, caption?: string, messageThreadId?: number): Promise<number | null> {
         await this.sendChatAction(chatId, 'upload_video', messageThreadId);
-        const fileBuffer = fs.readFileSync(filePath);
+        const fileBuffer = await fs.promises.readFile(filePath);
         const fileName = path.basename(filePath);
         const formData = new FormData();
         formData.append('chat_id', String(chatId));
@@ -1464,7 +1464,7 @@ export class TelegramBot {
 
     async sendAudio(chatId: number, filePath: string, caption?: string): Promise<number | null> {
         await this.sendChatAction(chatId, 'upload_document');
-        const fileBuffer = fs.readFileSync(filePath);
+        const fileBuffer = await fs.promises.readFile(filePath);
         const fileName = path.basename(filePath);
         const formData = new FormData();
         formData.append('chat_id', String(chatId));
@@ -1590,7 +1590,7 @@ export class TelegramBot {
             const replyMediaDir = path.join(os.homedir(), '.config', 'alma', 'chats', 'media');
             if (!fs.existsSync(replyMediaDir)) fs.mkdirSync(replyMediaDir, { recursive: true });
             const localPath = path.join(replyMediaDir, `alma-telegram-reply-photo-${Date.now()}${ext}`);
-            fs.writeFileSync(localPath, buffer);
+            await fs.promises.writeFile(localPath, buffer);
             return localPath;
         } catch (err) {
             console.error('[TelegramBot] Failed to download reply photo:', err);
@@ -1862,7 +1862,7 @@ export class TelegramBot {
                         const buffer = Buffer.from(await resp.arrayBuffer());
                         const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
                         const localPath = `${mediaDir}/alma-telegram-photo-${Date.now()}${ext}`;
-                        fs.writeFileSync(localPath, buffer);
+                        await fs.promises.writeFile(localPath, buffer);
                         let caption = msg.caption?.trim() || 'User sent a photo';
                         if (replyContext) caption = `${replyContext} ${caption}`;
                         caption = `${senderPrefix} ${caption}`;
@@ -1887,7 +1887,7 @@ export class TelegramBot {
                         const buffer = Buffer.from(await resp.arrayBuffer());
                         const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
                         const localPath = `${mediaDir}/alma-telegram-video-${Date.now()}.${ext}`;
-                        fs.writeFileSync(localPath, buffer);
+                        await fs.promises.writeFile(localPath, buffer);
                         let vidText = msg.caption?.trim() || 'User sent a video';
                         vidText = `${senderPrefix} ${vidText}\n\n[Video saved at: ${localPath}]`;
                         this.onMessage(chatId, userId, vidText, username, messageId, undefined, undefined, detectedTopicId);
@@ -1907,7 +1907,7 @@ export class TelegramBot {
                         const buffer = Buffer.from(await resp.arrayBuffer());
                         const fileName = msg.document.file_name || 'file';
                         const localPath = `${mediaDir}/alma-telegram-doc-${Date.now()}-${fileName}`;
-                        fs.writeFileSync(localPath, buffer);
+                        await fs.promises.writeFile(localPath, buffer);
                         let docText = msg.caption?.trim() || `User sent a file: ${fileName}`;
                         docText = `${senderPrefix} ${docText}\n\n[File saved at: \`${localPath}\`]`;
                         this.onMessage(
@@ -2169,17 +2169,18 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
                     await whisperService.initialize(modelId, language);
 
                     // Convert audio file to 16kHz mono float PCM via ffmpeg
-                    const { execFileSync } = await import('child_process');
+                    const { execFile } = await import('child_process');
+                    const { promisify } = await import('util');
                     const osMod = await import('os');
                     const pathMod = await import('path');
                     const tmpWav = pathMod.default.join(osMod.default.tmpdir(), `alma-tg-stt-${Date.now()}.wav`);
                     try {
-                        execFileSync('ffmpeg', ['-y', '-i', audioPath, '-ac', '1', '-ar', '16000', '-f', 'wav', tmpWav], {
+                        await promisify(execFile)('ffmpeg', ['-y', '-i', audioPath, '-ac', '1', '-ar', '16000', '-f', 'wav', tmpWav], {
                             timeout: 30000,
-                            stdio: 'ignore',
+                            windowsHide: true,
                         });
 
-                        const wavBuffer = fsMod.readFileSync(tmpWav);
+                        const wavBuffer = await fsMod.promises.readFile(tmpWav);
                         // Minimal WAV parsing (16-bit PCM)
                         const dataIdx = wavBuffer.indexOf(Buffer.from('data'));
                         if (dataIdx > 0) {
@@ -2197,11 +2198,7 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
                             }
                         }
                     } finally {
-                        try {
-                            fsMod.unlinkSync(tmpWav);
-                        } catch {
-                            /* ignore */
-                        }
+                        await fsMod.promises.rm(tmpWav, { force: true });
                     }
                 }
             } catch {
@@ -2219,7 +2216,7 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
             }
             if (!apiKey) return;
 
-            const audioBytes = fsMod.readFileSync(audioPath);
+            const audioBytes = await fsMod.promises.readFile(audioPath);
             const ext = audioPath.split('.').pop() || 'ogg';
             const mimeType = ext === 'mp3' ? 'audio/mpeg' : 'audio/ogg';
 

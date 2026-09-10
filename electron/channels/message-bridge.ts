@@ -522,7 +522,7 @@ export class MessageBridge {
         const fs = await import('fs');
         for (const imgPath of imagePaths) {
             try {
-                const imgBuffer = fs.readFileSync(imgPath);
+                const imgBuffer = await fs.promises.readFile(imgPath);
                 const base64 = imgBuffer.toString('base64');
                 const ext = imgPath.split('.').pop()?.toLowerCase() || 'jpg';
                 const mimeType = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
@@ -1152,7 +1152,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     const fs = await import('fs');
                     for (const imgPath of imagePaths) {
                         try {
-                            const imgBuffer = fs.readFileSync(imgPath);
+                            const imgBuffer = await fs.promises.readFile(imgPath);
                             const base64 = imgBuffer.toString('base64');
                             const ext = imgPath.split('.').pop()?.toLowerCase() || 'jpg';
                             const mimeType = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
@@ -2119,7 +2119,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             const os = await import('os');
             const ext = firstImagePart.mediaType.includes('png') ? 'png' : firstImagePart.mediaType.includes('gif') ? 'gif' : 'jpg';
             const tmpPath = path.join(os.tmpdir(), `alma-gen-${Date.now()}.${ext}`);
-            fs.writeFileSync(tmpPath, Buffer.from(match[1], 'base64'));
+            await fs.promises.writeFile(tmpPath, Buffer.from(match[1], 'base64'));
             debugLog(`[MessageBridge] Sending generated image: ${tmpPath} (${firstImagePart.mediaType})`);
             await this.sendGroupPhoto(chatId, tmpPath, undefined, messageThreadId);
             sentImagePaths?.add(tmpPath);
@@ -2203,15 +2203,12 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                             // Send audio as voice bubble (OGG/Opus) instead of file attachment
                             debugLog(`[MessageBridge] Sending audio as voice from tool result: ${filePath}`);
                             try {
-                                const { execFileSync } = await import('child_process');
-                                const tmpOgg = `/tmp/alma-voice-${Date.now()}.ogg`;
-                                execFileSync('ffmpeg', ['-i', filePath, '-c:a', 'libopus', '-b:a', '64k', '-y', tmpOgg], { timeout: 30000 });
-                                const oggBuf = fs.readFileSync(tmpOgg);
+                                const { convertToOpus } = await import('./tts-utils');
+                                const oggBuf = await convertToOpus(await fs.promises.readFile(filePath));
                                 await this.bot?.sendVoice(chatId, oggBuf, undefined, messageThreadId);
-                                fs.unlinkSync(tmpOgg);
                             } catch {
                                 // Fallback: try sending raw file as voice
-                                const buf = fs.readFileSync(filePath);
+                                const buf = await fs.promises.readFile(filePath);
                                 await this.bot?.sendVoice(chatId, buf, undefined, messageThreadId);
                             }
                         } else {

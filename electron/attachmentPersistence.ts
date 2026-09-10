@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export interface PersistedBinaryAttachment {
@@ -9,7 +9,7 @@ export interface PersistedBinaryAttachment {
 }
 
 /** Persist uploaded bytes under a content-addressed, path-safe filename. */
-export function persistBinaryAttachment(directory: string, buffer: Buffer, encodedName?: string): PersistedBinaryAttachment {
+export async function persistBinaryAttachment(directory: string, buffer: Buffer, encodedName?: string): Promise<PersistedBinaryAttachment> {
     let originalName = 'attachment.bin';
     if (encodedName) {
         try {
@@ -33,9 +33,13 @@ export function persistBinaryAttachment(directory: string, buffer: Buffer, encod
     const filename = `attachment-${hash}${ext}`;
     const filePath = path.join(directory, filename);
 
-    if (!fs.existsSync(filePath)) {
-        fs.mkdirSync(directory, { recursive: true });
-        fs.writeFileSync(filePath, buffer);
+    await fs.mkdir(directory, { recursive: true });
+    try {
+        // `wx` makes concurrent uploads of identical bytes race safely without
+        // overwriting an already-complete content-addressed file.
+        await fs.writeFile(filePath, buffer, { flag: 'wx' });
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
     return { filePath, filename, size: buffer.length };
 }

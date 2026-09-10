@@ -84,6 +84,14 @@ describe('screenshot tools', () => {
     const shot = { success: true, image_base64: 'AAAA', full_image_path: '/tmp/s.png', width: 100, height: 50 };
     const browserShot = { success: true, image_base64: 'AAAA', width: 100, height: 50, url: 'https://x', title: 'X' };
 
+    it('does not capture the desktop at all for a text-only model', async () => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const execute = (screenshotTool as any).execute as (input: { region: 'full' }) => Promise<{ success: boolean; error?: string }>;
+        const result = await withVision(false, () => execute({ region: 'full' }));
+        expect(result.success).toBe(false);
+        expect(result.error).toMatch(/does not support vision/);
+    });
+
     it('Screenshot withholds the payload from a text-only model', () => {
         const out = withVision(false, () => toModelOutput(screenshotTool, shot));
         expect(out.type).toBe('text');

@@ -21,7 +21,8 @@
  * Scope: Linux + RPM installs only. Everything else is untouched, so if
  * upstream fixes this the patch simply stops finding its target and logs why.
  */
-import { spawnSync } from 'child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 
 export interface RpmPatchLogger {
     info: (message: string) => void;
@@ -29,16 +30,13 @@ export interface RpmPatchLogger {
     error: (message: string) => void;
 }
 
-/** `which <name>`, resolved to a path or null. Never throws, never logs noise. */
+/** Resolve from PATH without synchronously spawning during update handling. */
 function whichPath(name: string): string | null {
-    try {
-        const res = spawnSync('which', [name], { encoding: 'utf-8' });
-        if (res.error || res.status !== 0) return null;
-        const out = (res.stdout || '').trim();
-        return out || null;
-    } catch {
-        return null;
+    for (const directory of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+        const candidate = path.join(directory, name);
+        if (fs.existsSync(candidate)) return candidate;
     }
+    return null;
 }
 
 /** The bits of electron-updater's BaseUpdater the patched install touches. */

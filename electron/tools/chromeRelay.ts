@@ -1,10 +1,13 @@
 import { tool, zodSchema, jsonSchema } from 'ai';
 import { z } from 'zod';
-import { execSync } from 'child_process';
-import { writeFileSync, readFileSync, unlinkSync } from 'fs';
+import { execFile } from 'child_process';
+import { writeFile, readFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { promisify } from 'util';
 import { chromeRelayManager } from './chromeRelayManager';
+
+const execFileAsync = promisify(execFile);
 
 // ---- ChromeRelayListTabs ----
 
@@ -183,7 +186,7 @@ export const chromeRelayScreenshotTool = tool({
         try {
             // Decode base64 to file
             const buf = Buffer.from(raw.image_base64, 'base64');
-            writeFileSync(fullFile, buf);
+            await writeFile(fullFile, buf);
 
             // Get dimensions and resize using sips (macOS) or fallback
             let thumbBase64: string;
@@ -192,16 +195,13 @@ export const chromeRelayScreenshotTool = tool({
 
             if (width > CHROME_SCREENSHOT_MAX_MODEL_WIDTH && process.platform === 'darwin') {
                 try {
-                    execSync(
-                        `/usr/bin/sips --resampleWidth ${CHROME_SCREENSHOT_MAX_MODEL_WIDTH} --setProperty formatOptions 60 ${fullFile} --out ${thumbFile} 2>/dev/null`,
-                        { timeout: 10000 }
+                    await execFileAsync(
+                        '/usr/bin/sips',
+                        ['--resampleWidth', String(CHROME_SCREENSHOT_MAX_MODEL_WIDTH), '--setProperty', 'formatOptions', '60', fullFile, '--out', thumbFile],
+                        { timeout: 10_000, windowsHide: true }
                     );
-                    thumbBase64 = readFileSync(thumbFile).toString('base64');
-                    try {
-                        unlinkSync(thumbFile);
-                    } catch {
-                        /* ignore */
-                    }
+                    thumbBase64 = (await readFile(thumbFile)).toString('base64');
+                    await rm(thumbFile, { force: true });
                 } catch {
                     // Fallback: use original base64
                     thumbBase64 = raw.image_base64;

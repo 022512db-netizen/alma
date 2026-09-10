@@ -1,4 +1,3 @@
-import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -27,42 +26,20 @@ export function configureWindowsShellPreference(pref: unknown): void {
 }
 
 /**
- * Get Git Bash path from Windows registry
- */
-function getGitBashFromRegistry(): string | null {
-    try {
-        const regQuery = execSync('reg query "HKEY_LOCAL_MACHINE\\SOFTWARE\\GitForWindows" /v InstallPath', {
-            encoding: 'utf8',
-            stdio: ['pipe', 'pipe', 'ignore'],
-        });
-        const match = regQuery.match(/InstallPath\s+REG_SZ\s+(.+)/);
-        if (match) {
-            const bashPath = path.join(match[1].trim(), 'bin', 'bash.exe');
-            if (fs.existsSync(bashPath)) return bashPath;
-        }
-    } catch {
-        // Registry query failed
-    }
-    return null;
-}
-
-/**
- * Get Git Bash path by inferring from `where git` command
+ * Get Git Bash path by inferring from PATH without synchronously spawning
+ * `where.exe` in Electron's main process.
  */
 function getGitBashFromPath(): string | null {
-    try {
-        const gitPath = execSync('where git', { encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] })
-            .trim()
-            .split('\n')[0];
-        if (gitPath) {
+    for (const directory of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+        for (const name of ['git.exe', 'git.cmd']) {
+            const gitPath = path.join(directory, name);
+            if (!fs.existsSync(gitPath)) continue;
             // gitPath: C:\Program Files\Git\cmd\git.exe
             // bashPath: C:\Program Files\Git\bin\bash.exe
             const gitDir = path.dirname(path.dirname(gitPath));
             const bashPath = path.join(gitDir, 'bin', 'bash.exe');
             if (fs.existsSync(bashPath)) return bashPath;
         }
-    } catch {
-        // git not in PATH
     }
     return null;
 }
@@ -88,10 +65,10 @@ function getGitBashFromCommonPaths(): string | null {
 
 /**
  * Get Git Bash path on Windows
- * Priority: Registry > PATH inference > Common paths
+ * Priority: PATH inference > Common paths
  */
 export function getWindowsGitBashPath(): string | null {
-    return getGitBashFromRegistry() || getGitBashFromPath() || getGitBashFromCommonPaths();
+    return getGitBashFromPath() || getGitBashFromCommonPaths();
 }
 
 /**

@@ -22,9 +22,10 @@ import {
 import fs from 'fs';
 import os from 'os';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execFile, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { promisify } from 'node:util';
 import fixPath from 'fix-path';
 import { APIServer } from './server';
 import { getRecentDigest } from './services/activityContext';
@@ -64,7 +65,13 @@ import { appshotService, registerAppshotIpc, type AppshotState } from './service
 import { registerWindowCaptureIpc } from './services/windowCaptureService';
 import { prewarmShutterSound } from './services/appshotSound';
 import { startHeapWatcher } from './services/heapWatcher';
-import { EventLoopLagDetector, getResponsivenessDiagnosticSnapshot } from './services/responsivenessDiagnostics';
+import {
+    EventLoopLagDetector,
+    getResponsivenessDiagnosticTags,
+    getResponsivenessDiagnosticSnapshot,
+    shouldReportMissingHeartbeat,
+    shouldReportRendererLag,
+} from './services/responsivenessDiagnostics';
 import type { AppshotHotkey } from './tools/computerUseManager';
 import { iabManager } from './tools/iabManager';
 import { listImportableProfiles, importProfile, type ImportProfileOptions } from './tools/chromeProfileImporter';
@@ -74,6 +81,7 @@ import { enableTrafficLightOverlay, isMouseOverTrafficLights, setTrafficLightFra
 // ESM compatibility shim for __dirname
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const execFileAsync = promisify(execFile);
 
 // Enable remote debugging for Electron MCP (development only)
 if (process.env.ELECTRON_RENDERER_URL) {
@@ -193,18 +201,43 @@ function currentProcessMetrics() {
     }));
 }
 
+function currentMainWindowState(): { windowVisible: boolean; windowFocused: boolean; windowMinimized: boolean } {
+    const current = win;
+    if (!current || current.isDestroyed()) {
+        return { windowVisible: false, windowFocused: false, windowMinimized: false };
+    }
+    try {
+        return {
+            windowVisible: current.isVisible(),
+            windowFocused: current.isFocused(),
+            windowMinimized: current.isMinimized(),
+        };
+    } catch {
+        return { windowVisible: false, windowFocused: false, windowMinimized: false };
+    }
+}
+
 /**
  * Proactive, privacy-safe freeze report. The diagnostic timeline deliberately
  * contains only operation names, durations, status codes, and byte counts —
  * never chat text, request bodies, URLs, selectors, file names, or paths.
  */
 function reportResponsivenessProblem(kind: string, evidence: Record<string, unknown>): void {
+    const windowState = currentMainWindowState();
+    const operations = getResponsivenessDiagnosticSnapshot();
     const payload = {
+        ...windowState,
         ...evidence,
         processes: currentProcessMetrics(),
-        operations: getResponsivenessDiagnosticSnapshot(),
+        operations,
     };
-    captureDiagnosticWarning(`responsiveness:${kind}`, payload);
+    captureDiagnosticWarning(`responsiveness:${kind}`, payload, {
+        diagnostic_kind: kind,
+        window_visible: String(payload.windowVisible),
+        window_focused: String(payload.windowFocused),
+        window_minimized: String(payload.windowMinimized),
+        ...getResponsivenessDiagnosticTags(operations),
+    });
     const logPath = path.join(app.getPath('userData'), 'responsiveness.log');
     const line = `${new Date().toISOString()} ${kind} ${JSON.stringify(payload)}\n`;
     // Local fallback is capped rather than rotated/deleted: diagnostics must
@@ -429,24 +462,42 @@ function loadTrayIcon() {
 }
 
 let win: BrowserWindow | null;
+let mainWebContentsId: number | null = null;
 const rendererHeartbeats = new Map<number, { lastSeenAt: number; lastLagReportAt: number }>();
 
-ipcMain.on('diagnostics:renderer-heartbeat', (event, payload: { lagMs?: unknown } | undefined) => {
+ipcMain.on('diagnostics:renderer-heartbeat', (event, payload: { lagMs?: unknown; visible?: unknown; focused?: unknown } | undefined) => {
     const now = Date.now();
+    const senderId = event.sender.id;
+    // Every Alma window uses this preload. Ignore secondary windows before
+    // touching state so closing/reopening them cannot leak heartbeat entries.
+    if (senderId !== mainWebContentsId) return;
     const lagMs = typeof payload?.lagMs === 'number' && Number.isFinite(payload.lagMs) ? Math.max(0, Math.round(payload.lagMs)) : 0;
-    const previous = rendererHeartbeats.get(event.sender.id);
+    const visible = payload?.visible === true;
+    const focused = payload?.focused === true;
+    const previous = rendererHeartbeats.get(senderId);
     const state = {
         lastSeenAt: now,
         lastLagReportAt: previous?.lastLagReportAt ?? 0,
     };
-    rendererHeartbeats.set(event.sender.id, state);
+    rendererHeartbeats.set(senderId, state);
 
     // Report a renderer event-loop block as soon as it recovers, even when it
     // was too short for Electron's BrowserWindow "unresponsive" event.
     const mainAlsoStalled = powerSuspended || now - lastPowerResumeAt < 5_000 || now - lastMainLoopStallAt < 5_000 || now - lastMainLoopTickAt >= 2_500;
-    if (event.sender === win?.webContents && lagMs >= 2_000 && !mainAlsoStalled && now - state.lastLagReportAt >= 60_000) {
+    if (
+        shouldReportRendererLag({
+            senderId,
+            mainWebContentsId,
+            lagMs,
+            visible,
+            focused,
+            mainAlsoStalled,
+            nowMs: now,
+            lastReportedAt: state.lastLagReportAt,
+        })
+    ) {
         state.lastLagReportAt = now;
-        reportResponsivenessProblem('renderer-event-loop-stall', { lagMs });
+        reportResponsivenessProblem('renderer-event-loop-stall', { lagMs, windowVisible: visible, windowFocused: focused });
     }
 });
 let settingsWin: BrowserWindow | null = null;
@@ -1202,6 +1253,8 @@ async function createWindow() {
             backgroundThrottling: false,
         },
     });
+    const targetWebContentsId = win.webContents.id;
+    mainWebContentsId = targetWebContentsId;
 
     if (isMac) {
         // macOS path — preserve original behavior so Liquid Glass corner
@@ -1230,12 +1283,20 @@ async function createWindow() {
         });
     }
 
+    const targetMainWindow = win;
+
     // Register the main window so other main-process modules (server.ts,
     // notifications-manager.ts) can focus/navigate it without relying on
     // the title heuristic — every window that loads `index.html` shares
     // the same `<title>Alma</title>` and would otherwise be ambiguous.
-    setMainWindow(win);
-    win.on('closed', () => setMainWindow(null));
+    setMainWindow(targetMainWindow);
+    targetMainWindow.on('closed', () => {
+        if (mainWebContentsId === targetWebContentsId) mainWebContentsId = null;
+        if (win === targetMainWindow) {
+            setMainWindow(null);
+            win = null;
+        }
+    });
 
     // Renderer hangs are different from renderer crashes: Electron does not
     // emit render-process-gone and the window can stay frozen forever. Keep a
@@ -1243,12 +1304,11 @@ async function createWindow() {
     // paint or receive clicks. Waiting is the safe default; reload is explicit
     // so an unsent draft is never discarded behind the user's back.
     {
-        const target = win;
+        const target = targetMainWindow;
         let promptOpen = false;
         let stillUnresponsive = false;
         let unresponsiveAt = 0;
         const heartbeatStartedAt = Date.now();
-        const targetWebContentsId = target.webContents.id;
         let missingHeartbeatReported = false;
         let lastHeartbeatCheckAt = Date.now();
         const heartbeatWatchdog = setInterval(() => {
@@ -1256,15 +1316,32 @@ async function createWindow() {
             const now = Date.now();
             const mainLoopDriftMs = Math.max(0, now - lastHeartbeatCheckAt - 1_000);
             lastHeartbeatCheckAt = now;
-            // Avoid blaming the renderer after machine sleep or a main-process
-            // stall: wait for the next clean main loop turn and heartbeat.
-            if (mainLoopDriftMs >= 2_000 || !target.isVisible() || target.isMinimized()) return;
+            const visible = target.isVisible();
+            const focused = target.isFocused();
+            const minimized = target.isMinimized();
             const lastSeenAt = rendererHeartbeats.get(targetWebContentsId)?.lastSeenAt ?? heartbeatStartedAt;
             const silenceMs = now - lastSeenAt;
-            if (silenceMs >= 7_000 && !missingHeartbeatReported) {
+            // Avoid blaming the renderer after machine sleep, a main-process
+            // stall, or background timer throttling. A freeze alert must be
+            // backed by a foreground, focused main window.
+            if (
+                shouldReportMissingHeartbeat({
+                    mainLoopDriftMs,
+                    visible,
+                    focused,
+                    minimized,
+                    silenceMs,
+                    alreadyReported: missingHeartbeatReported,
+                })
+            ) {
                 missingHeartbeatReported = true;
-                reportResponsivenessProblem('renderer-heartbeat-missed', { silenceMs });
-            } else if (silenceMs < 3_000) {
+                reportResponsivenessProblem('renderer-heartbeat-missed', {
+                    silenceMs,
+                    windowVisible: visible,
+                    windowFocused: focused,
+                    windowMinimized: minimized,
+                });
+            } else if (!visible || !focused || minimized || silenceMs < 3_000) {
                 missingHeartbeatReported = false;
             }
         }, 1_000);
@@ -5145,27 +5222,10 @@ function getCliWrapperConfig(): { wrapperPath: string; wrapperContent: string; b
         const binDir = path.join(localAppData, 'Alma', 'bin');
         fs.mkdirSync(binDir, { recursive: true });
 
-        // Add to user PATH if not already there
-        try {
-            const currentPath = execSync('reg query "HKCU\\Environment" /v PATH', { encoding: 'utf-8' }).toString();
-            if (!currentPath.toLowerCase().includes(binDir.toLowerCase())) {
-                const pathValue = currentPath.match(/PATH\s+REG_(?:EXPAND_)?SZ\s+(.*)/i)?.[1]?.trim() || '';
-                const newPath = pathValue ? `${pathValue};${binDir}` : binDir;
-                execSync(`reg add "HKCU\\Environment" /v PATH /t REG_EXPAND_SZ /d "${newPath}" /f`, { encoding: 'utf-8' });
-                // Broadcast WM_SETTINGCHANGE so new shells pick up the change
-                execSync('setx ALMA_PATH_UPDATED 1', { stdio: 'ignore' });
-                console.log('[CLI] Added to user PATH:', binDir);
-            }
-        } catch {
-            // PATH key might not exist yet
-            try {
-                execSync(`reg add "HKCU\\Environment" /v PATH /t REG_EXPAND_SZ /d "${binDir}" /f`, { encoding: 'utf-8' });
-                execSync('setx ALMA_PATH_UPDATED 1', { stdio: 'ignore' });
-                console.log('[CLI] Created user PATH with:', binDir);
-            } catch (err) {
-                console.warn('[CLI] Failed to add to PATH:', err instanceof Error ? err.message : err);
-            }
-        }
+        // Registry commands can take seconds on managed Windows machines. Run
+        // this best-effort setup asynchronously so app startup and every window
+        // remain responsive.
+        void ensureWindowsUserPath(binDir);
 
         return {
             wrapperPath: path.join(binDir, 'alma.cmd'),
@@ -5184,6 +5244,32 @@ function getCliWrapperConfig(): { wrapperPath: string; wrapperContent: string; b
         bunPath,
         cliSource,
     };
+}
+
+async function ensureWindowsUserPath(binDir: string): Promise<void> {
+    try {
+        let pathValue = '';
+        try {
+            const { stdout } = await execFileAsync('reg', ['query', 'HKCU\\Environment', '/v', 'PATH'], {
+                encoding: 'utf-8',
+                timeout: 10_000,
+                windowsHide: true,
+            });
+            if (stdout.toLowerCase().includes(binDir.toLowerCase())) return;
+            pathValue = stdout.match(/PATH\s+REG_(?:EXPAND_)?SZ\s+(.*)/i)?.[1]?.trim() || '';
+        } catch {
+            // PATH value does not exist yet.
+        }
+        const newPath = pathValue ? `${pathValue};${binDir}` : binDir;
+        await execFileAsync('reg', ['add', 'HKCU\\Environment', '/v', 'PATH', '/t', 'REG_EXPAND_SZ', '/d', newPath, '/f'], {
+            timeout: 10_000,
+            windowsHide: true,
+        });
+        await execFileAsync('setx', ['ALMA_PATH_UPDATED', '1'], { timeout: 10_000, windowsHide: true }).catch(() => undefined);
+        console.log('[CLI] Added to user PATH:', binDir);
+    } catch (err) {
+        console.warn('[CLI] Failed to add to PATH:', err instanceof Error ? err.message : err);
+    }
 }
 
 function installCliWrapper(): void {

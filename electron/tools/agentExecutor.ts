@@ -34,7 +34,7 @@ import { acpSessionManager, type ACPSessionConfig } from '../acp-session-manager
 import { resolveAcpSpawn } from '../acp-utils';
 import { resolveSpawnableCommand } from '../windows-spawn-utils';
 import { copilotService } from '../copilot-service';
-import { spawn, execSync } from 'child_process';
+import { spawn } from 'child_process';
 import * as path from 'path';
 import * as os from 'os';
 import * as fs from 'fs';
@@ -66,6 +66,18 @@ import { injectPtcExecutor } from './ptcExecutorTool';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+function commandPaths(name: string): string[] {
+    const extensions = process.platform === 'win32' ? (process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';') : [''];
+    const matches: string[] = [];
+    for (const directory of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+        for (const extension of extensions) {
+            const candidate = path.join(directory, `${name}${extension}`);
+            if (fs.existsSync(candidate)) matches.push(candidate);
+        }
+    }
+    return matches;
+}
 
 export const CODER_AGENT_SELECTION_AUTO = '__auto__';
 export const CODER_AGENT_SELECTION_CLAUDE_CODE = '__claude_code__';
@@ -866,16 +878,7 @@ export function getAcpxPath(): string | null {
             /* skip */
         }
     }
-    // Windows has no `which`; fall back to `where` and ignore unspawnable POSIX shims.
-    try {
-        const p = execSync(isWin ? 'where acpx' : 'which acpx', { encoding: 'utf-8' })
-            .trim()
-            .split(/\r?\n/)[0]
-            ?.trim();
-        return p || null;
-    } catch {
-        return null;
-    }
+    return commandPaths('acpx')[0] || null;
 }
 
 export function getClaudeCodePath(): string | null {
@@ -901,23 +904,9 @@ export function getClaudeCodePath(): string | null {
             /* skip */
         }
     }
-    // Windows has no `which`; fall back to `where` and ignore unspawnable POSIX shims.
-    try {
-        if (isWin) {
-            const lines = execSync('where claude', { encoding: 'utf-8' })
-                .trim()
-                .split(/\r?\n/)
-                .map(l => l.trim())
-                .filter(Boolean);
-            // Prefer a directly-spawnable wrapper/binary over an extensionless POSIX shim.
-            const spawnable = lines.find(l => /\.(cmd|bat|exe)$/i.test(l));
-            return spawnable || lines[0] || null;
-        }
-        const p = execSync('which claude', { encoding: 'utf-8' }).trim();
-        return p || null;
-    } catch {
-        return null;
-    }
+    const matches = commandPaths('claude');
+    const spawnable = matches.find(candidate => /\.(cmd|bat|exe)$/i.test(candidate));
+    return spawnable || matches[0] || null;
 }
 
 /**

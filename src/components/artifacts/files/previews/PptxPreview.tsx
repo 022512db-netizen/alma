@@ -3,6 +3,14 @@ import { Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTheme } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
+import {
+    assertPptxFallbackActive,
+    assertSafePptxFallbackArchive,
+    assertSafePptxXml,
+    MAX_PPTX_FALLBACK_MEDIA_BYTES,
+    MAX_PPTX_FALLBACK_SLIDES,
+    PPTX_FALLBACK_FETCH_TIMEOUT_MS,
+} from './pptxPreviewSafety';
 
 // Virtual canvas dimensions - slide is always rendered at this size then scaled
 const VIRTUAL_WIDTH = 960;
@@ -45,9 +53,6 @@ interface ParsedPresentation {
     slides: SlideData[];
     objectUrls: string[];
 }
-
-const MAX_SLIDES = 500;
-const MAX_DECOMPRESSED_MEDIA_BYTES = 100 * 1024 * 1024;
 
 const NS_A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
 const NS_P = 'http://schemas.openxmlformats.org/presentationml/2006/main';
@@ -107,9 +112,14 @@ function extractParagraphs(txBody: Element): SlideParagraph[] {
     return paragraphs;
 }
 
-async function parsePptx(arrayBuffer: ArrayBuffer): Promise<ParsedPresentation> {
+async function parsePptx(arrayBuffer: ArrayBuffer, isCancelled: () => boolean): Promise<ParsedPresentation> {
+    assertSafePptxFallbackArchive(arrayBuffer.byteLength);
+    const startedAt = Date.now();
+    const assertActive = () => assertPptxFallbackActive(startedAt, isCancelled());
+    assertActive();
     const JSZip = (await import('jszip')).default;
     const zip = await JSZip.loadAsync(arrayBuffer);
+    assertActive();
 
     // Find and sort slide files
     const slideFiles = Object.keys(zip.files)
@@ -123,7 +133,7 @@ async function parsePptx(arrayBuffer: ArrayBuffer): Promise<ParsedPresentation> 
     if (slideFiles.length === 0) {
         throw new Error('No slides found in presentation');
     }
-    if (slideFiles.length > MAX_SLIDES) throw new Error(`Presentation has too many slides (${slideFiles.length})`);
+    if (slideFiles.length > MAX_PPTX_FALLBACK_SLIDES) throw new Error(`Presentation has too many slides (${slideFiles.length})`);
 
     // Media is loaded only when a slide references it. Blob URLs avoid the old
     // byte-by-byte string concatenation + base64 copy, which multiplied memory
@@ -139,9 +149,10 @@ async function parsePptx(arrayBuffer: ArrayBuffer): Promise<ParsedPresentation> 
         if (!entry) return undefined;
         const blob = await entry.async('blob');
         decompressedMediaBytes += blob.size;
-        if (decompressedMediaBytes > MAX_DECOMPRESSED_MEDIA_BYTES) {
+        if (decompressedMediaBytes > MAX_PPTX_FALLBACK_MEDIA_BYTES) {
             throw new Error('Presentation media is too large to preview safely');
         }
+        assertActive();
         const objectUrl = URL.createObjectURL(blob);
         objectUrls.push(objectUrl);
         mediaCache.set(normalized, objectUrl);
@@ -154,7 +165,9 @@ async function parsePptx(arrayBuffer: ArrayBuffer): Promise<ParsedPresentation> 
 
     try {
         for (const slideFile of slideFiles) {
+            assertActive();
             const xml = await zip.files[slideFile].async('text');
+            assertSafePptxXml(xml, slideFile);
             const doc = domParser.parseFromString(xml, 'text/xml');
 
             // Load relationship file
@@ -164,6 +177,7 @@ async function parsePptx(arrayBuffer: ArrayBuffer): Promise<ParsedPresentation> 
 
             if (zip.files[relPath]) {
                 const relXml = await zip.files[relPath].async('text');
+                assertSafePptxXml(relXml, relPath);
                 const relDoc = domParser.parseFromString(relXml, 'text/xml');
                 const rels = relDoc.getElementsByTagName('Relationship');
                 for (let i = 0; i < rels.length; i++) {
@@ -216,6 +230,7 @@ async function parsePptx(arrayBuffer: ArrayBuffer): Promise<ParsedPresentation> 
             // Parsing XML and inflating media are CPU-heavy. Yield between slides so
             // pointer/paint work and chat streaming remain responsive.
             await yieldToRenderer();
+            assertActive();
         }
     } catch (error) {
         for (const objectUrl of objectUrls) URL.revokeObjectURL(objectUrl);
@@ -257,6 +272,7 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
     useEffect(() => {
         let mounted = true;
         let objectUrls: string[] = [];
+        const controller = new AbortController();
 
         const load = async () => {
             try {
@@ -274,14 +290,28 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
                     }
                     return;
                 } catch (previewError) {
-                    console.warn('[PptxPreview] Authoritative preview unavailable; using OOXML fallback', previewError);
+                    const status = (previewError as { status?: number })?.status;
+                    // Local Electron previews run in a worker/process with hard
+                    // memory and time limits. Do not turn a renderer timeout or
+                    // install into synchronous work on the UI thread. Remote
+                    // workspaces (422) and web builds retain a tightly bounded
+                    // lightweight fallback.
+                    const canUseFallback = status === 422 || typeof window === 'undefined' || !window.apiServer;
+                    if (!canUseFallback) throw previewError;
+                    console.warn('[PptxPreview] Authoritative preview unavailable; using bounded OOXML fallback', previewError);
                 }
 
-                const response = await fetch(src);
-                if (!response.ok) throw new Error('Failed to fetch presentation');
-
-                const arrayBuffer = await response.arrayBuffer();
-                const parsed = await parsePptx(arrayBuffer);
+                const fetchTimer = setTimeout(() => controller.abort('Presentation download timed out'), PPTX_FALLBACK_FETCH_TIMEOUT_MS);
+                let arrayBuffer: ArrayBuffer;
+                try {
+                    const response = await fetch(src, { signal: controller.signal });
+                    if (!response.ok) throw new Error('Failed to fetch presentation');
+                    arrayBuffer = await response.arrayBuffer();
+                } finally {
+                    clearTimeout(fetchTimer);
+                }
+                assertSafePptxFallbackArchive(arrayBuffer.byteLength);
+                const parsed = await parsePptx(arrayBuffer, () => !mounted || controller.signal.aborted);
                 objectUrls = parsed.objectUrls;
 
                 if (mounted) {
@@ -300,6 +330,7 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
         load();
         return () => {
             mounted = false;
+            controller.abort();
             for (const objectUrl of objectUrls) URL.revokeObjectURL(objectUrl);
         };
     }, [filePath, isExternal, revision, src, workspaceId]);

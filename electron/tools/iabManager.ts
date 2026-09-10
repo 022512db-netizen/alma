@@ -13,6 +13,7 @@
 
 import { webContents as electronWebContents, clipboard as electronClipboard, nativeImage, BrowserWindow, app, type WebContents, type Debugger } from 'electron';
 import { withOperationTimeout } from './operationTimeout';
+import { IAB_CDP_TIMEOUT_MS, sendDebuggerCommandWithTimeout } from './debuggerCommand';
 import fs from 'fs';
 import path from 'path';
 import { PREVIEW_BROWSER_PARTITION } from './chromeProfileImporter';
@@ -244,6 +245,14 @@ export class IabManager {
         return live[0];
     }
 
+    // Chromium's debugger API has no built-in deadline. A crashed or wedged
+    // guest used to leave the caller (and its loading UI) pending forever.
+    // Keep every user-facing CDP round-trip bounded at this single choke point.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    private sendCommand(t: IabTarget, method: string, params: any = {}, timeoutMs = IAB_CDP_TIMEOUT_MS): Promise<any> {
+        return sendDebuggerCommandWithTimeout(t.dbg, method, params, timeoutMs);
+    }
+
     // ---------------------------------------------------------------------
     // Raw CDP
     // ---------------------------------------------------------------------
@@ -251,12 +260,12 @@ export class IabManager {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     async cdp(workspaceId: string | undefined, method: string, params?: any): Promise<any> {
         const t = this.resolve(workspaceId);
-        return t.dbg.sendCommand(method, params || {});
+        return this.sendCommand(t, method, params || {});
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private async evalInPage(t: IabTarget, expression: string, awaitPromise = true): Promise<any> {
-        const res = await t.dbg.sendCommand('Runtime.evaluate', {
+        const res = await this.sendCommand(t, 'Runtime.evaluate', {
             expression,
             returnByValue: true,
             awaitPromise,
@@ -422,7 +431,7 @@ export class IabManager {
         opts?: { fullPage?: boolean }
     ): Promise<{ image_base64: string; width: number; height: number; url: string; title: string; bounded: boolean }> {
         const t = this.resolve(workspaceId);
-        const metrics = await t.dbg.sendCommand('Page.getLayoutMetrics');
+        const metrics = await this.sendCommand(t, 'Page.getLayoutMetrics');
         const source = opts?.fullPage ? metrics.cssContentSize || metrics.contentSize : metrics.cssVisualViewport || metrics.visualViewport;
         const dimensions = boundScreenshotSize(source?.width ?? 1280, source?.height ?? 720);
         const clip = {
@@ -432,7 +441,7 @@ export class IabManager {
             height: dimensions.sourceHeight,
             scale: dimensions.scale,
         };
-        const shot = await t.dbg.sendCommand('Page.captureScreenshot', {
+        const shot = await this.sendCommand(t, 'Page.captureScreenshot', {
             format: 'png',
             clip,
             captureBeyondViewport: opts?.fullPage === true,
@@ -519,7 +528,7 @@ export class IabManager {
     ): Promise<IabActionResult> {
         try {
             const t = this.resolve(workspaceId);
-            await t.dbg.sendCommand('Emulation.setDeviceMetricsOverride', {
+            await this.sendCommand(t, 'Emulation.setDeviceMetricsOverride', {
                 width: opts.width,
                 height: opts.height,
                 deviceScaleFactor: opts.deviceScaleFactor ?? (opts.mobile ? 3 : 1),
@@ -528,10 +537,10 @@ export class IabManager {
                 screenHeight: opts.height,
             });
             if (opts.mobile) {
-                await t.dbg.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+                await this.sendCommand(t, 'Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
             }
             if (opts.userAgent) {
-                await t.dbg.sendCommand('Emulation.setUserAgentOverride', { userAgent: opts.userAgent });
+                await this.sendCommand(t, 'Emulation.setUserAgentOverride', { userAgent: opts.userAgent });
             }
             return { success: true };
         } catch (e) {
@@ -542,8 +551,8 @@ export class IabManager {
     async clearViewport(workspaceId?: string): Promise<IabActionResult> {
         try {
             const t = this.resolve(workspaceId);
-            await t.dbg.sendCommand('Emulation.clearDeviceMetricsOverride');
-            await t.dbg.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: false }).catch(() => {});
+            await this.sendCommand(t, 'Emulation.clearDeviceMetricsOverride');
+            await this.sendCommand(t, 'Emulation.setTouchEmulationEnabled', { enabled: false }).catch(() => {});
             return { success: true };
         } catch (e) {
             return { success: false, error: e instanceof Error ? e.message : String(e) };
@@ -609,11 +618,11 @@ export class IabManager {
 
             // Order matters: the message listener must be live before CSS.enable
             // so we catch the styleSheetAdded burst for already-loaded sheets.
-            await t.dbg.sendCommand('Runtime.enable').catch(() => {});
-            await t.dbg.sendCommand('DOM.enable').catch(() => {});
-            await t.dbg.sendCommand('CSS.enable').catch(() => {});
-            await t.dbg.sendCommand('Page.enable').catch(() => {});
-            await t.dbg.sendCommand('Runtime.addBinding', { name: INSPECT_BINDING }).catch(() => {
+            await this.sendCommand(t, 'Runtime.enable').catch(() => {});
+            await this.sendCommand(t, 'DOM.enable').catch(() => {});
+            await this.sendCommand(t, 'CSS.enable').catch(() => {});
+            await this.sendCommand(t, 'Page.enable').catch(() => {});
+            await this.sendCommand(t, 'Runtime.addBinding', { name: INSPECT_BINDING }).catch(() => {
                 // Binding already registered from a previous session — fine.
             });
             await this.evalInPage(t, IAB_INSPECT_SCRIPT, false);
@@ -656,13 +665,13 @@ export class IabManager {
             const session: IabRevealSession = { msgHandler, onChange };
             t.revealSession = session;
 
-            await t.dbg.sendCommand('Runtime.enable').catch(() => {});
-            await t.dbg.sendCommand('Page.enable').catch(() => {});
-            await t.dbg.sendCommand('Runtime.addBinding', { name: REVEAL_BINDING }).catch(() => {});
+            await this.sendCommand(t, 'Runtime.enable').catch(() => {});
+            await this.sendCommand(t, 'Page.enable').catch(() => {});
+            await this.sendCommand(t, 'Runtime.addBinding', { name: REVEAL_BINDING }).catch(() => {});
             // Re-installed on every document, so a page the user navigates to
             // is tracked too — otherwise the composer stops revealing itself
             // the moment they follow a link, with no sign of why.
-            const res = await t.dbg.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: revealScript(bandPx, zoneWidthPx) }).catch(() => null);
+            const res = await this.sendCommand(t, 'Page.addScriptToEvaluateOnNewDocument', { source: revealScript(bandPx, zoneWidthPx) }).catch(() => null);
             if (res && typeof res.identifier === 'string') session.scriptId = res.identifier;
             await this.evalInPage(t, revealScript(bandPx, zoneWidthPx), false).catch(() => {});
             return { success: true };
@@ -688,7 +697,7 @@ export class IabManager {
             // best effort
         }
         if (s.scriptId) {
-            await t.dbg.sendCommand('Page.removeScriptToEvaluateOnNewDocument', { identifier: s.scriptId }).catch(() => {});
+            await this.sendCommand(t, 'Page.removeScriptToEvaluateOnNewDocument', { identifier: s.scriptId }).catch(() => {});
         }
         await this.evalInPage(t, `window.__almaIabReveal ? (window.__almaIabReveal.cleanup(), true) : true`, false).catch(() => {});
         return { success: true };
@@ -767,18 +776,18 @@ export class IabManager {
     async highlightSelector(workspaceId: string | undefined, selector: string): Promise<IabActionResult> {
         try {
             const t = this.resolve(workspaceId);
-            await t.dbg.sendCommand('DOM.enable').catch(() => {});
-            await t.dbg.sendCommand('Overlay.enable').catch(() => {});
-            const doc = await t.dbg.sendCommand('DOM.getDocument', { depth: 0 });
+            await this.sendCommand(t, 'DOM.enable').catch(() => {});
+            await this.sendCommand(t, 'Overlay.enable').catch(() => {});
+            const doc = await this.sendCommand(t, 'DOM.getDocument', { depth: 0 });
             const rootNodeId = doc?.root?.nodeId;
             if (!rootNodeId) return { success: false, error: 'no document' };
-            const found = await t.dbg.sendCommand('DOM.querySelector', { nodeId: rootNodeId, selector });
+            const found = await this.sendCommand(t, 'DOM.querySelector', { nodeId: rootNodeId, selector });
             const nodeId = found?.nodeId;
             if (!nodeId) {
-                await t.dbg.sendCommand('Overlay.hideHighlight').catch(() => {});
+                await this.sendCommand(t, 'Overlay.hideHighlight').catch(() => {});
                 return { success: false, error: 'element not found' };
             }
-            await t.dbg.sendCommand('Overlay.highlightNode', {
+            await this.sendCommand(t, 'Overlay.highlightNode', {
                 highlightConfig: {
                     showInfo: false,
                     contentColor: { r: 91, g: 155, b: 255, a: 0.28 },
@@ -798,7 +807,7 @@ export class IabManager {
     async clearHighlight(workspaceId?: string): Promise<IabActionResult> {
         try {
             const t = this.resolve(workspaceId);
-            await t.dbg.sendCommand('Overlay.hideHighlight').catch(() => {});
+            await this.sendCommand(t, 'Overlay.hideHighlight').catch(() => {});
             // Also drop the injected region-highlight box, if present.
             await this.evalInPage(t, `(() => { const el = document.getElementById('__almaRegionHi'); if (el) el.remove(); return true; })()`, false).catch(
                 () => {}
@@ -832,7 +841,7 @@ export class IabManager {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const rawItems: any[] = Array.isArray(parsed.items) ? parsed.items : [parsed];
         // getDocument once so backend ids can be pushed for every item below.
-        await t.dbg.sendCommand('DOM.getDocument', { depth: 0 }).catch(() => {});
+        await this.sendCommand(t, 'DOM.getDocument', { depth: 0 }).catch(() => {});
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const items: any[] = [];
@@ -916,16 +925,16 @@ export class IabManager {
             inlineStyle: null,
         };
         try {
-            const evalRes = await t.dbg.sendCommand('Runtime.evaluate', { expression, returnByValue: false });
+            const evalRes = await this.sendCommand(t, 'Runtime.evaluate', { expression, returnByValue: false });
             const objectId = evalRes?.result?.objectId;
             if (!objectId) return out;
-            const desc = await t.dbg.sendCommand('DOM.describeNode', { objectId });
+            const desc = await this.sendCommand(t, 'DOM.describeNode', { objectId });
             const backendNodeId = desc?.node?.backendNodeId;
             if (!backendNodeId) return out;
-            const pushed = await t.dbg.sendCommand('DOM.pushNodesByBackendIdsToFrontend', { backendNodeIds: [backendNodeId] });
+            const pushed = await this.sendCommand(t, 'DOM.pushNodesByBackendIdsToFrontend', { backendNodeIds: [backendNodeId] });
             const nodeId = pushed?.nodeIds?.[0];
             if (!nodeId) return out;
-            const matched = await t.dbg.sendCommand('CSS.getMatchedStylesForNode', { nodeId });
+            const matched = await this.sendCommand(t, 'CSS.getMatchedStylesForNode', { nodeId });
             out.inlineStyle = matched?.inlineStyle?.cssText?.trim() || null;
             const rules: Array<{ selector: string; source?: string; cssText: string }> = [];
             for (const rm of matched?.matchedCSSRules ?? []) {
@@ -971,14 +980,14 @@ export class IabManager {
             for (const f of abs) {
                 if (!fs.existsSync(f)) return { success: false, error: `File not found: ${f}` };
             }
-            await t.dbg.sendCommand('DOM.enable').catch(() => {});
-            const doc = await t.dbg.sendCommand('DOM.getDocument', { depth: 0 });
+            await this.sendCommand(t, 'DOM.enable').catch(() => {});
+            const doc = await this.sendCommand(t, 'DOM.getDocument', { depth: 0 });
             const rootNodeId = doc?.root?.nodeId;
             if (!rootNodeId) return { success: false, error: 'no document' };
-            const found = await t.dbg.sendCommand('DOM.querySelector', { nodeId: rootNodeId, selector });
+            const found = await this.sendCommand(t, 'DOM.querySelector', { nodeId: rootNodeId, selector });
             const nodeId = found?.nodeId;
             if (!nodeId) return { success: false, error: `No element matches ${selector} (expected an <input type="file">)` };
-            await t.dbg.sendCommand('DOM.setFileInputFiles', { files: abs, nodeId });
+            await this.sendCommand(t, 'DOM.setFileInputFiles', { files: abs, nodeId });
             return { success: true, value: { files: abs } };
         } catch (e) {
             return { success: false, error: e instanceof Error ? e.message : String(e) };
@@ -1096,7 +1105,7 @@ export class IabManager {
             };
             t.dbg.on('message', msgHandler);
             t.dialogSession = { msgHandler, auto };
-            await t.dbg.sendCommand('Page.enable').catch(() => {});
+            await this.sendCommand(t, 'Page.enable').catch(() => {});
             return { success: true, value: { watching: true, auto: auto ?? null } };
         } catch (e) {
             return { success: false, error: e instanceof Error ? e.message : String(e) };
@@ -1116,7 +1125,7 @@ export class IabManager {
         try {
             const t = this.resolve(workspaceId);
             if (!t.dialogSession) await this.dialogWatch(workspaceId);
-            await t.dbg.sendCommand('Page.handleJavaScriptDialog', { accept, ...(promptText != null ? { promptText } : {}) });
+            await this.sendCommand(t, 'Page.handleJavaScriptDialog', { accept, ...(promptText != null ? { promptText } : {}) });
             if (t.dialogSession) t.dialogSession.pending = undefined;
             return { success: true };
         } catch (e) {
@@ -1179,19 +1188,19 @@ export class IabManager {
             const dest = this.resolveOutPath(outPath, `${title}.${format}`);
             if (format === 'pdf') {
                 const buf = await t.wc.printToPDF({ printBackground: true });
-                fs.writeFileSync(dest, buf);
+                await fs.promises.writeFile(dest, buf);
             } else if (format === 'mhtml') {
-                const snap = await t.dbg.sendCommand('Page.captureSnapshot', { format: 'mhtml' });
-                fs.writeFileSync(dest, String(snap?.data ?? ''), 'utf8');
+                const snap = await this.sendCommand(t, 'Page.captureSnapshot', { format: 'mhtml' });
+                await fs.promises.writeFile(dest, String(snap?.data ?? ''), 'utf8');
             } else if (format === 'html') {
                 const html = await this.evalInPage(t, `'<!DOCTYPE html>\\n' + document.documentElement.outerHTML`);
-                fs.writeFileSync(dest, String(html ?? ''), 'utf8');
+                await fs.promises.writeFile(dest, String(html ?? ''), 'utf8');
             } else {
                 const text = await this.evalInPage(
                     t,
                     `(() => { const ttl = document.title || ''; const body = document.body ? document.body.innerText : ''; return (ttl ? '# ' + ttl + '\\n\\n' : '') + body; })()`
                 );
-                fs.writeFileSync(dest, String(text ?? ''), 'utf8');
+                await fs.promises.writeFile(dest, String(text ?? ''), 'utf8');
             }
             return { success: true, value: { path: dest, format, url: safeUrl(t.wc) } };
         } catch (e) {
@@ -1275,12 +1284,12 @@ export class IabManager {
     ): Promise<IabActionResult> {
         try {
             const t = this.resolve(workspaceId);
-            await t.dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+            await this.sendCommand(t, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
             if (kind === 'move') return { success: true };
             const clickCount = kind === 'double_click' ? 2 : 1;
             for (let i = 1; i <= clickCount; i++) {
-                await t.dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: i });
-                await t.dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: i });
+                await this.sendCommand(t, 'Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: i });
+                await this.sendCommand(t, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: i });
             }
             return { success: true };
         } catch (e) {
@@ -1291,7 +1300,7 @@ export class IabManager {
     async cuaScroll(workspaceId: string | undefined, x: number, y: number, deltaX: number, deltaY: number): Promise<IabActionResult> {
         try {
             const t = this.resolve(workspaceId);
-            await t.dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX, deltaY });
+            await this.sendCommand(t, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX, deltaY });
             return { success: true };
         } catch (e) {
             return { success: false, error: e instanceof Error ? e.message : String(e) };
@@ -1301,7 +1310,7 @@ export class IabManager {
     async cuaType(workspaceId: string | undefined, text: string): Promise<IabActionResult> {
         try {
             const t = this.resolve(workspaceId);
-            await t.dbg.sendCommand('Input.insertText', { text });
+            await this.sendCommand(t, 'Input.insertText', { text });
             return { success: true };
         } catch (e) {
             return { success: false, error: e instanceof Error ? e.message : String(e) };
@@ -1325,12 +1334,12 @@ export class IabManager {
             for (const k of finalKeys) {
                 const info = keyInfo(k);
                 const base = { modifiers, key: info.key, code: info.code, windowsVirtualKeyCode: info.vk, nativeVirtualKeyCode: info.vk };
-                await t.dbg.sendCommand('Input.dispatchKeyEvent', {
+                await this.sendCommand(t, 'Input.dispatchKeyEvent', {
                     type: info.text && modifiers === 0 ? 'keyDown' : 'rawKeyDown',
                     ...base,
                     ...(info.text ? { text: info.text } : {}),
                 });
-                await t.dbg.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+                await this.sendCommand(t, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
             }
             return { success: true };
         } catch (e) {
@@ -1387,7 +1396,7 @@ export class IabManager {
             if (t.screencast?.latest) {
                 return { success: true, image_base64: t.screencast.latest, url: safeUrl(t.wc), title: t.wc.getTitle() };
             }
-            const shot = await t.dbg.sendCommand('Page.captureScreenshot', { format: 'jpeg', quality: 55, optimizeForSpeed: true });
+            const shot = await this.sendCommand(t, 'Page.captureScreenshot', { format: 'jpeg', quality: 55, optimizeForSpeed: true });
             return { success: true, image_base64: shot?.data, url: safeUrl(t.wc), title: t.wc.getTitle() };
         } catch (e) {
             return { success: false, error: e instanceof Error ? e.message : String(e) };
@@ -1404,7 +1413,7 @@ export class IabManager {
                 session.latest = params?.data;
                 // Ack so Chromium keeps sending frames.
                 try {
-                    void t.dbg.sendCommand('Page.screencastFrameAck', { sessionId: params.sessionId });
+                    void this.sendCommand(t, 'Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
                 } catch {
                     // best effort
                 }
@@ -1413,8 +1422,8 @@ export class IabManager {
         t.screencast = session;
         t.dbg.on('message', session.msgHandler);
         try {
-            void t.dbg.sendCommand('Page.enable');
-            void t.dbg.sendCommand('Page.startScreencast', { format: 'jpeg', quality: 55, maxWidth: 1024, maxHeight: 768, everyNthFrame: 1 });
+            void this.sendCommand(t, 'Page.enable').catch(() => {});
+            void this.sendCommand(t, 'Page.startScreencast', { format: 'jpeg', quality: 55, maxWidth: 1024, maxHeight: 768, everyNthFrame: 1 }).catch(() => {});
         } catch {
             // best effort — pipFrame falls back to one-shot capture
         }
@@ -1423,7 +1432,7 @@ export class IabManager {
     private stopPipStream(t: IabTarget): void {
         if (!t.screencast) return;
         try {
-            void t.dbg.sendCommand('Page.stopScreencast');
+            void this.sendCommand(t, 'Page.stopScreencast').catch(() => {});
         } catch {
             // best effort
         }

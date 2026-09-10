@@ -5,8 +5,11 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { execSync } from 'child_process';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { databaseService } from '../database-sqlite';
+
+const execFileAsync = promisify(execFile);
 
 export interface TtsSettings {
     enabled: boolean;
@@ -193,24 +196,15 @@ export async function convertToOpus(inputBuffer: Buffer): Promise<Buffer> {
     const tmpIn = `/tmp/alma-tts-in-${id}.mp3`;
     const tmpOut = `/tmp/alma-tts-out-${id}.ogg`;
 
-    fs.writeFileSync(tmpIn, inputBuffer);
+    await fs.promises.writeFile(tmpIn, inputBuffer);
     try {
-        execSync(`ffmpeg -y -i "${tmpIn}" -c:a libopus -b:a 64k -ar 48000 -ac 1 "${tmpOut}"`, {
-            stdio: 'pipe',
+        await execFileAsync('ffmpeg', ['-y', '-i', tmpIn, '-c:a', 'libopus', '-b:a', '64k', '-ar', '48000', '-ac', '1', tmpOut], {
             timeout: 15000,
+            windowsHide: true,
         });
-        return fs.readFileSync(tmpOut);
+        return await fs.promises.readFile(tmpOut);
     } finally {
-        try {
-            fs.unlinkSync(tmpIn);
-        } catch {
-            /* */
-        }
-        try {
-            fs.unlinkSync(tmpOut);
-        } catch {
-            /* */
-        }
+        await Promise.all([fs.promises.rm(tmpIn, { force: true }), fs.promises.rm(tmpOut, { force: true })]);
     }
 }
 

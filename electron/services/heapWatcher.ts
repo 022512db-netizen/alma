@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as inspector from 'node:inspector';
 import { HeapSnapshotGuard, type HeapSnapshotTarget } from './heapSnapshotGuard';
+import { sendDebuggerCommandWithTimeout } from '../tools/debuggerCommand';
 
 /**
  * Low-overhead allocation sampling of the MAIN process via the in-process
@@ -65,10 +66,10 @@ async function captureRendererAllocationProfile(wc: Electron.WebContents, durati
     const dbg = wc.debugger;
     dbg.attach('1.3');
     try {
-        await dbg.sendCommand('HeapProfiler.enable');
-        await dbg.sendCommand('HeapProfiler.startSampling', { samplingInterval: 131072 });
+        await sendDebuggerCommandWithTimeout(dbg, 'HeapProfiler.enable');
+        await sendDebuggerCommandWithTimeout(dbg, 'HeapProfiler.startSampling', { samplingInterval: 131072 });
         await new Promise(r => setTimeout(r, durationMs));
-        const { profile } = (await dbg.sendCommand('HeapProfiler.stopSampling')) as { profile: { head: SamplingNode } };
+        const { profile } = (await sendDebuggerCommandWithTimeout(dbg, 'HeapProfiler.stopSampling')) as { profile: { head: SamplingNode } };
         return summarizeSamplingProfile(profile.head, durationMs);
     } finally {
         try {

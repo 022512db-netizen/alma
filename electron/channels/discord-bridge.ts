@@ -12,12 +12,15 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { createRequire } from 'node:module';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { DiscordBot, type DiscordSettings } from './discord-bot';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
 import { listModelPickerProviders, getModelPickerProvider } from './model-picker-providers';
 import { shouldSendVoiceReply, shouldSendVoiceSmart, textToSpeech } from './tts-utils';
 
+const execFileAsync = promisify(execFile);
 const require_ = createRequire(import.meta.url);
 function getDiscordJs(): typeof import('discord.js') {
     return require_('discord.js');
@@ -457,7 +460,6 @@ export class DiscordBridge {
             if (isOwner && nsfwSelfiePattern.test(plainText)) {
                 debugLog('[DiscordBridge] NSFW selfie request detected from owner in DM, using local model');
                 try {
-                    const { execSync } = await import('child_process');
                     // Parse user intent for prompt construction
                     const nsfwPrompts: Record<string, string> = {
                         全裸: 'nude woman lying on bed, soft warm lighting, candid intimate photo, real skin texture, natural pose',
@@ -472,9 +474,10 @@ export class DiscordBridge {
                             break;
                         }
                     }
-                    const output = execSync(`/usr/local/bin/alma selfie local "${prompt}"`, {
+                    const { stdout: output } = await execFileAsync('/usr/local/bin/alma', ['selfie', 'local', prompt], {
                         encoding: 'utf-8',
                         timeout: 180000,
+                        windowsHide: true,
                     });
                     const filePath = output
                         .trim()
@@ -857,7 +860,7 @@ When someone talks to you, check their profile if you need context about them.${
                 if (imagePaths && imagePaths.length > 0) {
                     for (const imgPath of imagePaths) {
                         try {
-                            const imgBuffer = fs.readFileSync(imgPath);
+                            const imgBuffer = await fs.promises.readFile(imgPath);
                             const base64 = imgBuffer.toString('base64');
                             const ext = imgPath.split('.').pop()?.toLowerCase() || 'jpg';
                             const mimeType = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
@@ -887,7 +890,7 @@ When someone talks to you, check their profile if you need context about them.${
                     };
                     for (const audioPath of audioPaths) {
                         try {
-                            const audioBuffer = fs.readFileSync(audioPath);
+                            const audioBuffer = await fs.promises.readFile(audioPath);
                             const base64 = audioBuffer.toString('base64');
                             const ext = audioPath.split('.').pop()?.toLowerCase() || 'ogg';
                             const mimeType = audioMimeTypes[ext] || 'audio/ogg';
@@ -1291,11 +1294,11 @@ When someone talks to you, check their profile if you need context about them.${
                             // Send audio as OGG/Opus for proper Discord embed player
                             try {
                                 if (ext === 'ogg' || ext === 'opus') {
-                                    const buf = fs.readFileSync(fp);
+                                    const buf = await fs.promises.readFile(fp);
                                     await this.bot?.sendVoice(channelId, buf);
                                 } else {
                                     const { convertToOpus } = await import('./tts-utils');
-                                    const rawBuf = fs.readFileSync(fp);
+                                    const rawBuf = await fs.promises.readFile(fp);
                                     const oggBuf = await convertToOpus(rawBuf);
                                     await this.bot?.sendVoice(channelId, oggBuf);
                                 }
@@ -1398,7 +1401,7 @@ When someone talks to you, check their profile if you need context about them.${
                             if (b64Match) {
                                 const ext = imgPart.mediaType.includes('png') ? 'png' : 'jpg';
                                 const tmpPath = path.join(os.tmpdir(), `alma-discord-gen-${Date.now()}.${ext}`);
-                                fs.writeFileSync(tmpPath, Buffer.from(b64Match[1], 'base64'));
+                                await fs.promises.writeFile(tmpPath, Buffer.from(b64Match[1], 'base64'));
                                 await this.bot?.sendPhoto(row.external_chat_id, tmpPath);
                                 setTimeout(() => {
                                     try {
@@ -1677,11 +1680,11 @@ When someone talks to you, check their profile if you need context about them.${
                     // Send audio as OGG/Opus for proper Discord embed player
                     try {
                         if (ext === 'ogg' || ext === 'opus') {
-                            const buf = fs.readFileSync(fp);
+                            const buf = await fs.promises.readFile(fp);
                             await this.bot?.sendVoice(gen.channelId, buf);
                         } else {
                             const { convertToOpus } = await import('./tts-utils');
-                            const rawBuf = fs.readFileSync(fp);
+                            const rawBuf = await fs.promises.readFile(fp);
                             const oggBuf = await convertToOpus(rawBuf);
                             await this.bot?.sendVoice(gen.channelId, oggBuf);
                         }
@@ -1712,7 +1715,7 @@ When someone talks to you, check their profile if you need context about them.${
                             if (b64Match) {
                                 const ext = imgPart.mediaType.includes('png') ? 'png' : imgPart.mediaType.includes('gif') ? 'gif' : 'jpg';
                                 const tmpPath = path.join(os.tmpdir(), `alma-discord-gen-${Date.now()}.${ext}`);
-                                fs.writeFileSync(tmpPath, Buffer.from(b64Match[1], 'base64'));
+                                await fs.promises.writeFile(tmpPath, Buffer.from(b64Match[1], 'base64'));
                                 debugLog(`[DiscordBridge] Sending inline generated image: ${tmpPath}`);
                                 await this.bot?.sendPhoto(gen.channelId, tmpPath);
                                 setTimeout(() => {
@@ -1925,7 +1928,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             if (!resp.ok) return;
             const buffer = Buffer.from(await resp.arrayBuffer());
             if (buffer.length > 0) {
-                fs.writeFileSync(avatarPath, buffer);
+                await fs.promises.writeFile(avatarPath, buffer);
                 console.log(`[DiscordBridge] Cached avatar for ${profileName} at ${avatarPath}`);
             }
         } catch (err) {

@@ -1,4 +1,4 @@
-import { execSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -94,12 +94,11 @@ export function findClaudeBinary(): string | null {
             /* skip */
         }
     }
-    try {
-        const p = execSync('which claude', { encoding: 'utf-8' }).trim();
-        return p || null;
-    } catch {
-        return null;
+    for (const directory of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+        const candidate = path.join(directory, process.platform === 'win32' ? 'claude.exe' : 'claude');
+        if (fs.existsSync(candidate)) return candidate;
     }
+    return null;
 }
 
 /** Augment PATH so the spawned `claude` (and its node runtime) resolve under a stripped GUI Electron environment. */

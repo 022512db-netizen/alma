@@ -179,7 +179,7 @@ async function installBinary(): Promise<string> {
             clearTimeout(timeout);
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             const buf = Buffer.from(await resp.arrayBuffer());
-            fs.writeFileSync(archivePath, buf);
+            await fs.promises.writeFile(archivePath, buf);
             lastErr = null;
             break;
         } catch (err) {

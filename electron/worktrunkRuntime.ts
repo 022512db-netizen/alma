@@ -1,8 +1,11 @@
-import { execSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import https from 'node:https';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 export interface WorktrunkRuntimeStatus {
     installed: boolean;
@@ -211,25 +214,14 @@ class WorktrunkRuntimeManager {
      * Try to find Worktrunk in PATH using which/where command
      */
     private findWorktrunkInPath(): string | null {
-        const commands = process.platform === 'win32' ? ['where git-wt', 'where wt'] : ['which wt'];
-
-        for (const cmd of commands) {
-            try {
-                const result = execSync(cmd, {
-                    encoding: 'utf8',
-                    stdio: ['pipe', 'pipe', 'pipe'],
-                }).trim();
-
-                const firstPath = result.split('\n')[0].trim();
-                if (firstPath && fs.existsSync(firstPath)) {
-                    // On Windows, check if it's Windows Terminal's wt (not what we want)
-                    if (process.platform === 'win32' && firstPath.toLowerCase().includes('windowsapps')) {
-                        continue;
-                    }
-                    return firstPath;
-                }
-            } catch {
-                // Command not found, try next
+        const names = process.platform === 'win32' ? ['git-wt.exe', 'wt.exe'] : ['wt'];
+        const directories = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+        for (const directory of directories) {
+            for (const name of names) {
+                const candidate = path.join(directory, name);
+                if (!fs.existsSync(candidate)) continue;
+                if (process.platform === 'win32' && candidate.toLowerCase().includes('windowsapps')) continue;
+                return candidate;
             }
         }
         return null;
@@ -271,12 +263,14 @@ class WorktrunkRuntimeManager {
     /**
      * Get Worktrunk version
      */
-    getWorktrunkVersion(wtPath: string): string | null {
+    async getWorktrunkVersion(wtPath: string): Promise<string | null> {
         try {
-            const result = execSync(`"${wtPath}" --version`, {
+            const { stdout } = await execFileAsync(wtPath, ['--version'], {
                 encoding: 'utf8',
-                stdio: ['pipe', 'pipe', 'pipe'],
-            }).trim();
+                timeout: 5_000,
+                windowsHide: true,
+            });
+            const result = stdout.trim();
             // Output format: "wt 0.14.2" or similar
             const match = result.match(/(\d+\.\d+\.\d+)/);
             return match ? match[1] : result;
@@ -292,7 +286,7 @@ class WorktrunkRuntimeManager {
         const wtPath = this.getWorktrunkPath();
 
         if (wtPath) {
-            const version = this.getWorktrunkVersion(wtPath);
+            const version = await this.getWorktrunkVersion(wtPath);
             this.status = {
                 installed: true,
                 installing: false,
@@ -333,7 +327,7 @@ class WorktrunkRuntimeManager {
                     installed: true,
                     installing: false,
                     path: wtPath,
-                    version: this.getWorktrunkVersion(wtPath) || undefined,
+                    version: (await this.getWorktrunkVersion(wtPath)) || undefined,
                 };
                 this.notifyCallbacks();
                 return;
@@ -392,7 +386,7 @@ class WorktrunkRuntimeManager {
                     installed: true,
                     installing: false,
                     path: wtPath,
-                    version: this.getWorktrunkVersion(wtPath) || undefined,
+                    version: (await this.getWorktrunkVersion(wtPath)) || undefined,
                 };
             } else {
                 throw new Error('Installation completed but Worktrunk binary not found');

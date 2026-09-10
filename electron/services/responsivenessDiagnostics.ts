@@ -107,6 +107,21 @@ export function getResponsivenessDiagnosticSnapshot(nowMonotonicMs = performance
     };
 }
 
+/** Promote the most useful operation clues into indexed Sentry tags. */
+export function getResponsivenessDiagnosticTags(snapshot: { active: DiagnosticEntry[]; recent: DiagnosticEntry[] }): Record<string, string> {
+    const longestActive = snapshot.active.reduce<DiagnosticEntry | undefined>(
+        (longest, entry) => (!longest || entry.durationMs > longest.durationMs ? entry : longest),
+        undefined
+    );
+    const latestRecent = snapshot.recent[snapshot.recent.length - 1];
+    return {
+        active_operation: longestActive?.operation ?? 'none',
+        active_area: longestActive?.area ?? 'none',
+        recent_operation: latestRecent?.operation ?? 'none',
+        recent_status: latestRecent?.status ?? 'none',
+    };
+}
+
 /** Returns a privacy-safe API operation name without dynamic ids or queries. */
 export function classifyApiOperation(method: string, requestPath: string): string | null {
     const segments = requestPath.split('?')[0].split('/').filter(Boolean);
@@ -138,6 +153,48 @@ export class EventLoopLagDetector {
         this.lastReportedAt = nowMs;
         return Math.round(lagMs);
     }
+}
+
+export interface RendererLagReportInput {
+    senderId: number;
+    mainWebContentsId: number | null;
+    lagMs: number;
+    visible: boolean;
+    focused: boolean;
+    mainAlsoStalled: boolean;
+    nowMs: number;
+    lastReportedAt: number;
+}
+
+/**
+ * Keep renderer-lag telemetry limited to the live, foreground main window.
+ * Comparing primitive webContents ids is intentional: dereferencing a stale
+ * BrowserWindow from an IPC callback throws "Object has been destroyed".
+ */
+export function shouldReportRendererLag(input: RendererLagReportInput): boolean {
+    return (
+        input.mainWebContentsId !== null &&
+        input.senderId === input.mainWebContentsId &&
+        input.visible &&
+        input.focused &&
+        input.lagMs >= 2_000 &&
+        !input.mainAlsoStalled &&
+        input.nowMs - input.lastReportedAt >= 60_000
+    );
+}
+
+export interface MissingHeartbeatReportInput {
+    mainLoopDriftMs: number;
+    visible: boolean;
+    focused: boolean;
+    minimized: boolean;
+    silenceMs: number;
+    alreadyReported: boolean;
+}
+
+/** A hidden/background window is not user-visible evidence of an app freeze. */
+export function shouldReportMissingHeartbeat(input: MissingHeartbeatReportInput): boolean {
+    return input.mainLoopDriftMs < 2_000 && input.visible && input.focused && !input.minimized && input.silenceMs >= 7_000 && !input.alreadyReported;
 }
 
 export function __resetResponsivenessDiagnosticsForTest(): void {

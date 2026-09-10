@@ -19,7 +19,6 @@
  *
  * Everything here is a NO-OP off Windows, so macOS/Linux behaviour is unchanged.
  */
-import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
@@ -42,17 +41,18 @@ export function msys2PathToWindows(p: string): string {
     return p;
 }
 
-/** Resolve a bare command name to its absolute path(s) on Windows via `where`. */
+/** Resolve a bare command name from PATH without blocking on `where.exe`. */
 function whereCandidates(command: string): string[] {
-    try {
-        const out = execFileSync('where', [command], { encoding: 'utf-8', timeout: 5000 }).trim();
-        return out
-            .split(/\r?\n/)
-            .map(line => msys2PathToWindows(line.trim()))
-            .filter(p => p && existsSync(p));
-    } catch {
-        return [];
+    const result: string[] = [];
+    const hasExtension = /\.[a-z0-9]+$/i.test(command);
+    const extensions = hasExtension ? [''] : (process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';');
+    for (const directory of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+        for (const extension of extensions) {
+            const candidate = msys2PathToWindows(path.join(directory, `${command}${extension}`));
+            if (existsSync(candidate)) result.push(candidate);
+        }
     }
+    return result;
 }
 
 export interface SpawnableCommand {

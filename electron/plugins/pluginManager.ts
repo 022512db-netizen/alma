@@ -3,7 +3,8 @@ import * as path from 'path';
 import * as os from 'os';
 import { app } from 'electron';
 import { createHash } from 'crypto';
-import { execSync } from 'child_process';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import JSZip from 'jszip';
 import {
     type PluginManifest,
@@ -21,6 +22,8 @@ import { resolveBunPath } from '../bunPath';
 import { createPluginContext, type PluginContext, type Thread, type Message } from './context';
 import type { PluginThemeColors } from './themeManager';
 import { networkFetch } from '../network';
+
+const execFileAsync = promisify(execFile);
 
 // ============================================================================
 // Helper: Transform manifest colors to full PluginThemeColors
@@ -337,12 +340,13 @@ export default _default;
 
         try {
             // Use Bun to build the TypeScript file
-            const cmd = `"${bunPath}" build "${entryPath}" --outfile "${cachedPath}" --target node --format esm --external electron --external zod`;
-            console.log(`[Plugins] Running: ${cmd}`);
+            const args = ['build', entryPath, '--outfile', cachedPath, '--target', 'node', '--format', 'esm', '--external', 'electron', '--external', 'zod'];
+            console.log(`[Plugins] Running: ${bunPath} ${args.join(' ')}`);
 
-            execSync(cmd, {
+            await execFileAsync(bunPath, args, {
                 encoding: 'utf-8',
-                stdio: ['pipe', 'pipe', 'pipe'],
+                timeout: 120_000,
+                windowsHide: true,
             });
 
             console.log(`[Plugins] Compiled TypeScript to: ${cachedPath}`);

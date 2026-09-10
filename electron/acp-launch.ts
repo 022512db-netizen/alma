@@ -24,11 +24,23 @@
  *     corrupt user npm cache can't wedge ACP, and can be purged and retried.
  */
 
-import { execSync } from 'node:child_process';
 import { closeSync, existsSync, openSync, readSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveSpawnableCommand, type SpawnableCommand } from './windows-spawn-utils';
+
+function commandCandidatesOnPath(command: string): string[] {
+    const hasExtension = /\.[a-z0-9]+$/i.test(command);
+    const extensions = process.platform === 'win32' && !hasExtension ? (process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';') : [''];
+    const candidates: string[] = [];
+    for (const directory of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+        for (const extension of extensions) {
+            const candidate = path.join(directory, `${command}${extension}`);
+            if (existsSync(candidate)) candidates.push(candidate);
+        }
+    }
+    return candidates;
+}
 
 /**
  * Resolve the actual executable path for an ACP command using `which` (Unix) or
@@ -77,28 +89,16 @@ function resolveAcpCommandUncached(command: string): string {
         return command;
     }
 
-    // Unix (macOS/Linux): use `which -a` to resolve, preferring npm-managed paths.
+    // Unix (macOS/Linux): inspect PATH directly, preferring npm-managed paths.
     if (process.platform !== 'win32') {
-        try {
-            const allPaths = execSync(`which -a ${command}`, {
-                encoding: 'utf-8',
-                timeout: 5000,
-                stdio: ['pipe', 'pipe', 'pipe'],
-            })
-                .trim()
-                .split('\n')
-                .filter(p => p && existsSync(p));
-
-            if (allPaths.length > 0) {
-                const npmPath = allPaths.find(
-                    p => p.includes('/node_modules/') || p.includes('/npm/') || p.includes('/node/') || p.includes('/pnpm/') || p.includes('/mise/')
-                );
-                const resolvedPath = npmPath || allPaths[0];
-                console.log(`[ACP] Resolved '${command}' to: ${resolvedPath}` + (allPaths.length > 1 ? ` (from ${allPaths.length} candidates)` : ''));
-                return resolvedPath;
-            }
-        } catch (error) {
-            console.log(`[ACP] Could not resolve '${command}' via which:`, error instanceof Error ? error.message : error);
+        const allPaths = commandCandidatesOnPath(command);
+        if (allPaths.length > 0) {
+            const npmPath = allPaths.find(
+                p => p.includes('/node_modules/') || p.includes('/npm/') || p.includes('/node/') || p.includes('/pnpm/') || p.includes('/mise/')
+            );
+            const resolvedPath = npmPath || allPaths[0];
+            console.log(`[ACP] Resolved '${command}' to: ${resolvedPath}` + (allPaths.length > 1 ? ` (from ${allPaths.length} candidates)` : ''));
+            return resolvedPath;
         }
         return command;
     }
@@ -114,23 +114,12 @@ function resolveAcpCommandUncached(command: string): string {
     }
 
     try {
-        const whereOutput = execSync(`where ${command}`, { encoding: 'utf-8', timeout: 5000 }).trim();
-        const cmdPath = whereOutput.split('\n')[0]?.trim();
-
-        if (cmdPath && cmdPath.endsWith('.cmd')) {
+        const cmdPath = commandCandidatesOnPath(command)[0];
+        if (cmdPath && cmdPath.toLowerCase().endsWith('.cmd')) {
             const npmDir = path.dirname(cmdPath);
             const nativeExePath = path.join(npmDir, relativePath);
             if (existsSync(nativeExePath)) {
                 console.log(`[ACP] Resolved ${command} to native binary: ${nativeExePath}`);
-                return nativeExePath;
-            }
-        }
-
-        const npmRoot = execSync('npm root -g', { encoding: 'utf-8', timeout: 5000 }).trim();
-        if (npmRoot) {
-            const nativeExePath = path.join(npmRoot, relativePath.replace('node_modules/', ''));
-            if (existsSync(nativeExePath)) {
-                console.log(`[ACP] Resolved ${command} to native binary via npm root: ${nativeExePath}`);
                 return nativeExePath;
             }
         }
@@ -335,13 +324,7 @@ function isCommandOnPath(binName: string): boolean {
 }
 
 function isCommandOnPathUncached(binName: string): boolean {
-    try {
-        const probe = process.platform === 'win32' ? `where ${binName}` : `which ${binName}`;
-        const out = execSync(probe, { encoding: 'utf-8', timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'] }).trim();
-        return out.length > 0;
-    } catch {
-        return false;
-    }
+    return commandCandidatesOnPath(binName).length > 0;
 }
 
 /**

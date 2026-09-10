@@ -11,10 +11,14 @@ import { WebSocket } from 'ws';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { FeishuBot, type FeishuSettings } from './feishu-bot';
 import { getLarkCliManager, type FeishuBrand } from './lark-cli-manager';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
+
+const execFileAsync = promisify(execFile);
 
 function fileLog(logName: string, msg: string, ...args: unknown[]) {
     const line = `${new Date().toISOString()} ${msg} ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')}\n`;
@@ -330,12 +334,12 @@ export class FeishuBridge {
             if (isOwner && nsfwSelfiePattern.test(plainText)) {
                 this.log('[FeishuBridge] NSFW selfie request detected from owner in DM, using local model');
                 try {
-                    const { execSync } = await import('child_process');
                     const prompt =
                         'beautiful young asian woman with long black hair, big eyes, round face, natural makeup, wearing black lace camisole, sensual pose, soft warm bedroom lighting, candid photo, real skin texture, shot on iphone';
-                    const output = execSync(`/usr/local/bin/alma selfie local "${prompt}"`, {
+                    const { stdout: output } = await execFileAsync('/usr/local/bin/alma', ['selfie', 'local', prompt], {
                         encoding: 'utf-8',
                         timeout: 180000,
+                        windowsHide: true,
                     });
                     const filePath = output
                         .trim()
@@ -610,7 +614,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 if (imagePaths && imagePaths.length > 0) {
                     for (const imgPath of imagePaths) {
                         try {
-                            const imgBuffer = fs.readFileSync(imgPath);
+                            const imgBuffer = await fs.promises.readFile(imgPath);
                             const base64 = imgBuffer.toString('base64');
                             const ext = imgPath.split('.').pop()?.toLowerCase() || 'jpg';
                             const mimeType = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : 'image/jpeg';

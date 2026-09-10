@@ -150,7 +150,7 @@ class WorkspaceAPIClient {
         }
     }
 
-    private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+    private async request<T>(endpoint: string, options: RequestInit = {}, timeoutMs?: number): Promise<T> {
         if (!this.baseURL) {
             await this.initialize();
         }
@@ -160,18 +160,23 @@ class WorkspaceAPIClient {
         }
 
         const url = `${this.baseURL}${endpoint}`;
-        const response = await fetchWithTimeout(url, {
-            headers: {
-                'Content-Type': 'application/json',
-                ...options.headers,
+        const response = await fetchWithTimeout(
+            url,
+            {
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...options.headers,
+                },
+                ...options,
             },
-            ...options,
-        });
+            timeoutMs
+        );
 
         if (!response.ok) {
             const error = await response.json().catch(() => ({ error: 'Network error' }));
-            const err = new Error(error.error || `HTTP ${response.status}`) as Error & { data?: Record<string, unknown> };
+            const err = new Error(error.error || `HTTP ${response.status}`) as Error & { data?: Record<string, unknown>; status?: number };
             err.data = error;
+            err.status = response.status;
             throw err;
         }
 
@@ -319,7 +324,7 @@ class WorkspaceAPIClient {
             width: number;
             height: number;
             cacheHit: boolean;
-        }>('/api/presentations/preview', { method: 'POST', body: JSON.stringify(input) });
+        }>('/api/presentations/preview', { method: 'POST', body: JSON.stringify(input) }, 160_000);
         const slideUrls = await Promise.all(result.imagePaths.map(imagePath => this.getExternalFileUrl(imagePath)));
         return { ...result, slideUrls };
     }

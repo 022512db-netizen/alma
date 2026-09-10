@@ -220,11 +220,11 @@ class EmailAccountRunner {
         const attachments: InboxAttachment[] = [];
         if (parsed.attachments?.length) {
             const dir = path.join(app.getPath('userData'), 'email-attachments', account.id, String(uid));
-            fs.mkdirSync(dir, { recursive: true });
+            await fs.promises.mkdir(dir, { recursive: true });
             for (const [i, att] of parsed.attachments.entries()) {
                 const safeName = (att.filename || `attachment-${i + 1}`).replace(/[/\\]/g, '_');
                 const filePath = path.join(dir, safeName);
-                fs.writeFileSync(filePath, att.content);
+                await fs.promises.writeFile(filePath, att.content);
                 attachments.push({
                     filename: safeName,
                     path: filePath,

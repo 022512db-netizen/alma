@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import * as fs from 'fs';
 import { networkFetch, getProxyUndiciDispatcher } from '../network';
 import { BoundedSeenSet } from './inbound-dedupe';
+import { getOpenAIApiKey } from './tts-utils';
 
 // discord.js is loaded lazily to allow ws-proxy-patch to run first.
 // Types are imported for type-checking only.
@@ -39,7 +40,10 @@ function botDebugLog(msg: string, ...args: unknown[]) {
 }
 import * as path from 'path';
 import * as os from 'os';
-import { execSync } from 'child_process';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+
+const execFileAsync = promisify(execFile);
 
 export interface DiscordSettings {
     enabled: boolean;
@@ -99,21 +103,6 @@ export class DiscordBot {
     private onCommand: (channelId: string, userId: string, command: string, args: string) => void;
     private onComponentInteraction?: (channelId: string, userId: string, customId: string) => Promise<{ content: string; components?: any[] } | null>;
     private onShouldRespond: (channelId: string, senderName: string, text: string, history: GroupMessage[]) => Promise<boolean>;
-
-    /** Get OpenAI API key from providers database for Whisper transcription */
-    private getOpenAIApiKey(): string | null {
-        try {
-            const dbPath = path.join(os.homedir(), 'Library', 'Application Support', 'alma', 'chat_threads.db');
-            if (!fs.existsSync(dbPath)) return null;
-            const result = execSync(
-                `sqlite3 "${dbPath}" "SELECT api_key FROM providers WHERE type='openai' AND enabled=1 AND api_key != '' AND api_key != 'dummy' LIMIT 1;"`,
-                { encoding: 'utf-8', timeout: 5000 }
-            ).trim();
-            return result || null;
-        } catch {
-            return null;
-        }
-    }
 
     constructor(
         token: string,
@@ -304,7 +293,7 @@ export class DiscordBot {
                     const resp = await networkFetch(attachment.url);
                     const buffer = Buffer.from(await resp.arrayBuffer());
                     const localPath = path.join(mediaDir, `discord_${channelId}_${Date.now()}${ext}`);
-                    fs.writeFileSync(localPath, buffer);
+                    await fs.promises.writeFile(localPath, buffer);
                     if (isImage) {
                         imagePaths.push(localPath);
                     } else {
@@ -325,13 +314,18 @@ export class DiscordBot {
         for (const audioPath of audioPaths) {
             try {
                 // Try OpenAI Whisper API first
-                const openaiKey = this.getOpenAIApiKey();
+                const openaiKey = getOpenAIApiKey();
                 if (openaiKey) {
-                    const result = execSync(
-                        `curl -s -X POST https://api.openai.com/v1/audio/transcriptions -H "Authorization: Bearer ${openaiKey}" -F "file=@${audioPath}" -F "model=whisper-1" -F "language=zh"`,
-                        { encoding: 'utf-8', timeout: 30000 }
-                    );
-                    const resp = { ok: true, json: async () => JSON.parse(result) };
+                    const bytes = await fs.promises.readFile(audioPath);
+                    const form = new FormData();
+                    form.append('file', new Blob([new Uint8Array(bytes)]), path.basename(audioPath));
+                    form.append('model', 'whisper-1');
+                    form.append('language', 'zh');
+                    const resp = await networkFetch('https://api.openai.com/v1/audio/transcriptions', {
+                        method: 'POST',
+                        headers: { Authorization: `Bearer ${openaiKey}` },
+                        body: form,
+                    });
                     if (resp.ok) {
                         const data = (await resp.json()) as { text?: string };
                         if (data.text?.trim()) {
@@ -341,11 +335,12 @@ export class DiscordBot {
                     }
                 }
                 // Fallback to local whisper CLI
-                execSync(`whisper "${audioPath}" --model turbo --language zh --output_format txt --output_dir /tmp 2>/dev/null`, {
+                await execFileAsync('whisper', [audioPath, '--model', 'turbo', '--language', 'zh', '--output_format', 'txt', '--output_dir', os.tmpdir()], {
                     timeout: 180000, // 3 min (model download + transcribe)
                     encoding: 'utf-8',
+                    windowsHide: true,
                 });
-                const tmpTxtPath = path.join('/tmp', path.basename(audioPath).replace(/\.[^.]+$/, '.txt'));
+                const tmpTxtPath = path.join(os.tmpdir(), path.basename(audioPath).replace(/\.[^.]+$/, '.txt'));
                 const txtPath = audioPath.replace(/\.[^.]+$/, '.txt');
                 const transcriptFile = fs.existsSync(tmpTxtPath) ? tmpTxtPath : txtPath;
                 if (fs.existsSync(transcriptFile)) {
@@ -423,7 +418,7 @@ export class DiscordBot {
                                 const resp = await networkFetch(attachment.url);
                                 const buffer = Buffer.from(await resp.arrayBuffer());
                                 const localPath = path.join(mediaDir, `discord_ref_${channelId}_${Date.now()}${ext}`);
-                                fs.writeFileSync(localPath, buffer);
+                                await fs.promises.writeFile(localPath, buffer);
                                 if (isImage) {
                                     imagePaths.push(localPath);
                                 } else {
