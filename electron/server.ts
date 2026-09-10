@@ -23323,6 +23323,18 @@ Never:
         // Fall back to custom provider if it has a valid baseURL (apiKey optional for local models)
         const customProvider = providers.find(p => p.type === 'custom' && p.enabled && hasCredentials(p) && p.baseURL && this.isValidUrl(p.baseURL));
         if (customProvider) {
+            // `embeddingModel` still holds the OpenAI default when the user never picked
+            // one, and an arbitrary OpenAI-compatible endpoint is not OpenAI: Fireworks,
+            // Together, vLLM and friends do not serve `text-embedding-3-small`. Guessing
+            // it produces a 404 on EVERY turn that retrieves memories -- one benchmark run
+            // logged 33 of them -- while the log line ("Embedding API error: 404") reads
+            // like a transient fault rather than a configuration that cannot work. Only
+            // use a custom endpoint for embeddings when the user actually named a model
+            // for it; otherwise report no embedding provider, which is the truth.
+            if (!configuredProviderId) {
+                console.log('[Memory] Custom provider found but no embedding model configured for it; skipping embeddings.');
+                return null;
+            }
             return {
                 type: 'custom',
                 apiKey: customProvider.apiKey || undefined,
