@@ -55,6 +55,10 @@ docs-publish/
 .alma-snapshots
 .worktrees/
 
+# Python bytecode (eval harness scripts)
+__pycache__/
+*.py[cod]
+
 # Build artifacts
 bin/tui.mjs
 bin/server.mjs
