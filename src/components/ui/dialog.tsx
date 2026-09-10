@@ -62,12 +62,23 @@ export function DialogContent({ className, children }: DialogContentProps) {
     React.useEffect(() => {
         if (open) {
             setIsVisible(true);
-            // Use double requestAnimationFrame to ensure browser renders initial state first
+            // Use double requestAnimationFrame to ensure browser renders initial state first.
+            // rAF is not guaranteed to run: Chromium suspends it (and coalesces
+            // timers) for an occluded/minimised window, so the entrance must have
+            // a second, independent way to land or the dialog stays at opacity-0
+            // forever. See the pointer-events note below for why that mattered.
+            let cancelled = false;
+            const reveal = () => {
+                if (!cancelled) setIsAnimating(true);
+            };
             requestAnimationFrame(() => {
-                requestAnimationFrame(() => {
-                    setIsAnimating(true);
-                });
+                requestAnimationFrame(reveal);
             });
+            const fallback = setTimeout(reveal, 80);
+            return () => {
+                cancelled = true;
+                clearTimeout(fallback);
+            };
         } else if (isVisible) {
             // Trigger exit animation
             setIsAnimating(false);
@@ -99,7 +110,15 @@ export function DialogContent({ className, children }: DialogContentProps) {
     if (!isVisible) return null;
 
     const dialogContent = (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
+        // An invisible dialog must never be interactive. This wrapper is a
+        // full-screen fixed layer; while `isAnimating` is false the backdrop is
+        // at opacity-0, and if it still swallowed clicks a stalled entrance or
+        // exit animation would wedge the entire app behind a pane of glass
+        // nobody can see (on Windows the sidebar "..." button is the only route
+        // to Settings, so this read as "settings can't be clicked"). Tying
+        // pointer-events to the same flag that drives opacity makes that
+        // impossible: whatever stalls, the app underneath stays usable.
+        <div className={cn('fixed inset-0 z-50 flex items-center justify-center', isAnimating ? 'pointer-events-auto' : 'pointer-events-none')}>
             {/* Backdrop */}
             <div
                 className={cn('absolute inset-0 bg-black/30 backdrop-blur-[3px] transition-opacity duration-200', isAnimating ? 'opacity-100' : 'opacity-0')}

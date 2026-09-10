@@ -1192,6 +1192,14 @@ async function createWindow() {
             contextIsolation: true,
             devTools: !app.isPackaged,
             webviewTag: true, // Enable webview tag for preview browser
+            // The main window is a live app shell, not a page: streaming
+            // WebSocket writes, typewriter/flush timers and CSS-transition state
+            // machines all keep running while it is behind something else. Only
+            // macOS occlusion tracking is switched off (the
+            // MacWebContentsOcclusion command-line switch), so on Windows and
+            // Linux an occluded window otherwise gets its rAF suspended and its
+            // timers coalesced, and anything mid-animation freezes half-done.
+            backgroundThrottling: false,
         },
     });
 
