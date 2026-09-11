@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildInitialActiveTools, ALWAYS_ACTIVE_TOOL_KEYS } from './activeToolSet';
+import { buildInitialActiveTools, ALWAYS_ACTIVE_TOOL_KEYS, expandActiveToolCompanions } from './activeToolSet';
 
 // Simulates a large catalog (resolveAllAvailableTools) — the thing that must NEVER
 // reach the wire wholesale (PM-011).
@@ -50,8 +50,20 @@ describe('buildInitialActiveTools (PM-011 regression)', () => {
     it('includes the selected tools plus the always-on extras', () => {
         const active = new Set(buildInitialActiveTools(['Bash', 'Read'], FULL_CATALOG, true));
         expect(active.has('Bash')).toBe(true);
+        expect(active.has('BashOutput')).toBe(true);
+        expect(active.has('KillShell')).toBe(true);
         expect(active.has('Read')).toBe(true);
         expect(active.has('ToolSearch')).toBe(true);
+    });
+
+    it('keeps completion tools beside parents activated after ToolSearch', () => {
+        const active = new Set(expandActiveToolCompanions(['ToolSearch', 'Bash'], FULL_CATALOG));
+        expect(active.has('BashOutput')).toBe(true);
+        expect(active.has('KillShell')).toBe(true);
+    });
+
+    it('does not invent companions missing from the provider catalog', () => {
+        expect(expandActiveToolCompanions(['Bash'], new Set(['Bash']))).toEqual(['Bash']);
     });
 
     it('adds run_script + delegation only when PTC is on and they exist in the catalog', () => {

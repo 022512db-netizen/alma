@@ -270,7 +270,7 @@ import { claudeSubscriptionService } from './claude-subscription-service';
 import { setOnClaudeCliActivity } from './claude-cli-model';
 import { captureWarning } from './observability';
 import { beginDiagnosticOperation, classifyApiOperation } from './services/responsivenessDiagnostics';
-import { buildInitialActiveTools } from './tools/activeToolSet';
+import { buildInitialActiveTools, expandActiveToolCompanions } from './tools/activeToolSet';
 import { setBackgroundResumeHandler, setBackgroundConsumedHandler, type BackgroundCompletion } from './services/backgroundTaskResume';
 import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
@@ -20300,7 +20300,7 @@ Never:
                                     for (const toolId of dynamicallyActivatedTools) {
                                         expandedActiveTools.add(toolId);
                                     }
-                                    result.activeTools = Array.from(expandedActiveTools);
+                                    result.activeTools = expandActiveToolCompanions(expandedActiveTools, new Set(Object.keys(selectedTools)));
                                     console.log('[ToolSearch:prepareStep] Dynamically activated tools:', Array.from(dynamicallyActivatedTools));
                                 }
                             }

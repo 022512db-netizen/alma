@@ -2,8 +2,8 @@
 name: image-gen
 description: "Generate and edit images using AI. Use when users ask to: create/draw/generate images, edit/modify photos, change backgrounds, add elements to images, create avatars, make logos, etc. Covers requests like 'draw a cat', 'change the background to blue', 'generate a logo'. NOT for selfies — use the selfie skill for 'send a selfie', 'send me a selfie', 'take a selfie'."
 allowed-tools:
-  - Bash
-  - Read
+    - Bash
+always-inject: true
 ---
 
 # Image Generation & Editing Skill
@@ -47,12 +47,19 @@ alma image models
 ```
 
 This lists enabled image models from every configured provider, and marks the
-model that runs when you omit `--model` with `*`. Use it to *answer questions*
+model that runs when you omit `--model` with `*`. Use it to _answer questions_
 about what's available or to resolve a model the user named — not as a menu to
 pick from on your own. The exact value printed under each entry is what
 `--model` accepts, in the two cases above.
 
 ## Generate an Image
+
+Image generation commonly takes longer than one minute. When invoking any
+`alma image` command through the Bash tool, set the Bash tool's `timeout` input
+to `300000` (five minutes). This is a Bash tool input, not text to append to the
+shell command. Never omit it: an unbounded foreground Bash call may be moved to
+the background after 60 seconds, separating the generated file path from the
+turn that needs to send it.
 
 ```bash
 alma image generate "detailed prompt describing the image"
@@ -103,6 +110,7 @@ alma image edit --model gemini-2.5-flash-image /path/to/source.jpg "describe the
 For selfies, use the **selfie** skill instead — it handles face consistency, album management, and photorealistic prompting automatically.
 
 ## Tips
+
 - Always write detailed prompts: style, setting, lighting, composition
 - After generating, send the image with `alma send photo <path>` — do NOT just paste the path in text
 - If you get rate limit errors, wait a moment and retry

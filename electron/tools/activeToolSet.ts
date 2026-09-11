@@ -24,6 +24,25 @@ export const ALWAYS_ACTIVE_TOOL_KEYS = ['ToolSearch', 'AskUserQuestion', 'widget
 /** PTC orchestration + direct delegation tools, added only when present in the catalog. */
 export const PTC_ACTIVE_TOOL_KEYS = ['run_script', 'Task', 'TaskOutput'] as const;
 
+/** A parent tool must never be exposed without the tools needed to finish or
+ * cancel the work it starts. This applies to initial selection and tools
+ * activated later through ToolSearch. */
+const TOOL_COMPANIONS: Readonly<Record<string, readonly string[]>> = {
+    Bash: ['BashOutput', 'KillShell'],
+    Task: ['TaskOutput'],
+};
+
+export function expandActiveToolCompanions(activeToolKeys: Iterable<string>, availableToolKeys: ReadonlySet<string>): string[] {
+    const expanded = new Set(activeToolKeys);
+    for (const [parent, companions] of Object.entries(TOOL_COMPANIONS)) {
+        if (!expanded.has(parent)) continue;
+        for (const companion of companions) {
+            if (availableToolKeys.has(companion)) expanded.add(companion);
+        }
+    }
+    return Array.from(expanded);
+}
+
 /**
  * Build the initial `activeTools` list. Always returns a small, non-empty set
  * (the always-on tools at minimum) — never undefined, never the full catalog.
@@ -43,5 +62,5 @@ export function buildInitialActiveTools(effectiveToolKeys: readonly string[], av
             if (availableToolKeys.has(t)) set.add(t);
         }
     }
-    return Array.from(set);
+    return expandActiveToolCompanions(set, availableToolKeys);
 }
