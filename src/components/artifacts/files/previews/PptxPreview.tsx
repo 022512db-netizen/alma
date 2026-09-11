@@ -1,28 +1,6 @@
 import { memo, useState, useEffect, useCallback, useId, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
-import {
-    AlignLeft,
-    ChevronDown,
-    ChevronLeft,
-    ChevronRight,
-    FileText,
-    Focus,
-    ImagePlus,
-    Layers3,
-    Loader2,
-    Maximize2,
-    MousePointer2,
-    Palette,
-    Play,
-    Redo2,
-    Send,
-    Sparkles,
-    Type,
-    Undo2,
-    X,
-    ZoomIn,
-    ZoomOut,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText, Layers3, Loader2, Maximize2, MousePointer2, Send, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useTheme } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { workspaceApiClient, type PresentationElementModel, type PresentationModel } from '@/services/workspaceApiClient';
@@ -45,18 +23,6 @@ const REGION_DRAG_THRESHOLD_PX = 4;
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 1.8;
 const ZOOM_STEP = 0.1;
-
-type PresentationRibbonTab = 'home' | 'insert' | 'beautify' | 'transition' | 'animation' | 'slideshow' | 'view';
-
-const PRESENTATION_RIBBON_TABS: Array<{ id: PresentationRibbonTab; label: string }> = [
-    { id: 'home', label: 'Home' },
-    { id: 'insert', label: 'Insert' },
-    { id: 'beautify', label: 'Beautify' },
-    { id: 'transition', label: 'Transitions' },
-    { id: 'animation', label: 'Animations' },
-    { id: 'slideshow', label: 'Slideshow' },
-    { id: 'view', label: 'View' },
-];
 
 interface ClientPoint {
     x: number;
@@ -303,7 +269,6 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
     const [selectedElement, setSelectedElement] = useState<PresentationElementModel | null>(null);
     const [selectedRegion, setSelectedRegion] = useState<PresentationRegion | null>(null);
     const [editRequest, setEditRequest] = useState('');
-    const [activeRibbonTab, setActiveRibbonTab] = useState<PresentationRibbonTab>('home');
     const [zoomFactor, setZoomFactor] = useState(1);
     const { effectiveTheme } = useTheme();
     const containerRef = useRef<HTMLDivElement>(null);
@@ -712,68 +677,6 @@ export const PptxPreview = memo(function PptxPreview({ src, filePath, workspaceI
                         {isRefreshing ? `Updating page ${currentSlide + 1}` : `${progress?.slideCount ?? totalSlides} pages ready`}
                     </span>
                 )}
-            </div>
-
-            <div className="flex h-9 shrink-0 items-end gap-0.5 overflow-x-auto border-b border-border/70 px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {PRESENTATION_RIBBON_TABS.map(tab => (
-                    <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setActiveRibbonTab(tab.id)}
-                        aria-pressed={activeRibbonTab === tab.id}
-                        className={cn(
-                            'relative h-full shrink-0 px-2 text-[11px] text-muted-foreground transition-colors duration-150 hover:text-foreground motion-reduce:transition-none',
-                            activeRibbonTab === tab.id &&
-                                'font-medium text-foreground after:absolute after:inset-x-1 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary'
-                        )}
-                    >
-                        {tab.label}
-                    </button>
-                ))}
-            </div>
-
-            <div className="flex h-12 shrink-0 items-center gap-1 overflow-x-auto border-b border-border/70 bg-muted/20 px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                <button
-                    type="button"
-                    disabled
-                    title="Undo becomes available after an edit"
-                    className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-35"
-                >
-                    <Undo2 className="size-3.5" />
-                </button>
-                <button
-                    type="button"
-                    disabled
-                    title="Redo becomes available after an edit"
-                    className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-35"
-                >
-                    <Redo2 className="size-3.5" />
-                </button>
-                <span className="mx-1 h-7 w-px shrink-0 bg-border" />
-                <div className="flex shrink-0 items-center gap-3 px-1 text-muted-foreground">
-                    {activeRibbonTab === 'insert' ? (
-                        <>
-                            <Type className="size-4" />
-                            <ImagePlus className="size-4" />
-                        </>
-                    ) : activeRibbonTab === 'beautify' ? (
-                        <>
-                            <Sparkles className="size-4 text-primary" />
-                            <Palette className="size-4" />
-                        </>
-                    ) : activeRibbonTab === 'slideshow' ? (
-                        <Play className="size-4" />
-                    ) : activeRibbonTab === 'view' ? (
-                        <Focus className="size-4" />
-                    ) : (
-                        <>
-                            <Type className="size-4" />
-                            <AlignLeft className="size-4" />
-                            <Palette className="size-4" />
-                        </>
-                    )}
-                    <ChevronDown className="size-3" />
-                </div>
             </div>
 
             <div className="flex min-h-0 flex-1 overflow-hidden">

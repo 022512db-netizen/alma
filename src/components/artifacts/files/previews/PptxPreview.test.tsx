@@ -305,7 +305,7 @@ describe('PptxPreview live checkpoints', () => {
         expect(host.textContent).toContain('Slide 2 · Revenue · 2026Q3');
     });
 
-    it('renders an editor workspace with ribbon, thumbnails, page status, and zoom controls', async () => {
+    it('renders a working presentation workspace without placeholder editor controls', async () => {
         getPresentationPreview.mockResolvedValue({ slideUrls: ['one.png', 'two.png'], slideCount: 2, width: 1280, height: 720, cacheHit: false });
         getPresentationModel.mockResolvedValue(model);
 
@@ -325,9 +325,11 @@ describe('PptxPreview live checkpoints', () => {
         await act(async () => Promise.resolve());
 
         expect(host.textContent).toContain('quarterly-review.pptx');
-        expect(host.textContent).toContain('Home');
-        expect(host.textContent).toContain('Insert');
-        expect(host.textContent).toContain('Beautify');
+        expect(host.textContent).not.toContain('Home');
+        expect(host.textContent).not.toContain('Insert');
+        expect(host.textContent).not.toContain('Beautify');
+        expect(host.querySelector('button[title^="Undo becomes available"]')).toBeNull();
+        expect(host.querySelector('button[title^="Redo becomes available"]')).toBeNull();
         expect(host.textContent).toContain('Page 2 / 2');
         expect(host.querySelectorAll('img[alt$="thumbnail"]')).toHaveLength(2);
         expect(host.querySelector('button[aria-label="Zoom in"]')).not.toBeNull();
@@ -358,7 +360,7 @@ describe('PptxPreview live checkpoints', () => {
         });
 
         expect(host.textContent).toContain('live-deck.pptx');
-        expect(host.textContent).toContain('Home');
+        expect(host.textContent).not.toContain('Home');
         expect(host.textContent).toContain('Preparing presentation…');
         expect(host.textContent).toContain('0 pages ready');
     });
