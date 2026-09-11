@@ -189,6 +189,7 @@ import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection } from './contextLimits';
 import { resolveNativeContextManagement } from './native-context-management';
 import { buildEffectiveMessages } from './compaction-view';
+import { messagesToFoldInOnRetry, sliceBeforeRetriedMessage } from './retryResume';
 import { spillOverflow } from './tools/overflowStore';
 import {
     applyDecision,
@@ -16840,19 +16841,31 @@ ${memoryList}`;
         // Step 2: Read messages from database for generation
         // Use getThreadWithMessages to get only messages in the active path (handles branching correctly)
         const threadWithMessages = databaseService.getThreadWithMessages(threadId);
-        let dbMessages = threadWithMessages?.messages ?? [];
-        if (opts?.retryOfMessageId) {
-            // Find the index of the message being retried and include only messages before it
-            const retryIndex = dbMessages.findIndex(m => m.id === opts.retryOfMessageId);
-            if (retryIndex > 0) {
-                dbMessages = dbMessages.slice(0, retryIndex);
-            }
-        }
+        // Only messages before the one being retried: a retry replaces it.
+        const dbMessages = sliceBeforeRetriedMessage(threadWithMessages?.messages ?? [], opts?.retryOfMessageId);
 
         // Process messages for LLM: skip compacted messages and inject summaries.
         // ONE shared rulebook (compaction-view.ts) — a hand-rolled copy here used
         // to leak summary-less indicators' divider text into the prompt.
         let messages: UIMessage[] = buildEffectiveMessages(dbMessages);
+
+        // A retry must resume from what the dead attempt already did -- it must not
+        // replay the bare user prompt. The in-progress assistant message IS persisted
+        // mid-stream (the throttled addMessage below, appendToActivePath: true) and a
+        // retryable error does NOT roll it back -- only LLM_EMPTY_STREAM discards it.
+        // Nothing ever re-read it, so a STREAM_INACTIVITY_TIMEOUT forty minutes into a
+        // turn threw away every tool call made so far and restarted cold, from `ls`,
+        // on whatever budget was left. Fold the rows that appeared since the last read
+        // into `messages` rather than rebuilding the array: it carries edits that exist
+        // nowhere in the database (stripped channel context, the screen snippet
+        // prepended to the last user message), and a rebuild would silently drop them.
+        const foldInMessagesPersistedSinceLastRead = (): number => {
+            const fresh = sliceBeforeRetriedMessage(databaseService.getThreadWithMessages(threadId)?.messages ?? [], opts?.retryOfMessageId);
+            const added = messagesToFoldInOnRetry(new Set(messages.map(m => m.id)), buildEffectiveMessages(fresh));
+            if (added.length === 0) return 0;
+            messages = [...messages, ...added];
+            return added.length;
+        };
 
         // Strip legacy embedded context from older messages (for threads created before ephemeral context fix).
         // Only strip from non-last user messages to avoid breaking the current request.
@@ -22348,6 +22361,11 @@ Never:
                         this.activeGenerations.set(threadId, abortController);
                         if (opts?.source === 'background-resume') this.bgResumeControllers.add(abortController);
                         await new Promise(resolve => setTimeout(resolve, delay));
+                        // Resume from the partial turn instead of replaying the prompt.
+                        const resumedCount = foldInMessagesPersistedSinceLastRead();
+                        if (resumedCount > 0) {
+                            console.log(`[RETRY] Resuming from ${resumedCount} message(s) persisted by the interrupted attempt`);
+                        }
                         continue;
                     }
 
