@@ -244,7 +244,13 @@ function buildShellSpawn(
     };
 }
 
-const OUTPUT_LIMIT = 200_000;
+/**
+ * Per-stream shell buffer. Deliberately much larger than what any single tool
+ * result hands the model (see outputBudget.ts): BashOutput pages through this
+ * buffer for a long-running job, so history is worth keeping even though the
+ * model never reads all of it at once.
+ */
+export const OUTPUT_LIMIT = 200_000;
 
 /**
  * Every byte of shell output passes through here before it is accumulated or

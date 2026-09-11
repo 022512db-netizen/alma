@@ -2,6 +2,8 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { getShellSnapshot, listBackgroundShells, markShellOutputRead } from './shellManager';
 import { notifyBackgroundTaskConsumed } from '../services/backgroundTaskResume';
+import { OUTPUT_LIMIT } from './shellManager';
+import { bufferOverflowNotice, clipOutputForModel } from './outputBudget';
 
 const bashOutputInputSchema = z.object({
     bash_id: z.string(),
@@ -36,6 +38,18 @@ const applyFilter = (text: string, filter?: string): string => {
         .join('\n');
 };
 
+/**
+ * Everything the model is about to read from one stream: the shell's buffer may
+ * already have dropped the head, the filter narrows it, and what survives still
+ * has to fit one tool result's budget. Each loss is reported where it happened.
+ */
+const prepareStream = (raw: string, overflowed: boolean, stream: 'stdout' | 'stderr', filter?: string): { text: string; complete: boolean } => {
+    const filtered = applyFilter(raw, filter);
+    const clipped = clipOutputForModel(filtered);
+    const prefix = overflowed ? bufferOverflowNotice(stream, OUTPUT_LIMIT) : '';
+    return { text: prefix + clipped.text, complete: !overflowed && clipped.elided === 0 };
+};
+
 export const bashOutputTool = tool({
     description: 'Retrieve stdout/stderr from a running or completed background bash command.',
     inputSchema: zodSchema(bashOutputInputSchema),
@@ -60,12 +74,17 @@ export const bashOutputTool = tool({
         if (!snapshot.running) {
             notifyBackgroundTaskConsumed(bash_id);
         }
+        const stdout = prepareStream(snapshot.stdout, snapshot.stdoutTruncated, 'stdout', filter);
+        const stderr = prepareStream(snapshot.stderr, snapshot.stderrTruncated, 'stderr', filter);
         return {
             bash_id,
-            stdout: applyFilter(snapshot.stdout, filter),
-            stderr: applyFilter(snapshot.stderr, filter),
-            stdoutTruncated: snapshot.stdoutTruncated,
-            stderrTruncated: snapshot.stderrTruncated,
+            stdout: stdout.text,
+            stderr: stderr.text,
+            // True whenever what the model just read is not the whole stream --
+            // whether the shell buffer dropped the head or the budget clipped
+            // the middle. Both mean "do not treat this as the complete log".
+            stdoutTruncated: !stdout.complete,
+            stderrTruncated: !stderr.complete,
             running: snapshot.running,
             exitCode: typeof snapshot.exitCode === 'number' ? snapshot.exitCode : null,
             signal: snapshot.signal ?? null,

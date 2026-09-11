@@ -1,6 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { startBackgroundCommand, runForegroundCommand, type StreamCallback } from './shellManager';
+import { clipOutputForModel } from './outputBudget';
 import { getWorkspaceRoot, getWorkspaceHostId, coercedBoolean } from './utils';
 import { getBashStreamingInfo } from './bashStreamingContext';
 import { analyzeBashCommand } from './bash-analyzer';
@@ -97,6 +98,10 @@ const backgroundOutputSchema = z.object({
 const foregroundOutputSchema = z.object({
     stdout: z.string(),
     stderr: z.string(),
+    // Whether what the model just read is the whole of that stream. A clipped
+    // output that claims to be complete is a false receipt — see outputBudget.ts.
+    stdoutComplete: z.boolean(),
+    stderrComplete: z.boolean(),
     exitCode: z.number(),
     durationMs: z.number(),
     timedOut: z.boolean(),
@@ -377,9 +382,20 @@ export const bashTool = tool({
                 });
             }
 
+            // The foreground buffer is unbounded: whatever the command printed is
+            // all here, and before this clip all of it went straight into the
+            // prompt. One `cargo test` or one accidental binary cat could add
+            // 100k+ tokens to every subsequent turn of the thread. Clip to a
+            // budget, keep head and tail, and say so -- a clipped output that
+            // reports itself complete is a false receipt. See outputBudget.ts.
+            const stdout = clipOutputForModel(result.stdout);
+            const stderr = clipOutputForModel(result.stderr);
+
             return {
-                stdout: result.stdout,
-                stderr: result.stderr,
+                stdout: stdout.text,
+                stderr: stderr.text,
+                stdoutComplete: stdout.elided === 0,
+                stderrComplete: stderr.elided === 0,
                 exitCode: result.exitCode,
                 durationMs: result.durationMs,
                 timedOut: result.timedOut,
