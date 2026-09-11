@@ -83,6 +83,7 @@ import { usePluginUpdates } from '@/hooks/usePluginUpdates';
 import { WindowControls } from '@/components/WindowControls';
 import { OpenClawIcon } from '@/components/icons/OpenClawIcon';
 import { settingsSyncClient } from '@/lib/settingsSync';
+import { resolveSettingsWindowControlMode } from '@/lib/windowChrome';
 
 type SettingsTab = {
     id: string;
@@ -93,9 +94,10 @@ type SettingsTab = {
 
 export function SettingsWindow() {
     const { t } = useI18n();
-    const { isMac, isIOS } = usePlatformContext();
+    const { platform, isMac, isIOS } = usePlatformContext();
 
     const isWin98Theme = useIsWin98Theme();
+    const windowControlMode = resolveSettingsWindowControlMode(platform, isWin98Theme);
 
     // This window always draws its OWN controls on macOS — <WindowControls />
     // below, or <Win98WindowControls /> under the win98 theme. So the native
@@ -745,7 +747,7 @@ export function SettingsWindow() {
                         just when win98 is configured somewhere. Gating them on the win98
                         config is what repeatedly left plain-theme users with a settings
                         window that cannot be closed. The win98 theme draws its own. */}
-                    {isMac && !isWin98Theme && (
+                    {windowControlMode === 'standard-dom' && isMac && (
                         <div className="fixed left-5 top-5 z-[70]" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                             <WindowControls />
                         </div>
@@ -754,9 +756,11 @@ export function SettingsWindow() {
                         <img src={almaIcon} alt="" className="win98-title-icon" />
                         {t('settings.title')}
                     </span>
-                    <div className="absolute right-1.5 top-1/2 -translate-y-1/2 z-50">
-                        <Win98WindowControls />
-                    </div>
+                    {windowControlMode === 'retro-dom' && (
+                        <div className="absolute right-1.5 top-1/2 -translate-y-1/2 z-50">
+                            <Win98WindowControls />
+                        </div>
+                    )}
                     <div className="flex items-center justify-between">
                         <div>
                             <h2 className="text-lg font-semibold flex items-center gap-2">
@@ -771,7 +775,7 @@ export function SettingsWindow() {
                                     <div className="w-2 h-2 bg-orange-500 rounded-full"></div>
                                 </div>
                             )}
-                            {!isMac && <WindowControls />}
+                            {windowControlMode === 'standard-dom' && !isMac && <WindowControls />}
                         </div>
                     </div>
                 </div>

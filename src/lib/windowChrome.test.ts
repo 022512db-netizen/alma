@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+import { resolveSettingsWindowControlMode, resolveThreadTitleBarPresentation } from './windowChrome';
+
+describe('window chrome', () => {
+    it('uses the native Windows caption buttons in Settings without a duplicate DOM strip', () => {
+        expect(resolveSettingsWindowControlMode('win32', false)).toBe('native');
+        expect(resolveSettingsWindowControlMode('win32', true)).toBe('native');
+    });
+
+    it('keeps DOM controls where the platform window does not provide them', () => {
+        expect(resolveSettingsWindowControlMode('darwin', false)).toBe('standard-dom');
+        expect(resolveSettingsWindowControlMode('darwin', true)).toBe('retro-dom');
+        expect(resolveSettingsWindowControlMode('linux', false)).toBe('standard-dom');
+    });
+
+    it('reduces every retro title bar to one centered metadata line', () => {
+        expect(resolveThreadTitleBarPresentation('win32', true)).toEqual({
+            metaAlign: 'center',
+            portalMeta: true,
+            showCollapsedThreadTitle: false,
+        });
+    });
+
+    it('preserves the regular platform title layout outside retro themes', () => {
+        expect(resolveThreadTitleBarPresentation('win32', false)).toEqual({
+            metaAlign: 'left',
+            portalMeta: false,
+            showCollapsedThreadTitle: true,
+        });
+        expect(resolveThreadTitleBarPresentation('darwin', false).metaAlign).toBe('center');
+    });
+});

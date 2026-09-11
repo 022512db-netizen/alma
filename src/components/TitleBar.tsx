@@ -12,6 +12,7 @@ import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { AgentCrewPanel } from '@/components/AgentCrewPanel';
 import almaIcon from '@/../public/AppIcons/alma.png';
+import { resolveThreadTitleBarPresentation } from '@/lib/windowChrome';
 
 interface ChatThreadInfo {
     threadId?: string;
@@ -46,9 +47,10 @@ export function TitleBar({
     sidebarCollapsed = false,
 }: TitleBarProps) {
     const { t } = useI18n();
-    const { isMac, isIOS } = usePlatformContext();
+    const { platform, isMac, isIOS } = usePlatformContext();
     const { isOpen: dockOpen } = useArtifactWorkspaceContext();
     const isWin98Theme = useIsWin98Theme();
+    const titleBarPresentation = resolveThreadTitleBarPresentation(platform, isWin98Theme);
     const [visibleThreadInfo, setVisibleThreadInfo] = useState(chatThreadInfo);
     // Measured width of the crew pill (0 when the thread has no crew — the
     // wrapper renders but AgentCrewPanel is null). The centered thread info
@@ -130,7 +132,7 @@ export function TitleBar({
     const threadMetaNode = displayThreadInfo ? (
         <ThreadMetaSummary
             chatThreadInfo={displayThreadInfo}
-            align={isMac ? 'center' : 'left'}
+            align={titleBarPresentation.metaAlign}
             onOpenWorkspaceFolder={handleOpenWorkspaceFolder}
             onOpenOutputsFolder={handleOpenOutputsFolder}
         />
@@ -140,7 +142,7 @@ export function TitleBar({
     // dock paints later — a fixed crumb inside the chat column gets painted over by
     // the dock's title band. Portal it to body so it escapes both contexts (same
     // reason the win98 window controls mount at the Layout root).
-    const threadMeta = isWin98Theme && isMac && threadMetaNode ? createPortal(threadMetaNode, document.body) : threadMetaNode;
+    const threadMeta = titleBarPresentation.portalMeta && threadMetaNode ? createPortal(threadMetaNode, document.body) : threadMetaNode;
 
     if (isIOS) {
         return (
@@ -199,20 +201,22 @@ export function TitleBar({
                 <div className="flex-1 flex items-center justify-center gap-4 min-w-0">
                     {displayThreadInfo ? (
                         <div data-capture-redact="center" className="text-center min-w-0 overflow-hidden" style={centerMaxWidthStyle}>
-                            <div
-                                className={cn(
-                                    'max-w-[200px] transition-all duration-500 ease-out',
-                                    sidebarCollapsed ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1 pointer-events-none h-0'
-                                )}
-                            >
-                                <ThreadTitle
-                                    title={displayThreadInfo.title === 'New Chat' ? t('chat.newChat') : displayThreadInfo.title}
-                                    isGenerating={isGeneratingTitle}
-                                    newTitle={newTitle}
-                                    onAnimationComplete={onTitleAnimationComplete}
-                                    disableShimmer
-                                />
-                            </div>
+                            {titleBarPresentation.showCollapsedThreadTitle && (
+                                <div
+                                    className={cn(
+                                        'max-w-[200px] transition-all duration-500 ease-out',
+                                        sidebarCollapsed ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1 pointer-events-none h-0'
+                                    )}
+                                >
+                                    <ThreadTitle
+                                        title={displayThreadInfo.title === 'New Chat' ? t('chat.newChat') : displayThreadInfo.title}
+                                        isGenerating={isGeneratingTitle}
+                                        newTitle={newTitle}
+                                        onAnimationComplete={onTitleAnimationComplete}
+                                        disableShimmer
+                                    />
+                                </div>
+                            )}
                             {threadMeta}
                         </div>
                     ) : (
@@ -234,20 +238,22 @@ export function TitleBar({
                     <div className="flex items-center justify-center gap-4 flex-1 min-w-0">
                         {displayThreadInfo ? (
                             <div data-capture-redact="center" className="min-w-0 overflow-hidden" style={centerMaxWidthStyle}>
-                                <div
-                                    className={cn(
-                                        'min-w-0 transition-all duration-500 ease-out',
-                                        sidebarCollapsed ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1 pointer-events-none h-0'
-                                    )}
-                                >
-                                    <ThreadTitle
-                                        title={displayThreadInfo.title === 'New Chat' ? t('chat.newChat') : displayThreadInfo.title}
-                                        isGenerating={isGeneratingTitle}
-                                        newTitle={newTitle}
-                                        onAnimationComplete={onTitleAnimationComplete}
-                                        disableShimmer
-                                    />
-                                </div>
+                                {titleBarPresentation.showCollapsedThreadTitle && (
+                                    <div
+                                        className={cn(
+                                            'min-w-0 transition-all duration-500 ease-out',
+                                            sidebarCollapsed ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1 pointer-events-none h-0'
+                                        )}
+                                    >
+                                        <ThreadTitle
+                                            title={displayThreadInfo.title === 'New Chat' ? t('chat.newChat') : displayThreadInfo.title}
+                                            isGenerating={isGeneratingTitle}
+                                            newTitle={newTitle}
+                                            onAnimationComplete={onTitleAnimationComplete}
+                                            disableShimmer
+                                        />
+                                    </div>
+                                )}
                                 {threadMeta}
                             </div>
                         ) : (
