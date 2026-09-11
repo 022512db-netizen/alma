@@ -102,33 +102,17 @@ const compressAndUploadImage = (file: File, maxWidth = 1024, maxHeight = 1024, q
 
 export type PromptInputProps = HTMLAttributes<HTMLFormElement> & {
     onFileDrop?: (file: File, dataUrl?: string, mediaType?: string, filePath?: string) => void;
+    /** File-picker hint only. Dropped files may use any extension and fall back to a local path attachment. */
     accept?: string;
     maxSizeInMB?: number;
 };
 
-export const PromptInput = ({ className, onFileDrop, accept = '*/*', maxSizeInMB = 10, ...props }: PromptInputProps) => {
+export const PromptInput = ({ className, onFileDrop, accept: _accept = '*/*', maxSizeInMB = 10, ...props }: PromptInputProps) => {
     const [isDragging, setIsDragging] = useState(false);
     const dragCounterRef = useRef(0);
 
     const processFile = useCallback(
         async (file: File) => {
-            // Check file type against accept pattern
-            if (accept !== '*/*') {
-                const acceptedTypes = accept.split(',').map(t => t.trim());
-                const isAccepted = acceptedTypes.some(type => {
-                    if (type.endsWith('/*')) {
-                        return file.type.startsWith(type.replace('/*', '/'));
-                    }
-                    if (type.startsWith('.')) {
-                        return file.name.toLowerCase().endsWith(type.toLowerCase());
-                    }
-                    return file.type === type;
-                });
-                if (!isAccepted) {
-                    return;
-                }
-            }
-
             // Check file size
             const maxSizeInBytes = maxSizeInMB * 1024 * 1024;
             if (file.size > maxSizeInBytes) {
@@ -183,7 +167,7 @@ export const PromptInput = ({ className, onFileDrop, accept = '*/*', maxSizeInMB
                 alert(`Failed to attach "${file.name}". Please try again.`);
             }
         },
-        [accept, maxSizeInMB, onFileDrop]
+        [maxSizeInMB, onFileDrop]
     );
 
     const handleDragEnter = useCallback(
