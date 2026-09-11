@@ -230,16 +230,30 @@ export async function readImageForModel(resolved: string, originalMime: string):
     const origW = image.width;
     const origH = image.height;
     const longest = Math.max(origW, origH);
+
     let scale = longest > MAX_IMAGE_LONGEST_SIDE ? MAX_IMAGE_LONGEST_SIDE / longest : 1;
     let finalW = Math.max(1, Math.round(origW * scale));
     let finalH = Math.max(1, Math.round(origH * scale));
     let bytes: Buffer = Buffer.alloc(0);
 
+    // A PNG that already fits both caps is handed over untouched. Transcoding
+    // it buys nothing -- both bounds are already satisfied -- and it costs
+    // exactly the detail such a PNG usually carries: a rendered plot, a
+    // toolpath projection, a chart, a screenshot of small type. JPEG's 8x8
+    // blocks ring around one-pixel strokes, and in a benchmark run an agent
+    // that had correctly projected a G-code file into a line drawing then read
+    // glyphs out of it that were not there. Lossy re-encoding is a price worth
+    // paying to get under a cap, never something to do to an image already
+    // under it. The refusals below still apply: passing the bytes through must
+    // not also skip the checks that keep an image from wedging the thread.
+    const losslessPng = originalMime === 'image/png' && longest <= MAX_IMAGE_LONGEST_SIDE && sourceBytes.byteLength <= MAX_MODEL_IMAGE_BYTES;
+
     // First reduce JPEG quality, then dimensions. Screenshots and slide sheets
-    // can be visually simple yet very large as PNG; always transcoding prevents
-    // a sub-1600px PNG (the exact reported failure) from bypassing the cap.
+    // can be visually simple yet very large as PNG; transcoding anything that
+    // misses either cap prevents a sub-1600px PNG (the exact reported failure)
+    // from bypassing the byte budget.
     const qualities = [84, 76, 68, 58];
-    for (let sizeAttempt = 0; sizeAttempt < 5; sizeAttempt++) {
+    for (let sizeAttempt = 0; !losslessPng && sizeAttempt < 5; sizeAttempt++) {
         const canvas = createCanvas(finalW, finalH);
         const context = canvas.getContext('2d');
         context.fillStyle = '#ffffff';
@@ -258,7 +272,8 @@ export async function readImageForModel(resolved: string, originalMime: string):
         finalH = Math.max(1, Math.round(origH * scale));
     }
 
-    const finalMime = 'image/jpeg';
+    if (losslessPng) bytes = sourceBytes;
+    const finalMime = losslessPng ? 'image/png' : 'image/jpeg';
     const sizeKB = (bytes.byteLength / 1024).toFixed(1);
     const resized = finalW !== origW || finalH !== origH || originalMime !== finalMime;
     const resizeNote = resized ? ` (optimized from ${origW}×${origH} ${originalMime} for context budget)` : '';
