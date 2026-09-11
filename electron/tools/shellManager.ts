@@ -423,6 +423,20 @@ export interface RunCommandOptions {
      * (or on Windows: mislabelled) legitimate long tasks at ~120s.
      */
     dropTimeoutOnPromote?: boolean;
+    /**
+     * Disable the 90s no-output stall guard.
+     *
+     * The guard was written to catch a command blocked on an interactive
+     * prompt, but stdin is closed the moment the shell spawns, so such a prompt
+     * already gets EOF and fails fast. What "no output for 90s" actually
+     * describes now is quiet work — a long solver, a sleep, a compile with
+     * quiet flags — and killing that reports `Process killed: no output for
+     * 90s (likely waiting for interactive input)`, which is both wrong and
+     * unactionable. The guard stays as a last-resort bound for commands nobody
+     * bounded; when the caller named a deadline, that deadline is the bound and
+     * the guard must not undercut it.
+     */
+    disableStallGuard?: boolean;
 }
 
 /**
@@ -595,6 +609,7 @@ export async function runForegroundCommand(
     const STALL_TIMEOUT_MS = 90_000;
     let lastOutputTime = Date.now();
     const stallCheck = setInterval(() => {
+        if (options?.disableStallGuard) return;
         if (Date.now() - lastOutputTime > STALL_TIMEOUT_MS) {
             stalled = true;
             killTree(child, 'SIGTERM');

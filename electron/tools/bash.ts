@@ -120,7 +120,19 @@ function toPersistedApprovalDecision(approval: { action: PersistedApprovalDecisi
     };
 }
 
-/** Auto-promote foreground commands to background after this many ms */
+/**
+ * Auto-promote foreground commands to background after this many ms.
+ *
+ * This is a rescue for a command that turned out to be long-running when
+ * nobody said it would be — it applies ONLY when the caller left `timeout`
+ * unset. An explicit `timeout` is the caller stating how long it is willing to
+ * block, so promoting at 60s contradicts the request it just made: the command
+ * comes back "still running" after 60s of a 150s budget, the caller polls a
+ * shell that is no longer doing the waiting for it, and a deliberate wait
+ * becomes a no-op that costs a turn. (Observed: an agent trying to wait out its
+ * own long search with `sleep 90`/`sleep 120` got each one promoted at 60s and
+ * spent the rest of its budget polling sleeps.)
+ */
 const AUTO_PROMOTE_MS = 60_000;
 
 /** Default deadline for FOREGROUND commands only (background shells are unbounded unless told otherwise). */
@@ -129,8 +141,10 @@ const DEFAULT_FOREGROUND_TIMEOUT_MS = 120_000;
 export const bashTool = tool({
     description:
         'Execute bash commands inside the workspace. Supports foreground execution and background shells retrievable via BashOutput. ' +
-        'Foreground commands default to a 120s timeout (max 600s). Background shells (run_in_background) have NO default timeout — ' +
-        'pass `timeout` explicitly only when the task should be bounded.',
+        'A foreground command with an explicit `timeout` blocks for up to that long (max 600s) and comes back `timedOut: true` if it ' +
+        'overruns — so pass `timeout` whenever you actually want to wait, including when waiting on a background shell. ' +
+        'With no `timeout` it gets a 120s deadline but is moved to a background shell if it is still running after 60s, and you then ' +
+        'poll BashOutput for it. Background shells (run_in_background) have NO default timeout — pass `timeout` only to bound them.',
     inputSchema: zodSchema(bashInputSchema),
     outputSchema: zodSchema(bashOutputSchema),
     execute: async ({ command, description, timeout, run_in_background = false }, options) => {
@@ -306,13 +320,20 @@ export const bashTool = tool({
             console.log(`[Bash] Starting foreground command: toolCallId=${toolCallId}, hasOnStream=${!!onStream}, timeout=${foregroundTimeout}`);
             const result = await runForegroundCommand(effectiveCommand, foregroundTimeout, onStream, {
                 env: envExtra,
-                autoPromoteMs: AUTO_PROMOTE_MS,
+                // Only rescue commands nobody bounded; an explicit timeout is a
+                // deadline the caller chose and gets honoured in the foreground.
+                autoPromoteMs: explicitTimeout === undefined ? AUTO_PROMOTE_MS : undefined,
                 originThreadId: resumeThreadId,
                 abortSignal,
-                // The 120s default is a FOREGROUND deadline. Once the command is
-                // promoted to background it is long-running by definition — carry a
-                // deadline over only when the model asked for one explicitly.
-                dropTimeoutOnPromote: explicitTimeout === undefined,
+                // Only the unbounded case can promote now, and the 120s it carries
+                // is an implicit foreground deadline: a command that outlived it is
+                // long-running by definition, so the deadline does not follow it
+                // into the background.
+                dropTimeoutOnPromote: true,
+                // An explicit timeout already bounds the command; the 90s
+                // no-output guard would undercut it and mislabel quiet work
+                // (a solver, a sleep, a quiet build) as an interactive hang.
+                disableStallGuard: explicitTimeout !== undefined,
             });
             const exitInfo = 'exitCode' in result ? `exitCode=${result.exitCode}` : 'promoted';
             const durInfo = 'durationMs' in result ? `${result.durationMs}ms` : 'N/A';
@@ -339,10 +360,11 @@ export const bashTool = tool({
                     status: 'running',
                     completed: false,
                     notice:
-                        `This command exceeded ${Math.round(AUTO_PROMOTE_MS / 1000)}s and was automatically moved to the background. ` +
+                        `This command was not given a \`timeout\`, exceeded ${Math.round(AUTO_PROMOTE_MS / 1000)}s, and was automatically moved to the background. ` +
                         `It is STILL RUNNING and has NOT finished — do NOT tell the user it completed. ` +
                         `Poll BashOutput with bash_id="${result.snapshot.id}" to read its output and confirm it has exited; ` +
-                        `only report completion once BashOutput shows the process has actually exited.`,
+                        `only report completion once BashOutput shows the process has actually exited. ` +
+                        `To block until it is done instead of polling, run a waiting command WITH an explicit \`timeout\` — an explicit timeout is honoured in the foreground and is not promoted.`,
                 };
             }
 
