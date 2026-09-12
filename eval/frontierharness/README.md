@@ -606,12 +606,13 @@ Nothing in the task images, verifiers, extractor, model, prices or egress
 policy changed; the 2026-09-07 runs are directly comparable to the 2026-09-05
 runs above except for these harness fixes.
 
-## Changes after the 2026-09-07 runs (not yet re-run)
+## Changes after the 2026-09-07 runs
 
-Two of Alma's eight failures in the run above were caused by Alma's own error
-handling rather than by the model's work on the task. Both are fixed in Alma's
-core; neither fix is in the scored results, which describe the code as it was
-(`cf28fcfa`). Re-running with them needs another golden checkpoint rebuild.
+Two of Alma's eight failures in the 2026-09-07 run were caused by Alma's own
+error handling rather than by the model's work on the task. Both are fixed in
+Alma's core (`762ffb84`); the 2026-09-07 results describe the code as it was
+(`cf28fcfa`). Both fixes, and everything listed under "What changed between
+the runs" in the 2026-09-11 results below, are in the scored 2026-09-11 run.
 
 - **A provider-side generation fault was treated as a client error**
   (`electron/server.ts`, `isRetryableError`). Fireworks answers HTTP 400
@@ -648,6 +649,95 @@ core; neither fix is in the scored results, which describe the code as it was
   agent did run, so the failure is scored as it stands.
 
 ## Results
+
+### Full run of 2026-09-11
+
+`results/alma-full-20260911-2300/`: Alma `a26dd7b4` (v0.4.36) on golden
+checkpoint `alma-golden-v10`, Kimi K3 via Fireworks, 4 vCPU / 8 GiB, upstream
+pipeline `e837a70` plus the two hunks in `eval-deviations.patch`, the official
+15-host runtime allowlist, one trial per task from a fresh checkpoint restore,
+scored by the unmodified official verifiers and extractor.
+
+| | Alma (2026-09-11) | Alma (2026-09-07) | best published (Codex) |
+| --- | --- | --- | --- |
+| Pass rate | **83.3 % (25/30)** | 73.3 % (22/30) | 66.7 % (20/30) |
+| Terminal-Bench (21 tasks) | 17 pass / 4 fail | 17 pass / 4 fail | 15 pass / 6 fail |
+| DeepSWE (9 tasks) | 8 pass / 1 fail | 5 pass / 4 fail | 5 pass / 4 fail |
+| Cost per pass (`effective_cost_per_pass`) | $2.40 | $2.40 | $3.47 |
+| Total API cost | $60.01 | $52.88 | n/a |
+| Median cost per passed task | $0.31 | $0.20 | $0.12 |
+| Median time per passed task | 4 m 32 s | 4 m 26 s | 6 m 43 s |
+| Median cache hit rate | 89.7 % | 90.3 % | 88.0 % |
+| Mean turns | 39.8 | 31.7 | n/a |
+| Infra-invalid trials | 0 | 0 | n/a |
+| Wall clock (agent time, sum) | 6 h 28 m | n/a | n/a |
+
+Per-task results, costs, turns and links to the evidence are in
+[`results/alma-full-20260911-2300/REPORT.md`](results/alma-full-20260911-2300/REPORT.md).
+Against the twelve published configurations Alma ranks 1 of 13 on pass rate.
+The two third-party submissions open upstream at the time of writing, mcode
+(PR #13, 23/30 on the Moonshot API, costs repriced) and KOT (PR #9, 23/30 on the
+Moonshot API), are also below 25/30; neither was run through this pipeline, so
+that is a comparison of recorded numbers, not of environments.
+
+The five failures: `meriyah-explicit-resource-declarations` (F2P near miss,
+fails in every Alma run so far), `chess-best-move` (never wrote the answer
+file), `code-from-image` (wrong transcription), `gcode-to-text` (wrong
+transcription of its own rendering), and `sanitize-git-repo`, which passed on
+2026-09-07 and fails here on `test_no_other_files_changed`: the secret was
+removed and replaced correctly (2 of 3 tests pass) but the history rewrite
+dropped a commit object the verifier resolves by SHA. Three tasks no published
+configuration passes were solved: `scc-bounded-memory-spilling`,
+`kv-store-grpc` and `largest-eigenval`.
+
+**What changed between the runs.** `git diff cf28fcfa a26dd7b4 -- eval/`
+is the driver work already described in the Files table and the deviation
+list (explicit tool list, mid-turn time-check steer, per-call usage log,
+honest turn status: `cbb8030c`, `270fd3d3`, `9f079f64`, `2e9253c6`,
+`2ad7362e`, `a461ca53`). In Alma's core, the commits that came out of reading
+the 2026-09-07 trajectories are `762ffb84` (retry Fireworks NaN faults;
+auto-compact defaults reach a headless server), `dc66fe4f` / `c6e9d741`
+(workspace hygiene: no stray build products; verify the criterion as written),
+`6c5a4fbe` / `ed3e5aac` (write the task's named output file before the first
+expensive step and improve it in place), `fad236ed` (redacted secrets get a
+reference the agent can hand back to local tools), `04ee88eb` (an explicit
+Bash timeout is honoured instead of auto-backgrounding at 60 s), `74e54df0`
+(a PNG under the size caps is no longer re-encoded to JPEG before the model
+sees it), `04cb5ea7` (a retried generation resumes from the persisted partial
+turn instead of re-sending the bare prompt) and `a26dd7b4` (Bash output is
+clipped to 30 k characters per stream, head and tail kept). `a26dd7b4` also
+carries unrelated product work merged in the same window (presentations,
+image-context budgeting, DeepSeek routing, the v0.4.36 release); none of it
+touches the tool loop, the prompt or the driver.
+
+**Between the two recorded runs.** Two further full runs were made on
+2026-09-10 (checkpoints `alma-golden-v8` on Alma `45fd34f3` and `alma-golden-v9`
+on `6c5a4fbe`: 22/30 and 23/30) and a first attempt at this run reached 8/30 on 2026-09-11. The
+operator machine rebooted that evening and its temporary directory, which held
+all three runs' evidence, was cleared. Only the per-task console tables
+survive, so those runs are not recorded here and no number from them is used
+above; the run recorded here was started from scratch on the same checkpoint
+afterwards and its evidence lives outside any temporary directory.
+
+**How the run was driven.** The official `run-trials.sh` was invoked
+repeatedly by a small supervisor loop, unmodified, relying on its own resume
+semantics: a trial marked `success`/`failure` is kept, a trial whose runtime
+was retained (`recovery: true`) is reconnected and its evidence collected, a
+trial whose restore or image pull failed is restored afresh. That was needed
+because the Runta API was unreachable from the operator for about six hours
+on the night of 2026-09-12 (26 trials failed at `checkpoint restore` before
+any agent started; those attempts are archived under `attempts/` in the run
+directory), because two trials (`fastapi-deprecation-response-headers`,
+`extract-elf`) had their evidence transfer interrupted after the agent had
+finished and were reclaimed from the retained runtime, and because
+`scc-bounded-memory-spilling` hit one `task image pull failed` before
+starting. No task's agent ran more than once: every archived attempt is an
+`infra_invalid` that ended before the runner was launched. Midway, the
+controller was moved from a laptop to an always-on machine with the same
+`runta` CLI and the same eval checkout; the runtime in flight (`httpx`)
+was reconnected, not restarted, and no harness file changed.
+
+### Full runs of 2026-09-07
 
 Full runs of 2026-09-07 (`results/alma-full-20260907-1339/` and
 `results/pi-control-20260907-1339/`, Alma `cf28fcfa` on golden checkpoint
