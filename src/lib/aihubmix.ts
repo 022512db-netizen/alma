@@ -17,14 +17,3 @@ export function resolveAihubmixOpenAIBaseURL(baseURL?: string | null): string {
     const normalized = normalizeConfiguredUrl(baseURL);
     return normalized === '' || LEGACY_AI_HUB_MIX_URLS.has(normalized) ? AIHUBMIX_OPENAI_BASE_URL : normalized;
 }
-
-/**
- * Resolve the root expected by @aihubmix/ai-sdk-provider.
- *
- * The provider appends `/v1` (or `/gemini/v1beta`) itself, while Alma stores
- * OpenAI-compatible endpoints with `/v1` in the Request URL field.
- */
-export function resolveAihubmixSdkRootURL(baseURL?: string | null): string {
-    const openAIBaseURL = resolveAihubmixOpenAIBaseURL(baseURL);
-    return openAIBaseURL.endsWith('/v1') ? openAIBaseURL.slice(0, -3) : openAIBaseURL;
-}

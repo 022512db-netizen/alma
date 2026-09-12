@@ -5,6 +5,7 @@ import { Sources, SourcesTrigger, SourcesContent, Source } from './source';
 import { getFaviconUrl, getHostname } from '@/lib/webSearchUtils';
 import type { WebSearchResultItem } from '@/types/chat';
 import { ExternalLink } from 'lucide-react';
+import { useOpenHttpLink } from '@/hooks/useOpenHttpLink';
 
 export interface WebSearchSourcesProps {
     results: WebSearchResultItem[];
@@ -12,12 +13,14 @@ export interface WebSearchSourcesProps {
 }
 
 export const WebSearchSources = memo(function WebSearchSources({ results, className }: WebSearchSourcesProps) {
-    const handleLinkClick = useCallback((e: React.MouseEvent<HTMLAnchorElement>, url: string) => {
-        e.preventDefault();
-        window.systemFile?.openExternal(url).catch(err => {
-            console.error('Failed to open external URL:', err);
-        });
-    }, []);
+    const openHttpLink = useOpenHttpLink();
+    const handleLinkClick = useCallback(
+        (e: React.MouseEvent<HTMLAnchorElement>, url: string) => {
+            e.preventDefault();
+            openHttpLink(url, e);
+        },
+        [openHttpLink]
+    );
 
     if (!results.length) {
         return null;

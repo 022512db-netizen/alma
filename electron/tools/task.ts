@@ -174,7 +174,12 @@ export const taskTool = tool({
         // model choice was ignored.
         if (model) {
             const parsed = parseModelString(model);
-            const resolved = parsed ? await getAIModelByProviderId(parsed.providerId, parsed.modelId).catch(() => null) : null;
+            const resolved = parsed
+                ? await getAIModelByProviderId(parsed.providerId, parsed.modelId).catch(error => {
+                      console.warn(`[Task] Failed to resolve explicitly requested model "${model}":`, error);
+                      return null;
+                  })
+                : null;
             if (!resolved) {
                 throw new Error(
                     `Model "${model}" is not available. Use "providerId:modelId" with a configured provider/model, or omit the model to inherit the conversation model.`

@@ -9,7 +9,6 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { pickCustomUserAgent, forceCustomUserAgent } from './services/customUserAgent';
-import { createAihubmix } from '@aihubmix/ai-sdk-provider';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createAzure } from '@ai-sdk/azure';
 import { type Provider } from './database-sqlite';
@@ -18,8 +17,10 @@ import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './c
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { providerRegistry } from './plugins/providerRegistry';
 import { createOpenCodeGoLanguageModel } from './opencode-go-provider';
-import { resolveAihubmixSdkRootURL } from '../src/lib/aihubmix';
+import { createAihubmixChatLanguageModel, createAihubmixResponsesLanguageModel } from './aihubmix-language-model';
+import { getAihubmixModelMetadata } from './aihubmix-model-catalog';
 import { createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
+import { withUniversalMultimodalInput } from './multimodal-input';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 
@@ -31,7 +32,7 @@ const copilotSdkCache = new Map<string, ReturnType<typeof createOpenAI>>();
  * Create an AI model instance for the given provider and model ID.
  * This is a shared utility used by tool-analysis, bash-analyzer, and other modules.
  */
-export async function getAIModel(provider: Provider, modelId: string, options?: { sessionId?: string }) {
+async function getRawAIModel(provider: Provider, modelId: string, options?: { sessionId?: string }) {
     switch (provider.type) {
         case 'openai': {
             const openai = createOpenAI({
@@ -79,12 +80,15 @@ export async function getAIModel(provider: Provider, modelId: string, options?: 
                 headers.set('APP-Code', 'OJQA1051');
                 return openaiNetworkFetch(input, { ...init, headers });
             };
-            const aihubmix = createAihubmix({
+            const metadata = await getAihubmixModelMetadata(modelId);
+            const createModel =
+                provider.isResponseAPI || metadata?.endpoints.includes('responses') ? createAihubmixResponsesLanguageModel : createAihubmixChatLanguageModel;
+            return createModel({
                 apiKey: provider.apiKey,
-                baseURL: resolveAihubmixSdkRootURL(provider.baseURL),
+                baseURL: provider.baseURL,
+                modelId,
                 fetch: aihubmixFetch,
             });
-            return aihubmix(modelId);
         }
         case 'azure': {
             if (!provider.baseURL) {
@@ -325,6 +329,14 @@ export async function getAIModel(provider: Provider, modelId: string, options?: 
 }
 
 /**
+ * Provider-independent model factory. Every caller, including channel bridges
+ * and background/tool-model tasks, crosses the same multimodal boundary.
+ */
+export async function getAIModel(provider: Provider, modelId: string, options?: { sessionId?: string }) {
+    return withUniversalMultimodalInput(await getRawAIModel(provider, modelId, options));
+}
+
+/**
  * Create an AI model instance for a plugin-registered provider.
  * Uses the plugin's getSDKConfig() to get { apiKey, baseURL, fetch } and creates
  * a model using the appropriate AI SDK based on the provider's sdkType.
@@ -447,7 +459,8 @@ export async function getAIModelByProviderId(providerId: string, modelId: string
         if (!isAuth) {
             return null;
         }
-        return getAIModelForPluginProvider(providerId, modelId);
+        const model = await getAIModelForPluginProvider(providerId, modelId);
+        return withUniversalMultimodalInput(model);
     } else {
         // Database provider
         const { databaseService } = await import('./database-sqlite');

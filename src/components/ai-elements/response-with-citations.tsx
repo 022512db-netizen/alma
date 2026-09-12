@@ -26,7 +26,9 @@ type ResponseWithCitationsProps = ComponentProps<typeof Streamdown> & {
     searchResults?: WebSearchResultItem[];
 };
 
-// Custom link component that opens URLs in the default browser
+// Custom link component that keeps evidence in Alma's built-in browser by
+// default. Cmd/Ctrl+click and the user's setting still opt into the system
+// browser through the shared hook.
 const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => {
     const workspaceCtx = useContext(ArtifactWorkspaceContext);
     const openHttpLink = useOpenHttpLink();

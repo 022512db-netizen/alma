@@ -5,6 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { getFaviconUrl, getHostname, cleanCitationText } from '@/lib/webSearchUtils';
 import type { WebSearchResultItem } from '@/types/chat';
 import { cn } from '@/lib/utils';
+import { useOpenHttpLink } from '@/hooks/useOpenHttpLink';
 
 export interface CitationPopoverProps {
     index: number;
@@ -13,15 +14,14 @@ export interface CitationPopoverProps {
 }
 
 export const CitationPopover = memo(function CitationPopover({ index, source, className }: CitationPopoverProps) {
+    const openHttpLink = useOpenHttpLink();
     const handleLinkClick = useCallback(
-        (e: React.MouseEvent<HTMLAnchorElement | HTMLDivElement>) => {
+        (e: React.MouseEvent<HTMLDivElement> | React.KeyboardEvent<HTMLDivElement>) => {
             e.preventDefault();
             e.stopPropagation();
-            window.systemFile?.openExternal(source.url).catch(err => {
-                console.error('Failed to open external URL:', err);
-            });
+            openHttpLink(source.url, e);
         },
-        [source.url]
+        [openHttpLink, source.url]
     );
 
     return (
@@ -50,7 +50,7 @@ export const CitationPopover = memo(function CitationPopover({ index, source, cl
                     tabIndex={0}
                     onKeyDown={e => {
                         if (e.key === 'Enter' || e.key === ' ') {
-                            handleLinkClick(e as unknown as React.MouseEvent<HTMLDivElement>);
+                            handleLinkClick(e);
                         }
                     }}
                 >

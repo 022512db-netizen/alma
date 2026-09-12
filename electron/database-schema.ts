@@ -41,6 +41,7 @@ export const DATABASE_PROVIDER_TYPES = [
     'opencode-go',
     'cloudflare-ai-gateway',
     'ollama',
+    'volcengine',
 ] as const;
 
 export type DatabaseProviderType = (typeof DATABASE_PROVIDER_TYPES)[number];
@@ -62,7 +63,18 @@ export type ProviderType = (typeof PROVIDER_TYPES)[number];
  * the plugin's SDK type (openai/google/custom). Use isPluginEmbeddingCapable()
  * to check if a specific plugin provider supports embeddings.
  */
-export const EMBEDDING_CAPABLE_PROVIDER_TYPES = ['openai', 'google', 'aihubmix', 'openrouter', 'deepseek', 'azure', 'moonshot', 'custom', 'ollama'] as const;
+export const EMBEDDING_CAPABLE_PROVIDER_TYPES = [
+    'openai',
+    'google',
+    'aihubmix',
+    'openrouter',
+    'deepseek',
+    'azure',
+    'moonshot',
+    'volcengine',
+    'custom',
+    'ollama',
+] as const;
 
 export type EmbeddingCapableProviderType = (typeof EMBEDDING_CAPABLE_PROVIDER_TYPES)[number];
 

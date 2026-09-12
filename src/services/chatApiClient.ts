@@ -383,9 +383,8 @@ export class ChatAPIClient {
         return this.request<ChatMessage[]>(`/api/threads/${threadId}/subagent-messages`);
     }
 
-    // Get-or-generate a localized title for a group of tool calls. Returns the
-    // cached summaries immediately when present, otherwise triggers generation
-    // (result arrives via the 'tool_group_summary' thread-sync broadcast).
+    // Legacy cache-only lookup. Current renderers use deterministic local
+    // summaries; this endpoint never triggers a model request.
     async ensureToolGroupSummary(
         messageId: string,
         toolCallIds: string[],

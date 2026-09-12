@@ -62,6 +62,7 @@ import { pluginHooks } from '../plugins/hooks';
 import { getAIModelByProviderId, getStatelessResponsesProviderOptions } from '../ai-model';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from '../stateless-responses';
 import { resolveModelCapabilities } from '../resolve-model-capabilities';
+import { resolveSubagentVisionInput } from './subagentVision';
 import { injectPtcExecutor } from './ptcExecutorTool';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1641,6 +1642,7 @@ export async function executeAgent(
                 messageId: parentMessageId ?? savedContext?.messageId ?? '',
                 sessionId: `subagent:${task.id}`,
                 source: savedContext?.source,
+                visionInput: await resolveSubagentVisionInput(`${strategy.provider.id}:${strategy.modelId}`, savedContext?.visionInput),
             });
 
             try {
@@ -1788,6 +1790,17 @@ export async function executeAgent(
             : parentModelContext && parentModelContext.model === model
               ? `${parentModelContext.providerId}:${parentModelContext.modelId}`
               : null;
+        // The tool context was rebuilt for the sub-agent above. Carry the
+        // capability of the model that ACTUALLY won selection into that new
+        // context; omitting it made every provider fail closed after Task
+        // delegation even when the parent/model catalog said vision=true.
+        toolHooksContext.setContext({
+            threadId: threadId ?? savedContext?.threadId ?? '',
+            messageId: context?.subagentMessageId ?? parentMessageId ?? savedContext?.messageId ?? '',
+            sessionId: `subagent:${task.id}`,
+            source: savedContext?.source,
+            visionInput: await resolveSubagentVisionInput(executionModelString, savedContext?.visionInput),
+        });
         const statelessResponsesOptions = await getStatelessResponsesProviderOptions(executionModelString);
         const statelessResponseProviderKeys = getStatelessResponseProviderKeys((statelessResponsesOptions ?? {}) as Record<string, unknown>);
 

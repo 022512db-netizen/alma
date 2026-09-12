@@ -21,7 +21,6 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOpenaiCompatible as createCopilotSDK, type OpenaiCompatibleProvider as CopilotSDKProvider } from './copilot-sdk';
-import { createAihubmix } from '@aihubmix/ai-sdk-provider';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { generateImageAsynchronously } from './async-image-generation';
 import { createAzure } from '@ai-sdk/azure';
@@ -73,7 +72,7 @@ import {
 } from './memory-service';
 import { memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
-import type { MemoryMetadata, MemoryDurability, MCPServerConfigData, ToolGroupSummaryText } from './database-schema';
+import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
 import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType } from './database-schema';
 import { getShellInfo, configureWindowsShellPreference } from './shellDetector';
 import { coalesceLatest } from './tools/coalesceStream';
@@ -97,7 +96,9 @@ import { emailChannelManager } from './channels/email-manager';
 import { buildReferencedObjectsContext } from './references/context';
 import { backfillReferenceLinks, reindexAgentBodies, reindexObjectBodies, reindexSkillBodies } from './references/links';
 import { formatReferenceUri } from '../src/lib/references/core';
-import { resolveAihubmixOpenAIBaseURL, resolveAihubmixSdkRootURL } from '../src/lib/aihubmix';
+import { resolveAihubmixOpenAIBaseURL } from '../src/lib/aihubmix';
+import { createAihubmixChatLanguageModel, createAihubmixResponsesLanguageModel } from './aihubmix-language-model';
+import { getAihubmixModelCatalog, getAihubmixModelMetadata } from './aihubmix-model-catalog';
 import { resolveAutoCompactSettings } from '../src/lib/autoCompactDefaults';
 import base46Themes from '../src/themes/base46/themes.json';
 import { scheduleRecipeEvaluation } from './references/recipes';
@@ -203,11 +204,12 @@ import {
     type GoalState,
 } from './goal';
 import { createLoop, decideLoopTick, describeInterval, isLoopActive, markFired, normalizeInterval, parseInterval, stopLoop, type LoopState } from './loop';
-import { generateToolGroupSummary, type ToolGroupCall } from './tool-group-summary';
 import { parseModelString, extractModelId } from './model-utils';
+import { deriveThreadTitleFallback } from './thread-title';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
 import { createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
+import { withUniversalMultimodalInput } from './multimodal-input';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from './stateless-responses';
 import {
     createOpenCodeGoFetch,
@@ -2388,14 +2390,6 @@ export class APIServer {
     private port: number;
     private wss: WebSocketServer | null = null;
     private threadSyncClients = new Set<WebSocket>();
-    // In-flight tool-group-summary generations, keyed by segmentKey (dedupe storms).
-    private toolGroupSummaryInFlight = new Set<string>();
-    // Background generation queue: one LLM call at a time, deduped by segmentKey,
-    // bounded (decorative content — oldest jobs drop under pressure).
-    private toolGroupSummaryQueue: Array<{ messageId: string; toolCallIds: string[]; segmentKey: string }> = [];
-    private toolGroupSummaryQueued = new Set<string>();
-    private toolGroupSummaryDraining = false;
-
     // Anti-thrash breaker for auto-compaction (Hermes pattern). When a thread's
     // steady-state context (system prompt + tools + kept turns + the rolling
     // summary) sits ABOVE the threshold, compaction can never bring it under —
@@ -2411,6 +2405,10 @@ export class APIServer {
     private skillsSyncClients = new Set<WebSocket>();
     private mcpResourcesSyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
+    // Title generation is tied to a completed turn, never to rendering/opening
+    // history. Dedupe concurrent completion paths and cap retries per process.
+    private threadTitleGenerationInFlight = new Set<string>();
+    private threadTitleGenerationAttempts = new Map<string, number>();
     /**
      * When this process first noticed each controller, so a generation that is
      * merely starting up is not mistaken for a dead one. Weak, because it must
@@ -8102,17 +8100,23 @@ export class APIServer {
 
                         if (response.ok) {
                             const data = await response.json();
-                            // AiHubMix uses OpenAI-compatible format
+                            // The authenticated legacy endpoint determines which models
+                            // this API key may use. Decorate that list with AIHubMix's
+                            // detailed catalog instead of guessing capabilities from IDs.
                             interface AiHubMixModel {
                                 id: string;
                                 owned_by?: string;
                             }
                             modelsWithCapabilities = await Promise.all(
-                                (data.data || []).map(async (model: AiHubMixModel) => ({
-                                    id: model.id,
-                                    name: model.id,
-                                    capabilities: await getModelCapabilitiesForApi(model.id, 'aihubmix'),
-                                }))
+                                (data.data || []).map(async (model: AiHubMixModel) => {
+                                    const metadata = await getAihubmixModelMetadata(model.id);
+                                    return {
+                                        id: model.id,
+                                        name: metadata?.name || model.id,
+                                        ...(metadata?.description ? { description: metadata.description } : {}),
+                                        capabilities: await getModelCapabilitiesForApi(model.id, 'aihubmix'),
+                                    };
+                                })
                             );
                         } else {
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -9321,8 +9325,8 @@ export class APIServer {
             case 'aihubmix': {
                 // Check if model supports 128K output (Claude 3.7 Sonnet, Claude 4 series)
                 const supports128KOutput = modelId.includes('claude-3-7') || modelId.includes('claude-3.7');
-                // Check if model requires Responses API (gpt-5* models)
-                const requiresResponsesApi = modelId.toLowerCase().startsWith('gpt-5');
+                const aihubmixMetadata = await getAihubmixModelMetadata(modelId);
+                const useResponsesApi = provider.isResponseAPI || aihubmixMetadata?.endpoints.includes('responses') === true;
 
                 // Custom fetch wrapper to add APP-Code header and anthropic-beta header for 128K output
                 const aihubmixFetch: typeof fetch = (input, init) => {
@@ -9334,17 +9338,22 @@ export class APIServer {
                     }
                     return openaiNetworkFetch(input, { ...init, headers });
                 };
-                const aihubmix = createAihubmix({
-                    apiKey: provider.apiKey,
-                    baseURL: resolveAihubmixSdkRootURL(provider.baseURL),
-                    fetch: aihubmixFetch,
-                });
-                // Use Responses API for gpt-5* models, Chat Completions API for others
-                if (requiresResponsesApi) {
+                // Select the wire protocol from provider metadata, not a model-name heuristic.
+                if (useResponsesApi) {
+                    model = createAihubmixResponsesLanguageModel({
+                        apiKey: provider.apiKey,
+                        baseURL: provider.baseURL,
+                        modelId,
+                        fetch: aihubmixFetch,
+                    });
                     console.log(`[aihubmix] Using Responses API for model: ${modelId}`);
-                    model = aihubmix.responses(modelId);
                 } else {
-                    model = aihubmix(modelId);
+                    model = createAihubmixChatLanguageModel({
+                        apiKey: provider.apiKey,
+                        baseURL: provider.baseURL,
+                        modelId,
+                        fetch: aihubmixFetch,
+                    });
                 }
                 break;
             }
@@ -9646,8 +9655,9 @@ export class APIServer {
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL!,
                         fetch: customFetch,
+                        headers: customHeadersObj,
                     });
-                    (customHeadersObj, (model = openai(modelId)));
+                    model = openai(modelId);
                 }
                 break;
             }
@@ -9940,6 +9950,10 @@ export class APIServer {
             default:
                 throw new Error(`Unsupported provider type: ${provider.type}`);
         }
+
+        // Normalize tool-returned images once at the provider boundary for every
+        // built-in, custom, plugin, ACP, Chat, Responses, V3, and V4 model.
+        model = withUniversalMultimodalInput(model);
 
         // If tools are being used but model doesn't support function calling natively,
         // wrap it with tool call middleware to enable tool support
@@ -10603,7 +10617,6 @@ export class APIServer {
         }
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     private resolveToolSelection(toolKeys?: string[] | null, _threadId?: string): Record<string, any> | undefined {
         console.log('[Tools] resolveToolSelection called with toolKeys:', toolKeys);
 
@@ -10731,7 +10744,6 @@ export class APIServer {
      * Load ALL available tools (built-in + MCP + plugin) for use with activeTools filtering.
      * This enables ToolSearch to dynamically activate tools discovered during execution.
      */
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     private resolveAllAvailableTools(threadId?: string): Record<string, any> {
         console.log('[Tools] resolveAllAvailableTools called');
 
@@ -14016,7 +14028,6 @@ export class APIServer {
         // it just calls mutate() to re-fetch the providers from the API.
         let broadcastData = data;
         if (data && typeof data === 'object' && 'availableModels' in data) {
-            // eslint-disable-next-line @typescript-eslint/no-unused-vars
             const { availableModels: _availableModels, ...rest } = data;
             broadcastData = rest;
         }
@@ -15623,129 +15634,21 @@ English only. Match the storage format. No quotes around output.`,
         return { context: '', usedMemories: [] };
     }
 
-    // POST /api/tool-group-summary — get-or-generate a localized title for a group
-    // of tool calls. Returns the cached row instantly when present; otherwise
-    // generates via the tool model, persists, and broadcasts. The `segmentKey`
-    // is computed by the renderer (hash of ordered tool-call ids) and stored verbatim.
+    // POST /api/tool-group-summary — compatibility endpoint for clients that
+    // still ask for previously cached summaries. A history read must be strictly
+    // read-only: opening or scrolling a thread must never enqueue an LLM call.
+    // Current clients render a deterministic local summary instead.
     private async handleToolGroupSummary(req: express.Request, res: express.Response) {
         try {
             const { messageId, toolCallIds, segmentKey } = req.body ?? {};
             if (typeof messageId !== 'string' || typeof segmentKey !== 'string' || !Array.isArray(toolCallIds)) {
                 return res.status(400).json({ error: 'messageId, toolCallIds[], and segmentKey are required' });
             }
-            // Cache hit returns instantly; a miss schedules background generation
-            // and the client gets the result via the 'tool_group_summary'
-            // broadcast. This handler must never hold the HTTP connection open
-            // for an LLM call (it starved the per-host connection pool).
-            const result = this.ensureToolGroupSummary(messageId, toolCallIds, segmentKey);
-            res.json(result ?? { segmentKey, summaries: null });
+            const existing = databaseService.getToolGroupSummary(segmentKey);
+            res.json({ segmentKey, summaries: existing?.summaries ?? null });
         } catch (error) {
-            console.error('Error generating tool group summary:', error);
+            console.error('Error reading cached tool group summary:', error);
             res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
-        }
-    }
-
-    // Pull the group's tool calls (name + input, in the requested order) out of the
-    // stored assistant message, plus the nearest body text for intent hinting.
-    private extractToolGroupContext(messageId: string, toolCallIds: string[]): { threadId: string; tools: ToolGroupCall[]; adjacentText?: string } | null {
-        const row = databaseService.getMessageById(messageId);
-        if (!row) return null;
-        const parts = Array.isArray(row.message?.parts) ? row.message.parts : [];
-        const byId = new Map<string, ToolGroupCall>();
-        for (const part of parts as Array<Record<string, unknown>>) {
-            const type = typeof part?.type === 'string' ? part.type : '';
-            let name: string | undefined;
-            if (type === 'dynamic-tool') name = typeof part.toolName === 'string' ? part.toolName : undefined;
-            else if (type.startsWith('tool-')) name = type.slice('tool-'.length);
-            const toolCallId = typeof part.toolCallId === 'string' ? part.toolCallId : undefined;
-            if (name && toolCallId) byId.set(toolCallId, { name, input: part.input });
-        }
-        const tools = toolCallIds.map(id => byId.get(id)).filter((t): t is ToolGroupCall => !!t);
-        if (tools.length < 1) return null;
-        const adjacentText = this.extractTextFromUIMessage(row.message).trim().slice(0, 400) || undefined;
-        return { threadId: row.threadId, tools, adjacentText };
-    }
-
-    /**
-     * Get-or-schedule. NEVER awaits generation inside the HTTP request:
-     * generation is an LLM call (measured 2.7–5.9s server-side), and a thread
-     * with many tool groups fired dozens of these POSTs at once — each one
-     * parked on Chromium's 6-per-host HTTP/1.1 connection pool for seconds, so
-     * switching threads left the NEW thread's core requests queueing ~4.5s
-     * behind decorative summaries (user's performance trace). A cache hit
-     * returns immediately; a miss enqueues background generation (serialized,
-     * one LLM call at a time) and the result arrives via the existing
-     * 'tool_group_summary' broadcast the client already listens to.
-     */
-    private ensureToolGroupSummary(
-        messageId: string,
-        toolCallIds: string[],
-        segmentKey: string
-    ): { segmentKey: string; summaries: ToolGroupSummaryText } | null {
-        const existing = databaseService.getToolGroupSummary(segmentKey);
-        if (existing) return { segmentKey, summaries: existing.summaries };
-        this.enqueueToolGroupSummary(messageId, toolCallIds, segmentKey);
-        return null;
-    }
-
-    private enqueueToolGroupSummary(messageId: string, toolCallIds: string[], segmentKey: string): void {
-        if (this.toolGroupSummaryQueued.has(segmentKey) || this.toolGroupSummaryInFlight.has(segmentKey)) return;
-        this.toolGroupSummaryQueued.add(segmentKey);
-        this.toolGroupSummaryQueue.push({ messageId, toolCallIds, segmentKey });
-        // Decorative content: under pressure, dropping the OLDEST pending job is
-        // fine (the deterministic client-side phrase remains) — an unbounded
-        // queue of LLM calls is not.
-        while (this.toolGroupSummaryQueue.length > 64) {
-            const dropped = this.toolGroupSummaryQueue.shift();
-            if (dropped) this.toolGroupSummaryQueued.delete(dropped.segmentKey);
-        }
-        void this.drainToolGroupSummaryQueue();
-    }
-
-    private async drainToolGroupSummaryQueue(): Promise<void> {
-        if (this.toolGroupSummaryDraining) return;
-        this.toolGroupSummaryDraining = true;
-        try {
-            for (;;) {
-                const job = this.toolGroupSummaryQueue.shift();
-                if (!job) break;
-                this.toolGroupSummaryQueued.delete(job.segmentKey);
-                try {
-                    await this.generateToolGroupSummaryJob(job.messageId, job.toolCallIds, job.segmentKey);
-                } catch (error) {
-                    console.warn(`[ToolGroupSummary] generation failed for ${job.segmentKey}:`, error);
-                }
-            }
-        } finally {
-            this.toolGroupSummaryDraining = false;
-        }
-    }
-
-    private async generateToolGroupSummaryJob(messageId: string, toolCallIds: string[], segmentKey: string): Promise<void> {
-        if (databaseService.getToolGroupSummary(segmentKey)) return;
-        const ctx = this.extractToolGroupContext(messageId, toolCallIds);
-        if (!ctx) return;
-
-        this.toolGroupSummaryInFlight.add(segmentKey);
-        try {
-            const generated = await generateToolGroupSummary(ctx.tools, ctx.adjacentText);
-            if (!generated) return;
-            databaseService.upsertToolGroupSummary({
-                segmentKey,
-                threadId: ctx.threadId,
-                messageId,
-                toolSignature: ctx.tools.map(t => t.name).join(','),
-                summaries: generated.summaries,
-                model: generated.model,
-            });
-            this.broadcastThreadSync('tool_group_summary', {
-                segmentKey,
-                messageId,
-                threadId: ctx.threadId,
-                summaries: generated.summaries,
-            });
-        } finally {
-            this.toolGroupSummaryInFlight.delete(segmentKey);
         }
     }
 
@@ -15837,6 +15740,41 @@ Do NOT include any explanation, just output the title directly.`,
             this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
             return null;
         }
+    }
+
+    private scheduleThreadTitleGeneration(threadId: string, messages: UIMessage[]): void {
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread || thread.title !== 'New Chat' || this.threadTitleGenerationInFlight.has(threadId)) return;
+
+        const attempts = this.threadTitleGenerationAttempts.get(threadId) ?? 0;
+        if (attempts >= 2) return;
+        this.threadTitleGenerationAttempts.set(threadId, attempts + 1);
+        this.threadTitleGenerationInFlight.add(threadId);
+
+        void this.generateThreadTitle(threadId, messages)
+            .then(title => {
+                if (title) {
+                    this.threadTitleGenerationAttempts.delete(threadId);
+                    return;
+                }
+
+                // A model outage or a reasoning-only response must not leave the
+                // thread permanently named "New Chat". Use the first real user
+                // message as a deterministic fallback without another model call.
+                const fallback = deriveThreadTitleFallback(messages);
+                const current = databaseService.getThreadById(threadId);
+                if (fallback && current?.title === 'New Chat') {
+                    databaseService.updateThread(threadId, { title: fallback });
+                    this.broadcastThreadSync('title_generated', { id: threadId, title: fallback, isGeneratingTitle: false });
+                    this.threadTitleGenerationAttempts.delete(threadId);
+                }
+            })
+            .catch(error => {
+                console.error('[TitleGen] Scheduled title generation failed:', error);
+            })
+            .finally(() => {
+                this.threadTitleGenerationInFlight.delete(threadId);
+            });
     }
 
     // ─── Auto Skill Extraction ─────────────────────────────────────────────
@@ -16821,19 +16759,9 @@ ${memoryList}`;
             // Assign user message ID for snapshot association
             savedUserMessageId = savedUserMessage.id;
 
-            // Auto title generation when first user message is added
-            if (userMessage.role === 'user' && !opts?.replaceMessageId) {
-                const threadForTitle = databaseService.getThreadById(threadId);
-                if (threadForTitle && threadForTitle.title === 'New Chat') {
-                    const allMessages = databaseService.getMessagesByThreadId(threadId);
-                    const userMessages = allMessages.filter(m => m.message.role === 'user');
-                    if (userMessages.length === 1) {
-                        this.generateThreadTitle(threadId, [uiMessage]).catch(err => {
-                            console.error('Background title generation failed:', err);
-                        });
-                    }
-                }
-            }
+            // Title generation is intentionally deferred until the assistant
+            // response completes. Starting it here raced the main generation
+            // and made a failed first attempt permanent.
         }
 
         _perfPhase('user message save');
@@ -21873,6 +21801,10 @@ Never:
                     const freshMessages = dbMessages.map(m => m.message);
                     console.log(`[Memory] Fresh messages count: ${freshMessages.length}, roles: ${freshMessages.map(m => m.role).join(', ')}`);
 
+                    if (!capturedStreamError) {
+                        this.scheduleThreadTitleGeneration(threadId, freshMessages);
+                    }
+
                     // === CONTEXT USAGE: Broadcast current context usage and check for overflow ===
                     // Do this in the background to not block the response. resolveModelCapabilities
                     // honors the user's per-model capabilityOverrides (Context Window / Max Output
@@ -24079,6 +24011,11 @@ Never:
         initializeCapabilitiesCache().catch(error => {
             console.error('[Capabilities] Background initialization failed:', error);
         });
+        if (databaseService.getAllProviders().some(provider => provider.enabled && provider.type === 'aihubmix')) {
+            getAihubmixModelCatalog().catch(error => {
+                console.error('[AIHubMix] Background model catalog initialization failed:', error);
+            });
+        }
         // Ensure the bundled computer-use MCP server is registered before the
         // client starts — this way the first init picks it up. See
         // electron/mcp-servers/computer-use-register.ts for the rationale.
@@ -30378,7 +30315,6 @@ Return a JSON array of 4-5 suggestion strings.`;
     }
 
     private async generateTtsAudio(text: string, settings: Record<string, unknown>): Promise<Buffer | null> {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const tts = settings?.tts as any;
         try {
             let mp3Buffer: Buffer | null = null;

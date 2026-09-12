@@ -78,7 +78,6 @@
         "@ai-sdk/openai": "^4.0.15",
         "@ai-sdk/openai-compatible": "^3.0.11",
         "@ai-sdk/provider": "^4.0.3",
-        "@aihubmix/ai-sdk-provider": "^2.2.1",
         "@anthropic-ai/sandbox-runtime": "^0.0.30",
         "@antv/infographic": "^0.2.6",
         "@capacitor/app": "^6.0.0",

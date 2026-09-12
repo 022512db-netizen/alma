@@ -11,6 +11,7 @@
 import { databaseService } from './database-sqlite';
 import { networkFetch } from './network';
 import { StoredModelCapabilities } from './database-schema';
+import { getAihubmixModelMetadata, getCachedAihubmixModelMetadata } from './aihubmix-model-catalog';
 
 /** Pricing information for a model (costs are per million tokens) */
 export interface ModelPricing {
@@ -458,6 +459,22 @@ const HARDCODED_CAPABILITY_OVERRIDES: Array<{ pattern: RegExp; overrides: Partia
     },
 ];
 
+async function applyProviderCatalogCapabilities(
+    providerType: string | undefined,
+    modelId: string,
+    capabilities: ModelCapabilities
+): Promise<ModelCapabilities> {
+    if (providerType?.trim().toLowerCase() !== 'aihubmix') return capabilities;
+    const metadata = await getAihubmixModelMetadata(modelId);
+    return metadata ? { ...capabilities, ...metadata.capabilities } : capabilities;
+}
+
+function applyCachedProviderCatalogCapabilities(providerType: string | undefined, modelId: string, capabilities: ModelCapabilities): ModelCapabilities {
+    if (providerType?.trim().toLowerCase() !== 'aihubmix') return capabilities;
+    const metadata = getCachedAihubmixModelMetadata(modelId);
+    return metadata ? { ...capabilities, ...metadata.capabilities } : capabilities;
+}
+
 /** Hardcoded capabilities for specific models (pattern -> capabilities) */
 const HARDCODED_CAPABILITIES: Array<{ pattern: RegExp; capabilities: ModelCapabilities }> = [
     {
@@ -549,7 +566,7 @@ export async function getModelCapabilities(modelId: string, providerType?: strin
     // Check hardcoded capabilities first (regex matching)
     for (const { pattern, capabilities } of HARDCODED_CAPABILITIES) {
         if (pattern.test(modelId)) {
-            return applyCapabilityOverrides(modelId, capabilities);
+            return applyProviderCatalogCapabilities(providerType, modelId, applyCapabilityOverrides(modelId, capabilities));
         }
     }
 
@@ -559,7 +576,7 @@ export async function getModelCapabilities(modelId: string, providerType?: strin
     // Look up from cache with exact model ID
     const cachedCaps = getCachedCapabilities(modelId, providerType);
     if (cachedCaps) {
-        return applyCapabilityOverrides(modelId, cachedCaps);
+        return applyProviderCatalogCapabilities(providerType, modelId, applyCapabilityOverrides(modelId, cachedCaps));
     }
 
     // Try to extract a known model ID from custom/proxy model names
@@ -568,12 +585,12 @@ export async function getModelCapabilities(modelId: string, providerType?: strin
     if (extractedModelId && extractedModelId.toLowerCase() !== modelId.toLowerCase()) {
         const extractedCaps = capabilitiesCache?.data[extractedModelId];
         if (extractedCaps) {
-            return applyCapabilityOverrides(modelId, extractedCaps);
+            return applyProviderCatalogCapabilities(providerType, modelId, applyCapabilityOverrides(modelId, extractedCaps));
         }
     }
 
     // Return default for unknown models (also apply overrides in case default needs modification)
-    return withInferredVision(modelId, applyCapabilityOverrides(modelId, DEFAULT_CAPABILITIES));
+    return applyProviderCatalogCapabilities(providerType, modelId, withInferredVision(modelId, applyCapabilityOverrides(modelId, DEFAULT_CAPABILITIES)));
 }
 
 /**
@@ -590,7 +607,7 @@ export function getModelCapabilitiesSync(modelId: string, providerType?: string)
     // Check hardcoded capabilities first (regex matching)
     for (const { pattern, capabilities } of HARDCODED_CAPABILITIES) {
         if (pattern.test(modelId)) {
-            return applyCapabilityOverrides(modelId, capabilities);
+            return applyCachedProviderCatalogCapabilities(providerType, modelId, applyCapabilityOverrides(modelId, capabilities));
         }
     }
 
@@ -598,18 +615,22 @@ export function getModelCapabilitiesSync(modelId: string, providerType?: string)
     if (capabilitiesCache) {
         // Try exact match first
         if (capabilitiesCache.data[modelId]) {
-            return applyCapabilityOverrides(modelId, capabilitiesCache.data[modelId]);
+            return applyCachedProviderCatalogCapabilities(providerType, modelId, applyCapabilityOverrides(modelId, capabilitiesCache.data[modelId]));
         }
 
         // Try with provider prefix
         if (providerType && capabilitiesCache.data[`${providerType}:${modelId}`]) {
-            return applyCapabilityOverrides(modelId, capabilitiesCache.data[`${providerType}:${modelId}`]);
+            return applyCachedProviderCatalogCapabilities(
+                providerType,
+                modelId,
+                applyCapabilityOverrides(modelId, capabilitiesCache.data[`${providerType}:${modelId}`])
+            );
         }
     }
 
     // Skip extractKnownModelId for sync version - it's O(n) per call and causes performance issues
     // For unknown models, just return defaults
-    return withInferredVision(modelId, applyCapabilityOverrides(modelId, DEFAULT_CAPABILITIES));
+    return applyCachedProviderCatalogCapabilities(providerType, modelId, withInferredVision(modelId, applyCapabilityOverrides(modelId, DEFAULT_CAPABILITIES)));
 }
 
 /**
@@ -711,8 +732,9 @@ export async function getModelCapabilitiesWithOverrides(modelId: string, provide
     const { userCapabilities, forApiResponse = true, autoCapabilities: injectedAuto } = options || {};
 
     // Use injected capabilities if the caller already has authoritative values; otherwise look them up.
-    const autoCapabilities =
+    const resolvedAutoCapabilities =
         injectedAuto ?? (forApiResponse ? await getModelCapabilitiesForApi(modelId, providerType) : await getModelCapabilities(modelId, providerType));
+    const autoCapabilities = await applyProviderCatalogCapabilities(providerType, modelId, resolvedAutoCapabilities);
 
     // If no user customizations, return auto capabilities
     if (!userCapabilities || Object.keys(userCapabilities).length === 0) {
@@ -756,8 +778,11 @@ export async function getModelCapabilitiesWithOverrides(modelId: string, provide
 export function getModelCapabilitiesWithOverridesSync(modelId: string, providerType?: string, options?: GetCapabilitiesOptions): ModelCapabilities {
     const { userCapabilities, forApiResponse = true, autoCapabilities: injectedAuto } = options || {};
 
-    let autoCapabilities =
-        injectedAuto ?? (forApiResponse ? getModelCapabilitiesForApiSync(modelId, providerType) : getModelCapabilitiesSync(modelId, providerType));
+    let autoCapabilities = applyCachedProviderCatalogCapabilities(
+        providerType,
+        modelId,
+        injectedAuto ?? (forApiResponse ? getModelCapabilitiesForApiSync(modelId, providerType) : getModelCapabilitiesSync(modelId, providerType))
+    );
 
     // Apply authoritative hardcoded overrides (e.g. force imageOutput on image-gen models) on top
     // of auto/stored caps — stored caps may be stale or mis-fetched, but these we know for certain.

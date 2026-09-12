@@ -111,6 +111,85 @@ export interface ToolAnalysisProgress {
     selectedTools?: string[]; // Built-in tool keys + MCP tool IDs (serverName__toolName)
 }
 
+interface ParsedToolAnalysisPayload {
+    tools: string[];
+    reasoning?: string;
+}
+
+const BUILT_IN_TOOL_NAME_BY_LOWERCASE = new Map<string, AnalyzableToolKey>(ALL_ANALYZABLE_TOOL_KEYS.map(tool => [tool.toLowerCase(), tool]));
+
+/**
+ * Extract complete JSON objects without using a greedy regular expression.
+ * Providers sometimes prepend prose or wrap the object in a markdown fence.
+ */
+function extractJsonObjects(text: string): string[] {
+    const objects: string[] = [];
+    let start = -1;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+
+    for (let index = 0; index < text.length; index += 1) {
+        const char = text[index];
+        if (inString) {
+            if (escaped) escaped = false;
+            else if (char === '\\') escaped = true;
+            else if (char === '"') inString = false;
+            continue;
+        }
+        if (char === '"') {
+            inString = true;
+            continue;
+        }
+        if (char === '{') {
+            if (depth === 0) start = index;
+            depth += 1;
+        } else if (char === '}' && depth > 0) {
+            depth -= 1;
+            if (depth === 0 && start >= 0) {
+                objects.push(text.slice(start, index + 1));
+                start = -1;
+            }
+        }
+    }
+    return objects;
+}
+
+export function parseToolAnalysisPayload(textCandidates: Array<string | undefined>): ParsedToolAnalysisPayload | null {
+    for (const raw of textCandidates) {
+        const text = raw?.trim();
+        if (!text) continue;
+        const candidates = [text, ...extractJsonObjects(text)].reverse();
+        for (const candidate of candidates) {
+            try {
+                const parsed = JSON.parse(candidate) as { tools?: unknown; reasoning?: unknown };
+                if (!Array.isArray(parsed.tools)) continue;
+                return {
+                    tools: parsed.tools.filter((tool): tool is string => typeof tool === 'string'),
+                    reasoning: typeof parsed.reasoning === 'string' ? parsed.reasoning : undefined,
+                };
+            } catch {
+                // Try the next complete object/candidate.
+            }
+        }
+    }
+    return null;
+}
+
+function getToolAnalysisTextCandidates(result: {
+    text?: string;
+    reasoningText?: string;
+    content?: Array<{ type?: string; text?: string }>;
+}): Array<string | undefined> {
+    const contentText = result.content
+        ?.filter(part => (part.type === 'text' || part.type === 'reasoning') && typeof part.text === 'string')
+        .map(part => part.text)
+        .join('\n');
+    // Normal text is authoritative. Reasoning/content are compatibility
+    // fallbacks for providers that surface the visible JSON outside `text`.
+    return [result.text, contentText, result.reasoningText];
+}
+
 // macOS-specific guidelines and examples for osascript via Bash
 const MACOS_OSASCRIPT_GUIDELINES = isMacOS
     ? `
@@ -302,27 +381,19 @@ Analyze this message and return the appropriate tools as JSON.`;
             message: 'Selecting tools...',
         });
 
-        // Parse the response
-        const responseText = result.text.trim();
-        let parsed: { tools?: string[]; reasoning?: string };
-
-        try {
-            // Try to extract JSON from the response
-            const jsonMatch = responseText.match(/\{[\s\S]*\}/);
-            if (jsonMatch) {
-                parsed = JSON.parse(jsonMatch[0]);
-            } else {
-                parsed = JSON.parse(responseText);
-            }
-        } catch {
-            console.warn('Failed to parse tool analysis response:', responseText);
+        const responseCandidates = getToolAnalysisTextCandidates(result);
+        const parsed = parseToolAnalysisPayload(responseCandidates);
+        if (!parsed) {
+            console.warn('Failed to parse tool analysis response:', responseCandidates.filter(Boolean).join('\n'));
             return { tools: [], mcpTools: [], reasoning: 'Failed to parse response' };
         }
 
         // Validate and filter tools - separate built-in from MCP tools
-        const allTools = parsed.tools || [];
-        const validBuiltInTools = allTools.filter((tool): tool is AnalyzableToolKey => tool in TOOL_DESCRIPTIONS);
-        const validMcpTools = allTools.filter(tool => mcpToolIdSet.has(tool));
+        const allTools = parsed.tools.map(tool => tool.trim()).filter(Boolean);
+        const validBuiltInTools = Array.from(
+            new Set(allTools.map(tool => BUILT_IN_TOOL_NAME_BY_LOWERCASE.get(tool.toLowerCase())).filter((tool): tool is AnalyzableToolKey => !!tool))
+        );
+        const validMcpTools = Array.from(new Set(allTools.filter(tool => mcpToolIdSet.has(tool))));
 
         // Ensure BashOutput always has Bash (BashOutput needs Bash to start background commands)
         const hasBashOutput = validBuiltInTools.includes('BashOutput');
