@@ -726,6 +726,9 @@ Usage:
     --no-stream                         Buffer output, print at end
     -l, --list-models                   List available models and exit
     -v, --verbose                       Show thinking and tool calls (auto-enabled in TTY)
+    --tools <list|auto|none>            Tools offered to the model. Default: the coding set
+                                        (Bash,BashOutput,KillShell,Read,Write,Edit,Glob,Grep);
+                                        "auto" lets the tool model pick, "none" sends no selection
 
   alma goal <condition>                Keep this thread working until a condition holds
   alma goal                            Show the goal, its turns and the last verdict
@@ -8587,6 +8590,13 @@ stale across turns, so the screenshot is your visual anchor.
         let listModels = false;
         let verbose = false;
         let timeoutSeconds = 300; // inactivity timeout; 0 disables
+        // Tool selection sent with generate_response. Omitting it is NOT "all
+        // tools": the server treats a missing selection as empty and the model
+        // only gets the skill baseline (Bash + Skill, ToolSearch dormant without
+        // a tool model) — no Read/Write/Edit/Grep/Glob. The composer always sends
+        // either an explicit list or ['__auto__']; the CLI now does the same.
+        const DEFAULT_RUN_TOOLS = ['Bash', 'BashOutput', 'KillShell', 'Read', 'Write', 'Edit', 'Glob', 'Grep'];
+        let toolKeys = DEFAULT_RUN_TOOLS;
         const promptParts = [];
 
         for (let i = 1; i < args.length; i++) {
@@ -8614,6 +8624,20 @@ stale across turns, so the screenshot is your visual anchor.
                 listModels = true;
             } else if (args[i] === '-v' || args[i] === '--verbose') {
                 verbose = true;
+            } else if (args[i] === '--tools' && args[i + 1]) {
+                const spec = args[++i].trim();
+                if (spec === 'auto') toolKeys = ['__auto__'];
+                else if (spec === 'none') toolKeys = undefined;
+                else {
+                    toolKeys = spec
+                        .split(',')
+                        .map(t => t.trim())
+                        .filter(Boolean);
+                    if (!toolKeys.length) {
+                        console.error('Error: --tools expects a comma-separated tool list, "auto" or "none"');
+                        process.exit(1);
+                    }
+                }
             } else if (!args[i].startsWith('-')) {
                 promptParts.push(args[i]);
             }
@@ -8892,6 +8916,7 @@ Options:
                         data: {
                             threadId,
                             model,
+                            ...(toolKeys ? { tools: toolKeys } : {}),
                             userMessage: {
                                 role: 'user',
                                 parts: [{ type: 'text', text: userText }],
