@@ -65,7 +65,6 @@ export class FeishuBridge {
     private activeGenerations = new Map<string, ActiveGeneration>();
     private recentlySentThreads = new Set<string>();
     private reconnectTimer: NodeJS.Timeout | null = null;
-    private consecutiveWsErrors = 0;
     private wsPingTimer: ReturnType<typeof setInterval> | null = null;
     private healthCheckTimer: ReturnType<typeof setInterval> | null = null;
     private pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -148,7 +147,6 @@ export class FeishuBridge {
         this.ws?.close();
         this.ws = null;
         if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-        this.consecutiveWsErrors = 0;
         this.activeGenerations.clear();
         console.log('[FeishuBridge] Stopped');
     }
@@ -241,7 +239,6 @@ export class FeishuBridge {
         this.ws.on('open', () => {
             this.log('[FeishuBridge] WebSocket connected');
             this.reconnectAttempts = 0;
-            this.consecutiveWsErrors = 0;
             this.startPing();
         });
 
@@ -291,7 +288,6 @@ export class FeishuBridge {
         this.reconnectTimer = setTimeout(() => this.connectWebSocket(), delay);
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     private cleanupAllGenerations(_reason: string): void {
         for (const [threadId, gen] of Array.from(this.activeGenerations.entries())) {
             if (gen.generationTimer) clearInterval(gen.generationTimer);

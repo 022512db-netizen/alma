@@ -9,6 +9,7 @@ export type SettingsWindowControlMode = 'native' | 'standard-dom' | 'retro-dom' 
  * DOM controls.
  */
 export function resolveSettingsWindowControlMode(platform: Platform, isRetroTheme: boolean): SettingsWindowControlMode {
+    if (platform === 'connected') return 'native';
     if (platform === 'ios') return 'none';
     if (platform === 'win32') return 'native';
     return isRetroTheme ? 'retro-dom' : 'standard-dom';

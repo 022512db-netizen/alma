@@ -850,23 +850,6 @@ class SkillsManager {
     }
 
     /**
-     * Recursively copy a directory.
-     */
-    private copyDirSync(src: string, dest: string): void {
-        fs.mkdirSync(dest, { recursive: true });
-        const entries = fs.readdirSync(src, { withFileTypes: true });
-        for (const entry of entries) {
-            const srcPath = path.join(src, entry.name);
-            const destPath = path.join(dest, entry.name);
-            if (entry.isDirectory()) {
-                this.copyDirSync(srcPath, destPath);
-            } else {
-                fs.copyFileSync(srcPath, destPath);
-            }
-        }
-    }
-
-    /**
      * Import a skill from a ZIP file or directory
      */
     async importSkill(sourcePath: string, destination: 'personal' | 'project', workspacePath?: string): Promise<Skill | null> {

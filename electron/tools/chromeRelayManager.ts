@@ -486,7 +486,7 @@ class ChromeRelayManager {
     ): Promise<{
         success: boolean;
         error?: string;
-        clicked?: ElementFacts;
+        element?: ElementFacts;
         selector?: string;
         matchCount?: number;
         matchedIndex?: number;
@@ -1106,7 +1106,6 @@ class ChromeRelayManager {
                         ownPath = parentPath;
                     }
                     let nth = 0;
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     for (const child of node.children || []) {
                         if (child.nodeType === 1) nth++;
                         walkDom(child, ownPath, nth);

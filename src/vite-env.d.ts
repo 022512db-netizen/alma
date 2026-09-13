@@ -293,6 +293,8 @@ interface Window {
         respond: (requestId: string, confirmed: boolean) => Promise<void>;
     };
     toolApprovalDialog?: {
+        /** Complete host snapshot after an encrypted handoff reconnect. */
+        onPending?: (callback: (requests: import('./lib/handoffApprovals').HandoffApprovalRequest[]) => void) => () => void;
         onShow: (
             callback: (request: {
                 requestId: string;
@@ -339,6 +341,8 @@ interface Window {
         >;
     };
     userQuestionDialog?: {
+        getPending?: () => Promise<import('./lib/handoffQuestions').HandoffQuestionRequest[]>;
+        onPending?: (callback: (requests: import('./lib/handoffQuestions').HandoffQuestionRequest[]) => void) => () => void;
         onShow: (
             callback: (request: {
                 requestId: string;

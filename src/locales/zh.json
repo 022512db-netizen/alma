@@ -1,4 +1,50 @@
 {
+    "remoteHandoff": {
+        "download": "下载到当前电脑",
+        "title": "连接另一台电脑上的项目",
+        "description": "在原主机启用远程访问与端到端加密，复制配对链接到这里。新窗口使用原主机的项目、对话、模型、Skills 与 MCP，无需重新配置；文件上传到原主机，结果下载到当前电脑。原主机必须保持在线。",
+        "placeholder": "粘贴自己原主机的加密 Alma 配对链接",
+        "connect": "打开项目接力窗口",
+        "security": "配对链接相当于主机访问钥匙，请勿分享。窗口使用临时隔离会话；关闭会清除本机缓存与配对信息，不会停止原主机任务。本机应用操作不可用。"
+    },
+    "dateReference": {
+        "invalid": "无效的日期引用",
+        "endExclusive": "结束日期不包含在范围内",
+        "coverage": "对话按消息时间发现；工作记录分别保留发生日、截止日和完成日；提醒按到期时间关联。日期引用只读，不会自动安排任务。原文整理需主动点击，日历读取可能请求主机权限。",
+        "indexOriginal": "整理这条对话的原文时间记录",
+        "indexing": "正在逐页整理原文…",
+        "workRecords": "关联工作记录",
+        "workCoverage": "模型整理，仅覆盖主动整理过的原文；请核对引句。旧记录按实际日期关联，不按补录日计入成果。无结果不代表历史中不存在，文件和其他 App 仍需核查。",
+        "eventDate": "发生日",
+        "dueDate": "截止日",
+        "completedDate": "完成日",
+        "states": { "completed": "已完成（原文声明）", "in-progress": "进行中", "planned": "计划", "unconfirmed": "待确认" },
+        "projected": "按规则预计到期，并非已执行",
+        "previouslyRun": "曾执行；成功与否需核对运行记录",
+        "runHistory": "提醒的实际执行记录",
+        "runCoverage": "仅覆盖保留下来的执行记录，并非完整历史。提醒执行成功不代表事项本身已完成。",
+        "runStarted": "开始执行",
+        "runFinished": "执行结束",
+        "runPreview": "结果预览已截断，请核查原始对话或执行历史。",
+        "runStates": { "running": "正在执行", "succeeded": "执行成功", "failed": "执行失败", "unconfirmed": "结果待确认" },
+        "calendar": "主机日历安排",
+        "readCalendar": "读取主机日历（只读）",
+        "retry": "重试",
+        "noCalendarEvents": "主机日历在此范围没有安排。",
+        "conversations": "此期间有消息的对话",
+        "noConversations": "此期间没有找到消息，不代表没有工作成果。",
+        "moreSources": "还存在更多来源，当前列表并非完整覆盖。",
+        "reminders": "此期间到期的提醒与周期安排",
+        "noReminders": "没有找到可确定到期时间的提醒。"
+    },
+    "conversationTime": {
+        "created": "创建时间",
+        "firstConversation": "首次对话",
+        "lastConversation": "最后对话",
+        "lastKnownConversation": "已知最后对话",
+        "lastActivity": "最后活动",
+        "partialCoverage": "对话时间仅覆盖已打开的 Thread，旧的未读 Thread 尚未建立索引。"
+    },
     "app": {
         "name": "Alma",
         "description": "优雅的 AI 提供商编排桌面应用",
@@ -3865,6 +3911,7 @@
             "prefilled": "提取指令已填入输入框 — 确认后发送"
         },
         "surfaceActions": {
+            "viewDateRecords": "查看日期记录与安排",
             "loginTerminal": "在 Terminal 登录",
             "viewHostSettings": "主机设置",
             "openInEditor": "在编辑器打开",

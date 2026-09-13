@@ -59,6 +59,7 @@ interface Window {
         getInitialTab: () => Promise<string | null>;
         onTabChange: (callback: (tab: string) => void) => () => void;
     };
+    almaRemoteHandoff: { open: (pairingLink: string) => Promise<void> };
     appshots: {
         getState: () => Promise<{
             supported: boolean;

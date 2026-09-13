@@ -289,7 +289,7 @@ function buildCompactionMarker(toolName: string, leafKey: string | undefined, re
     // straight at it — reading the exact slice it needs beats re-fetching or
     // re-running the tool (the token waste this whole mechanism exists to avoid).
     if (spill) {
-        return `\n...[alma compacted ${removedChars} chars — full output (${spill.lines} lines, ${spill.bytes} bytes) saved to ${spill.path}; read it with Read offset/limit or grep/sed instead of re-fetching]...\n`;
+        return `\n...[alma compacted ${removedChars} chars — INCOMPLETE MODEL-VISIBLE OUTPUT; source EOF/page counts are NOT read coverage. Full output (${spill.lines} lines, ${spill.bytes} bytes) saved to ${spill.path}. For full coverage, Read this existing archive with offset/limit through every page; grep/sed only establishes excerpt coverage. Do not re-fetch]...\n`;
     }
 
     let hint = '';
@@ -302,7 +302,7 @@ function buildCompactionMarker(toolName: string, leafKey: string | undefined, re
         hint = '; reduce max_results or disable include_markdown';
     }
 
-    return `\n...[alma compacted ${removedChars} chars${hint}]...\n`;
+    return `\n...[alma compacted ${removedChars} chars — INCOMPLETE MODEL-VISIBLE OUTPUT; no complete-read claim${hint}]...\n`;
 }
 
 function compactByLines(value: string, maxLines: number, strategy: TruncationStrategy, marker: string): string {
@@ -431,7 +431,19 @@ function cleanValue(
 
     const entries = Object.entries(obj).map(([key, nestedValue]) => [key, cleanValue(toolName, nestedValue, profile, scale, [...path, key], seen)]);
 
-    return Object.fromEntries(entries);
+    const cleaned: Record<string, unknown> = Object.fromEntries(entries);
+    // Stream receipts describe the FINAL model-visible output, not just the
+    // earlier shell buffer. A second compaction must not retain a true
+    // Complete / false Truncated receipt from before it dropped content.
+    // Compare transformed values, rather than recognizing marker text (which
+    // could itself be user-authored output). ANSI/newline normalization alone
+    // does not mean source content was omitted.
+    for (const stream of ['stdout', 'stderr']) {
+        if (typeof obj[stream] !== 'string' || cleaned[stream] === normalizeText(obj[stream])) continue;
+        if (typeof obj[`${stream}Complete`] === 'boolean') cleaned[`${stream}Complete`] = false;
+        if (typeof obj[`${stream}Truncated`] === 'boolean') cleaned[`${stream}Truncated`] = true;
+    }
+    return cleaned;
 }
 
 // Both the MCP spec types and the AI SDK tool-result-content types we emit

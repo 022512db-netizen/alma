@@ -82,6 +82,14 @@ function ensureInitialized(): void {
         notifyListeners();
     });
 
+    // The connected window can miss decisions while offline. Replace pending
+    // cards from the host's complete reconnect snapshot without inventing decisions.
+    window.toolApprovalDialog.onPending?.(requests => {
+        pendingByRequestId.clear();
+        for (const request of requests) pendingByRequestId.set(request.requestId, { ...request, createdAt: Date.now() });
+        notifyListeners();
+    });
+
     // Pull-sync any approvals that were requested before this window loaded
     // (fresh launch or reload) — main keeps them pending; without this they
     // would wait invisibly until their timeout auto-denies them.

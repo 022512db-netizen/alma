@@ -23,7 +23,7 @@
  * the folder; that is a separate engineering effort and is deliberately not
  * claimed here.
  */
-import type { Express, Request, Response } from 'express';
+import type { Application, Request, Response } from 'express';
 import { databaseService } from './database-sqlite';
 import { parseReferenceUri } from '../src/lib/references/core';
 
@@ -377,7 +377,7 @@ export function renderProjectContext(threadId: string): string {
 // Routes
 // ---------------------------------------------------------------------------
 
-export function registerProjectCardRoutes(app: Express, broadcast?: (type: string, data: unknown) => void): void {
+export function registerProjectCardRoutes(app: Application, broadcast?: (type: string, data: unknown) => void): void {
     const notify = (workspace: unknown) => {
         try {
             broadcast?.('workspace_updated', workspace);

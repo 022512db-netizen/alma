@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { resolveSettingsWindowControlMode, resolveThreadTitleBarPresentation } from './windowChrome';
 
 describe('window chrome', () => {
+    it('uses the actual native frame in temporary handoff windows, in all themes', () => {
+        expect(resolveSettingsWindowControlMode('connected', false)).toBe('native');
+        expect(resolveSettingsWindowControlMode('connected', true)).toBe('native');
+    });
     it('uses the native Windows caption buttons in Settings without a duplicate DOM strip', () => {
         expect(resolveSettingsWindowControlMode('win32', false)).toBe('native');
         expect(resolveSettingsWindowControlMode('win32', true)).toBe('native');

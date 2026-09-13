@@ -11,18 +11,19 @@
  * already-connected path.
  *
  * This test encodes the invariant directly: two concurrent connections, both
- * answered. It is skipped when the daemon binary isn't built or we're off macOS,
- * so it never fails a Linux/Windows CI run.
+ * answered. Set ALMA_CU_TEST_SOCKET to the exact socket of the intended Alma
+ * helper, which is now namespaced per binary. An explicitly configured missing
+ * socket must fail, not silently skip. Without that opt-in, or off macOS, it is
+ * skipped: a leftover legacy socket is not proof that the intended daemon is
+ * live, nor permission to test an unrelated installed application's helper.
  */
 
 import { describe, expect, it } from 'vitest';
 import { createConnection, type Socket } from 'node:net';
-import { existsSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 
-const socketPath = path.join(os.homedir(), 'Library', 'Application Support', 'Alma', 'computer-use.sock');
-const daemonReachable = process.platform === 'darwin' && existsSync(socketPath);
+const configuredSocket = process.env.ALMA_CU_TEST_SOCKET;
+const socketPath = configuredSocket || '';
+const daemonReachable = process.platform === 'darwin' && Boolean(configuredSocket);
 
 /** One request/response over its own connection. Resolves with the parsed reply. */
 function pingOverOwnConnection(id: string, timeoutMs: number): Promise<Record<string, unknown>> {

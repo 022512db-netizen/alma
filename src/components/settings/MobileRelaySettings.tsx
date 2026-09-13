@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { parseRemoteHandoffPairing } from '@/lib/remoteHandoff';
 import { Switch } from '@/components/ui/switch';
 import { AppSettings, APIServerInfo } from '@/types';
 import { Copy, RefreshCw, Check, Loader2, Smartphone, QrCode, Power, ShieldCheck, KeyRound, ExternalLink } from 'lucide-react';
@@ -40,6 +41,8 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
     const [copied, setCopied] = useState(false);
     const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [handoffLink, setHandoffLink] = useState('');
+    const [handoffBusy, setHandoffBusy] = useState(false);
 
     useEffect(() => {
         window.apiServer?.getInfo().then((info: APIServerInfo) => {
@@ -189,6 +192,40 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                 </p>
 
                 <div className="space-y-4">
+                    {window.almaRemoteHandoff && (
+                        <div className="space-y-3 rounded-md border border-border p-3">
+                            <div className="text-sm font-medium">{t('remoteHandoff.title')}</div>
+                            <p className="text-xs text-muted-foreground">{t('remoteHandoff.description')}</p>
+                            <Input
+                                type="password"
+                                autoComplete="off"
+                                value={handoffLink}
+                                onChange={event => setHandoffLink(event.target.value)}
+                                placeholder={t('remoteHandoff.placeholder')}
+                                aria-label={t('remoteHandoff.placeholder')}
+                            />
+                            <Button
+                                size="sm"
+                                disabled={handoffBusy || !parseRemoteHandoffPairing(handoffLink)}
+                                onClick={async () => {
+                                    setHandoffBusy(true);
+                                    setError(null);
+                                    try {
+                                        await window.almaRemoteHandoff.open(handoffLink);
+                                        setHandoffLink('');
+                                    } catch (err) {
+                                        setError(err instanceof Error ? err.message : String(err));
+                                    } finally {
+                                        setHandoffBusy(false);
+                                    }
+                                }}
+                            >
+                                {handoffBusy ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : null}
+                                {t('remoteHandoff.connect')}
+                            </Button>
+                            <p className="text-xs text-muted-foreground">{t('remoteHandoff.security')}</p>
+                        </div>
+                    )}
                     <div className="flex items-center justify-between gap-4">
                         <div>
                             <div className="text-left text-sm font-medium">{t('settings.mobileRelay.relayConnection', 'Relay connection')}</div>

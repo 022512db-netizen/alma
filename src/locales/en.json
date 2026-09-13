@@ -1,4 +1,50 @@
 {
+    "remoteHandoff": {
+        "download": "Download to this computer",
+        "title": "Continue projects on another computer",
+        "description": "Enable Remote Access and end-to-end encryption on your original host, then paste its pairing link here. A separate window uses that host's projects, conversations, models, skills and MCP. Uploads go to the host; downloads go to this PC. The host must stay online.",
+        "placeholder": "Paste your own host's encrypted Alma pairing link",
+        "connect": "Open project handoff",
+        "security": "The pairing link is an access key; never share it. This isolated session is temporary. Closing it clears local cache/pairing information without stopping host tasks. Local native-app actions are unavailable."
+    },
+    "dateReference": {
+        "invalid": "Invalid date reference",
+        "endExclusive": "End date is exclusive",
+        "coverage": "Discover conversations by message time; keep event, deadline and completion dates separate. Date references are read-only and never schedule tasks. Original-text indexing is explicit; reading calendars may request host permission.",
+        "indexOriginal": "Index this conversation's original time records",
+        "indexing": "Indexing original pages…",
+        "workRecords": "Related work records",
+        "workCoverage": "Model-derived, only from explicitly indexed original text; verify the quotations. Older imports keep actual dates, not import dates. No results does not prove absence. Files and other apps still require inspection.",
+        "eventDate": "Event date",
+        "dueDate": "Deadline",
+        "completedDate": "Completion date",
+        "states": { "completed": "Completed (source claim)", "in-progress": "In progress", "planned": "Planned", "unconfirmed": "Unconfirmed" },
+        "projected": "Projected due time, not an execution receipt",
+        "previouslyRun": "Previously attempted; check the run receipt for success or failure",
+        "runHistory": "Actual reminder executions",
+        "runCoverage": "Retained run receipts only, not complete history. Successful reminder execution does not prove the underlying work is completed.",
+        "runStarted": "Started",
+        "runFinished": "Finished",
+        "runPreview": "Result preview is truncated; inspect the original conversation or run history.",
+        "runStates": { "running": "Running", "succeeded": "Execution succeeded", "failed": "Execution failed", "unconfirmed": "Outcome unconfirmed" },
+        "calendar": "Host calendar",
+        "readCalendar": "Read host calendar (read-only)",
+        "retry": "Retry",
+        "noCalendarEvents": "No host calendar events in this range.",
+        "conversations": "Conversations with messages in this range",
+        "noConversations": "No messages found in this range; this does not mean no work was completed.",
+        "moreSources": "More sources exist; this list is not complete coverage.",
+        "reminders": "Reminders and recurring schedules due in this range",
+        "noReminders": "No reminders with a known due time in this range."
+    },
+    "conversationTime": {
+        "created": "Created",
+        "firstConversation": "First conversation",
+        "lastConversation": "Last conversation",
+        "lastKnownConversation": "Last known conversation",
+        "lastActivity": "Last activity",
+        "partialCoverage": "Conversation dates cover opened threads only; older unread threads are not yet indexed."
+    },
     "app": {
         "name": "Alma",
         "description": "An elegant desktop for AI provider orchestration",
@@ -3873,6 +3919,7 @@
             "prefilled": "Extraction prompt prefilled — review and send"
         },
         "surfaceActions": {
+            "viewDateRecords": "View date records and schedules",
             "loginTerminal": "Log in via Terminal",
             "viewHostSettings": "Host settings",
             "openInEditor": "Open in editor",

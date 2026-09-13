@@ -140,6 +140,7 @@ export class ChatAPIClient {
                 this.reconnectTimeout = null;
             }
             console.log('Thread sync WebSocket connected');
+            this.handleThreadSyncMessage({ type: 'sync_connected', data: {}, timestamp: new Date().toISOString() });
         };
 
         socket.onmessage = event => {
@@ -150,7 +151,8 @@ export class ChatAPIClient {
 
             const isHighPriority =
                 typeof rawData === 'string' &&
-                (rawData.includes('"type":"generation_stopped"') ||
+                (rawData.includes('"type":"cron_state_changed"') ||
+                    rawData.includes('"type":"generation_stopped"') ||
                     rawData.includes('"type":"generation_error"') ||
                     rawData.includes('"type":"thread_generating"') ||
                     rawData.includes('"type":"todo_update"') ||
@@ -503,7 +505,7 @@ export class ChatAPIClient {
                         tools: options?.tools,
                         reasoningEffort: options?.reasoningEffort,
                         enabledMCPServerIds: options?.enabledMCPServerIds,
-                        userMessageMetadata: options?.userMessageMetadata,
+                        userMessageMetadata: { ...options?.userMessageMetadata, sentAtTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
                         fromQuickChat: options?.fromQuickChat,
                         hummingbirdContext: options?.hummingbirdContext,
                     },
@@ -540,7 +542,7 @@ export class ChatAPIClient {
                         tools: options?.tools,
                         reasoningEffort: options?.reasoningEffort,
                         enabledMCPServerIds: options?.enabledMCPServerIds,
-                        userMessageMetadata: options?.userMessageMetadata,
+                        userMessageMetadata: { ...options?.userMessageMetadata, sentAtTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
                     },
                 })
             );

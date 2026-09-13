@@ -66,13 +66,17 @@ class ReferencesAPIClient {
         }
     }
 
-    private async request<T>(endpoint: string, init?: RequestInit): Promise<T> {
+    private async request<T>(endpoint: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
         if (!this.baseURL) await this.initialize();
         if (!this.baseURL) throw new Error('API server not available');
-        const response = await fetchWithTimeout(`${this.baseURL}${endpoint}`, {
-            ...init,
-            headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
-        });
+        const response = await fetchWithTimeout(
+            `${this.baseURL}${endpoint}`,
+            {
+                ...init,
+                headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+            },
+            timeoutMs
+        );
         if (!response.ok) {
             const error = await response.json().catch(() => ({ error: 'Network error' }));
             throw new Error(error.error || `HTTP ${response.status}`);
@@ -83,6 +87,19 @@ class ReferencesAPIClient {
     async getKinds(): Promise<ReferenceKindInfo[]> {
         const r = await this.request<{ kinds: ReferenceKindInfo[] }>('/api/refs/kinds');
         return r.kinds;
+    }
+
+    async indexTime(threadId: string, offset: number, chunkOffset: number): Promise<{ nextOffset: number | null; nextChunkOffset: number | null }> {
+        return this.request('/api/refs/time-index', { method: 'POST', body: JSON.stringify({ threadId, offset, chunkOffset }) }, 45000);
+    }
+
+    async dateCalendar(rangeId: string): Promise<{
+        status: string;
+        hasMore?: boolean;
+        error?: string;
+        events: Array<{ title: string; startDate: string; endDate: string; calendar?: string; identifier?: string; isAllDay: boolean }>;
+    }> {
+        return this.request(`/api/refs/date-calendar?rangeId=${encodeURIComponent(rangeId)}`);
     }
 
     async search(params: {
@@ -96,6 +113,7 @@ class ReferencesAPIClient {
     }): Promise<ReferenceCandidate[]> {
         const qs = new URLSearchParams();
         qs.set('q', params.query);
+        qs.set('timeZone', Intl.DateTimeFormat().resolvedOptions().timeZone);
         if (params.kinds?.length) qs.set('kinds', params.kinds.join(','));
         if (params.threadId) qs.set('threadId', params.threadId);
         if (params.workspaceId) qs.set('workspaceId', params.workspaceId);

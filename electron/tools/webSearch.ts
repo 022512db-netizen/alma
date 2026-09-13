@@ -112,7 +112,7 @@ const normalizeTimeSensitiveQuery = (query: string): string => {
 
     const currentYear = String(new Date().getFullYear());
     const yearRegex = /\b(?:19|20)\d{2}\b/g;
-    const years = trimmed.match(yearRegex) ?? [];
+    const years: string[] = trimmed.match(yearRegex) ?? [];
 
     const hasRelativeTimeHint = /\b(today|latest|this year|current year|now|recent|breaking)\b|今天|最新|今年|当前年份|最近|近日/i.test(trimmed);
     const hasFreshnessIntent = /\b(news|headlines|updates?)\b|新闻|资讯|快讯|动态/i.test(trimmed);

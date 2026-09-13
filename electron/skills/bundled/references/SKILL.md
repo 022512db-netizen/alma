@@ -128,7 +128,40 @@ You may explain, filter and save candidate files — you must NEVER decide to
 upload or share them. Whatever gets submitted is the exact file the user
 personally reviewed; never append anything to it.
 
+## Date references and complete work recall
+
+`@本周`, `@下周一` and `@YYYY-MM-DD` resolve to frozen original timezone and
+absolute `[startAt,endAt)` boundaries. Resolve the date card with `--json`.
+`payload.threads` is MESSAGE-TIME DISCOVERY, not a complete list of work:
+older conversations can contain work completed in the requested week.
+`payload.workRecords.facts` keeps eventDate/dueDate/completedDate and exact
+original quotations, but covers explicitly indexed sources only. Conflicting
+claims stay unconfirmed until checked against their original sources.
+
+For a work summary, inspect the user's relevant projects and plans, including
+older still-active threads, using `alma threads`, project references and
+connected app/plugin skills. Read their complete original pages. You may use
+`alma ref time-index <thread-id> --offset 0 --chunk-offset 0 --json` to retain
+semantic dates: follow BOTH nextChunkOffset and nextOffset until null. It
+indexes original USER text only, reuses verified receipts and makes no model
+calls just because the user opens a thread. Attachments, tools and external
+app records still need their own full source readers. State precisely which
+projects, threads, pages and external apps were checked; never call a bounded
+discovery/index result “all work”. Do not assign import/send dates to old events.
+
+For calendar queries use the card's exact-instant command:
+`alma calendar events --from-at <startAt> --to-at <endAt> --json`.
+`--to-at` is EXCLUSIVE; the older `--to YYYY-MM-DD` includes the whole day and
+must not be substituted. Use connected calendar/task plugins on non-macOS
+hosts. Calendar permission failures or unsupported plugins are missing
+coverage, not an empty schedule. Projected recurring due times are not proof
+of execution/completion. `@date` alone never authorizes creating an event or
+reminder; only an explicit scheduling request does (use the scheduler skill).
+
 ## Rules
+
+- Search results, reference cards and `alma thread messages <id>` are previews, NOT full transcripts. Before a cross-thread summary or a claim that work is absent, read `alma thread messages <id> 20 --full --offset 0` and follow every next-offset page. `--json` returns lossless original parts and timestamps. State any unread pages, missing rows or truncated tool payloads; never claim complete coverage from snippets and never regex-extract JSON from a database.
+- Message sent-at time is not event/due/completion time. Anchor relative dates to the original message timestamp/timezone, preserve absolute dates in compaction/memory, and distinguish completed work from plans and imported older records.
 
 - Never paste a large resolved body back into your answer; summarise and cite the URI.
 - Messages are addressed by slot (`alma://thread/<tid>/message/<slotId>`), so a message reference keeps pointing at the current version after the user edits it.

@@ -101,14 +101,13 @@ export async function shouldSendVoiceSmart(replyText: string, isVoiceInput: bool
         if (!toolModelResult.model) return false;
         const parsed = parseModelString(toolModelResult.model);
         if (!parsed) return false;
-        const aiModel = getAIModelByProviderId(parsed.providerId, parsed.modelId);
+        const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
         if (!aiModel) return false;
 
         const { generateText } = await import('ai');
 
         const result = await generateText({
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            model: aiModel as any,
+            model: aiModel,
             instructions:
                 'You decide if an AI chat reply should be sent as a VOICE message or TEXT. Answer ONLY "VOICE" or "TEXT".\n\n' +
                 'Choose VOICE when:\n' +

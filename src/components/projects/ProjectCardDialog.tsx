@@ -12,6 +12,7 @@ import { workspaceApiClient, type ProjectCard, type ProjectConfig, type ProjectR
 import { ReferencePicker } from '@/components/references/ReferencePicker';
 import type { ReferenceCandidate } from '@/lib/references/core';
 import type { ChatThread } from '@/lib/newChatThreads';
+import { projectConversationChronology } from '@/lib/conversationTime';
 
 interface ProjectCardDialogProps {
     workspace: Workspace | null;
@@ -28,7 +29,9 @@ interface ProjectCardDialogProps {
  * with an inline graphical editor (the `alma project config set` CLI also works).
  */
 export function ProjectCardDialog({ workspace, threads, open, onClose }: ProjectCardDialogProps) {
-    const { t } = useI18n();
+    const chronology = useMemo(() => projectConversationChronology(threads), [threads]);
+    const { t, getCurrentLanguage } = useI18n();
+    const dateLocale = getCurrentLanguage();
     const navigate = useNavigate();
     const wsId = workspace?.id ?? null;
 
@@ -232,6 +235,23 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                 <DialogHeader>
                     <DialogTitle>{workspace.name}</DialogTitle>
                     <DialogDescription className="truncate">{workspace.path}</DialogDescription>
+                    <div className="space-y-1 text-xs text-muted-foreground">
+                        <div>
+                            {t('conversationTime.created')}: {new Date(workspace.createdAt).toLocaleString(dateLocale)}
+                        </div>
+                        {chronology.firstUserMessageAt && (
+                            <div>
+                                {t('conversationTime.firstConversation')}: {new Date(chronology.firstUserMessageAt).toLocaleString(dateLocale)}
+                            </div>
+                        )}
+                        {chronology.lastUserMessageAt && (
+                            <div>
+                                {t(chronology.complete ? 'conversationTime.lastConversation' : 'conversationTime.lastKnownConversation')}:{' '}
+                                {new Date(chronology.lastUserMessageAt).toLocaleString(dateLocale)}
+                            </div>
+                        )}
+                        {!chronology.complete && <div>{t('conversationTime.partialCoverage')}</div>}
+                    </div>
                 </DialogHeader>
                 <div className="space-y-4 px-6 py-2">
                     {proposal && (

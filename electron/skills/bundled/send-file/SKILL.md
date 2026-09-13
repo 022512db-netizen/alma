@@ -49,10 +49,12 @@ alma send voice /path/to/voice.ogg
   - use `ALMA_CHAT_ID` when present
   - otherwise use `ALMA_THREAD_ID`
 
-## GUI Thread Limitation
+## GUI Thread Delivery
 
-- In GUI thread mode (`--thread` or `ALMA_THREAD_ID`), only `photo`/`image` is currently supported
-- `file`/`audio`/`video`/`voice` are only supported for channel chat targets
+- GUI threads support `photo`/`image` for inline images and `file`/`document`/`doc` for downloadable original files, including spreadsheets and unsupported preview formats.
+- `alma send file` creates a file card on the current assistant turn without loading file bytes into the model context. In project handoff windows, the card downloads from the original host to the current computer.
+- `audio`/`video`/`voice` player delivery is only supported for channel chat targets; use `alma send file` to deliver those originals in a GUI thread.
+- A stale/finished turn may return an error; never claim delivery succeeded without the CLI's positive receipt or retry into an unrelated thread.
 
 ## Tips
 

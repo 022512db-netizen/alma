@@ -66,6 +66,34 @@ const DEFAULT_APPROVAL_TIMEOUT_MS = 10 * 60_000;
 // response silently wedged the entire approval pipeline until app restart.)
 const activeRequests = new Map<string, ActiveRequest>();
 const alwaysAllowPolicyKeys = new Set<string>();
+export type ToolApprovalEvent = { type: 'show'; request: ToolApprovalDialogRequest } | { type: 'resolved'; decision: ToolApprovalDecision };
+const approvalListeners = new Set<(event: ToolApprovalEvent) => void>();
+
+/** Only trusted in-process transports (desktop IPC and authenticated E2E). */
+export function getPendingToolApprovals(): ToolApprovalDialogRequest[] {
+    return Array.from(activeRequests.values(), active => structuredClone(active.request));
+}
+
+export function respondToToolApproval(requestId: string, response: boolean | ToolApprovalDialogResponse): boolean {
+    return respondToRequest(requestId, normalizeDialogResponse(response));
+}
+
+export function subscribeToolApprovals(listener: (event: ToolApprovalEvent) => void): () => void {
+    approvalListeners.add(listener);
+    return () => {
+        approvalListeners.delete(listener);
+    };
+}
+
+function notifyApprovalListeners(event: ToolApprovalEvent): void {
+    for (const listener of approvalListeners) {
+        try {
+            listener(structuredClone(event));
+        } catch (error) {
+            console.warn('[ToolApproval] Transport listener failed:', error);
+        }
+    }
+}
 let approvalHandlerRegistered = false;
 
 function normalizeTimeoutMs(timeoutMs?: number): number {
@@ -211,7 +239,7 @@ function ensureToolApprovalHandler(): void {
     }
 
     ipcMain.handle('tool-approval-dialog-respond', (_event, requestId: string, response: boolean | ToolApprovalDialogResponse) => {
-        const handled = respondToRequest(requestId, normalizeDialogResponse(response));
+        const handled = respondToToolApproval(requestId, response);
         return { ok: handled };
     });
 
@@ -219,7 +247,7 @@ function ensureToolApprovalHandler(): void {
     // pending-approval state — let it re-fetch everything still waiting so a
     // reload can never orphan an approval request.
     ipcMain.handle('tool-approval-dialog-pending', () => {
-        return Array.from(activeRequests.values()).map(active => active.request);
+        return getPendingToolApprovals();
     });
 }
 
@@ -269,6 +297,7 @@ function finalizeRequest(requestId: string, outcome: Omit<ToolApprovalDecision, 
 }
 
 function broadcastApprovalResolution(decision: ToolApprovalDecision): void {
+    notifyApprovalListeners({ type: 'resolved', decision });
     const allWindows = BrowserWindow.getAllWindows().filter(window => !window.isDestroyed());
     for (const window of allWindows) {
         try {
@@ -281,11 +310,9 @@ function broadcastApprovalResolution(decision: ToolApprovalDecision): void {
 
 function sendApprovalRequestToWindows(request: ToolApprovalDialogRequest): boolean {
     const allWindows = BrowserWindow.getAllWindows().filter(window => !window.isDestroyed());
-    if (allWindows.length === 0) {
-        return false;
-    }
-
-    let sent = false;
+    // An authenticated handoff window can answer even when no local window is open.
+    let sent = approvalListeners.size > 0;
+    notifyApprovalListeners({ type: 'show', request });
     for (const window of allWindows) {
         try {
             window.webContents.send('tool-approval-dialog-show', request);
@@ -402,16 +429,6 @@ export async function requestToolApproval(input: ToolApprovalRequestInput): Prom
         metadata: input.metadata,
     };
 
-    const delivered = sendApprovalRequestToWindows(request);
-    if (!delivered) {
-        return {
-            requestId,
-            approved: false,
-            reason: 'no-window',
-            action: 'deny',
-        };
-    }
-
     return new Promise<ToolApprovalDecision>(resolve => {
         const timeoutHandle = setTimeout(() => {
             console.warn(`[ToolApproval] Request ${requestId} (${input.source}) timed out after ${timeoutMs}ms — auto-denying.`);
@@ -443,5 +460,11 @@ export async function requestToolApproval(input: ToolApprovalRequestInput): Prom
             allowPolicyKeys,
             abortCleanup,
         });
+        // Register before delivery: a fast IPC/E2E response must not be lost.
+        if (input.abortSignal?.aborted) {
+            finalizeRequest(requestId, { approved: false, reason: 'aborted', action: 'deny' });
+        } else if (!sendApprovalRequestToWindows(request)) {
+            finalizeRequest(requestId, { approved: false, reason: 'no-window', action: 'deny' });
+        }
     });
 }

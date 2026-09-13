@@ -367,7 +367,7 @@ class DaemonClient {
 
     private wireSocket(s: Socket): void {
         s.on('data', chunk => {
-            this.readBuffer = Buffer.concat([this.readBuffer, chunk]);
+            this.readBuffer = Buffer.concat([this.readBuffer, Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)]);
             let nl = this.readBuffer.indexOf(0x0a);
             while (nl !== -1) {
                 const line = this.readBuffer.subarray(0, nl);

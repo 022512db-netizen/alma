@@ -1,6 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
 import './ws-proxy-patch';
+import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
+import { messageOriginMetadata } from '../src/lib/conversationTime';
+import { matchesCronGenerationStop, type CronGenerationIdentity } from './cronGenerationOwnership';
 import express from 'express';
 import fs from 'fs';
 import os from 'os';
@@ -162,14 +165,13 @@ import {
     wrapFetchWithOpenAIStreamFix,
     onSSEDebugEvent,
     emitDebugDelta,
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    emitDebugPartsSnapshot,
     emitSSEDebug,
     setOnFunctionCallDone,
     addSSEActivityListener,
 } from './network';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
+import { parseStoredSettings } from './services/storedSettings';
 import {
     getModelCapabilitiesForApi,
     getModelCapabilitiesForApiSync,
@@ -190,6 +192,7 @@ import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection } from './contextLimits';
 import { resolveNativeContextManagement } from './native-context-management';
 import { buildEffectiveMessages } from './compaction-view';
+import { memoryAnchorsFromMessages } from './memory-chronology';
 import { messagesToFoldInOnRetry, sliceBeforeRetriedMessage } from './retryResume';
 import { spillOverflow } from './tools/overflowStore';
 import {
@@ -251,6 +254,7 @@ import { WeixinBridge } from './channels/weixin-bridge';
 import { channelMappingService } from './channels/channel-mapping';
 import { HeartbeatService } from './services/heartbeatService';
 import { CronService } from './services/cronService';
+import { deliverTelegramCronResult, deliveryChunks } from './services/cronDelivery';
 import { ThreadArchiver } from './services/threadArchiver';
 import { agentTracingService } from './services/agentTracingService';
 import { ActivityRecorderService } from './services/activityRecorderService';
@@ -2405,6 +2409,7 @@ export class APIServer {
     private skillsSyncClients = new Set<WebSocket>();
     private mcpResourcesSyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
+    private cronGenerationOwners = new WeakMap<AbortController, CronGenerationIdentity>();
     // Title generation is tied to a completed turn, never to rendering/opening
     // history. Dedupe concurrent completion paths and cap retries per process.
     private threadTitleGenerationInFlight = new Set<string>();
@@ -3521,7 +3526,7 @@ export class APIServer {
         this.app.delete('/api/threads/:id', this.deleteThread.bind(this));
         this.app.post('/api/threads/batch-delete', this.batchDeleteThreads.bind(this));
         this.app.post('/api/channels/telegram/clear-inactive', this.clearInactiveTelegramSessions.bind(this));
-        this.app.post('/api/threads/archive', (_req: Request, res: Response) => {
+        this.app.post('/api/threads/archive', (_req: express.Request, res: express.Response) => {
             if (this.threadArchiver) {
                 this.threadArchiver.archiveAllThreads();
                 res.json({ message: 'Archive triggered' });
@@ -3948,7 +3953,7 @@ export class APIServer {
             }
         });
 
-        this.app.post('/api/chrome-relay/detach-all', async (req, res) => {
+        this.app.post('/api/chrome-relay/detach-all', async (_req, res) => {
             try {
                 const tabs = await chromeRelayManager.listTabs();
                 const results: any[] = [];
@@ -4428,7 +4433,8 @@ export class APIServer {
                     res.status(400).json({ error: 'bundle required' });
                     return;
                 }
-                const settings = databaseService.getAllSettings() as Record<string, unknown>;
+                const settingsRow = databaseService.getSettings();
+                const settings = parseStoredSettings(settingsRow);
                 const strict = settings?.computerUseStrictApproval === true;
                 const existing = databaseService.getComputerUseAppApproval(bundle);
                 if (existing && existing.approvedAt && !existing.revokedAt) {
@@ -4463,7 +4469,8 @@ export class APIServer {
         });
         this.app.post('/api/computer-use/action_log', (req, res) => {
             try {
-                const settings = databaseService.getAllSettings() as Record<string, unknown>;
+                const settingsRow = databaseService.getSettings();
+                const settings = parseStoredSettings(settingsRow);
                 if (settings?.computerUseActionLogging !== true) {
                     res.json({ logged: false, reason: 'logging_disabled' });
                     return;
@@ -4623,11 +4630,7 @@ export class APIServer {
                         createdAt: new Date(),
                     };
                     const [savedMsg] = databaseService.addMessage(threadId, uiMessage as any, { appendToActivePath: true });
-                    this.broadcast({
-                        type: 'message_added',
-                        data: savedMsg,
-                        timestamp: new Date().toISOString(),
-                    });
+                    this.broadcastToClients('message_added', savedMsg);
                     res.json({ success: true, messageId: savedMsg.id });
                 } catch (error: any) {
                     res.status(500).json({ error: error.message || 'Failed to inject test message' });
@@ -5130,6 +5133,46 @@ export class APIServer {
             }
         });
 
+        // Explicit document delivery uses existing lightweight resource cards/downloads.
+        this.app.post('/api/threads/:threadId/send-document', async (req, res) => {
+            try {
+                const { threadId } = req.params;
+                if (!databaseService.getThreadById(threadId)) throw new ThreadFileDeliveryError(404, 'Thread not found');
+                const input = parseThreadFileDelivery(req.body);
+                const resource = await prepareThreadFileResource(input.filePath, input.caption);
+                // Re-read ownership AFTER asynchronous filesystem validation.
+                const thread = databaseService.getThreadById(threadId);
+                if (!thread) throw new ThreadFileDeliveryError(404, 'Thread not found');
+                const generating = this.activeGenerations.has(threadId);
+                const liveId = generating ? (this.inflightAssistantMessages.get(threadId)?.messageStorageId ?? null) : null;
+                const messageId = resolveThreadFileMessage(input.messageId, liveId, generating);
+                if (messageId) {
+                    const current = databaseService.getMessageById(messageId);
+                    if (!current || current.threadId !== threadId || current.message.role !== 'assistant') {
+                        throw new ThreadFileDeliveryError(409, 'File delivery message is unavailable');
+                    }
+                    const updated = databaseService.updateMessageMetadata(messageId, {
+                        endResources: mergeEndResources(current.metadata?.endResources, [resource]),
+                    });
+                    if (!updated) throw new ThreadFileDeliveryError(409, 'File delivery message is unavailable');
+                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
+                    return res.json({ ok: true, messageId, injected: true });
+                }
+                const activePath = Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
+                const [saved] = databaseService.addMessage(
+                    threadId,
+                    { id: databaseService.generateId(), role: 'assistant', parts: [] },
+                    { parentId: activePath.at(-1) ?? null, appendToActivePath: true, metadata: { endResources: [resource] } }
+                );
+                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
+                return res.json({ ok: true, messageId: saved.id });
+            } catch (error) {
+                if (error instanceof ThreadFileDeliveryError) return res.status(error.status).json({ error: error.message });
+                console.error('[ThreadFileDelivery] Failed:', error);
+                return res.status(500).json({ error: 'File delivery failed' });
+            }
+        });
+
         // ── Thread-local send endpoint (GUI thread delivery) ──
         this.app.post('/api/threads/:threadId/send-photo', async (req, res) => {
             try {
@@ -5413,8 +5456,9 @@ export class APIServer {
                 }
 
                 // Build proxy env for HuggingFace model downloads
-                const settings = databaseService.getSettings();
-                const proxyEnv: Record<string, string> = { ...(process.env as Record<string, string>) };
+                const settingsRow = databaseService.getSettings();
+                const settings = parseStoredSettings(settingsRow);
+                const proxyEnv: NodeJS.ProcessEnv = { ...process.env };
                 const proxySettings = settings?.network?.proxy;
                 if (proxySettings?.enabled && proxySettings?.host && proxySettings?.port) {
                     const auth = proxySettings.username ? `${proxySettings.username}:${proxySettings.password || ''}@` : '';
@@ -5551,7 +5595,8 @@ export class APIServer {
         this.app.post('/api/tts/test', async (req, res) => {
             try {
                 const { text = 'Hello, this is a test voice message.', voice } = req.body;
-                const settings = databaseService.getSettings();
+                const settingsRow = databaseService.getSettings();
+                const settings = parseStoredSettings(settingsRow);
                 const provider = settings.tts?.provider || 'local';
 
                 if (provider === 'local') {
@@ -6653,9 +6698,13 @@ export class APIServer {
         });
         this.app.put('/api/cron/jobs/:id', (req, res) => {
             if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });
-            const job = this.cronService.updateJob(req.params.id, req.body);
-            if (!job) return res.status(404).json({ error: 'Job not found' });
-            res.json(job);
+            try {
+                const job = this.cronService.updateJob(req.params.id, req.body);
+                if (!job) return res.status(404).json({ error: 'Job not found' });
+                res.json(job);
+            } catch (error) {
+                res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+            }
         });
         this.app.post('/api/cron/jobs/:id/toggle', (req, res) => {
             if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });
@@ -6710,6 +6759,8 @@ export class APIServer {
 
             const results: ThreadSearchResult[] = databaseService.searchThreads(trimmed, {
                 limit: safeLimit,
+                workspaceId: coerceQueryParam(req.query.workspaceId) || undefined,
+                metadataOnly: coerceQueryParam(req.query.metadataOnly) === '1',
             });
 
             res.json(results);
@@ -11635,10 +11686,14 @@ export class APIServer {
         try {
             const startTime = Date.now();
             const { id } = req.params;
+            const previousChronology = databaseService.getThreadById(id)?.metadata?.chronology;
             let thread = databaseService.getThreadWithMessages(id);
             const dbTime = Date.now() - startTime;
             if (!thread) {
                 return res.status(404).json({ error: 'Thread not found' });
+            }
+            if (JSON.stringify(previousChronology) !== JSON.stringify(thread.metadata?.chronology)) {
+                this.broadcastThreadSync('thread_updated', databaseService.getThreadById(id));
             }
 
             // Auto-fix stale artifact workspace: if artifacts enabled but workspace doesn't exist, create one
@@ -12349,6 +12404,22 @@ export class APIServer {
     private getMessages(req: express.Request, res: express.Response) {
         try {
             const { threadId } = req.params;
+            if (req.query.page === '1') {
+                const limit = Number(req.query.limit ?? 20);
+                const offset = Number(req.query.offset ?? 0);
+                if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) {
+                    res.status(400).json({ error: 'limit must be 1–100 and offset a nonnegative integer' });
+                    return;
+                }
+                if (!databaseService.getThreadById(threadId)) {
+                    res.status(404).json({ error: 'Thread not found' });
+                    return;
+                }
+                const page = databaseService.getMessagePageByThreadId(threadId, offset, limit);
+                const nextOffset = Math.min(page.total, offset + limit);
+                res.json({ ...page, offset, limit, hasMore: nextOffset < page.total, nextOffset: nextOffset < page.total ? nextOffset : null });
+                return;
+            }
             const messages = databaseService.getMessagesByThreadId(threadId);
             res.json(messages);
         } catch (error) {
@@ -13406,7 +13477,7 @@ export class APIServer {
             }
             const base = `https://api.telegram.org/bot${botToken}`;
             // Step 1: Verify token
-            const meResp = await networkFetch(`${base}/getMe`, { method: 'GET', timeout: 10000 });
+            const meResp = await networkFetch(`${base}/getMe`, { method: 'GET', signal: AbortSignal.timeout(10_000) });
             const meData = await meResp.json();
             if (!meData.ok) {
                 return res.json({ ok: false, error: meData.description || 'Invalid bot token' });
@@ -13416,7 +13487,10 @@ export class APIServer {
             if (!targetChatId && autoDiscover) {
                 // Try to find a recent chat from getUpdates
                 try {
-                    const updResp = await networkFetch(`${base}/getUpdates?limit=10&timeout=0`, { method: 'GET', timeout: 10000 });
+                    const updResp = await networkFetch(`${base}/getUpdates?limit=10&timeout=0`, {
+                        method: 'GET',
+                        signal: AbortSignal.timeout(10_000),
+                    });
                     const updData = await updResp.json();
                     if (updData.ok && updData.result?.length > 0) {
                         // Pick the most recent private message sender
@@ -13438,7 +13512,7 @@ export class APIServer {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ chat_id: targetChatId, text: `✅ Alma test — @${meData.result.username} is working!` }),
-                    timeout: 10000,
+                    signal: AbortSignal.timeout(10_000),
                 });
                 const sendData = await sendResp.json();
                 if (!sendData.ok) {
@@ -14240,7 +14314,12 @@ export class APIServer {
                                 hummingbirdContext,
                             });
                         } else if (payload.type === 'stop_generation') {
-                            const { threadId } = payload.data;
+                            const { threadId, expectedCronGeneration } = payload.data;
+                            if (
+                                expectedCronGeneration &&
+                                !matchesCronGenerationStop(expectedCronGeneration, this.cronGenerationOwners.get(this.activeGenerations.get(threadId)!))
+                            )
+                                return;
                             this.stopGeneration(threadId);
                         }
                     } catch (error) {
@@ -14689,7 +14768,7 @@ export class APIServer {
             slotId: null,
             depth: activePath.length,
             appendToActivePath: true,
-            ...(userMessageMetadata ? { metadata: userMessageMetadata as any } : {}),
+            metadata: messageOriginMetadata(userMessageMetadata),
         });
         this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedMessage));
 
@@ -16257,6 +16336,7 @@ Be precise - only select memories that truly match what the user wants to delete
                             source: 'auto',
                             tags: ['conversation-summary'],
                             durability: op.durability,
+                            originAnchors: memoryAnchorsFromMessages(recentMessages),
                         },
                     });
 
@@ -16752,7 +16832,7 @@ ${memoryList}`;
 
             const [savedUserMessage] = databaseService.addMessage(threadId, uiMessage, {
                 ...userInsertOptions,
-                ...(opts?.userMessageMetadata ? { metadata: opts.userMessageMetadata as any } : {}),
+                metadata: messageOriginMetadata(opts?.userMessageMetadata, opts?.source || 'app'),
             });
             this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedUserMessage));
 
@@ -16769,6 +16849,11 @@ ${memoryList}`;
         // Step 2: Read messages from database for generation
         // Use getThreadWithMessages to get only messages in the active path (handles branching correctly)
         const threadWithMessages = databaseService.getThreadWithMessages(threadId);
+        if (savedUserMessageId && threadWithMessages) {
+            // Small metadata event only: the sidebar otherwise kept the old
+            // participation time until reload. Never send a message snapshot.
+            this.broadcastThreadSync('thread_updated', databaseService.getThreadById(threadId));
+        }
         // Only messages before the one being retried: a retry replaces it.
         const dbMessages = sliceBeforeRetriedMessage(threadWithMessages?.messages ?? [], opts?.retryOfMessageId);
 
@@ -17002,6 +17087,11 @@ ${memoryList}`;
         // controller stopGeneration() will abort. (A separate local would leave Stop unable to interrupt.)
         let abortController = new AbortController();
         this.activeGenerations.set(threadId, abortController);
+        if (opts?.source === 'cron')
+            this.cronGenerationOwners.set(abortController, {
+                cronRunId: opts.userMessageMetadata?.cronRunId,
+                cronAttemptId: opts.userMessageMetadata?.cronAttemptId,
+            });
         if (opts?.source === 'background-resume') this.bgResumeControllers.add(abortController);
         // 倒后镜: one trail line per turn.
         rearview.begin(`turn:${threadId}`, 'turn', threadId);
@@ -17268,6 +17358,7 @@ ${memoryList}`;
             // Declare messageStorageId before try so it's accessible in catch for stuck tool cleanup
             let messageStorageId: string | undefined;
             let retryReplacementStorageId: string | null = null;
+            let activeProviderId: string | undefined;
             try {
                 // Parse model string to get provider ID and model name (needed before conversion for normalization)
                 console.log(`[Generation] Model string received: "${model}" (type: ${typeof model})`);
@@ -17289,6 +17380,7 @@ ${memoryList}`;
                     }
                 }
                 const { providerId, modelId } = parsedModel;
+                activeProviderId = providerId;
 
                 // Force disable all tools and skills for image generation models (e.g., nano-banana)
                 // These models generate images and should not have access to tools or skills
@@ -18503,18 +18595,22 @@ Always use \`strudel\` as the language identifier for music code blocks.`;
                 const contextRecallGuidance = `
 ## Your Retrievable Context — reach for it, don't guess
 
-Your current context window is NOT everything you have. Alma persists several stores you can query on demand by running the \`alma\` CLI through Bash. Be proactive — even aggressive: before you guess, say you don't remember, or claim you lack access, SEARCH. When in doubt, run the lookup; a 2-second search beats an assumption.
+Your current context window is NOT everything you have. Alma persists several stores you can query on demand by running the \`alma\` CLI through Bash. Search the stores relevant to the user's request before guessing. Explicit source/privacy boundaries override proactive recall: do not search unrelated stores or broaden the requested record set merely to increase coverage. A denied source must not be retried with another command unless the user changes that boundary.
 
 - **Long-term memory** (facts, preferences, decisions, project context carried across sessions):
   - \`alma memory search "<query>"\` — semantic search
   - \`alma memory grep "<keyword>"\` — keyword search across archived conversations
 - **Past chat threads** (what was actually said in earlier conversations):
-  - \`alma thread search "<query>"\`, \`alma threads\`, \`alma thread messages <id>\`
+  - \`alma thread search "<query>"\`, \`alma threads\` discover sources; search snippets and \`alma thread messages <id>\` are PREVIEWS, not full originals.
+  - Search results identify each thread's actual project ID/name. Projects contain threads; a thread whose title resembles a project name is not that project. Use \`alma thread search "<query>" --project <project-id>\` when a project boundary is known; \`--json\` preserves source metadata. Keep an explicit record-set boundary (such as a named group of records) even when its containing project has unrelated threads. Search discovery is not proof of exhaustive coverage or permission to read all hits.
+  - Read originals with \`alma thread messages <id> 20 --full --offset 0\` (or \`--json\` for original parts/metadata). Follow EVERY next-offset page until END before claiming complete coverage or that a record is absent. Cite thread/message IDs; disclose unread pages, missing rows and truncated tool outputs. Never extract JSON with regex from raw database files.
+  - A successful command or a source page's \`hasMore=false\` does not prove its tool output reached your context in full. If Alma archives compacted output, read the EXISTING archive using Read offset/limit and follow its actual continuation offsets. A grep/sed/filter result covers only the selected excerpts: it cannot establish that every original message or line was read, even if it retains an END marker. Keep source-page coverage separate from model-visible text coverage; do not say "read every word" or "6/6 messages fully read" after seeing only excerpts. Do not re-fetch the same source, write another copy, or treat a compacted preview as complete. Honor read-only constraints; if a single line cannot fit, use bounded read-only extraction and disclose remaining gaps.
+  - Sent-at timestamps describe when a message was sent, NOT when an event happened or work was completed. Resolve "today/tomorrow/next Monday" against the original message's date/timezone. Distinguish promises/plans from completed work, imported historical records from recent accomplishments, and background task activity from user participation. Preserve these distinctions and absolute dates in summaries and memory.
 - **The user's recorded on-screen activity** (what they've been doing, reading, or working on — PRs, issues, people, versions, decisions): if an "Activity Recorder" section appears in these instructions, use its \`alma activity …\` commands.
 - **Group chats & people** (in shared/group contexts): \`alma group search "<keyword>"\`, \`alma group history <chatId>\`, \`alma people show <name>\`.
 - **Calendar** (macOS): \`alma calendar\` for events.
 
-Any auto-retrieved "Relevant Memories" you were handed are only a small semantic slice — a starting point, not the whole picture. Re-search with fresh queries as the task evolves and its needs change. Skip a store only when it is clearly irrelevant to the request; otherwise, look.`;
+Any auto-retrieved "Relevant Memories" you were handed are only a small semantic slice, not the whole picture or source authorization. Use a memory only if relevant and within the requested scope; for original-record verification prefer the identified threads over broad semantic memory searches. Disclose any retrieval/coverage boundary instead of claiming that unrelated sources were never accessed.`;
                 systemPrompt = `${systemPrompt}\n${contextRecallGuidance}`;
 
                 // Add ToolSearch tool guidance if available
@@ -18945,8 +19041,9 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         // measured ~40k phantom tokens and made every send look 190%+ over).
                         let toolDefinitionTokens = 0;
                         if (selectedTools) {
-                            const activeSubset = initialActiveTools
-                                ? Object.fromEntries(Object.entries(selectedTools).filter(([name]) => initialActiveTools.includes(name)))
+                            const activeToolsForEstimate = initialActiveTools;
+                            const activeSubset = activeToolsForEstimate
+                                ? Object.fromEntries(Object.entries(selectedTools).filter(([name]) => activeToolsForEstimate.includes(name)))
                                 : selectedTools;
                             toolDefinitionTokens = estimateTokensFromText(JSON.stringify(activeSubset));
                         }
@@ -20887,7 +20984,7 @@ Never:
                             } else {
                                 const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, effectiveParts, messageStorageId);
                                 if (deltas.length > 0) {
-                                    emitDebugDelta(deltas as Array<{ type: string; [k: string]: unknown }>);
+                                    emitDebugDelta(deltas);
                                     this.broadcastThreadSync('message_delta', {
                                         messageId: messageStorageId,
                                         threadId,
@@ -21689,25 +21786,31 @@ Never:
                         );
                     }
 
-                    // Broadcast generation completed event for analytics
-                    this.broadcastThreadSync('generation_completed', {
-                        threadId,
-                        model: modelId,
-                        providerId,
-                        usage: totalUsage
-                            ? {
-                                  inputTokens: totalUsage.inputTokens,
-                                  outputTokens: totalUsage.outputTokens,
-                                  totalTokens: totalUsage.totalTokens,
-                                  reasoningTokens: totalUsage.outputTokenDetails.reasoningTokens,
-                                  cachedInputTokens: totalUsage.inputTokenDetails.cacheReadTokens,
-                                  cacheWriteInputTokens,
-                              }
-                            : undefined,
-                        toolCallsCount: toolTimingTracker.durations.size,
-                        durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
-                        turnEndReason,
-                    });
+                    // A captured provider error is finalized below; don't
+                    // publish a success first and suppress cron's real retry.
+                    if (!capturedStreamError && !abortController.signal.aborted)
+                        this.broadcastThreadSync('generation_completed', {
+                            threadId,
+                            assistantMessageId: messageStorageId,
+                            source: opts?.source,
+                            cronRunId: opts?.userMessageMetadata?.cronRunId,
+                            cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
+                            model: modelId,
+                            providerId,
+                            usage: totalUsage
+                                ? {
+                                      inputTokens: totalUsage.inputTokens,
+                                      outputTokens: totalUsage.outputTokens,
+                                      totalTokens: totalUsage.totalTokens,
+                                      reasoningTokens: totalUsage.outputTokenDetails.reasoningTokens,
+                                      cachedInputTokens: totalUsage.inputTokenDetails.cacheReadTokens,
+                                      cacheWriteInputTokens,
+                                  }
+                                : undefined,
+                            toolCallsCount: toolTimingTracker.durations.size,
+                            durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
+                            turnEndReason,
+                        });
 
                     // Defer non-user-visible side effects to the next tick so the
                     // generation_completed/message_updated broadcasts flush first and
@@ -21801,6 +21904,11 @@ Never:
                     const freshMessages = dbMessages.map(m => m.message);
                     console.log(`[Memory] Fresh messages count: ${freshMessages.length}, roles: ${freshMessages.map(m => m.role).join(', ')}`);
 
+                    if (!messageStorageId) throw new Error('Generation completed without a persisted assistant message');
+                    // Retries can reassign messageStorageId. Background work owns
+                    // the message that completed this attempt, not a later retry.
+                    const postGenerationMessageId = messageStorageId;
+
                     if (!capturedStreamError) {
                         this.scheduleThreadTitleGeneration(threadId, freshMessages);
                     }
@@ -21879,7 +21987,7 @@ Never:
                             console.error('[ContextUsage] Failed to calculate context usage:', err);
                         });
 
-                    this.summarizeAndStoreMemories(threadId, freshMessages, model, provider, messageStorageId)
+                    this.summarizeAndStoreMemories(threadId, buildEffectiveMessages(dbMessages), model, provider, postGenerationMessageId)
                         .then(result => {
                             // Always mark message as having been processed for memory extraction (even if no memories were created/deleted)
                             // This prevents duplicate extraction attempts
@@ -21909,7 +22017,7 @@ Never:
                                 }));
                             }
 
-                            const updatedAssistantMsg = databaseService.updateMessageMetadata(messageStorageId, metadataUpdate);
+                            const updatedAssistantMsg = databaseService.updateMessageMetadata(postGenerationMessageId, metadataUpdate);
                             if (updatedAssistantMsg) {
                                 const updatedAssistantMsgForBroadcast = this.extractAndPersistImages(updatedAssistantMsg);
                                 this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedAssistantMsgForBroadcast));
@@ -21927,17 +22035,17 @@ Never:
                     const autoSuggestionsEnabled = suggestionsParsedSettings?.chat?.autoSuggestions?.enabled ?? true;
 
                     if (autoSuggestionsEnabled) {
-                        const assistantMessage = databaseService.getMessageById(messageStorageId);
+                        const assistantMessage = databaseService.getMessageById(postGenerationMessageId);
                         if (assistantMessage) {
                             generateSuggestionsWithToolModel(assistantMessage.message)
                                 .then(suggestions => {
                                     if (suggestions.length > 0) {
                                         // Update message metadata with suggestions
-                                        const updatedMsg = databaseService.updateMessageMetadata(messageStorageId, { suggestions });
+                                        const updatedMsg = databaseService.updateMessageMetadata(postGenerationMessageId, { suggestions });
                                         if (updatedMsg) {
                                             const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
                                             this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
-                                            console.log(`[Suggestions] Generated ${suggestions.length} suggestions for message ${messageStorageId}`);
+                                            console.log(`[Suggestions] Generated ${suggestions.length} suggestions for message ${postGenerationMessageId}`);
                                         }
                                     }
                                 })
@@ -21953,7 +22061,7 @@ Never:
                     // Results are written to metadata.endResources and broadcast for the cards.
                     const endResourcesEnabled = suggestionsParsedSettings?.chat?.endResources?.enabled ?? true;
                     if (endResourcesEnabled) {
-                        const assistantMessageForResources = databaseService.getMessageById(messageStorageId);
+                        const assistantMessageForResources = databaseService.getMessageById(postGenerationMessageId);
                         if (assistantMessageForResources) {
                             // Resolve workspace path for this thread (matches the resolution used during tool execution)
                             const threadForWorkspace = databaseService.getThreadById(threadId);
@@ -21967,11 +22075,14 @@ Never:
                             extractEndResources(assistantMessageForResources.message, resourceWorkspacePath)
                                 .then(resources => {
                                     if (resources.length === 0) return;
-                                    const updatedMsg = databaseService.updateMessageMetadata(messageStorageId, { endResources: resources });
+                                    const currentResources = databaseService.getMessageById(postGenerationMessageId)?.metadata?.endResources;
+                                    const updatedMsg = databaseService.updateMessageMetadata(postGenerationMessageId, {
+                                        endResources: mergeEndResources(currentResources, resources),
+                                    });
                                     if (updatedMsg) {
                                         const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
                                         this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
-                                        console.log(`[EndResources] Stored ${resources.length} resource(s) for message ${messageStorageId}`);
+                                        console.log(`[EndResources] Stored ${resources.length} resource(s) for message ${postGenerationMessageId}`);
                                     }
                                 })
                                 .catch(err => {
@@ -21982,7 +22093,7 @@ Never:
 
                     // === AUTO SKILL EXTRACTION: Analyze conversation for reusable patterns ===
                     // Runs asynchronously after generation, similar to memory extraction
-                    this.analyzeAndExtractSkill(threadId, messageStorageId).catch(err => {
+                    this.analyzeAndExtractSkill(threadId, postGenerationMessageId).catch(err => {
                         console.error('[SkillExtraction] Background skill extraction failed:', err);
                     });
 
@@ -22012,6 +22123,9 @@ Never:
                         const errorText = this.formatGenerationError(capturedStreamError);
                         this.broadcastThreadSync('generation_error', {
                             threadId,
+                            source: opts?.source,
+                            cronRunId: opts?.userMessageMetadata?.cronRunId,
+                            cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
                             model,
                             error: errorText,
                         });
@@ -22139,8 +22253,11 @@ Never:
                     'generation_error',
                     {
                         threadId,
+                        source: opts?.source,
+                        cronRunId: opts?.userMessageMetadata?.cronRunId,
+                        cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
                         model,
-                        providerId,
+                        providerId: activeProviderId,
                         error: publicError.message,
                         details: publicError,
                     },
@@ -22237,6 +22354,9 @@ Never:
                                 threadId,
                                 model,
                                 error: 'LLM returned empty response after multiple retries. Please try again.',
+                                source: opts?.source,
+                                cronRunId: opts?.userMessageMetadata?.cronRunId,
+                                cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
                             });
                             this.persistGenerationFailureNoticeForAutomatedTurn(
                                 threadId,
@@ -22274,6 +22394,9 @@ Never:
                                 error: isTimeout
                                     ? 'Stream timed out after multiple retries. The AI provider may be experiencing issues. Please try again.'
                                     : `Generation failed after ${GENERATION_RETRY_MAX} retries: ${error.message}`,
+                                source: opts?.source,
+                                cronRunId: opts?.userMessageMetadata?.cronRunId,
+                                cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
                             });
                             this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, error.message);
                             return;
@@ -22291,6 +22414,11 @@ Never:
                         this.deniedAcpToolCallIds.delete(threadId);
                         abortController = new AbortController();
                         this.activeGenerations.set(threadId, abortController);
+                        if (opts?.source === 'cron')
+                            this.cronGenerationOwners.set(abortController, {
+                                cronRunId: opts.userMessageMetadata?.cronRunId,
+                                cronAttemptId: opts.userMessageMetadata?.cronAttemptId,
+                            });
                         if (opts?.source === 'background-resume') this.bgResumeControllers.add(abortController);
                         await new Promise(resolve => setTimeout(resolve, delay));
                         // Resume from the partial turn instead of replaying the prompt.
@@ -22477,6 +22605,9 @@ Never:
                                 threadId,
                                 model,
                                 error: this.formatGenerationError(originalError),
+                                source: opts?.source,
+                                cronRunId: opts?.userMessageMetadata?.cronRunId,
+                                cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
                             });
                             this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, this.formatGenerationError(originalError));
                             return;
@@ -24324,7 +24455,7 @@ Never:
                                 (p.state === 'output-error' && p.errorText === 'Interrupted (app restarted)'))
                     );
                     if (hadInterruptedTool && !threadsToResume.some(t => t.id === thread.id)) {
-                        threadsToResume.push({ id: thread.id, title: thread.title || 'Untitled', model: thread.model });
+                        threadsToResume.push({ id: thread.id, title: thread.title || 'Untitled', model: thread.model ?? undefined });
                     }
                 }
             }
@@ -24458,6 +24589,13 @@ Never:
         if (this.pluginUpdateCheckInterval) {
             clearInterval(this.pluginUpdateCheckInterval);
             this.pluginUpdateCheckInterval = null;
+        }
+
+        // Stop the loopback self-check as well; leaving it alive after server
+        // shutdown could recreate a server that the caller explicitly stopped.
+        if (this.heartbeatInterval) {
+            clearInterval(this.heartbeatInterval);
+            this.heartbeatInterval = null;
         }
 
         // Stop heartbeat, cron, and activity recorder services
@@ -28426,6 +28564,7 @@ ${result.logs}
                 );
             }
 
+            if (!targetSessionId) return res.status(500).json({ error: 'Failed to resolve terminal session' });
             const result = await terminalManager.execAndWait(targetSessionId, command, typeof timeout === 'number' ? timeout : undefined);
             if (result === null) {
                 return res.status(404).json({ error: 'Terminal session not found' });
@@ -29784,25 +29923,16 @@ ${result.logs}
     // ── Cron Job Service ────────────────────────────────────
     private initializeCronService(): void {
         try {
-            this.cronService = new CronService(this.port);
+            this.cronService = new CronService(this.port, () => this.broadcastThreadSync('cron_state_changed', {}));
 
-            // Wire up Telegram delivery using bot token from settings
-            const settingsRow = databaseService.getSettings();
-            const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-            const botToken = settings?.telegram?.botToken;
-            if (botToken) {
-                this.cronService.setSendToTelegram(async (chatId: string, text: string) => {
-                    try {
-                        await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ chat_id: chatId, text }),
-                        });
-                    } catch (err) {
-                        console.error('[CronService] Telegram delivery error:', err);
-                    }
-                });
-            }
+            // Resolve current settings at delivery time (tokens can change after
+            // startup). HTTP/API errors must reach the run receipt, not be swallowed.
+            this.cronService.setSendToTelegram(async (chatId: string, text: string) => {
+                const settings = parseStoredSettings(databaseService.getSettings());
+                const botToken = settings.telegram?.botToken;
+                if (!botToken) throw new Error('Telegram bot token not configured (Settings → Telegram)');
+                await deliverTelegramCronResult(botToken, chatId, text);
+            });
 
             // Wire up Discord delivery — always reference current bridge to survive restarts
             this.cronService.setSendToDiscord(async (channelId: string, text: string) => {
@@ -29811,8 +29941,7 @@ ${result.logs}
                         throw new Error('Discord bot not active');
                     }
                     // Discord has a 2000 char limit per message; split if needed
-                    for (let i = 0; i < text.length; i += 2000) {
-                        const chunk = text.substring(i, i + 2000);
+                    for (const chunk of deliveryChunks(text, 2000)) {
                         const messageId = await this.discordBridge.sendMessage(channelId, chunk);
                         if (!messageId) {
                             throw new Error(`sendMessage returned null for channel ${channelId}`);
@@ -30384,7 +30513,7 @@ Return a JSON array of 4-5 suggestion strings.`;
         }
     }
 
-    private async getTodosApi(req: express.Request, res: express.Response) {
+    private async getTodosApi(_req: express.Request, res: express.Response) {
         try {
             const todos = getTodos();
             return res.json({ todos });

@@ -70,6 +70,8 @@ export interface ToolOutputSetDelta extends BaseDelta {
     output: unknown;
     state: string;
     errorText?: string;
+    /** Final tool input fields sent with the terminal state transition. */
+    input?: unknown;
     /** ACP: parent Task tool call id, backfilled after part creation (subagent nesting). */
     parentToolCallId?: string;
     /** ACP: the Task launched a background agent — UI shows Running while the turn streams. */

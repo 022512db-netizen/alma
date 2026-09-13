@@ -1,9 +1,25 @@
 import { ModelWithProvider, ProviderModel, ProviderConfig, ChatCompletionRequest, APIServerInfo, ModelWithCapabilities, ProviderAccountInfo } from '@/types';
 import type { ACPCommandsResponse } from '@/types/acp';
 import { fetchWithTimeout } from './fetchWithTimeout';
+import { HANDOFF_APPROVAL_PATH, type HandoffApprovalRequest, type HandoffApprovalResponse } from '@/lib/handoffApprovals';
+import { HANDOFF_QUESTION_PATH, type HandoffQuestionRequest, type HandoffQuestionResponse } from '@/lib/handoffQuestions';
 
 export class APIClient {
     private baseURL: string | null = null;
+    getHandoffUserQuestions(): Promise<HandoffQuestionRequest[]> {
+        return this.request(HANDOFF_QUESTION_PATH);
+    }
+    respondToHandoffUserQuestion(requestId: string, response: HandoffQuestionResponse): Promise<{ ok: boolean }> {
+        return this.request(HANDOFF_QUESTION_PATH, { method: 'POST', body: JSON.stringify({ requestId, response }) });
+    }
+
+    getHandoffToolApprovals(): Promise<HandoffApprovalRequest[]> {
+        return this.request(HANDOFF_APPROVAL_PATH);
+    }
+
+    respondToHandoffToolApproval(requestId: string, response: HandoffApprovalResponse): Promise<{ ok: boolean }> {
+        return this.request(HANDOFF_APPROVAL_PATH, { method: 'POST', body: JSON.stringify({ requestId, response }) });
+    }
 
     async initialize(): Promise<void> {
         if (typeof window !== 'undefined' && window.apiServer) {

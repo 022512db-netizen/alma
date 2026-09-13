@@ -1,0 +1,127 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const fixture = vi.hoisted(() => ({ paths: new Set<string>(), shell: 'bash' as 'bash' | 'powershell' | 'cmd', hostId: null as string | null }));
+vi.mock('node:fs', () => ({ existsSync: (file: string) => fixture.paths.has(file) }));
+vi.mock('../shellDetector', () => ({ getShellInfo: () => ({ type: fixture.shell }) }));
+vi.mock('./utils', () => ({ getWorkspaceHostId: () => fixture.hostId }));
+
+const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!;
+const resourcesDescriptor = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
+function setRuntime(platform: string, resources: string) {
+    Object.defineProperty(process, 'platform', { configurable: true, value: platform });
+    Object.defineProperty(process, 'resourcesPath', { configurable: true, value: resources });
+}
+beforeEach(() => {
+    vi.resetModules();
+    fixture.paths.clear();
+    fixture.shell = 'bash';
+    fixture.hostId = null;
+    setRuntime('darwin', '/Self App/Resources');
+    fixture.paths.add('/Self App/Resources/rtk/rtk');
+});
+afterEach(() => {
+    Object.defineProperty(process, 'platform', platformDescriptor);
+    if (resourcesDescriptor) Object.defineProperty(process, 'resourcesPath', resourcesDescriptor);
+    else delete (process as unknown as { resourcesPath?: string }).resourcesPath;
+});
+
+describe('actual RTK packaged invocation contract', () => {
+    it('does not materialize every word of a large argument tail just to identify the leading command', async () => {
+        const api = await import('./rtkBridge');
+        const tail = 'self-fixture-arg '.repeat(60000);
+        const eagerScan = vi.spyOn(String.prototype, 'matchAll').mockImplementation(() => {
+            throw new Error('eager argument materialization is not allowed');
+        });
+        try {
+            expect(api.maybeApplyRtk(`git status ${tail}`)).toBe(`'/Self App/Resources/rtk/rtk' git status ${tail.trimEnd()}`);
+            expect(api.maybeApplyRtk(`echo ${tail}`)).toBe(`echo ${tail}`);
+            expect(api.isRtkPrefixed(`TASK_LABEL=value '/Self App/Resources/rtk/rtk' git ${tail}`)).toBe(true);
+        } finally {
+            eagerScan.mockRestore();
+        }
+    });
+    it('selects actual Electron Resources and uses a quoted executable, not a directory-prefix guess', async () => {
+        const api = await import('./rtkBridge');
+        expect(api.getRtkDir()).toBe('/Self App/Resources/rtk');
+        const result = api.maybeApplyRtk('git status');
+        expect(result).toBe("'/Self App/Resources/rtk/rtk' git status");
+        expect(api.isRtkPrefixed(result)).toBe(true);
+        expect(api.isRtkPrefixed('/Self App/Resources/rtk/not-rtk git status')).toBe(false);
+    });
+    it('keeps environment assignments before the executable', async () => {
+        const api = await import('./rtkBridge');
+        const result = api.maybeApplyRtk('TASK_LABEL=value TASK_MODE=plain git status');
+        expect(result).toBe("TASK_LABEL=value TASK_MODE=plain '/Self App/Resources/rtk/rtk' git status");
+        expect(api.isRtkPrefixed(result)).toBe(true);
+    });
+    it('preserves quoted assignment and explicit-program semantics rather than partially parsing them', async () => {
+        const api = await import('./rtkBridge');
+        for (const command of ['TASK_LABEL="hello world" git status', "TASK_LABEL='value' git status", '/usr/bin/git status', 'C:\\Tools\\git.exe status']) {
+            expect(api.maybeApplyRtk(command)).toBe(command);
+        }
+    });
+    it.each([
+        'git',
+        'npm',
+        'pnpm',
+        'yarn',
+        'bun',
+        'cargo',
+        'grep',
+        'rg',
+        'find',
+        'fd',
+        'ls',
+        'tree',
+        'cat',
+        'tsc',
+        'eslint',
+        'vitest',
+        'jest',
+        'pytest',
+        'curl',
+        'wget',
+        'docker',
+        'pip',
+    ])('calls the implementation with a forced available binary for supported %s', async binary => {
+        const api = await import('./rtkBridge');
+        expect(api.maybeApplyRtk(`${binary} --version`)).toBe(`'/Self App/Resources/rtk/rtk' ${binary} --version`);
+    });
+    it.each(['python script.py', 'echo hello', 'cd /tmp && git status', 'cat file | grep word', 'git status; echo done', 'echo $(git status)'])(
+        'leaves unsupported/compound commands byte-for-byte unchanged: %s',
+        async command => {
+            const api = await import('./rtkBridge');
+            expect(api.maybeApplyRtk(command)).toBe(command);
+        }
+    );
+    it('does not prefix local RTK paths or label output RTK-compressed for a remote workspace', async () => {
+        fixture.hostId = 'self-remote';
+        const api = await import('./rtkBridge');
+        expect(api.maybeApplyRtk('git status')).toBe('git status');
+        expect(api.isRtkPrefixed("'/Self App/Resources/rtk/rtk' git status")).toBe(false);
+    });
+    it('leaves commands executable normally when no binary exists', async () => {
+        fixture.paths.clear();
+        const api = await import('./rtkBridge');
+        expect(api.getRtkDir()).toBeNull();
+        expect(api.maybeApplyRtk('git status')).toBe('git status');
+        expect(api.isRtkPrefixed('git status')).toBe(false);
+    });
+    it.each(['powershell', 'bash'] as const)('honors the selected Windows shell grammar: %s (not a Windows runtime test)', async shell => {
+        setRuntime('win32', 'C:\\Self App\\resources');
+        fixture.paths.clear();
+        fixture.paths.add('C:\\Self App\\resources\\rtk\\rtk.exe');
+        fixture.shell = shell;
+        const api = await import('./rtkBridge');
+        const expected = shell === 'powershell' ? "& 'C:\\Self App\\resources\\rtk\\rtk.exe' git status" : "'C:/Self App/resources/rtk/rtk.exe' git status";
+        expect(api.maybeApplyRtk('git status')).toBe(expected);
+        expect(api.isRtkPrefixed(expected)).toBe(true);
+        if (shell === 'powershell') expect(api.maybeApplyRtk('TASK_LABEL=value git status')).toBe('TASK_LABEL=value git status');
+    });
+    it('does not emit POSIX syntax for legacy cmd', async () => {
+        fixture.shell = 'cmd';
+        const api = await import('./rtkBridge');
+        expect(api.maybeApplyRtk('git status')).toBe('git status');
+        expect(api.isRtkPrefixed('git status')).toBe(false);
+    });
+});

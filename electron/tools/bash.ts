@@ -147,9 +147,9 @@ export const bashTool = tool({
     description:
         'Execute bash commands inside the workspace. Supports foreground execution and background shells retrievable via BashOutput. ' +
         'A foreground command with an explicit `timeout` blocks for up to that long (max 600s) and comes back `timedOut: true` if it ' +
-        'overruns — so pass `timeout` whenever you actually want to wait, including when waiting on a background shell. ' +
+        'overruns — so pass `timeout` when you want to keep a command in the foreground for that duration. ' +
         'With no `timeout` it gets a 120s deadline but is moved to a background shell if it is still running after 60s, and you then ' +
-        'poll BashOutput for it. Background shells (run_in_background) have NO default timeout — pass `timeout` only to bound them.',
+        'wait using BashOutput (default blocking read, bounded to 30s), not rapid polling or TaskOutput. Background shells (run_in_background) have NO default timeout — pass `timeout` only to bound them.',
     inputSchema: zodSchema(bashInputSchema),
     outputSchema: zodSchema(bashOutputSchema),
     execute: async ({ command, description, timeout, run_in_background = false }, options) => {
@@ -264,7 +264,9 @@ export const bashTool = tool({
                 completed: false,
                 notice:
                     `Started in the background — it is RUNNING and has NOT finished. ` +
-                    `Do not report it as complete; use BashOutput with bash_id="${snapshot.id}" to read output and confirm it has exited.`,
+                    `Do not report it as complete; use BashOutput with bash_id="${snapshot.id}" to wait for its output and confirm it has exited. ` +
+                    `BashOutput waits up to 30s by default; use block=false only for progress checks. Do not rapidly poll or use TaskOutput for a shell. ` +
+                    `If no other work remains, you may end the turn; completion will resume this thread.`,
             };
         }
 
@@ -355,7 +357,7 @@ export const bashTool = tool({
             // model reads `background: true` and prematurely tells the user it finished
             // (the process then exits later and fires a redundant "background task finished"
             // system-note). The status/notice below make the not-done state unmissable.
-            if ('promoted' in result && result.promoted) {
+            if ('promoted' in result) {
                 return {
                     bash_id: result.snapshot.id,
                     command: result.snapshot.command,
@@ -367,7 +369,7 @@ export const bashTool = tool({
                     notice:
                         `This command was not given a \`timeout\`, exceeded ${Math.round(AUTO_PROMOTE_MS / 1000)}s, and was automatically moved to the background. ` +
                         `It is STILL RUNNING and has NOT finished — do NOT tell the user it completed. ` +
-                        `Poll BashOutput with bash_id="${result.snapshot.id}" to read its output and confirm it has exited; ` +
+                        `Wait using BashOutput with bash_id="${result.snapshot.id}" (default bounded blocking read, not rapid polling or TaskOutput) to read its output and confirm it has exited; ` +
                         `only report completion once BashOutput shows the process has actually exited. ` +
                         `To block until it is done instead of polling, run a waiting command WITH an explicit \`timeout\` — an explicit timeout is honoured in the foreground and is not promoted.`,
                 };

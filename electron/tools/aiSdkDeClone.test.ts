@@ -11,7 +11,7 @@
  * the identity assertion fails here before postinstall's hard-fail even runs.
  */
 import { describe, expect, it } from 'vitest';
-import { readUIMessageStream, type UIMessageChunk } from 'ai';
+import { readUIMessageStream, type UIMessage, type UIMessageChunk } from 'ai';
 
 function chunkStream(chunks: UIMessageChunk[]): ReadableStream<UIMessageChunk> {
     return new ReadableStream({
@@ -36,14 +36,14 @@ describe('patched readUIMessageStream (no per-chunk clone)', () => {
         });
 
         const snapshots: unknown[] = [];
-        let last: { id: string; parts: Array<{ type: string; text?: string; state?: string }> } | null = null;
+        let last: UIMessage | undefined;
         for await (const message of stream) {
             snapshots.push(message);
-            last = message as typeof last;
+            last = message;
         }
 
-        expect(last).not.toBeNull();
-        expect(last!.parts.find(p => p.type === 'text')?.text).toBe('Hello world');
+        expect(last).toBeDefined();
+        expect(last?.parts.find(p => p.type === 'text')?.text).toBe('Hello world');
         expect(snapshots.length).toBeGreaterThan(1);
         // The de-clone contract: every yield is the SAME live object. With the
         // upstream clone in place, each snapshot would be a distinct deep copy.
@@ -64,10 +64,13 @@ describe('patched readUIMessageStream (no per-chunk clone)', () => {
             ] as UIMessageChunk[]),
         });
 
-        let last: { parts: Array<{ type: string; state?: string; output?: unknown }> } | null = null;
-        for await (const message of stream) last = message as typeof last;
+        let last: UIMessage | undefined;
+        for await (const message of stream) last = message;
 
-        const toolPart = last!.parts.find(p => p.type === 'tool-Bash');
+        const toolPart = last?.parts.find(p => p.type === 'tool-Bash');
+        if (!toolPart || !('state' in toolPart) || !('output' in toolPart)) {
+            throw new Error('Expected an assembled Bash tool part');
+        }
         expect(toolPart?.state).toBe('output-available');
         expect(toolPart?.output).toEqual({ stdout: 'file.txt' });
     });

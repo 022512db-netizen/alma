@@ -47,7 +47,8 @@ function ensureWorker(): Worker | null {
             // Fail every in-flight request and stop using the worker.
             workerBroken = true;
             worker = null;
-            for (const [, p] of pending) p.reject(err);
+            const error = err instanceof Error ? err : new Error(String(err));
+            for (const [, p] of pending) p.reject(error);
             pending.clear();
         });
         w.on('exit', () => {

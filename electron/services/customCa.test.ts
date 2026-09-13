@@ -24,20 +24,20 @@ describe('expandTilde', () => {
 
 describe('resolveCaCertPath', () => {
     it('prefers the explicit setting over environment variables', () => {
-        expect(resolveCaCertPath('/settings/ca.pem', { SSL_CERT_FILE: '/env/ssl.pem' } as NodeJS.ProcessEnv)).toBe('/settings/ca.pem');
+        expect(resolveCaCertPath('/settings/ca.pem', { SSL_CERT_FILE: '/env/ssl.pem' })).toBe('/settings/ca.pem');
     });
 
     it('falls back through the conventional env vars in order', () => {
-        expect(resolveCaCertPath(undefined, { SSL_CERT_FILE: '/env/ssl.pem', REQUESTS_CA_BUNDLE: '/env/req.pem' } as NodeJS.ProcessEnv)).toBe('/env/ssl.pem');
-        expect(resolveCaCertPath(undefined, { REQUESTS_CA_BUNDLE: '/env/req.pem' } as NodeJS.ProcessEnv)).toBe('/env/req.pem');
-        expect(resolveCaCertPath(undefined, { NODE_EXTRA_CA_CERTS: '/env/extra.pem' } as NodeJS.ProcessEnv)).toBe('/env/extra.pem');
-        expect(resolveCaCertPath(undefined, {} as NodeJS.ProcessEnv)).toBeUndefined();
-        expect(resolveCaCertPath('   ', {} as NodeJS.ProcessEnv)).toBeUndefined();
+        expect(resolveCaCertPath(undefined, { SSL_CERT_FILE: '/env/ssl.pem', REQUESTS_CA_BUNDLE: '/env/req.pem' })).toBe('/env/ssl.pem');
+        expect(resolveCaCertPath(undefined, { REQUESTS_CA_BUNDLE: '/env/req.pem' })).toBe('/env/req.pem');
+        expect(resolveCaCertPath(undefined, { NODE_EXTRA_CA_CERTS: '/env/extra.pem' })).toBe('/env/extra.pem');
+        expect(resolveCaCertPath(undefined, {})).toBeUndefined();
+        expect(resolveCaCertPath('   ', {})).toBeUndefined();
     });
 
     it('expands ~ in both the setting and env var candidates', () => {
-        expect(resolveCaCertPath('~/certs/ca.pem', {} as NodeJS.ProcessEnv)).toBe(path.join(os.homedir(), 'certs/ca.pem'));
-        expect(resolveCaCertPath(undefined, { SSL_CERT_FILE: '~/env-ca.pem' } as NodeJS.ProcessEnv)).toBe(path.join(os.homedir(), 'env-ca.pem'));
+        expect(resolveCaCertPath('~/certs/ca.pem', {})).toBe(path.join(os.homedir(), 'certs/ca.pem'));
+        expect(resolveCaCertPath(undefined, { SSL_CERT_FILE: '~/env-ca.pem' })).toBe(path.join(os.homedir(), 'env-ca.pem'));
     });
 });
 

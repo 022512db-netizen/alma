@@ -19,6 +19,10 @@ import type {
 
 export interface GenerationCompletedData {
     threadId: string;
+    assistantMessageId?: string;
+    source?: string;
+    cronRunId?: string;
+    cronAttemptId?: string;
     model: string;
     providerId: string;
     usage?: {
@@ -99,6 +103,8 @@ export interface MemoryRetrievalProgressData {
 
 export interface BroadcastMessage {
     type:
+        | 'cron_state_changed'
+        | 'sync_connected'
         | 'thread_created'
         | 'thread_updated'
         | 'thread_deleted'
@@ -247,6 +253,13 @@ export type GTDStatus = 'inbox' | 'todo' | 'in_progress' | 'done' | 'archived';
 
 // Thread metadata stored in JSON column
 export interface ChatThreadMetadata {
+    chronology?:
+        | import('@/lib/conversationTime').ConversationChronology
+        | {
+              firstUserMessageAt: string | null;
+              lastUserMessageAt: string | null;
+              coverage: 'observed-since-update';
+          };
     showHiddenFiles?: boolean;
     // GTD fields for advanced sidebar mode
     gtdStatus?: GTDStatus;

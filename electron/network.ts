@@ -2,12 +2,11 @@ import { databaseService } from './database-sqlite';
 import { Agent, ProxyAgent, buildConnector, Dispatcher, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import * as dns from 'dns';
 import { SocksClient } from 'socks';
-import { HttpsProxyAgent } from 'https-proxy-agent';
-import { SocksProxyAgent } from 'socks-proxy-agent';
 import type { Agent as HttpAgent } from 'http';
 import * as https from 'node:https';
 import type * as tlsTypes from 'node:tls';
 import { resolveCaCertPath, loadCaBundle } from './services/customCa';
+import { buildProxyUrl, createProxyNodeAgent } from './nodeProxyAgent';
 
 /**
  * The session partition shared by every web-facing surface: the artifact
@@ -245,12 +244,6 @@ export function invalidateNetworkSettingsCache(): void {
     }
 }
 
-function buildProxyUrl(proxy: ProxySettings): string {
-    const protocol = proxy.type === 'https' ? 'https' : 'http';
-    const credentials = proxy.username ? `${encodeURIComponent(proxy.username)}${proxy.password ? `:${encodeURIComponent(proxy.password)}` : ''}@` : '';
-    return `${protocol}://${credentials}${proxy.host}:${proxy.port}`;
-}
-
 function createHttpProxyDispatcher(proxy: ProxySettings, ca: string[] | undefined): Dispatcher {
     return new ProxyAgent({
         uri: buildProxyUrl(proxy),
@@ -414,30 +407,7 @@ export function getProxyUndiciDispatcher(): Dispatcher | undefined {
  */
 export function getProxyNodeAgent(): HttpAgent | undefined {
     const settings = getNetworkSettings();
-    const proxy = settings.proxy;
-    if (!proxy.enabled || !proxy.host || !proxy.port) {
-        return undefined;
-    }
-
-    if (proxy.type === 'socks5') {
-        const auth = proxy.username ? `${proxy.username}:${proxy.password || ''}` : undefined;
-        return new SocksProxyAgent(`socks5://${auth ? auth + '@' : ''}${proxy.host}:${proxy.port}`);
-    }
-
-    const proxyUrl = buildProxyUrl(proxy);
-    const ca = getCustomCa(settings);
-    if (ca) {
-        // v5 API: single options object (URL fields + tls options).
-        const u = new URL(proxyUrl);
-        return new HttpsProxyAgent({
-            protocol: u.protocol,
-            host: u.hostname,
-            port: Number(u.port),
-            auth: u.username ? `${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}` : undefined,
-            ca,
-        }) as unknown as HttpAgent;
-    }
-    return new HttpsProxyAgent(proxyUrl);
+    return createProxyNodeAgent(settings.proxy, getCustomCa(settings));
 }
 
 const baseFetch: typeof fetch = globalThis.fetch.bind(globalThis);
@@ -991,7 +961,7 @@ export function emitSSEDebug(line: string, source: SSEDebugEvent['source'] = 'ap
 }
 
 /** Emit delta tracker output to the debug stream so it appears alongside SSE events */
-export function emitDebugDelta(deltas: Array<{ type: string; partIndex?: number; [k: string]: unknown }>) {
+export function emitDebugDelta(deltas: ReadonlyArray<{ type: string; partIndex?: number }>) {
     if ((_sseDebugListeners.size === 0 && !_sseDebugLogStream) || deltas.length === 0) return;
     for (const d of deltas) {
         emitSSEDebug(JSON.stringify(d), 'delta');

@@ -4,6 +4,7 @@ import { SWRConfig } from 'swr';
 import '@/App.css';
 import { Main } from '@/pages/Main';
 import { Chat } from '@/pages/Chat';
+import { DateReferencePage } from '@/pages/DateReferencePage';
 import { SettingsWindow } from '@/pages/SettingsWindow';
 import { QuickChat } from '@/pages/QuickChat';
 import { PermissionOverlay } from '@/pages/PermissionOverlay';
@@ -73,6 +74,14 @@ function MainLayoutWithSidebar() {
                     path="*"
                     element={
                         <Routes>
+                            <Route
+                                path="/date/:rangeId"
+                                element={
+                                    <Layout>
+                                        <DateReferencePage />
+                                    </Layout>
+                                }
+                            />
                             <Route
                                 path="/"
                                 element={

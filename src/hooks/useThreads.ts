@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import useSWR from 'swr';
+import useSWR, { type KeyedMutator } from 'swr';
 import { newChatThreadManager as chatThreadManager, ChatThread } from '@/lib/newChatThreads';
 import { BroadcastMessage, ChatMessage } from '@/services';
 
@@ -20,7 +20,7 @@ export interface UseThreadsReturn {
     isLoading: boolean;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     error: any;
-    mutate: () => void;
+    mutate: KeyedMutator<ChatThread[]>;
 }
 
 const fetchThreads = async (key: string): Promise<ChatThread[]> => {

@@ -57,8 +57,32 @@ interface HttpCall {
     rejectHead: (e: Error) => void;
     enqueue: ((chunk: Uint8Array) => void) | null;
     close: (() => void) | null;
-    fail: ((message: string) => void) | null;
+    fail: ((message: string | Error) => void) | null;
     headSent: boolean;
+    cleanup?: () => void;
+}
+
+function withAbort<T>(promise: Promise<T>, signal?: AbortSignal | null): Promise<T> {
+    if (!signal) return promise;
+    const reason = () => signal.reason ?? new DOMException('Request aborted', 'AbortError');
+    if (signal.aborted) return Promise.reject(reason());
+    return new Promise((resolve, reject) => {
+        const abort = () => {
+            signal.removeEventListener('abort', abort);
+            reject(reason());
+        };
+        signal.addEventListener('abort', abort, { once: true });
+        promise.then(
+            value => {
+                signal.removeEventListener('abort', abort);
+                resolve(value);
+            },
+            error => {
+                signal.removeEventListener('abort', abort);
+                reject(error);
+            }
+        );
+    });
 }
 
 export class RelayE2EClient {
@@ -75,6 +99,8 @@ export class RelayE2EClient {
     private httpCalls = new Map<string, HttpCall>();
     private bridges = new Map<string, TunneledWebSocket>();
     private closedByUser = false;
+    private connectTimer?: ReturnType<typeof setTimeout>;
+    private connectionEpoch = 0;
 
     constructor(opts: { serverUrl: string; code: string; WebSocketImpl?: WebSocketCtor; onStateChange?: (state: E2EClientState, error?: string) => void }) {
         this.wsBase = opts.serverUrl.replace(/\/+$/, '').replace(/^http/, 'ws');
@@ -91,10 +117,23 @@ export class RelayE2EClient {
         if (this.state === 'connecting' || this.state === 'ready') return this.ready();
         this.closedByUser = false;
         this.setState('connecting');
-        const routingToken = await deriveRoutingToken(this.code);
-        const ws = new this.WebSocketImpl(`${this.wsBase}/c/${routingToken}/__alma_e2e__`);
+        const epoch = ++this.connectionEpoch;
+        let routingToken: string;
+        let ws: WebSocketLike;
+        try {
+            routingToken = await deriveRoutingToken(this.code);
+            if (epoch !== this.connectionEpoch) throw new Error('Client disconnected during pairing');
+            ws = new this.WebSocketImpl(`${this.wsBase}/c/${routingToken}/__alma_e2e__`);
+        } catch (error) {
+            if (epoch === this.connectionEpoch) this.fail(error instanceof Error ? error.message : String(error));
+            throw error;
+        }
         ws.binaryType = 'arraybuffer';
         this.ws = ws;
+        this.connectTimer = setTimeout(() => {
+            this.fail('Encrypted relay connection timed out');
+            ws.close();
+        }, 20_000);
 
         const session = new E2ESession({
             role: 'initiator',
@@ -104,6 +143,7 @@ export class RelayE2EClient {
                 else ws.send(data);
             },
             onReady: () => {
+                if (this.ws !== ws) return;
                 this.setState('ready');
                 for (const w of this.readyWaiters) w.resolve();
                 this.readyWaiters = [];
@@ -114,16 +154,21 @@ export class RelayE2EClient {
         this.session = session;
 
         ws.onopen = () => {
+            if (this.ws !== ws) return;
             void session.start();
         };
         ws.onmessage = ev => {
+            if (this.ws !== ws) return;
             const data = ev.data;
             if (typeof data === 'string') void session.onMessage(data);
             else if (data instanceof ArrayBuffer) void session.onMessage(new Uint8Array(data));
-            else if (ArrayBuffer.isView(data)) void session.onMessage(new Uint8Array((data as ArrayBufferView).buffer));
+            else if (ArrayBuffer.isView(data)) void session.onMessage(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
         };
-        ws.onclose = () => this.handleClose('Relay tunnel closed');
+        ws.onclose = () => {
+            if (this.ws === ws) this.handleClose('Relay tunnel closed');
+        };
         ws.onerror = () => {
+            if (this.ws !== ws) return;
             if (this.state === 'connecting') this.fail('Failed to open relay tunnel');
         };
 
@@ -137,22 +182,27 @@ export class RelayE2EClient {
     }
 
     close(): void {
+        this.connectionEpoch++;
         this.closedByUser = true;
         this.setState('closed');
+        const ws = this.ws;
+        this.ws = null;
+        this.handleClose('Client disconnected');
         try {
-            this.ws?.close();
+            ws?.close();
         } catch {
             /* ignore */
         }
-        this.ws = null;
     }
 
     async fetch(path: string, init?: RequestInit): Promise<Response> {
-        await this.connect();
+        if (init?.signal?.aborted) throw init.signal.reason ?? new DOMException('Request aborted', 'AbortError');
+        await withAbort(this.connect(), init?.signal);
         const id = `h${++this.counter}`;
         const method = (init?.method || 'GET').toUpperCase();
         const headers = normalizeHeaders(init?.headers);
         const body = method === 'GET' || method === 'HEAD' ? null : await toBytes(init?.body);
+        if (init?.signal?.aborted) throw init.signal.reason ?? new DOMException('Request aborted', 'AbortError');
 
         const head = new Promise<{ status: number; headers: Record<string, string> }>((resolve, reject) => {
             const call: HttpCall = { resolveHead: resolve, rejectHead: reject, enqueue: null, close: null, fail: null, headSent: false };
@@ -178,20 +228,46 @@ export class RelayE2EClient {
                 };
                 call.fail = message => {
                     try {
-                        controller.error(new Error(message));
+                        controller.error(message instanceof Error ? message : new Error(message));
                     } catch {
                         /* already errored */
                     }
                 };
             },
             cancel: () => {
-                if (this.httpCalls.delete(id)) void this.session?.sendFrame({ t: 'hcancel', id });
+                const call = this.httpCalls.get(id);
+                call?.cleanup?.();
+                if (this.httpCalls.delete(id)) void this.session?.sendFrame({ t: 'hcancel', id }).catch(() => {});
             },
         });
-
-        await this.session!.sendFrame({ t: 'hreq', id, method, path, headers, b: body ? b64uEncode(body) : undefined });
-
-        const res = await head;
+        const signal = init?.signal;
+        if (signal) {
+            const abort = () => {
+                const call = this.httpCalls.get(id);
+                if (!call) return;
+                this.httpCalls.delete(id);
+                call.cleanup?.();
+                const error = signal.reason ?? new DOMException('Request aborted', 'AbortError');
+                call.rejectHead(error);
+                call.fail?.(error);
+                void this.session?.sendFrame({ t: 'hcancel', id }).catch(() => {});
+            };
+            this.httpCalls.get(id)!.cleanup = () => signal.removeEventListener('abort', abort);
+            signal.addEventListener('abort', abort, { once: true });
+            if (signal.aborted) abort();
+        }
+        // Observe the head immediately: cancellation may occur while encryption
+        // is in flight, before sendFrame completes.
+        const request = this.httpCalls.has(id)
+            ? this.session!.sendFrame({ t: 'hreq', id, method, path, headers, b: body ? b64uEncode(body) : undefined })
+            : Promise.resolve();
+        const [res] = await Promise.all([head, request]).catch(error => {
+            const call = this.httpCalls.get(id);
+            this.httpCalls.delete(id);
+            call?.cleanup?.();
+            call?.fail?.(error);
+            throw error;
+        });
         return new Response(res.status === 204 || res.status === 304 ? null : stream, {
             status: res.status,
             headers: new Headers(res.headers),
@@ -203,7 +279,13 @@ export class RelayE2EClient {
         const bridge = new TunneledWebSocket(id, frame => this.session?.sendFrame(frame));
         this.bridges.set(id, bridge);
         void this.connect()
-            .then(() => this.session!.sendFrame({ t: 'wopen', id, path }))
+            .then(() => {
+                if (bridge.readyState >= 2) {
+                    this.bridges.delete(id);
+                    return;
+                }
+                return this.session!.sendFrame({ t: 'wopen', id, path });
+            })
             .catch(e => bridge._fail(e instanceof Error ? e.message : String(e)));
         return bridge;
     }
@@ -226,6 +308,7 @@ export class RelayE2EClient {
                 const call = this.httpCalls.get(id);
                 if (!call) return;
                 this.httpCalls.delete(id);
+                call.cleanup?.();
                 call.close?.();
                 break;
             }
@@ -233,6 +316,7 @@ export class RelayE2EClient {
                 const call = this.httpCalls.get(id);
                 if (!call) return;
                 this.httpCalls.delete(id);
+                call.cleanup?.();
                 if (!call.headSent) call.rejectHead(new Error(String(frame.message || 'Upstream error')));
                 else call.fail?.(String(frame.message || 'Upstream error'));
                 break;
@@ -259,14 +343,17 @@ export class RelayE2EClient {
     }
 
     private handleClose(reason: string): void {
+        for (const waiter of this.readyWaiters) waiter.reject(new Error(reason));
+        this.readyWaiters = [];
         for (const call of this.httpCalls.values()) {
+            call.cleanup?.();
             if (!call.headSent) call.rejectHead(new Error(reason));
             else call.fail?.(reason);
         }
         this.httpCalls.clear();
         for (const bridge of this.bridges.values()) bridge._closed(1006, reason);
         this.bridges.clear();
-        if (!this.closedByUser) this.setState('closed');
+        if (!this.closedByUser && this.state !== 'error') this.setState('closed');
     }
 
     private fail(message: string): void {
@@ -277,6 +364,10 @@ export class RelayE2EClient {
     }
 
     private setState(state: E2EClientState, error?: string): void {
+        if (state !== 'connecting' && this.connectTimer) {
+            clearTimeout(this.connectTimer);
+            this.connectTimer = undefined;
+        }
         this.state = state;
         this.onStateChange?.(state, error);
     }
@@ -304,11 +395,12 @@ class TunneledWebSocket implements WebSocketLike {
     ) {}
 
     send(data: string | ArrayBufferView | ArrayBuffer): void {
+        if (this.readyState >= 2) throw new DOMException('WebSocket is closed', 'InvalidStateError');
         let frame: Record<string, unknown>;
         if (typeof data === 'string') {
             frame = { t: 'wmsg', id: this.id, s: data };
         } else {
-            const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array((data as ArrayBufferView).buffer);
+            const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
             frame = { t: 'wmsg', id: this.id, b: b64uEncode(bytes) };
         }
         if (this.readyState === 1) this.emit(frame);
@@ -323,6 +415,7 @@ class TunneledWebSocket implements WebSocketLike {
     }
 
     _open(): void {
+        if (this.readyState >= 2) return;
         this.readyState = 1;
         this.onopen?.({});
         for (const frame of this.sendQueue) this.emit(frame);

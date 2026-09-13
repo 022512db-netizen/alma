@@ -19,7 +19,7 @@ Use the `alma cron` CLI to manage scheduled tasks.
 # List all jobs
 alma cron list
 
-# Add a one-shot reminder (fires once then auto-deletes)
+# Add a one-shot reminder (fires once, then remains disabled with run receipts)
 # Format: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--deliver-to CHAT_ID]
 alma cron add "Meeting reminder" at "20m" --mode main --prompt "Time for the meeting!"
 
@@ -52,10 +52,11 @@ alma cron remove <job-id>
 ### Command Format
 `alma cron add <name> <type> <schedule> [options]`
 - `<type>`: `at` (one-shot), `every` (interval), `cron` (cron expression)
-- `<schedule>`: depends on type — "20m"/"2026-02-11T09:00:00" for at, "30m"/"2h" for every, "0 9 * * *" for cron
+- `<schedule>`: depends on type — "20m"/"2026-02-11T09:00:00+08:00" for at, "30m"/"2h" for every, "0 9 * * *" for cron
 - `--mode main|isolated`: main injects into existing thread, isolated creates temp thread (default: isolated)
 - `--prompt "..."`: the message/task for the AI to execute
 - `--deliver-to CHAT_ID`: send the result to a Telegram chat. CHAT_ID is the Telegram chat/group id (numeric, groups are negative) — the value Alma passes as `ALMA_CHAT_ID` when a Telegram message triggered this turn. It is NOT an Alma thread id; `alma cron add` refuses a value that names an existing thread.
+- `--delivery-platform telegram|discord`: the explicitly authorized external delivery channel. Existing jobs and omitted flags retain Telegram behavior. For an authorized Discord reminder, use `--delivery-platform discord --deliver-to CHANNEL_ID`; never infer the platform from a numeric ID or the availability of a bot. Changing platforms on an existing job requires checking its target too. A bot must acknowledge every result chunk before delivery is reported as successful.
 - `--thread-id ID`: Alma thread to inject into (main mode only) — the `ALMA_THREAD_ID` of the current conversation
 - `--model MODEL`: model override for this job
 - `--timezone "Area/City"`: override the timezone for cron jobs; defaults to the local system timezone
@@ -114,4 +115,11 @@ If nothing needs attention, respond with `HEARTBEAT_OK` (this is suppressed, use
 - Use `alma group list` to find group chatIds if needed
 - For isolated tasks that should send results somewhere, ALWAYS include `--deliver-to`
 - Cron expressions default to the local system timezone; use `--timezone "Area/City"` to override explicitly
-- One-shot `--at` jobs auto-delete after running
+- One-shot `at` jobs consume their schedule once, remain disabled, and retain actual run receipts. Do not remove a job after dispatch: removal cancels its running generation. Use `alma cron history <job-id>` to verify a new result or failure; runCount alone does not prove successful delivery or completion of the user's underlying work.
+
+## Date References and Explicit Authorization
+
+- An `@date` / `@本周` / `@下周一` reference is context, not authorization to create a reminder, calendar event, or external message. Only create after an explicit request.
+- Use the reference's frozen absolute date range and IANA timezone, not the current date at a later turn. Ask for a time if none was supplied. For `at`, pass an absolute ISO instant including `Z` or the numeric offset, e.g. `2026-09-14T09:00:00+08:00`; `--timezone` does not convert a timezone-less ISO timestamp.
+- For a reminder in the current Alma conversation, use `--mode main --thread-id "$ALMA_THREAD_ID"` and no `--deliver-to`. External delivery requires an explicitly authorized channel target.
+- Report the actual created job ID, absolute due instant and target returned by the CLI. Do not claim creation from a suggested command, or claim an executed reminder proves the underlying task completed.

@@ -16,6 +16,9 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getShellInfo } from '../shellDetector';
+import { getWorkspaceHostId } from './utils';
+import { shellQuote } from './runningCli';
 
 // ---------------------------------------------------------------------------
 // RTK database path for Alma-specific tracking
@@ -48,12 +51,12 @@ function getRtkBinaryDir(): string | null {
     if (resolvedRtkPath !== undefined) return resolvedRtkPath;
 
     const isWin = process.platform === 'win32';
+    const platformPath = isWin ? path.win32 : path;
     const binaryName = isWin ? 'rtk.exe' : 'rtk';
 
     // 1. Packaged app: resources/rtk/rtk
-    const __dirname = path.dirname(fileURLToPath(import.meta.url));
-    const resourceDir = path.resolve(__dirname, '..', '..', 'resources', 'rtk');
-    if (existsSync(path.join(resourceDir, binaryName))) {
+    const resourceDir = process.resourcesPath ? platformPath.join(process.resourcesPath, 'rtk') : null;
+    if (resourceDir && existsSync(platformPath.join(resourceDir, binaryName))) {
         resolvedRtkPath = resourceDir;
         return resolvedRtkPath;
     }
@@ -61,6 +64,7 @@ function getRtkBinaryDir(): string | null {
     // 2. Development mode: vendor/rtk/<platform>-<arch>/rtk
     const platform = process.platform; // darwin, linux, win32
     const arch = process.arch; // arm64, x64
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
     const vendorDir = path.resolve(__dirname, '..', '..', 'vendor', 'rtk', `${platform}-${arch}`);
     if (existsSync(path.join(vendorDir, binaryName))) {
         resolvedRtkPath = vendorDir;
@@ -128,28 +132,48 @@ const RTK_SUPPORTED_BINARIES = new Set([
 /** Characters that indicate a compound/chained command. */
 const COMPOUND_CHARS = /[|&;`$(){}]/;
 
+/** Scan only assignments and the first word, not every argument in a huge tool input. */
+function firstInvocationWord(command: string): RegExpExecArray | null {
+    const words = /\S+/g;
+    let word = words.exec(command);
+    while (word && /^[A-Za-z_]\w*=/.test(word[0])) {
+        if (/["'\\]/.test(word[0])) return null;
+        word = words.exec(command);
+    }
+    return word;
+}
+
 /**
  * Extract the leading binary name from a simple command string.
  * Returns null for compound commands that RTK cannot wrap.
  */
-function extractLeadingBinary(command: string): string | null {
+function extractLeadingInvocation(command: string): { binary: string; envPrefix: string; invocation: string } | null {
     const trimmed = command.trim();
 
     // Reject compound commands outright
     if (COMPOUND_CHARS.test(trimmed)) return null;
 
     // Handle env-variable prefixes like "FOO=bar git status"
-    const tokens = trimmed.split(/\s+/);
-    let idx = 0;
-    while (idx < tokens.length && /^[A-Za-z_]\w*=/.test(tokens[idx])) {
-        idx++;
-    }
-
-    const binary = tokens[idx];
+    // Quoted assignments cannot be safely split by a partial shell parser.
+    const word = firstInvocationWord(trimmed);
+    const binary = word?.[0];
     if (!binary) return null;
+    // RTK accepts subcommand names, not arbitrary executable paths. Dropping
+    // an explicitly chosen path would change which program the user executes.
+    if (binary.includes('/') || binary.includes('\\')) return null;
+    const start = word!.index;
+    return { binary, envPrefix: trimmed.slice(0, start), invocation: trimmed.slice(start) };
+}
 
-    // Strip path prefix (e.g. /usr/bin/git → git)
-    return binary.replace(/^.*\//, '');
+function getRtkInvocationPrefix(rtkDir: string): string | null {
+    const isWin = process.platform === 'win32';
+    const binary = (isWin ? path.win32 : path).join(rtkDir, isWin ? 'rtk.exe' : 'rtk');
+    const shell = getShellInfo().type;
+    if (shell === 'powershell') return `& '${binary.split("'").join("''")}' `;
+    // cmd is not selected by getShellInfo; do not invent an invocation grammar
+    // for a legacy shell. The unchanged command remains executable normally.
+    if (shell === 'cmd') return null;
+    return `${shellQuote(isWin ? binary.split('\\').join('/') : binary)} `;
 }
 
 // ---------------------------------------------------------------------------
@@ -162,17 +186,15 @@ function extractLeadingBinary(command: string): string | null {
  * Otherwise return the command unchanged.
  */
 export function maybeApplyRtk(command: string): string {
+    if (getWorkspaceHostId() !== null) return command;
     const rtkDir = getRtkBinaryDir();
     if (!rtkDir) return command;
 
-    const binary = extractLeadingBinary(command);
-    if (!binary || !RTK_SUPPORTED_BINARIES.has(binary)) return command;
-
-    const isWin = process.platform === 'win32';
-    const rtkBinary = path.join(rtkDir, isWin ? 'rtk.exe' : 'rtk');
-
-    // Prefix: "/path/to/rtk git status" instead of "git status"
-    return `${rtkBinary} ${command.trim()}`;
+    const parsed = extractLeadingInvocation(command);
+    if (!parsed || !RTK_SUPPORTED_BINARIES.has(parsed.binary)) return command;
+    if (parsed.envPrefix && getShellInfo().type !== 'bash') return command;
+    const prefix = getRtkInvocationPrefix(rtkDir);
+    return prefix ? `${parsed.envPrefix}${prefix}${parsed.invocation}` : command;
 }
 
 /**
@@ -180,7 +202,13 @@ export function maybeApplyRtk(command: string): string {
  * redundant post-processing).
  */
 export function isRtkPrefixed(command: string): boolean {
+    if (getWorkspaceHostId() !== null) return false;
     const rtkDir = getRtkBinaryDir();
     if (!rtkDir) return false;
-    return command.startsWith(path.join(rtkDir, ''));
+    const prefix = getRtkInvocationPrefix(rtkDir);
+    if (!prefix) return false;
+    const trimmed = command.trim();
+    if (trimmed.startsWith(prefix)) return true;
+    const word = firstInvocationWord(trimmed);
+    return getShellInfo().type === 'bash' && !!word && trimmed.slice(word.index).startsWith(prefix);
 }

@@ -11,6 +11,8 @@ import { BoundedSeenSet } from './inbound-dedupe';
 import * as path from 'path';
 import * as os from 'os';
 import { networkFetch } from '../network';
+import { databaseService } from '../database-sqlite';
+import { getAIModelByProviderId } from '../ai-model';
 
 export interface TelegramSettings {
     enabled: boolean;
@@ -23,6 +25,7 @@ interface TelegramUpdate {
     update_id: number;
     message?: {
         message_id: number;
+        message_thread_id?: number;
         from?: { id: number; first_name?: string; username?: string; is_bot?: boolean };
         chat: { id: number; type: string; title?: string };
         text?: string;
@@ -60,7 +63,17 @@ interface TelegramUpdate {
         message?: { message_id: number; chat: { id: number } };
         data?: string;
     };
+    message_reaction?: {
+        chat: { id: number };
+        message_id: number;
+        user?: { id: number; first_name?: string };
+        date: number;
+        new_reaction: Array<{ type: string; emoji?: string }>;
+    };
 }
+
+type TelegramMessage = NonNullable<TelegramUpdate['message']>;
+type TelegramReplyMessage = NonNullable<TelegramMessage['reply_to_message']>;
 
 interface TelegramSendResult {
     ok: boolean;
@@ -100,7 +113,7 @@ export class TelegramBot {
     private activeTopicId: Map<number, number> = new Map(); // chatId -> last seen message_thread_id (forum topic)
     // Debounce for AI detection per group
     private detectionDebounce: Map<number, ReturnType<typeof setTimeout>> = new Map();
-    private pendingDetection: Map<number, { senderName: string; text: string; msg: TelegramUpdate['message'] }[]> = new Map();
+    private pendingDetection: Map<number, { senderName: string; text: string; msg: TelegramMessage }[]> = new Map();
     private static readonly DETECTION_DEBOUNCE_MS = 1500; // Wait 1.5s for messages to settle
     // Media group (album) aggregation: buffer photos with same media_group_id
     private mediaGroupBuffer: Map<
@@ -362,10 +375,9 @@ export class TelegramBot {
 
     private async handleUpdate(update: TelegramUpdate): Promise<void> {
         // Debug: log all incoming updates with chat info
-        const debugMsg = (update as Record<string, unknown>).message as Record<string, unknown> | undefined;
+        const debugMsg = update.message;
         if (debugMsg?.chat) {
-            const chat = debugMsg.chat as Record<string, unknown>;
-            console.log(`[TelegramBot] Update received: chat=${chat.id} type=${chat.type} from=${(debugMsg.from as Record<string, unknown>)?.first_name}`);
+            console.log(`[TelegramBot] Update received: chat=${debugMsg.chat.id} type=${debugMsg.chat.type} from=${debugMsg.from?.first_name}`);
         }
         // Handle callback query (inline keyboard button presses)
         if (update.callback_query) {
@@ -379,16 +391,8 @@ export class TelegramBot {
         }
 
         // Handle reaction updates — follow along when others react
-        if ((update as Record<string, unknown>).message_reaction) {
-            this.handleReactionUpdate(
-                (update as Record<string, unknown>).message_reaction as {
-                    chat: { id: number };
-                    message_id: number;
-                    user?: { id: number; first_name?: string };
-                    date: number;
-                    new_reaction: Array<{ type: string; emoji?: string }>;
-                }
-            ).catch(() => {});
+        if (update.message_reaction) {
+            this.handleReactionUpdate(update.message_reaction).catch(() => {});
             return;
         }
 
@@ -1161,11 +1165,8 @@ export class TelegramBot {
                     const toolResult = await getEffectiveToolModel();
                     if (toolResult.model) {
                         const parsed = { providerId: toolResult.model.split(':')[0], modelId: toolResult.model.split(':').slice(1).join(':') };
-                        const provider = databaseService.getProviderById(parsed.providerId);
-                        if (provider) {
-                            const settings = JSON.parse(provider.settingsData || '{}');
-                            const { createOpenAICompatible } = await import('../ai-model');
-                            const ai = createOpenAICompatible(settings.apiKey, settings.baseURL, parsed.modelId);
+                        const ai = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+                        if (ai) {
                             const { generateText } = await import('ai');
                             const result = await generateText({
                                 model: ai,
@@ -1387,7 +1388,7 @@ export class TelegramBot {
         await this.sendChatAction(chatId, 'upload_voice', messageThreadId);
         const formData = new FormData();
         formData.append('chat_id', String(chatId));
-        formData.append('voice', new Blob([audioBuffer], { type: 'audio/ogg' }), 'voice.ogg');
+        formData.append('voice', new Blob([Uint8Array.from(audioBuffer)], { type: 'audio/ogg' }), 'voice.ogg');
         if (caption) formData.append('caption', caption);
         const tid = messageThreadId || this.activeTopicId.get(chatId);
         if (tid) formData.append('message_thread_id', String(tid));
@@ -1514,7 +1515,7 @@ export class TelegramBot {
         return `[Forwarded from ${fwdFrom}]:`;
     }
 
-    private buildReplyContext(replyTo?: TelegramUpdate['message']['reply_to_message']): string | null {
+    private buildReplyContext(replyTo?: TelegramReplyMessage): string | null {
         if (!replyTo) return null;
         const quotedText = (replyTo.text || replyTo.caption || '').trim();
 
@@ -1578,7 +1579,7 @@ export class TelegramBot {
         }
     }
 
-    async downloadReplyPhoto(replyTo?: TelegramUpdate['message']['reply_to_message']): Promise<string | null> {
+    async downloadReplyPhoto(replyTo?: TelegramReplyMessage): Promise<string | null> {
         if (!replyTo?.photo || replyTo.photo.length === 0) return null;
         try {
             const largestPhoto = replyTo.photo[replyTo.photo.length - 1];
@@ -1736,7 +1737,7 @@ export class TelegramBot {
         return new Promise(resolve => setTimeout(resolve, ms));
     }
 
-    private queueForDetection(chatId: number, senderName: string, text: string, msg: TelegramUpdate['message']): void {
+    private queueForDetection(chatId: number, senderName: string, text: string, msg: TelegramMessage): void {
         if (!this.pendingDetection.has(chatId)) this.pendingDetection.set(chatId, []);
         this.pendingDetection.get(chatId)!.push({ senderName, text, msg });
 
@@ -2021,7 +2022,7 @@ export class TelegramBot {
      * Append a message to the private chat log file (~/.config/alma/chats/<chatId>_<date>.log).
      * Mirrors appendToGroupLog but for 1:1 private chats — enables Alma to search/retrieve DM history.
      */
-    private async appendToChatLog(
+    async appendToChatLog(
         chatId: number,
         from: string,
         text: string,
@@ -2098,7 +2099,7 @@ export class TelegramBot {
                 this.groupHistory
                     .get(chatId)
                     ?.slice(-5)
-                    .map(m => `[${m.sender}]: ${m.text}`)
+                    .map(m => `[${m.from}]: ${m.text}`)
                     .join('\n') || '(no recent messages)';
 
             const { generateText } = await import('ai');
@@ -2151,7 +2152,6 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
             const fsMod = await import('fs');
             if (!fsMod.existsSync(audioPath)) return;
 
-            const { default: databaseService } = await import('../database-sqlite');
             const settingsRow = databaseService.getSettings();
             if (!settingsRow) return;
             const settings = JSON.parse(settingsRow.settingsData) as { whisper?: { enabled?: boolean } };
@@ -2206,10 +2206,10 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
             }
 
             // Remote fallback: current behavior (OpenAI Whisper API)
-            const providers = databaseService.getProviders();
+            const providers = databaseService.getAllProviders();
             let apiKey: string | null = null;
             for (const p of providers) {
-                if (p.type === 'openai' && p.apiKey && p.apiKey !== 'dummy' && !p.baseUrl) {
+                if (p.type === 'openai' && p.apiKey && p.apiKey !== 'dummy' && !p.baseURL) {
                     apiKey = p.apiKey;
                     break;
                 }
@@ -2305,7 +2305,6 @@ Be genuine. Don't force reactions. Real people react to maybe 1 in 5 messages.`,
             if (!emoji || emoji === 'SKIP' || emoji.length > 4) return;
 
             // Validate it's actually an emoji (basic check)
-            // eslint-disable-next-line no-misleading-character-class
             const emojiPattern = /[\p{Emoji_Presentation}\p{Extended_Pictographic}]/u;
             if (!emojiPattern.test(emoji)) return;
 
@@ -2649,6 +2648,7 @@ neutral|5|普通闲聊`,
         cooldownMinutes?: number;
         quietMinutes?: number;
         enabled?: boolean;
+        reactionRate?: number;
     } {
         try {
             const settingsPath = path.join(os.homedir(), '.config', 'alma', 'group-settings.json');
@@ -2684,7 +2684,7 @@ neutral|5|普通闲聊`,
                 console.warn('[TelegramBot] isDirectedAtBot: no AI model');
                 return false;
             }
-            if (typeof aiModel.doGenerate !== 'function') {
+            if (typeof aiModel !== 'object' || !('doGenerate' in aiModel) || typeof aiModel.doGenerate !== 'function') {
                 console.warn('[TelegramBot] isDirectedAtBot: AI model invalid (doGenerate missing), provider:', parsed.providerId, 'model:', parsed.modelId);
                 return false;
             }

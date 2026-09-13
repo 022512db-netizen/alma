@@ -20,7 +20,6 @@ import { setPendingSendVoiceCallback } from '../tools/sendVoice'; // kept for cl
 import { setPendingSwitchCallback } from '../tools/createThread';
 // Settings management now handled via self-management skill (not dedicated tools)
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function debugLog(msg: string, ...args: unknown[]) {
     const line = `${new Date().toISOString()} ${msg} ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')}\n`;
     try {
@@ -33,6 +32,8 @@ function debugLog(msg: string, ...args: unknown[]) {
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
 import { listModelPickerProviders, getModelPickerProvider } from './model-picker-providers';
+import { shouldSendVoiceSmart as decideVoiceReply } from './tts-utils';
+import { isBridgeRecord, toBridgeMessageDelta, type BridgeMessageDelta } from './bridgeEvents';
 
 /** Structured result from voice transcription, preserving spoken language metadata. */
 interface TranscriptionResult {
@@ -181,8 +182,7 @@ interface ActiveGeneration {
     completed: boolean;
     stopTyping?: () => void;
     isVoiceInput?: boolean; // Whether user sent a voice message
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    generationTimer?: any; // setInterval timer for idle timeout watchdog
+    generationTimer?: ReturnType<typeof setInterval>; // idle timeout watchdog
     lastActivity?: number; // timestamp of last delta activity
     earlySentText?: string; // text already sent as early acknowledgment before tool execution
     userMessageText?: string; // original user message text for context
@@ -190,77 +190,12 @@ interface ActiveGeneration {
     startTime?: number; // timestamp when generation started
     hadToolCalls?: boolean; // true if any tool calls were made during this generation
     isCommitmentFollowup?: boolean; // true if this generation is a commitment follow-up (prevents infinite loops)
+    voiceSentByTool?: boolean;
 }
 
 export class MessageBridge {
     private bot: TelegramBot | null = null;
 
-    /**
-     * Use the tool model to intelligently pick an emoji reaction for tool invocation.
-     * Fires async (non-blocking) — sets the reaction when ready.
-     */
-    private async pickAndSetToolReactionEmoji(
-        chatId: number | string,
-        messageId: number,
-        toolName: string,
-        userMessage: string,
-        accText: string
-    ): Promise<void> {
-        try {
-            const { getEffectiveToolModel } = await import('../tool-model');
-            const { parseModelString } = await import('../model-utils');
-            const { getAIModelByProviderId } = await import('../ai-model');
-            const { generateText } = await import('ai');
-
-            const toolModelResult = await getEffectiveToolModel();
-            if (!toolModelResult.model) {
-                // Fallback if no tool model
-                await this.bot?.setReaction(chatId, messageId, '🤔');
-                return;
-            }
-
-            const parsedModel = parseModelString(toolModelResult.model);
-            if (!parsedModel) {
-                await this.bot?.setReaction(chatId, messageId, '🤔');
-                return;
-            }
-
-            const { providerId, modelId } = parsedModel;
-            const aiModel = await getAIModelByProviderId(providerId, modelId);
-            if (!aiModel) {
-                await this.bot?.setReaction(chatId, messageId, '🤔');
-                return;
-            }
-
-            const context = [
-                userMessage ? `User message: ${userMessage.substring(0, 200)}` : '',
-                accText ? `AI's early response: ${accText.substring(0, 200)}` : '',
-                `Tool being called: ${toolName}`,
-            ]
-                .filter(Boolean)
-                .join('\n');
-
-            const result = await generateText({
-                model: aiModel,
-                instructions:
-                    "You pick a single emoji reaction that fits the context of what's happening. The AI assistant is about to use a tool to help the user. Pick an emoji that reflects the mood/action — e.g. 🔍 for searching, 🎨 for creating images, 💪 for tackling a hard task, 🫡 for following orders, 😏 for something cheeky, 🚀 for something exciting, 🧠 for thinking/analyzing, etc. Be creative and contextual — DON'T always pick the same emoji. Respond with ONLY a single emoji, nothing else.",
-                prompt: context,
-                maxOutputTokens: 20,
-            });
-
-            const emoji = result.text.trim();
-            if (emoji && emoji.length <= 4) {
-                await this.bot?.setReaction(chatId, messageId, emoji);
-                debugLog(`[MessageBridge] AI tool reaction: ${emoji} for tool: ${toolName}`);
-            } else {
-                await this.bot?.setReaction(chatId, messageId, '🤔');
-            }
-        } catch (err) {
-            debugLog('[MessageBridge] pickToolReactionEmoji error:', err instanceof Error ? err.message : err);
-            // Fallback
-            await this.bot?.setReaction(chatId, messageId, '🤔').catch(() => {});
-        }
-    }
     private ws: WebSocket | null = null;
     private settings: TelegramSettings;
     private port: number;
@@ -681,18 +616,17 @@ export class MessageBridge {
 
             // Set up SendVoice callback so AI can send voice via SendVoice tool
             {
-                const bot = this.bot; // eslint-disable-line @typescript-eslint/no-this-alias
-                const bridge = this; // eslint-disable-line @typescript-eslint/no-this-alias
+                const bot = this.bot;
                 setPendingSendVoiceCallback(async (voiceText: string) => {
                     try {
                         await bot?.sendRecordVoiceAction(chatId, topicId);
-                        const audioBuffer = await bridge.textToSpeech(voiceText);
+                        const audioBuffer = await this.textToSpeech(voiceText);
                         if (audioBuffer) {
-                            await bot?.sendVoice(chatId, audioBuffer, undefined, topicId);
+                            const voiceMessageId = await bot?.sendVoice(chatId, audioBuffer, undefined, topicId);
+                            if (voiceMessageId == null) return false;
                             // Mark that voice was already sent by tool — skip auto TTS in handleGenerationCompleted
-                            const gen = bridge.activeGenerations.get(threadId);
-                            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                            if (gen) (gen as any).voiceSentByTool = true;
+                            const gen = this.activeGenerations.get(threadId);
+                            if (gen) gen.voiceSentByTool = true;
                             return true;
                         }
                         return false;
@@ -879,8 +813,8 @@ PROFILING MINDSET: Be curious about every person in the group! Mentally note: th
                             const totalCount = allFiles.length;
 
                             // Try to find the current speaker's profile
-                            const senderName = msg.from?.first_name || msg.from?.username || '';
-                            const senderUsername = msg.from?.username || '';
+                            const senderName = username || '';
+                            const senderUsername = username || '';
                             let senderProfile = '';
                             for (const f of allFiles) {
                                 const name = f.replace('.md', '');
@@ -1458,27 +1392,40 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         }
     }
 
-    private handleWsMessage(msg: { type: string; data: Record<string, unknown> }): void {
+    private handleWsMessage(msg: unknown): void {
+        if (!isBridgeRecord(msg) || typeof msg.type !== 'string' || !isBridgeRecord(msg.data)) return;
         const { type, data } = msg;
         debugLog('[MessageBridge] WS event:', type, data?.threadId || '');
+        const threadId = typeof data.threadId === 'string' ? data.threadId : null;
 
         switch (type) {
-            case 'message_delta':
-                this.handleMessageDelta(data);
+            case 'message_delta': {
+                const messageId = typeof data.messageId === 'string' ? data.messageId : null;
+                const deltas = Array.isArray(data.deltas)
+                    ? data.deltas.map(toBridgeMessageDelta).filter((delta): delta is BridgeMessageDelta => delta !== null)
+                    : [];
+                if (threadId && messageId) this.handleMessageDelta({ messageId, threadId, deltas });
                 break;
+            }
             case 'message_added':
                 // We track by threadId, so we just note the message
                 break;
             case 'generation_completed':
-                this.handleGenerationCompleted(data);
+                if (threadId) void this.handleGenerationCompleted({ threadId }).catch(error => debugLog('[MessageBridge] Completion handling failed:', error));
                 break;
             case 'generation_error':
-                this.handleGenerationError(data);
+                if (threadId) {
+                    void this.handleGenerationError({
+                        threadId,
+                        error: typeof data.error === 'string' ? data.error : undefined,
+                        model: typeof data.model === 'string' ? data.model : undefined,
+                    }).catch(error => debugLog('[MessageBridge] Error handling failed:', error));
+                }
                 break;
         }
     }
 
-    private handleMessageDelta(data: { messageId: string; threadId: string; deltas: Array<Record<string, unknown>> }): void {
+    private handleMessageDelta(data: { messageId: string; threadId: string; deltas: BridgeMessageDelta[] }): void {
         const gen = this.activeGenerations.get(data.threadId);
         if (!gen || gen.completed) return;
 
@@ -1489,7 +1436,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
 
         for (const delta of data.deltas) {
             if (delta.type === 'text_append' && (delta.partType === 'text' || delta.partType === 'output_text')) {
-                gen.accumulatedText += delta.text;
+                gen.accumulatedText += delta.text ?? '';
             } else if (delta.type === 'text-delta' && delta.textDelta) {
                 gen.accumulatedText += delta.textDelta;
             } else if (delta.type === 'part_add' && (delta.part?.type === 'text' || delta.part?.type === 'output_text') && delta.part?.text) {
@@ -1505,11 +1452,10 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 gen.hadToolCalls = true;
                 gen.lastActivity = Date.now(); // Keep alive during tool execution
                 debugLog('[MessageBridge] Tool detected via delta:', toolName, 'partType:', delta.part?.type);
-                // On first tool call: react with AI-picked emoji and send any accumulated text as early acknowledgment
+                // On first tool call, send a fixed reaction and accumulated text as early acknowledgment.
                 if (gen.toolStatus.length === 1) {
                     if (gen.userMessageId) {
-                        // Simple emoji reaction — AI-based selection disabled due to Electron network service crash
-                        // TODO: re-enable pickAndSetToolReactionEmoji after fixing Electron stability
+                        // Reactions must not create extra model calls; the old AI selection crashed the network service.
                         this.bot?.setReaction(gen.chatId, gen.userMessageId, '⚡').catch(() => {});
                     }
                     // Send accumulated text so far as early feedback (e.g. "好的，让我看看")
@@ -1543,30 +1489,8 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             return;
         }
         if (!gen) {
-            // Clean up stale activeGenerations for the same chat — if a generation_completed arrived
-            // for a different threadId, the old thread's generation is likely done or orphaned.
-            // This prevents generations from being stuck forever when thread IDs don't match.
-            try {
-                const sqlite = databaseService.getSqlite();
-                if (sqlite) {
-                    const mappingRow = sqlite
-                        .prepare('SELECT external_chat_id FROM channel_mappings WHERE platform = ? AND thread_id = ? LIMIT 1')
-                        .get('telegram', data.threadId) as { external_chat_id: string } | undefined;
-                    if (mappingRow) {
-                        const completedChatId = parseInt(mappingRow.external_chat_id);
-                        for (const [tid, g] of this.activeGenerations.entries()) {
-                            if (g.chatId === completedChatId && tid !== data.threadId) {
-                                debugLog('[MessageBridge] Cleaning stale generation for same chat:', tid, 'chatId:', completedChatId);
-                                g.stopTyping?.();
-                                if (g.generationTimer) clearInterval(g.generationTimer);
-                                this.activeGenerations.delete(tid);
-                            }
-                        }
-                    }
-                }
-            } catch {
-                /* ignore cleanup errors */
-            }
+            // Same external chat is not ownership proof. Completion of another
+            // thread must not remove or stop a currently running generation.
 
             // Check dedup guard: if we just sent for this thread, skip fallback.
             // Exception: a pending steer means the server may have fallen back to a
@@ -1611,7 +1535,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                             const part = p as { type?: unknown; text?: unknown };
                             return (part.type === 'text' || part.type === 'output_text') && typeof part.text === 'string';
                         })
-                        .map(p => (p as { text: string }).text);
+                        .map((p: unknown) => (p as { text: string }).text);
                     const text = textParts.join('\n').trim();
                     if (text) {
                         debugLog('[MessageBridge] Fallback: sending recovered text, len:', text.length);
@@ -1984,8 +1908,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                         return cmd.includes('alma tts') || cmd.includes('alma msg voice') || (cmd.includes('alma send') && /\.(wav|ogg|mp3|opus)/.test(cmd));
                     });
                     if (toolSentVoice) {
-                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                        (gen as any).voiceSentByTool = true;
+                        gen.voiceSentByTool = true;
                         debugLog('[MessageBridge] AI already sent voice via Bash tool call, marking voiceSentByTool');
                     }
                 }
@@ -2027,8 +1950,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
 
             // Determine if we should send voice reply based on tts.auto setting
             // Skip auto TTS if AI already sent voice via SendVoice tool
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const voiceSentByTool = !!(gen as any).voiceSentByTool;
+            const voiceSentByTool = !!gen.voiceSentByTool;
             let shouldSendVoice: boolean;
             const voiceDecision = voiceSentByTool ? false : this.shouldSendVoiceReply(gen.isVoiceInput);
             if (voiceDecision === 'smart') {
@@ -2167,7 +2089,6 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             const VIDEO_EXTS = new Set(['mp4', 'mov', 'avi', 'mkv', 'webm', 'flv', 'm4v', '3gp']);
             const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'opus', 'wma', 'aiff']);
 
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             for (const part of parts) {
                 const partType = part.type || '';
                 if (!partType.startsWith('tool-')) continue;
@@ -2349,7 +2270,10 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             try {
                 // Find channel mapping for this thread
                 const mappings = databaseService.getChannelMappingsByThreadId(data.threadId);
-                const activeMapping = mappings.find((m: { isActive: boolean }) => m.isActive) || mappings[0];
+                const activeMapping = mappings.find(
+                    mapping => mapping.platform === 'telegram' && mapping.isActive === true && mapping.externalChatId === String(gen.chatId)
+                );
+                if (!activeMapping) throw new Error('No active Telegram mapping for this generation');
 
                 const oldThread = databaseService.getThreadById(data.threadId);
                 const newThread = databaseService.createThread(oldThread?.title || 'Chat (recovered)', oldThread?.model || undefined);
@@ -2375,6 +2299,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                     databaseService.addMessage(newThread.id, userMessage, { appendToActivePath: true });
                     this.activeGenerations.set(newThread.id, {
                         ...gen,
+                        threadId: newThread.id,
                         accumulatedText: '',
                         toolStatus: [],
                         completed: false,
@@ -2384,8 +2309,12 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                     this.ws.send(
                         JSON.stringify({
                             type: 'generate_response',
-                            threadId: newThread.id,
-                            model: oldThread?.model || undefined,
+                            data: {
+                                threadId: newThread.id,
+                                model: oldThread?.model || undefined,
+                                userMessage: null,
+                                source: gen.chatId < 0 ? 'telegram-group' : 'telegram',
+                            },
                         })
                     );
                     debugLog(`[MessageBridge] Auto-retrying generation in new thread ${newThread.id}`);
@@ -2604,53 +2533,13 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
      * AI-driven decision: should this reply be sent as voice?
      */
     private async shouldSendVoiceSmart(replyText: string, chatId: number, isVoiceInput: boolean, isGroupChat: boolean): Promise<boolean> {
-        // Voice input → always reply with voice
-        if (isVoiceInput) return true;
-
-        try {
-            const { getToolModel } = await import('../tool-model');
-            const aiModel = getToolModel();
-            if (!aiModel) return false;
-
-            const { generateText } = await import('ai');
-
-            // Get recent chat context
-            const history = this.bot ? (isGroupChat ? this.bot.getGroupHistory(chatId) : []) : [];
-            const recentLines = history
-                .slice(-5)
-                .map(m => `[${m.from}]: ${m.text.substring(0, 100)}`)
-                .join('\n');
-
-            const result = await generateText({
-                model: aiModel,
-                instructions:
-                    'You decide if an AI chat reply should be sent as a VOICE message or TEXT. Answer ONLY "VOICE" or "TEXT".\n\n' +
-                    'Choose VOICE when:\n' +
-                    '- The reply is short and emotional (greetings, reactions, exclamations)\n' +
-                    '- The reply is playful, funny, or warm\n' +
-                    '- Someone just sent a voice message (always reply voice)\n' +
-                    '- The reply is a short casual chat message (1-2 sentences)\n' +
-                    '- It would feel more natural spoken than typed\n\n' +
-                    'Choose TEXT when:\n' +
-                    '- The reply contains code, links, commands, or technical content\n' +
-                    '- The reply is long (>3 sentences) or complex\n' +
-                    '- The reply contains structured information (lists, steps)\n' +
-                    '- The reply is a formal or informational answer\n' +
-                    '- Reading is more practical than listening\n\n' +
-                    'In group chats, lean slightly towards TEXT unless the reply is clearly better as voice.\n' +
-                    'In private chats, be more willing to use voice for casual conversation.',
-                prompt: `${isGroupChat ? 'Group chat' : 'Private chat'}. ${isVoiceInput ? 'User sent VOICE.' : 'User sent text.'}\n${recentLines ? `Recent context:\n${recentLines}\n\n` : ''}Alma's reply: "${replyText.substring(0, 200)}"\n\nVOICE or TEXT?`,
-                maxOutputTokens: 20,
-            });
-
-            const answer = result.text.trim().toUpperCase();
-            const shouldVoice = answer.startsWith('VOICE');
-            debugLog(`[MessageBridge] Smart TTS decision: "${replyText.substring(0, 50)}..." → ${answer} → ${shouldVoice}`);
-            return shouldVoice;
-        } catch (err) {
-            debugLog('[MessageBridge] Smart TTS error:', err instanceof Error ? err.message : err);
-            return isVoiceInput;
-        }
+        const recentLines = isGroupChat
+            ? this.bot
+                  ?.getRecentGroupMessages(chatId, 5)
+                  .map(message => `[${message.from}]: ${message.text.substring(0, 100)}`)
+                  .join('\n')
+            : undefined;
+        return decideVoiceReply(replyText, isVoiceInput, isGroupChat, recentLines);
     }
 
     /**
@@ -2708,7 +2597,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
     private async transcribeVoiceCloud(audioBytes: Buffer, apiKey: string): Promise<TranscriptionResult | null> {
         try {
             const formData = new FormData();
-            formData.append('file', new Blob([audioBytes], { type: 'audio/ogg' }), 'voice.ogg');
+            formData.append('file', new Blob([Uint8Array.from(audioBytes)], { type: 'audio/ogg' }), 'voice.ogg');
             formData.append('model', 'whisper-1');
             formData.append('response_format', 'verbose_json');
 

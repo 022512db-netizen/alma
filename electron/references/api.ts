@@ -3,7 +3,7 @@
  * the `alma ref` CLI (skill-first: the model never gets a dedicated tool, it
  * shells out to the CLI which hits these routes on loopback).
  */
-import type { Express, Request, Response } from 'express';
+import type { Application, Request, Response } from 'express';
 import { REFERENCE_KINDS, parseReferenceUri, type ReferenceKind } from '../../src/lib/references/core';
 import { databaseService } from '../database-sqlite';
 import {
@@ -22,6 +22,9 @@ import { invalidateResolveCache, listReferenceKinds, resolveReference, resolveRe
 import { buildReferencedObjectsContext } from './context';
 import { createSnippetFromTurns, type SmallTextGenerator } from './extraction';
 import { evaluateRecipes, markRecipeState } from './recipes';
+import { indexTemporalMessage } from './temporalIndex';
+import { readCalendarDateSources } from './calendarDateSources';
+import { parseDateRangeId } from '../../src/lib/references/dateRange';
 
 export interface ReferenceApiDeps {
     /** Broadcast to /ws/threads subscribers (renderer + bridges). */
@@ -45,8 +48,32 @@ function parseKinds(raw: string | undefined): ReferenceKind[] | undefined {
     return kinds.length ? kinds : undefined;
 }
 
-export function registerReferenceRoutes(app: Express, deps: ReferenceApiDeps): void {
+export function registerReferenceRoutes(app: Application, deps: ReferenceApiDeps): void {
     registerBuiltinReferenceProviders();
+
+    app.get('/api/refs/date-calendar', async (req: Request, res: Response) => {
+        const range = parseDateRangeId(str(req.query.rangeId) || '');
+        if (!range) return res.status(400).json({ error: 'Valid absolute date range required' });
+        try {
+            return res.json(await readCalendarDateSources(range));
+        } catch (error) {
+            return res.status(422).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    });
+
+    app.post('/api/refs/time-index', async (req: Request, res: Response) => {
+        const { threadId, offset = 0, chunkOffset = 0 } = req.body || {};
+        if (typeof threadId !== 'string' || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(chunkOffset) || chunkOffset < 0) {
+            return res.status(400).json({ error: 'threadId and non-negative integer offsets required' });
+        }
+        try {
+            const result = await indexTemporalMessage(databaseService, deps.generateSmallText || null, threadId, offset, chunkOffset);
+            invalidateResolveCache();
+            return res.json(result);
+        } catch (error) {
+            return res.status(422).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    });
 
     app.get('/api/refs/kinds', (_req: Request, res: Response) => {
         res.json({ kinds: listReferenceKinds() });
@@ -61,7 +88,7 @@ export function registerReferenceRoutes(app: Express, deps: ReferenceApiDeps): v
             const favoritesOnly = str(req.query.favoritesOnly) === 'true';
             const results = await searchReferences(
                 { query: q, kinds, limit, limitPerKind, favoritesOnly },
-                { threadId: str(req.query.threadId) ?? null, workspaceId: str(req.query.workspaceId) ?? null }
+                { threadId: str(req.query.threadId) ?? null, workspaceId: str(req.query.workspaceId) ?? null, timeZone: str(req.query.timeZone) }
             );
             res.json({ query: q, results });
         } catch (err) {

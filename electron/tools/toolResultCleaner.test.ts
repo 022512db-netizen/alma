@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as overflowStore from './overflowStore';
 
 import {
     cleanToolResult,
@@ -71,6 +72,56 @@ describe('cleanToolResult', () => {
         const result = cleanToolResult('Read', input);
 
         expect(result).toEqual(input);
+    });
+
+    it.each([true, false])('never turns a retained source EOF into complete-read coverage (archive=%s)', archived => {
+        const spill = vi.spyOn(overflowStore, 'spillOverflow').mockReturnValue(archived ? { path: '/tmp/self-fixture.log', lines: 201, bytes: 9000 } : null);
+        try {
+            const original = 'self-fixture source line\n'.repeat(200) + 'END OF MESSAGE PAGES';
+            const result = cleanToolResult('Bash', { stdout: original, exitCode: 0 }) as { stdout: string; exitCode: number };
+            expect(result.exitCode).toBe(0);
+            expect(result.stdout).toContain('END OF MESSAGE PAGES');
+            expect(result.stdout).toContain('INCOMPLETE MODEL-VISIBLE OUTPUT');
+            if (archived) {
+                expect(result.stdout).toContain('source EOF/page counts are NOT read coverage');
+                expect(result.stdout).toContain('grep/sed only establishes excerpt coverage');
+                expect(result.stdout).toContain('/tmp/self-fixture.log');
+            } else {
+                expect(result.stdout).toContain('no complete-read claim');
+            }
+            // The recovery path remains exact; safety is not implemented by
+            // silently clipping the next Read output again.
+            expect(cleanToolResult('Read', { content: original })).toEqual({ content: original });
+        } finally {
+            spill.mockRestore();
+        }
+    });
+
+    it.each(['Bash', 'BashOutput', 'BrowserEval'])('updates existing stream receipts after final compaction, including nested output (%s)', toolName => {
+        const spill = vi.spyOn(overflowStore, 'spillOverflow').mockReturnValue(null);
+        try {
+            const streams = {
+                stdout: 'self fixture original\n'.repeat(200),
+                stderr: 'self fixture error\n'.repeat(200),
+                stdoutComplete: true,
+                stderrComplete: true,
+                stdoutTruncated: false,
+                stderrTruncated: false,
+                exitCode: 0,
+            };
+            const result = cleanToolResult(toolName, { result: streams }) as { result: typeof streams };
+            expect(result.result).toMatchObject({ stdoutComplete: false, stderrComplete: false, stdoutTruncated: true, stderrTruncated: true, exitCode: 0 });
+            expect(result.result.stdout.length).toBeLessThan(streams.stdout.length);
+            expect(result.result.stderr.length).toBeLessThan(streams.stderr.length);
+        } finally {
+            spill.mockRestore();
+        }
+    });
+
+    it('does not invent stream flags or mark newline/ANSI normalization as clipping, and never repairs an already-incomplete receipt', () => {
+        const source = { stdout: '\u001b[31mshort\r\noutput', stderr: '', stdoutComplete: false, stderrTruncated: true };
+        expect(cleanToolResult('Bash', source)).toEqual({ ...source, stdout: 'short\noutput' });
+        expect(cleanToolResult('Bash', { stdout: 'short', stderr: '' })).toEqual({ stdout: 'short', stderr: '' });
     });
 
     it('reduces large web search payloads without dropping result structure', () => {

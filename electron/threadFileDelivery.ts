@@ -1,0 +1,59 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import type { AssistantEndResource } from './database-schema';
+
+export class ThreadFileDeliveryError extends Error {
+    constructor(
+        public readonly status: number,
+        message: string
+    ) {
+        super(message);
+    }
+}
+
+export function parseThreadFileDelivery(body: unknown): { filePath: string; caption?: string; messageId?: string } {
+    if (!body || typeof body !== 'object') throw new ThreadFileDeliveryError(400, 'Invalid file delivery request');
+    const { filePath, caption, messageId } = body as Record<string, unknown>;
+    if (typeof filePath !== 'string' || !filePath.trim() || filePath.includes('\0')) {
+        throw new ThreadFileDeliveryError(400, 'filePath required');
+    }
+    if (caption !== undefined && (typeof caption !== 'string' || caption.length > 2000)) {
+        throw new ThreadFileDeliveryError(400, 'caption must be a string of at most 2000 characters');
+    }
+    if (messageId !== undefined && (typeof messageId !== 'string' || !messageId.trim())) {
+        throw new ThreadFileDeliveryError(400, 'Invalid messageId');
+    }
+    return { filePath, caption: caption as string | undefined, messageId: messageId as string | undefined };
+}
+
+/** Delivery is a lightweight resource, never a file/base64 part sent back to the model. */
+export async function prepareThreadFileResource(filePath: string, caption?: string): Promise<AssistantEndResource> {
+    const resolved = path.resolve(filePath);
+    let stat;
+    try {
+        stat = await fs.stat(resolved);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new ThreadFileDeliveryError(404, 'File not found');
+        throw error;
+    }
+    if (!stat.isFile()) throw new ThreadFileDeliveryError(400, 'Not a file');
+    return { type: 'file', path: resolved, title: path.basename(resolved), ...(caption?.trim() ? { description: caption.trim() } : {}) };
+}
+
+/** An obsolete tool cannot append a new bubble into a different/newer active path. */
+export function resolveThreadFileMessage(requestedId: string | undefined, liveId: string | null, generating: boolean): string | null {
+    if (requestedId && requestedId !== liveId) throw new ThreadFileDeliveryError(409, 'File delivery turn is no longer active');
+    if (generating && !liveId) throw new ThreadFileDeliveryError(409, 'Assistant message is not ready for delivery');
+    return liveId;
+}
+
+/** Preserve explicit deliveries when slower semantic extraction completes after the turn. */
+export function mergeEndResources(existing: AssistantEndResource[] = [], incoming: AssistantEndResource[] = []): AssistantEndResource[] {
+    const seen = new Set<string>();
+    return [...existing, ...incoming].filter(resource => {
+        const key = `${resource.type}:${resource.type === 'file' ? resource.path : resource.target}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
+}

@@ -193,32 +193,6 @@ export class HeartbeatService {
         this.start();
     }
 
-    /**
-     * Check if current hour is within active hours.
-     */
-    private isActiveHour(): boolean {
-        let hour: number;
-        if (this.config.timezone) {
-            try {
-                const formatter = new Intl.DateTimeFormat('en-US', {
-                    timeZone: this.config.timezone,
-                    hour: 'numeric',
-                    hour12: false,
-                });
-                hour = parseInt(formatter.format(new Date()), 10);
-            } catch {
-                hour = new Date().getHours();
-            }
-        } else {
-            hour = new Date().getHours();
-        }
-        if (this.config.activeHoursStart <= this.config.activeHoursEnd) {
-            return hour >= this.config.activeHoursStart && hour < this.config.activeHoursEnd;
-        }
-        // Wraps around midnight (e.g., 22-6)
-        return hour >= this.config.activeHoursStart || hour < this.config.activeHoursEnd;
-    }
-
     /** Get current hour respecting configured timezone */
     private getCurrentHour(): number {
         if (this.config.timezone) {
@@ -760,17 +734,6 @@ export class HeartbeatService {
         }
     }
 
-    /** Mark today's reflection as done (persisted to file) */
-    private markReflectionDone(): void {
-        try {
-            const flagPath = path.join(this.getGlobalConfigDir(), '.last-reflection-date');
-            const today = new Date().toISOString().slice(0, 10);
-            fs.writeFileSync(flagPath, today);
-        } catch {
-            /* ignore */
-        }
-    }
-
     private ensureHeartbeatMd(): void {
         try {
             const configDir = this.getGlobalConfigDir();
@@ -790,25 +753,6 @@ export class HeartbeatService {
             console.log('[Heartbeat] Created default HEARTBEAT.md at', heartbeatPath);
         } catch (err) {
             console.error('[Heartbeat] Failed to create HEARTBEAT.md:', err);
-        }
-    }
-
-    /**
-     * Get the active workspace path.
-     */
-    private getWorkspacePath(): string | null {
-        try {
-            // Use the default workspace from settings, or fallback to getOrCreateDefaultWorkspace
-            const defaultWsId = this.getDefaultWorkspaceId();
-            if (defaultWsId) {
-                const workspace = databaseService.getWorkspaceById(defaultWsId);
-                if (workspace?.path) return workspace.path;
-            }
-            // Ultimate fallback
-            const defaultWorkspace = databaseService.getOrCreateDefaultWorkspace();
-            return defaultWorkspace?.path || null;
-        } catch {
-            return null;
         }
     }
 

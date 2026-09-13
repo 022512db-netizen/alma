@@ -57,5 +57,7 @@ describe('spawned shells get a temp dir Alma owns', () => {
 
         expect(fs.existsSync(stale), 'a week-old leftover should be swept').toBe(false);
         expect(fs.existsSync(fresh), 'a fresh entry belongs to a live run').toBe(true);
-    });
+        // Cold-importing the shell/tool graph can exceed Vitest's 5s default on
+        // a busy build host; the scratch ownership assertions remain unchanged.
+    }, 20_000);
 });

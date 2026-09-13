@@ -18,6 +18,8 @@ import { estimateTokensFromText, estimateMessagesTokens, estimateMessageTokens, 
 // it must let the assistant resume seamlessly from the summary plus the few recent kept messages.
 const COMPACTION_SYSTEM_PROMPT = `You are compacting a long conversation so it can continue WITHOUT losing context. Your summary will REPLACE the earlier messages, so it must be complete enough that the assistant can continue seamlessly using only your summary plus the few most recent messages that are kept verbatim.
 
+Preserve sent-at timestamps and chronology. Anchor relative dates (today, tomorrow, next Monday) to the ORIGINAL message timestamp and known timezone, retaining absolute dates. Keep message time, event time, planned due date and actual completion time separate; a promise is not completed work, and importing an older record does not make its event recent. If a date/timezone is unknown, say so instead of inventing it.
+
 First, think in an <analysis> block: walk the conversation chronologically and, for each phase, note — the user's explicit requests and intent (in their OWN words), the approach taken, key technical decisions, every file touched (with full paths) and the relevant code, errors encountered and exactly how they were fixed (especially anywhere the user corrected you), and any user feedback that changed direction. Be thorough; this analysis determines the quality of the summary.
 
 Then write the summary using EXACTLY these sections (markdown headings). Do not omit a section; write "None" only if it is genuinely empty:
@@ -61,6 +63,8 @@ Rules:
 // previous compaction, re-summarizing the summary loses a generation of detail each round.
 // Instead, MERGE the previous summary with only the NEW activity.
 const COMPACTION_UPDATE_SYSTEM_PROMPT = `You are UPDATING an existing conversation summary with new activity so the conversation can continue WITHOUT losing context. You are given the previous summary (in <previous-summary>) and the messages that happened AFTER it (in <new-conversation>). Produce ONE merged summary.
+
+Retain original sent-at timestamps, absolute dates and known timezones from the previous summary. Resolve relative dates against the ORIGINAL message, not the update date. Keep message/event/due/completion times distinct; never promote plans or imported historical records into recent completed work. Disclose unknown dates/timezones.
 
 First, think in an <analysis> block: walk the NEW messages chronologically and note what changed — new requests, decisions, files touched, errors and fixes, and anything that supersedes or completes items in the previous summary.
 
@@ -520,6 +524,8 @@ function formatMessagesForSummary(messages: UIMessage[]): string {
     for (const msg of messages) {
         const role = msg.role.toUpperCase();
         const parts: string[] = [];
+        const sentAt = (msg.metadata as { sentAt?: string } | undefined)?.sentAt;
+        if (sentAt) parts.push(`[Message sent-at: ${sentAt}]`);
 
         for (const part of msg.parts || []) {
             // Use any casting for complex union types

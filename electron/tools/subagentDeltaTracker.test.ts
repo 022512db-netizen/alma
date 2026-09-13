@@ -102,7 +102,7 @@ describe('SubagentDeltaTracker', { timeout: 30_000 }, () => {
         const t = new SubagentDeltaTracker();
 
         // A part heavy enough that copying it per chunk is what OOMs the app.
-        const heavy = { type: 'tool-Read', output: { image_base64: 'x'.repeat(50_000) } };
+        const heavy: Part = { type: 'tool-Read', toolCallId: 'c1', state: 'output-available', input: {}, output: { image_base64: 'x'.repeat(50_000) } };
         t.initializeWithParts([heavy]);
 
         const spy = vi.spyOn(JSON, 'stringify');
@@ -120,10 +120,10 @@ describe('SubagentDeltaTracker', { timeout: 30_000 }, () => {
         const t = new SubagentDeltaTracker();
         const big = (marker: string) => ({ image_base64: marker.repeat(60_000) });
 
-        t.initializeWithParts([{ type: 'tool-Read', toolCallId: 'c1', state: 'output-available', output: big('a') }]);
+        t.initializeWithParts([{ type: 'tool-Read', toolCallId: 'c1', state: 'output-available', input: {}, output: big('a') }]);
 
         const spy = vi.spyOn(JSON, 'stringify');
-        const deltas = t.computeDeltas('th', 'm', [{ type: 'tool-Read', toolCallId: 'c1', state: 'output-available', output: big('b') }]);
+        const deltas = t.computeDeltas('th', 'm', [{ type: 'tool-Read', toolCallId: 'c1', state: 'output-available', input: {}, output: big('b') }]);
         const bigStringifies = spy.mock.calls.filter(c => {
             const v = c[0] as Record<string, unknown> | undefined;
             return typeof v?.image_base64 === 'string' && (v.image_base64 as string).length > 10_000;
@@ -140,8 +140,8 @@ describe('SubagentDeltaTracker', { timeout: 30_000 }, () => {
         const { SubagentDeltaTracker } = await import('./agentExecutor');
         const t = new SubagentDeltaTracker();
         const shared = { image_base64: 'z'.repeat(60_000) };
-        t.initializeWithParts([{ type: 'tool-Read', toolCallId: 'c1', state: 'output-available', output: shared }]);
-        const deltas = t.computeDeltas('th', 'm', [{ type: 'tool-Read', toolCallId: 'c1', state: 'output-available', output: shared }]);
+        t.initializeWithParts([{ type: 'tool-Read', toolCallId: 'c1', state: 'output-available', input: {}, output: shared }]);
+        const deltas = t.computeDeltas('th', 'm', [{ type: 'tool-Read', toolCallId: 'c1', state: 'output-available', input: {}, output: shared }]);
         expect(deltas.filter((d: Part) => d.type === 'tool_output_set')).toHaveLength(0);
     });
 });

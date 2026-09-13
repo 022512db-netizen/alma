@@ -10,6 +10,31 @@ import { getShellInfo } from '../shellDetector';
 import { buildRemoteShellArgs } from '../remote/remoteHostService';
 import { notifyBackgroundTaskComplete } from '../services/backgroundTaskResume';
 import { secretsService } from '../services/secretsService';
+import { bindRunningCli, runningCliWrappers } from './runningCli';
+
+let runningCliDirectory: string | null | undefined;
+function getRunningCliDirectory(): string | null {
+    if (runningCliDirectory !== undefined) return runningCliDirectory;
+    runningCliDirectory = null;
+    const devSource = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'alma');
+    const resources = process.resourcesPath;
+    const bundledSource = resources ? path.join(resources, 'cli', 'alma') : '';
+    const bundledRuntime = resources ? path.join(resources, 'bun', process.platform === 'win32' ? 'bun.exe' : 'bun') : '';
+    const packaged = Boolean(bundledSource && bundledRuntime && fs.existsSync(bundledSource) && fs.existsSync(bundledRuntime));
+    const source = packaged ? bundledSource : devSource;
+    if (!fs.existsSync(source)) return null;
+    try {
+        const directory = path.join(almaScratchDir(), `cli-${process.pid}`);
+        fs.mkdirSync(directory, { recursive: true });
+        const wrappers = runningCliWrappers(packaged ? bundledRuntime : process.execPath, source, !packaged);
+        fs.writeFileSync(path.join(directory, 'alma'), wrappers.posix, { mode: 0o700 });
+        if (process.platform === 'win32') fs.writeFileSync(path.join(directory, 'alma.cmd'), wrappers.windows);
+        runningCliDirectory = directory;
+    } catch (error) {
+        console.warn('[Shell] Could not bind running Alma CLI:', error instanceof Error ? error.message : 'unknown error');
+    }
+    return runningCliDirectory;
+}
 
 /**
  * Detect common developer tool directories that might contain `node` and other CLIs.
@@ -108,7 +133,8 @@ export function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEn
     const devToolDirs = getCommonDevToolDirs();
 
     const envPath = process.env.PATH || '';
-    const dirsToAdd = [...almaDirs, appBinDir, ...devToolDirs].filter(d => !envPath.includes(d));
+    const currentCli = getRunningCliDirectory();
+    const dirsToAdd = [...(currentCli ? [currentCli] : []), ...almaDirs, appBinDir, ...devToolDirs].filter(d => !envPath.split(sep).includes(d));
     const enhancedPath = dirsToAdd.length > 0 ? `${dirsToAdd.join(sep)}${sep}${envPath}` : envPath;
     // Point children at a temp dir Alma owns and sweeps.
     //
@@ -226,7 +252,7 @@ function buildShellSpawn(
     const shellInfo = getShellInfo();
     return {
         file: shellInfo.path,
-        args: [...shellInfo.args, command],
+        args: [...shellInfo.args, bindRunningCli(command, getRunningCliDirectory(), shellInfo.type)],
         cwd: resolveSpawnCwd(),
         env: {
             // User-stored secrets, decrypted here in the main process only.
@@ -385,7 +411,7 @@ const toSnapshot = (shell: BackgroundShell): BackgroundShellSnapshot => ({
     stderr: shell.stderr,
     stdoutTruncated: shell.stdoutTruncated,
     stderrTruncated: shell.stderrTruncated,
-    running: typeof shell.exitCode === 'undefined' && typeof shell.signal === 'undefined',
+    running: shell.endTime === undefined,
     exitCode: shell.exitCode,
     signal: shell.signal,
     startedAt: new Date(shell.startTime).toISOString(),
@@ -830,6 +856,41 @@ export function getShellSnapshot(id: string): BackgroundShellSnapshot | undefine
     const shell = backgroundShells.get(id);
     if (!shell) return undefined;
     return toSnapshot(shell);
+}
+
+/** Wait for this shell's actual close, not for another model round to poll it.
+ * A read deadline or cancelled turn only stops observation; the background
+ * process remains owned by its originating thread until explicitly killed.
+ */
+export async function waitForShellSnapshot(id: string, timeoutMs: number, abortSignal?: AbortSignal): Promise<BackgroundShellSnapshot | undefined> {
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0 || timeoutMs > 60_000) {
+        throw new Error('Shell output wait must be between 0 and 60000 milliseconds');
+    }
+    abortSignal?.throwIfAborted();
+    const shell = backgroundShells.get(id);
+    if (!shell || shell.endTime !== undefined || timeoutMs === 0) return shell ? toSnapshot(shell) : undefined;
+    return new Promise((resolve, reject) => {
+        const cleanup = () => {
+            clearTimeout(timer);
+            shell.process.removeListener('close', onClose);
+            abortSignal?.removeEventListener('abort', onAbort);
+        };
+        const onClose = () => {
+            cleanup();
+            resolve(toSnapshot(shell));
+        };
+        const onAbort = () => {
+            cleanup();
+            reject(abortSignal?.reason ?? new DOMException('Shell output wait cancelled', 'AbortError'));
+        };
+        const timer = setTimeout(onClose, timeoutMs);
+        shell.process.once('close', onClose);
+        abortSignal?.addEventListener('abort', onAbort, { once: true });
+        // Both checks precede registration. Close/abort racing that boundary
+        // must settle too, with no leftover timer or listener.
+        if (abortSignal?.aborted) onAbort();
+        else if (shell.endTime !== undefined) onClose();
+    });
 }
 
 export function killShell(id: string): { killed: boolean; signal?: NodeJS.Signals } {

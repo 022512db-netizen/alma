@@ -11,6 +11,18 @@ function row(id: string, role: UIMessage['role'], text: string, metadata?: Recor
 }
 
 describe('buildEffectiveMessages', () => {
+    it('carries actual send times to the model and summaries without mutating original text', () => {
+        const source = { ...row('u1', 'user', '明天录入'), createdAt: '2026-09-13T00:01:00+08:00' };
+        const out = buildEffectiveMessages([source]);
+        expect(out[0].metadata).toMatchObject({ sentAt: '2026-09-12T16:01:00.000Z' });
+        expect((out[0].parts[0] as { text: string }).text).toContain('2026-09-12T16:01:00.000Z');
+        expect(out[0].parts[1]).toEqual(source.message.parts[0]);
+        expect(source.message.parts).toHaveLength(1);
+    });
+    it('does not invent a send time for invalid or missing stored timestamps', () => {
+        const source = { ...row('u1', 'user', 'hi'), createdAt: 'invalid' };
+        expect(buildEffectiveMessages([source])[0]).toBe(source.message);
+    });
     it('passes regular messages through', () => {
         const out = buildEffectiveMessages([row('u1', 'user', 'hi'), row('a1', 'assistant', 'hello')]);
         expect(out.map(m => m.id)).toEqual(['u1', 'a1']);

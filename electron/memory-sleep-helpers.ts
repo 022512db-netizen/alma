@@ -3,6 +3,7 @@
 // those belongs in memory-sleep-service.ts instead.
 
 import type { Memory, MemoryDurability, MemoryMetadata, MemorySleepRun } from './database-schema';
+import { validatedMemoryAnchors } from './memory-chronology';
 
 // Calendar day key in the user's local timezone — used to detect
 // "did sleep already run today?" without timezone surprises.
@@ -132,6 +133,7 @@ export function buildSynthesisMetadata(cluster: Memory[], representative: Memory
         tags: [...tagSet],
         importance: repMeta.importance,
         accessCount: maxAccess,
+        originAnchors: validatedMemoryAnchors(cluster.flatMap(m => validatedMemoryAnchors((m.metadata as MemoryMetadata).originAnchors))),
     };
 }
 

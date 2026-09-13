@@ -10,11 +10,9 @@ import { resolveWorkspacePath, getWorkspaceHostId, isHashlineEnabled } from './u
 import { wfsReadFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
 import { computeLineHash } from './hashline';
 import { modelCanSeeImages } from './toolHooks';
+import { MAX_TEXT_READ_LINES as MAX_LINES, MAX_TEXT_READ_BYTES as MAX_BYTES, readTextPage } from './readTextPage';
 
 const execFileAsync = promisify(execFile);
-
-const MAX_LINES = 2000;
-const MAX_BYTES = 50 * 1024; // 50KB per read (text only)
 
 // Keep image payloads bounded so tool-result context cannot blow up. The canvas
 // encoder resamples to fit within this longest side while preserving aspect.
@@ -89,61 +87,12 @@ export const readTool = tool({
         }
 
         const buffer = await wfsReadFile(resolved);
-        const totalBytes = buffer.byteLength;
-
-        // Check if single-line file exceeds byte limit
-        if (totalBytes > MAX_BYTES) {
-            const text = buffer.toString('utf8');
-            const firstNewline = text.indexOf('\n');
-            if (firstNewline === -1 || firstNewline > MAX_BYTES) {
-                const sizeKB = (totalBytes / 1024).toFixed(1);
-                const limitKB = (MAX_BYTES / 1024).toFixed(1);
-                return {
-                    content: `[File is ${sizeKB}KB, exceeds ${limitKB}KB line limit. Use bash: head -c ${MAX_BYTES} ${file_path}]`,
-                };
-            }
-        }
-
-        const text = buffer.toString('utf8');
-        const allLines = text.split(/\r?\n/);
-        const totalLines = allLines.length;
-
-        // Convert 1-indexed offset to 0-indexed
-        const startIdx = Math.max(0, Math.min(offset - 1, totalLines));
-        const effectiveLimit = Math.min(limit || MAX_LINES, MAX_LINES);
-        const endIdx = Math.min(totalLines, startIdx + effectiveLimit);
-        const selected = allLines.slice(startIdx, endIdx);
-
-        // Optionally format with hashline tags: LINE#HASH:content
-        const outputLines = isHashlineEnabled()
-            ? selected.map((line, i) => {
-                  const lineNum = startIdx + i + 1; // 1-indexed
-                  const hash = computeLineHash(lineNum, line);
-                  return `${lineNum}#${hash}:${line}`;
-              })
-            : selected;
-
-        // Check byte size of selected content
-        let content = outputLines.join('\n');
-        let truncatedByBytes = false;
-        if (Buffer.byteLength(content, 'utf8') > MAX_BYTES) {
-            const encoded = Buffer.from(content, 'utf8');
-            content = encoded.subarray(0, MAX_BYTES).toString('utf8');
-            if (content.charCodeAt(content.length - 1) >= 0xd800) {
-                content = content.slice(0, -1);
-            }
-            truncatedByBytes = true;
-        }
-
-        // Add continuation hint if there are more lines
-        const shownEnd = endIdx;
-        const hasMore = shownEnd < totalLines || truncatedByBytes;
-        if (hasMore) {
-            const nextOffset = shownEnd + 1;
-            content += `\n\n[Showing lines ${startIdx + 1}-${shownEnd} of ${totalLines}.${truncatedByBytes ? ' (truncated by size)' : ''} Use offset=${nextOffset} to continue.]`;
-        }
-
-        return { content };
+        return readTextPage(
+            buffer.toString('utf8'),
+            offset,
+            limit,
+            isHashlineEnabled() ? (line, number) => `${number}#${computeLineHash(number, line)}:${line}` : undefined
+        );
     },
     // Multimodal models "see" tool results as a list of content blocks.
     // AI SDK v6 routes this through `toModelOutput`, which produces a

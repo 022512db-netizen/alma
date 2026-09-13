@@ -223,8 +223,9 @@ export class DiscordBridge {
                         databaseService.addMessage(
                             mapping.threadId,
                             {
+                                id: crypto.randomUUID(),
                                 role: 'assistant',
-                                content: text,
+                                parts: [{ type: 'text', text }],
                             },
                             { appendToActivePath: true }
                         );
@@ -273,10 +274,6 @@ export class DiscordBridge {
             // ignore
         }
         return info;
-    }
-
-    private getOwnerDiscordId(): string {
-        return this.getOwnerInfo().discordId || 'OWNER_DISCORD_ID';
     }
 
     /**
@@ -368,7 +365,6 @@ export class DiscordBridge {
         this.reconnectTimer = setTimeout(() => this.connectWebSocket(), 3000);
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     private cleanupAllGenerations(_reason: string): void {
         for (const [threadId, gen] of Array.from(this.activeGenerations.entries())) {
             gen.stopTyping?.();
@@ -775,7 +771,7 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
                         const totalCount = allFiles.length;
 
                         // Try to find the current speaker's profile
-                        const senderName = message.author?.username || message.author?.displayName || '';
+                        const senderName = username || '';
                         let senderProfile = '';
                         for (const f of allFiles) {
                             const name = f.replace('.md', '');

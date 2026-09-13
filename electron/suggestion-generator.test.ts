@@ -56,7 +56,7 @@ describe('extractSuggestionsFromResponse', () => {
 describe('generateSuggestionsWithToolModel', () => {
     it('does not fall back to regex extraction when tool model is unavailable', async () => {
         const msg = assistantText('我可以这样做：\n1. 先修复 bug\n2. 先补测试\n请选择一个方案。');
-        getEffectiveToolModelMock.mockResolvedValueOnce({ model: '' });
+        getEffectiveToolModelMock.mockResolvedValueOnce({ model: '', isAutoDetected: true });
 
         const suggestions = await generateSuggestionsWithToolModel(msg);
         expect(suggestions).toEqual([]);
@@ -64,7 +64,7 @@ describe('generateSuggestionsWithToolModel', () => {
 
     it('does not fall back to regex extraction when model string parsing fails', async () => {
         const msg = assistantText('Do you want me to proceed with this change? (yes/no)');
-        getEffectiveToolModelMock.mockResolvedValueOnce({ model: 'bad-model-format' });
+        getEffectiveToolModelMock.mockResolvedValueOnce({ model: 'bad-model-format', isAutoDetected: true });
         parseModelStringMock.mockReturnValueOnce(null);
 
         const suggestions = await generateSuggestionsWithToolModel(msg);
@@ -73,7 +73,7 @@ describe('generateSuggestionsWithToolModel', () => {
 
     it('does not fall back to regex extraction when provider is unavailable', async () => {
         const msg = assistantText('Do you want me to proceed with this change? (yes/no)');
-        getEffectiveToolModelMock.mockResolvedValueOnce({ model: 'openai:gpt-5' });
+        getEffectiveToolModelMock.mockResolvedValueOnce({ model: 'openai:gpt-5', isAutoDetected: true });
         parseModelStringMock.mockReturnValueOnce({ providerId: 'openai', modelId: 'gpt-5' });
         getAIModelByProviderIdMock.mockResolvedValueOnce(null);
 

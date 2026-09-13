@@ -298,7 +298,9 @@ export function createDefaultManagedAgentsSettings(): AgentOrchestrationSettings
     };
 }
 
-export function normalizeManagedAgentsSettings(input?: Partial<AgentOrchestrationSettings> | null): AgentOrchestrationSettings {
+export function normalizeManagedAgentsSettings(
+    input?: (Partial<Omit<AgentOrchestrationSettings, 'profiles'>> & { profiles?: Partial<ManagedAgentProfile>[] }) | null
+): AgentOrchestrationSettings {
     const defaults = buildDefaultProfileMap();
     const rawProfiles = Array.isArray(input?.profiles) && input?.profiles.length > 0 ? input.profiles : DEFAULT_MANAGED_AGENT_PROFILES;
     const normalizedProfiles = rawProfiles.map((profile, index) => normalizeProfile(profile, index, defaults));

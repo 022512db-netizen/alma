@@ -25,11 +25,13 @@ import {
     type LucideProps,
     Gem,
     Layers,
+    CalendarDays,
 } from 'lucide-react';
 import type { ReferenceKind } from '@/lib/references/core';
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const REFERENCE_KIND_ICONS: Record<ReferenceKind, ComponentType<LucideProps>> = {
+    date: CalendarDays,
     file: File,
     project: FolderKanban,
     host: Server,

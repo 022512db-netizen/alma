@@ -17,8 +17,7 @@ interface StatusResponse {
     extensionPath: string;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function ChromeRelaySettings({ settings, onUpdate }: ChromeRelaySettingsProps) {
+export function ChromeRelaySettings(_props: ChromeRelaySettingsProps) {
     const [baseURL, setBaseURL] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
     const [copiedToken, setCopiedToken] = useState(false);

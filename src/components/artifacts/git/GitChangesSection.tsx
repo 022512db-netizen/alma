@@ -44,8 +44,17 @@ const CollapsibleSection = memo(function CollapsibleSection({
 
     return (
         <div className="space-y-1 min-w-0">
-            {/* pl-3 (ml-1 + px-2) aligns the master checkbox with the per-row checkboxes below */}
-            <div className="flex items-center gap-2 pl-3">
+            <div className="flex min-w-0 items-center gap-2">
+                <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    className="flex min-w-0 flex-1 items-center gap-1 text-xs font-medium hover:text-foreground text-muted-foreground"
+                    onClick={() => setIsOpen(!isOpen)}
+                >
+                    {isOpen ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
+                    <span className="truncate">{title}</span>
+                    <span className="shrink-0 text-muted-foreground">({count})</span>
+                </button>
                 {onToggleAll &&
                     (isLoading ? (
                         <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
@@ -58,12 +67,6 @@ const CollapsibleSection = memo(function CollapsibleSection({
                             aria-label={allSelected ? i18n.t('artifactsUi.unselectAllFiles', { n: count }) : i18n.t('artifactsUi.selectAllFiles', { n: count })}
                         />
                     ))}
-
-                <button className="flex items-center gap-1 text-xs font-medium hover:text-foreground text-muted-foreground" onClick={() => setIsOpen(!isOpen)}>
-                    {isOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-                    <span>{title}</span>
-                    <span className="text-muted-foreground">({count})</span>
-                </button>
             </div>
 
             {isOpen && <div className="ml-1 min-w-0">{children}</div>}

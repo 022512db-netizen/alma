@@ -20,6 +20,7 @@
  */
 
 export type ReferenceKind =
+    | 'date'
     | 'thread'
     | 'message'
     | 'snippet'
@@ -46,6 +47,7 @@ export type ReferenceKind =
     | 'bundle';
 
 export const REFERENCE_KINDS: readonly ReferenceKind[] = [
+    'date',
     'thread',
     'message',
     'snippet',
@@ -86,6 +88,14 @@ export interface ReferenceKindMeta {
 }
 
 export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
+    date: {
+        label: 'Date',
+        order: 5,
+        prefixes: ['date', '日期', '时间'],
+        scope: 'global',
+        modelHint:
+            'An absolute date/range in a stated timezone. Resolve supplies source lookups; message dates are not event/due/completion dates. Scheduling requires an explicit request.',
+    },
     file: {
         label: 'File',
         order: 10,

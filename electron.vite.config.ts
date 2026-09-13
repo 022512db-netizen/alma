@@ -8,6 +8,7 @@ import { sentryVitePlugin } from '@sentry/vite-plugin';
 
 const additionalExternalModules = ['electron-liquid-glass', 'playwright', 'playwright-core', 'esbuild', 'esbuild-wasm', 'alma-notifications'];
 const rendererHtmlEntries = [
+    'connected.html',
     'index.html',
     'settings.html',
     'gallery.html',
@@ -116,6 +117,7 @@ export default defineConfig({
             rollupOptions: {
                 input: {
                     index: path.resolve(__dirname, 'index.html'),
+                    connected: path.resolve(__dirname, 'connected.html'),
                     settings: path.resolve(__dirname, 'settings.html'),
                     gallery: path.resolve(__dirname, 'gallery.html'),
                     lightbox: path.resolve(__dirname, 'lightbox.html'),

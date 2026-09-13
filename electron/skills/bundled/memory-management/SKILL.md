@@ -38,6 +38,8 @@ alma memory stats
 - **User says "forget about..."** → Search and delete matching memories
 - **Time-sensitive info** (projects, deadlines) → Store with appropriate context
 
+Store dates against the ORIGINAL source message's sent-at and known timezone, not the day you save or retrieve the memory. Write absolute event/deadline/completion dates and retain the original quote and source thread/message ID. A planned commitment is not completion. If the source timestamp/timezone is unavailable, say so rather than resolving “tomorrow” against today. For archives or grep previews, read all original message pages with `alma thread messages <thread-id> 20 --full --offset 0` and follow every next offset before claiming full coverage.
+
 ## Search Strategy
 
 When the user asks about past information, **always try both layers**:

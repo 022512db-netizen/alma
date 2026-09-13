@@ -280,7 +280,7 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
                 squeezed it to the window's top-LEFT (user report, win98 +
                 Tools panel) — the theme's controls need a window anchor there
                 too, and TitleBar hides its own cluster while win98 is active. */}
-            {!isIOS && (
+            {!isIOS && platform !== 'connected' && (
                 <div className="win98-controls-host" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     <Win98WindowControls />
                 </div>
@@ -347,7 +347,7 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
                 mode) slid them under the dock's tab strip — visible but dead to
                 clicks (user report; same failure the win98 cluster fixed earlier).
                 The dock header reserves this corner via padding (ArtifactSidebar). */}
-            {!isMac && !isIOS && !isWin98Theme && (
+            {!isMac && !isIOS && platform !== 'connected' && !isWin98Theme && (
                 <div
                     className={cn(
                         'fixed top-1.5 right-2 flex items-center z-[100] pointer-events-none ease-out',

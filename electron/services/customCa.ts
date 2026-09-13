@@ -24,7 +24,7 @@ export function expandTilde(p: string, homedir: string = os.homedir()): string {
 }
 
 /** Settings.caCertPath first, then the conventional environment variables. */
-export function resolveCaCertPath(caCertPath: string | undefined, env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function resolveCaCertPath(caCertPath: string | undefined, env: Readonly<Record<string, string | undefined>> = process.env): string | undefined {
     const candidates = [caCertPath, env.SSL_CERT_FILE, env.REQUESTS_CA_BUNDLE, env.NODE_EXTRA_CA_CERTS];
     for (const c of candidates) {
         if (typeof c === 'string' && c.trim().length > 0) return expandTilde(c.trim());

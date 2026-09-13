@@ -17,6 +17,7 @@ import {
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { and, eq, desc, sql } from 'drizzle-orm';
 import { normalizeMemoryContent } from './memory-sleep-helpers';
+import { MEMORY_TIME_RULES, memoryTemporalContext, temporalDuplicateIdentity } from './memory-chronology';
 import { networkFetch } from './network';
 import { app } from 'electron';
 import path from 'node:path';
@@ -693,11 +694,11 @@ export class MemoryService {
                 .map((m, i) => {
                     const meta = m.metadata as MemoryMetadata;
                     const durability = meta.durability === 'temporary' ? '[temporary]' : '[permanent]';
-                    return `${i + 1}. ${durability} ${m.content}`;
+                    return `${i + 1}. ${durability} ${m.content} ${memoryTemporalContext(m)}`;
                 })
                 .join('\n');
 
-            const dedupPrompt = `New memory to add: "${trimmed}"
+            const dedupPrompt = `${MEMORY_TIME_RULES}\n\nNew memory to add: "${trimmed}" ${memoryTemporalContext({ createdAt: new Date().toISOString(), metadata: options?.metadata })}
 
 Existing memories in the database:
 ${candidateList}
@@ -1133,7 +1134,8 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
         for (const m of all) {
             const normalized = normalizeMemoryContent(m.content);
             if (!normalized) continue;
-            const key = crossNamespace ? normalized : `${m.userId ?? '__null__'}\x00${normalized}`;
+            const datedContent = JSON.stringify([normalized, temporalDuplicateIdentity(m)]);
+            const key = crossNamespace ? datedContent : `${m.userId ?? '__null__'}\x00${datedContent}`;
             const arr = buckets.get(key);
             if (arr) arr.push(m);
             else buckets.set(key, [m]);
@@ -1302,14 +1304,6 @@ function parseEmbedding(value: Buffer | string | number[] | unknown): Float32Arr
 // imports of `cosineSimilarity` from './memory-service' keep working.
 export { cosineSimilarity } from './memory-sleep-helpers';
 
-// Format ISO date string to user's local timezone (YYYY-MM-DD HH:MM:SS format)
-function formatToLocalTime(isoString: string): string {
-    const d = new Date(isoString);
-    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const time = d.toLocaleTimeString();
-    return `${date} ${time}`;
-}
-
 // Format memories for injection into chat context
 export function formatMemoriesForContext(memories: MemoryWithScore[]): string {
     if (memories.length === 0) return '';
@@ -1317,12 +1311,11 @@ export function formatMemoriesForContext(memories: MemoryWithScore[]): string {
     const memoryTexts = memories.map((m, i) => {
         const meta = m.metadata as MemoryMetadata;
         const tags = meta.tags?.length ? ` [${meta.tags.join(', ')}]` : '';
-        // For temporary memories, include creation time in local timezone so LLM knows how recent the info is
-        const durabilityTag = meta.durability === 'temporary' ? ` (temporary, created: ${formatToLocalTime(m.createdAt)})` : '';
-        return `${i + 1}. ${m.content}${tags}${durabilityTag}`;
+        const durabilityTag = meta.durability === 'temporary' ? ' (temporary)' : '';
+        return `${i + 1}. ${m.content}${tags}${durabilityTag} ${memoryTemporalContext(m)}`;
     });
 
-    return `## Relevant Memories\nThe following are relevant memories from previous conversations:\n\n${memoryTexts.join('\n')}\n\nUse these memories to provide more personalized and contextual responses. Note: memories marked as "(temporary)" may be outdated - use them with appropriate caution and consider their creation time.\n\nNOTE: This is only the small subset of memories auto-retrieved for the current message — NOT your complete memory, and it may be missing something relevant. Don't rely on it alone: if you need something not covered here, don't assume it doesn't exist — run \`alma memory search "<query>"\` / \`alma memory grep "<keyword>"\` to recall more, and see the "Your Retrievable Context" section in your instructions for the other context stores you can search.`;
+    return `## Relevant Memories\nThe following are relevant memories from previous conversations:\n\n${MEMORY_TIME_RULES}\n\n${memoryTexts.join('\n')}\n\nUse these memories to provide more personalized and contextual responses. Note: memories marked as "(temporary)" may be outdated - use them with appropriate caution and consider their creation time.\n\nNOTE: This is only the small subset of memories auto-retrieved for the current message — NOT your complete memory, and it may be missing something relevant. Don't rely on it alone: if you need something not covered here, don't assume it doesn't exist — run \`alma memory search "<query>"\` / \`alma memory grep "<keyword>"\` to recall more, and see the "Your Retrievable Context" section in your instructions for the other context stores you can search.`;
 }
 
 // Type for parsed memory operation from LLM response
@@ -1336,6 +1329,8 @@ export interface ParsedMemory {
 
 // Prompt for summarizing conversations and managing memories
 export const MEMORY_SUMMARIZATION_PROMPT = `You are a memory management assistant. Your task is to extract ONLY truly important, reusable information that will be valuable across multiple future conversations.
+
+${MEMORY_TIME_RULES}
 
 ## Core Principle: Quality Over Quantity
 

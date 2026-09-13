@@ -70,7 +70,7 @@ export interface ProjectConfig {
     preferredSkills?: string[];
     defaultModel?: string;
     defaultReasoningEffort?: string;
-    restricted?: { tools?: string[]; mcpServers?: string[]; models?: string[]; agents?: string[] };
+    restricted?: { tools?: string[]; mcpServers?: string[]; models?: string[]; agents?: string[]; skills?: string[] };
     completionTemplates?: Array<{ name: string; condition: string }>;
     updatedAt?: string;
 }

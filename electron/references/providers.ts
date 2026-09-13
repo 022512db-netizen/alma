@@ -21,6 +21,7 @@ import { resolveHostIdForPath } from '../remote/remoteHostService';
 import * as planWeave from '../plan-weave';
 import { parseProjectCard, parseProjectConfig } from '../projectCard';
 import os from 'os';
+import { app } from 'electron';
 import { readFileSync } from 'fs';
 import { parseArtifacts, getDisplayLanguage } from '../../src/lib/artifactParser';
 import { getTask, listTasks } from '../tools/taskManager';
@@ -47,6 +48,10 @@ import { clip, fuzzyScore, rankCandidates, registerReferenceProvider, type Refer
 
 export { uiMessageText } from './messageText';
 import { uiMessageText } from './messageText';
+import { naturalDateRange, dateRangeId, parseDateRangeId } from '../../src/lib/references/dateRange';
+import { scheduledDateSources } from './scheduledDateSources';
+import { temporalDateSources } from './temporalIndex';
+import { cronDateHistory } from './cronDateHistory';
 
 function threadWorkspace(threadId: string | null | undefined): Workspace | undefined {
     if (!threadId) return undefined;
@@ -101,6 +106,83 @@ export function sha1(text: string): string {
 // ---------------------------------------------------------------------------
 // thread
 // ---------------------------------------------------------------------------
+
+const dateProvider: ReferenceProvider = {
+    kind: 'date',
+    async search({ query, favoritesOnly }, ctx) {
+        if (favoritesOnly) return [];
+        const queries = query.trim() ? [query] : ['今天', '本周', '下周一'];
+        return queries.flatMap(label => {
+            const range = naturalDateRange(label, new Date(), ctx.timeZone);
+            if (!range) return [];
+            const id = dateRangeId(range);
+            return [
+                {
+                    uri: formatReferenceUri('date', id),
+                    kind: 'date' as const,
+                    id,
+                    title: `${label} · ${range.startDate}${range.endDate > range.startDate ? ` → ${range.endDate} (exclusive)` : ''}`,
+                    subtitle: range.timeZone,
+                    score: query.trim() ? 100 : 1,
+                    meta: { ...range },
+                },
+            ];
+        });
+    },
+    async resolve(ref) {
+        const range = parseDateRangeId(ref.id);
+        if (!range) return null;
+        const cap = 100;
+        const sources = databaseService.getThreadsInMessageTimeRange(range.startAt, range.endAt, cap + 1);
+        const hasMore = sources.length > cap;
+        const threads = sources.slice(0, cap).map(thread => ({
+            ...thread,
+            uri: formatReferenceUri('thread', thread.id),
+            projectUri: thread.workspaceId ? formatReferenceUri('project', thread.workspaceId) : null,
+        }));
+        const jobs = readCronJobs();
+        const schedules = scheduledDateSources(jobs, range);
+        const runHistory = cronDateHistory(readCronRunHistory(), jobs, range);
+        const workRecords = temporalDateSources(databaseService, range);
+        const scheduledTasks = schedules.occurrences.map(job => ({ ...job, uri: formatReferenceUri('cron', job.id) }));
+        const actions = [
+            `alma ref resolve ${ref.uri} --json  # semantic dates, original quotes, schedules and coverage`,
+            ...threads.slice(0, 10).map(thread => `alma thread messages ${thread.id} 20 --full --offset 0`),
+            `alma calendar events --from-at ${range.startAt} --to-at ${range.endAt} --json  # original instants, exclusive end`,
+            'alma cron list  # inspect actual due times; do not schedule without an explicit request',
+            ...runHistory.runs
+                .slice(0, 10)
+                .map(run => `alma cron history ${run.jobId}  # retained executions only; a successful reminder is not work completion`),
+            'Use connected calendar/task plugins when available; disclose unconnected sources.',
+            'alma ref time-index <thread-id> --offset 0 --chunk-offset 0 --json  # explicit bounded semantic extraction; follow next offsets and chunks',
+        ];
+        return {
+            uri: ref.uri,
+            kind: 'date',
+            id: ref.id,
+            exists: true,
+            title: `${range.startDate} → ${range.endDate} (exclusive)`,
+            subtitle: range.timeZone,
+            summary: `Absolute range ${range.startAt} ≤ time < ${range.endAt}. ${threads.length} threads with messages in this window${hasMore ? ' (more sources exist; incomplete)' : ''}; ${workRecords.facts.length} model-derived work claims indexed by event/deadline/completion dates, ${scheduledTasks.length} scheduled due times, ${runHistory.runs.length} retained execution receipts${runHistory.hasMore || runHistory.errors.length ? ' (incomplete coverage)' : ''}. Original quotations and source links are in the JSON payload. Message activity and successful reminder execution are NOT work completion. Index and receipt coverage are explicit, not all history.`,
+            payload: {
+                ...range,
+                threads,
+                scheduledTasks,
+                workRecords,
+                runHistory: { ...runHistory, coverage: 'retained-cron-run-receipts-not-all-history', workCompletionProven: false },
+                scheduleErrors: schedules.errors,
+                schedulesHaveMore: schedules.hasMore,
+                hasMore,
+                coverage: 'original-message-discovery-semantic-work-records-projected-due-dates-and-retained-run-receipts',
+                schedulingAuthorized: false,
+            },
+            nav: { route: `/date/${encodeURIComponent(ref.id)}` },
+            surfaceActions: [{ labelKey: 'viewDateRecords', surface: 'route', params: { route: `/date/${encodeURIComponent(ref.id)}` } }],
+            body: `Read original message pages and follow their next offsets before summarizing. Distinguish sent/event/due/completion dates. Older active work can complete in this window without a new message; also inspect project plans, activity and connected calendars/tasks. Never claim semantic date coverage from these discovery results.\n\n${threads.map(t => `[${t.title}](${t.uri})${t.projectUri ? ` — [project](${t.projectUri})` : ''} — ${t.lastMessageAt}`).join('\n')}`,
+            actions,
+        };
+    },
+};
 
 const threadProvider: ReferenceProvider = {
     kind: 'thread',
@@ -1428,16 +1510,34 @@ interface CronJobFileRecord {
     lastRunAt?: string | null;
     lastRunResult?: string | null;
     runCount?: number;
+    createdAt?: string;
 }
 
 function readCronJobs(): CronJobFileRecord[] {
     try {
-        const file = path.join(os.homedir(), '.config', 'alma', 'cron', 'jobs.json');
+        const root =
+            !app?.isPackaged && process.env.ALMA_USER_DATA_DIR
+                ? path.join(process.env.ALMA_USER_DATA_DIR, 'cron')
+                : path.join(os.homedir(), '.config', 'alma', 'cron');
+        const file = path.join(root, 'jobs.json');
         const raw = readFileSync(file, 'utf-8');
         const arr = JSON.parse(raw);
         return Array.isArray(arr) ? arr : [];
     } catch {
         return [];
+    }
+}
+
+function readCronRunHistory(): unknown {
+    try {
+        const root =
+            !app?.isPackaged && process.env.ALMA_USER_DATA_DIR
+                ? path.join(process.env.ALMA_USER_DATA_DIR, 'cron')
+                : path.join(os.homedir(), '.config', 'alma', 'cron');
+        return JSON.parse(readFileSync(path.join(root, 'runs.json'), 'utf-8'));
+    } catch {
+        // Missing/invalid history is not evidence that no reminder ran.
+        return null;
     }
 }
 
@@ -1918,6 +2018,7 @@ export function registerBuiltinReferenceProviders(): void {
     if (registered) return;
     registered = true;
     for (const p of [
+        dateProvider,
         threadProvider,
         messageProvider,
         snippetProvider,

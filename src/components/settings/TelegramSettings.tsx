@@ -115,9 +115,10 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
         setDetectMessage('');
         try {
             const data = await settingsApiService.detectTelegramUsers(telegram.botToken);
-            if (data.ok && data.users?.length > 0) {
-                setDetectedUsers(data.users);
-                setDetectMessage(i18n.t('settings.telegram.foundUsers', { num: data.users.length }));
+            const users = data.users ?? [];
+            if (data.ok && users.length > 0) {
+                setDetectedUsers(users);
+                setDetectMessage(i18n.t('settings.telegram.foundUsers', { num: users.length }));
             } else {
                 setDetectedUsers([]);
                 setDetectMessage(i18n.t('settings.telegram.noUsersFound'));
@@ -147,10 +148,10 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                 } catch {
                     return {
                         providerId: provider.id,
-                        models: (provider.availableModels || []).map((m: Record<string, string>) => ({
-                            id: m.id || m,
-                            name: m.name || m.id || m,
-                            capabilities: {},
+                        models: (provider.availableModels || []).map(model => ({
+                            id: model.id,
+                            name: model.name || model.id,
+                            capabilities: model.capabilities || {},
                         })) as ModelWithCapabilities[],
                     };
                 }

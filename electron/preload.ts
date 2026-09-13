@@ -175,6 +175,9 @@ contextBridge.exposeInMainWorld('settingsWindow', {
     },
     navigateToThread: (threadId: string) => ipcRenderer.invoke('settings-navigate-to-thread', threadId),
 });
+contextBridge.exposeInMainWorld('almaRemoteHandoff', {
+    open: (pairingLink: string) => ipcRenderer.invoke('remote-handoff-open', pairingLink),
+});
 
 // Expose prompt app runner window API
 contextBridge.exposeInMainWorld('promptAppRunner', {
@@ -1014,6 +1017,7 @@ interface UserQuestionDialogResponse {
 }
 
 contextBridge.exposeInMainWorld('userQuestionDialog', {
+    getPending: (): Promise<UserQuestionDialogRequest[]> => ipcRenderer.invoke('user-question-dialog-pending'),
     onShow: (callback: (request: UserQuestionDialogRequest) => void) => {
         const handler = (_: Electron.IpcRendererEvent, request: UserQuestionDialogRequest) => callback(request);
         ipcRenderer.on('user-question-dialog-show', handler);

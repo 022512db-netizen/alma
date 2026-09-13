@@ -344,7 +344,7 @@ class ComputerUseManager {
      * The two forms are distinguished by whether `ref` or `{x, y}` is present.
      */
     async click(args: ClickRefArgs | ClickPixelArgs) {
-        return this.call('click', args as Record<string, unknown>);
+        return this.call('click', args);
     }
 
     async performSecondaryAction(args: { ref?: string; x?: number; y?: number; pid?: number; show_cursor?: boolean }) {
@@ -373,7 +373,7 @@ class ComputerUseManager {
 
     /** Codex parity: select text (or place the cursor beside it) in an editable element. */
     async selectText(args: { ref: string; text: string; prefix?: string; suffix?: string; selection_type?: 'text' | 'cursor_before' | 'cursor_after' }) {
-        return this.call('select_text', args as unknown as Record<string, unknown>);
+        return this.call('select_text', args);
     }
 
     async setValue(ref: string, value: string | number | boolean) {
@@ -493,7 +493,7 @@ class ComputerUseManager {
 
     // -------- Internal --------
 
-    private async call(cmd: Cmd, args: Record<string, unknown> = {}, timeoutMs = REQUEST_TIMEOUT_MS): Promise<unknown> {
+    private async call(cmd: Cmd, args: object = {}, timeoutMs = REQUEST_TIMEOUT_MS): Promise<unknown> {
         if (process.platform !== 'darwin') {
             throw new ComputerUseError({
                 code: 'unsupported_platform',
@@ -592,7 +592,7 @@ class ComputerUseManager {
 
     private wireSocket(s: Socket) {
         s.on('data', chunk => {
-            this.readBuffer = Buffer.concat([this.readBuffer, chunk]);
+            this.readBuffer = Buffer.concat([this.readBuffer, Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)]);
             let nl = this.readBuffer.indexOf(0x0a);
             while (nl !== -1) {
                 const line = this.readBuffer.subarray(0, nl);

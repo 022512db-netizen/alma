@@ -60,6 +60,7 @@ interface PendingQuestion {
     request: UserQuestionDialogRequest;
     resolve: (result: UserQuestionResult) => void;
     timeoutHandle: ReturnType<typeof setTimeout> | null;
+    abortCleanup: (() => void) | null;
 }
 
 // Questions can legitimately take a while to answer; cap the wait so a forgotten
@@ -68,6 +69,37 @@ const DEFAULT_QUESTION_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_QUESTION_TIMEOUT_MS = 30 * 60 * 1000;
 
 const pending = new Map<string, PendingQuestion>();
+export type UserQuestionEvent = { type: 'show'; request: UserQuestionDialogRequest } | { type: 'resolved'; decision: UserQuestionDialogResolution };
+const transportListeners = new Set<(event: UserQuestionEvent) => void>();
+
+export function getPendingUserQuestions(): UserQuestionDialogRequest[] {
+    return Array.from(pending.values(), entry => structuredClone(entry.request));
+}
+
+export function respondToPendingUserQuestion(requestId: string, response: UserQuestionDialogResponse): boolean {
+    const entry = pending.get(requestId);
+    if (!entry) return false;
+    const normalized = normalizeDialogResponse(response, entry.request.questions.length);
+    finalize(requestId, normalized.action, normalized.answers);
+    return true;
+}
+
+export function subscribeUserQuestions(listener: (event: UserQuestionEvent) => void): () => void {
+    transportListeners.add(listener);
+    return () => {
+        transportListeners.delete(listener);
+    };
+}
+
+function notifyTransports(event: UserQuestionEvent): void {
+    for (const listener of transportListeners) {
+        try {
+            listener(structuredClone(event));
+        } catch (error) {
+            console.warn('[UserQuestion] Transport listener failed:', error);
+        }
+    }
+}
 let handlerRegistered = false;
 
 function createRequestId(): string {
@@ -121,6 +153,7 @@ function normalizeDialogResponse(raw: unknown, questionCount: number): { action:
 }
 
 function broadcastResolution(resolution: UserQuestionDialogResolution): void {
+    notifyTransports({ type: 'resolved', decision: resolution });
     for (const window of BrowserWindow.getAllWindows()) {
         if (window.isDestroyed()) continue;
         try {
@@ -133,8 +166,7 @@ function broadcastResolution(resolution: UserQuestionDialogResolution): void {
 
 function sendRequestToWindows(request: UserQuestionDialogRequest): boolean {
     const windows = BrowserWindow.getAllWindows().filter(window => !window.isDestroyed());
-    if (windows.length === 0) return false;
-    let sent = false;
+    let sent = transportListeners.size > 0;
     for (const window of windows) {
         try {
             window.webContents.send('user-question-dialog-show', request);
@@ -143,6 +175,7 @@ function sendRequestToWindows(request: UserQuestionDialogRequest): boolean {
             console.warn('[UserQuestion] Failed to send request to window:', error);
         }
     }
+    if (pending.has(request.requestId)) notifyTransports({ type: 'show', request });
     return sent;
 }
 
@@ -151,6 +184,7 @@ function finalize(requestId: string, action: UserQuestionAction, answers: AskUse
     if (!entry) return;
     pending.delete(requestId);
     if (entry.timeoutHandle) clearTimeout(entry.timeoutHandle);
+    entry.abortCleanup?.();
 
     const resolvedReason = reason ?? actionToReason(action);
     entry.resolve({ requestId, action, answers, reason: resolvedReason });
@@ -163,12 +197,9 @@ function ensureHandler(): void {
     if (typeof ipcMain?.handle !== 'function') return;
 
     ipcMain.handle('user-question-dialog-respond', (_event, requestId: string, response: UserQuestionDialogResponse) => {
-        const entry = pending.get(requestId);
-        if (!entry) return { ok: false };
-        const normalized = normalizeDialogResponse(response, entry.request.questions.length);
-        finalize(requestId, normalized.action, normalized.answers);
-        return { ok: true };
+        return { ok: respondToPendingUserQuestion(requestId, response) };
     });
+    ipcMain.handle('user-question-dialog-pending', getPendingUserQuestions);
 }
 
 /** Automated threads (channels, cron) have no interactive human to answer — decline. */
@@ -225,11 +256,6 @@ export async function requestUserQuestion(input: UserQuestionRequestInput): Prom
         metadata: input.metadata,
     };
 
-    const delivered = sendRequestToWindows(request);
-    if (!delivered) {
-        return { requestId, action: 'decline', answers: [], reason: 'no-window' };
-    }
-
     if (input.signal?.aborted) {
         return { requestId, action: 'cancel', answers: [], reason: 'cancelled' };
     }
@@ -238,8 +264,16 @@ export async function requestUserQuestion(input: UserQuestionRequestInput): Prom
         const timeoutHandle = setTimeout(() => {
             finalize(requestId, 'decline', [], 'timeout');
         }, normalizeTimeoutMs(input.timeoutMs));
-        pending.set(requestId, { request, resolve, timeoutHandle });
-        input.signal?.addEventListener('abort', () => finalize(requestId, 'cancel', [], 'cancelled'), { once: true });
+        const onAbort = () => finalize(requestId, 'cancel', [], 'cancelled');
+        pending.set(requestId, {
+            request,
+            resolve,
+            timeoutHandle,
+            abortCleanup: input.signal ? () => input.signal?.removeEventListener('abort', onAbort) : null,
+        });
+        input.signal?.addEventListener('abort', onAbort, { once: true });
+        if (input.signal?.aborted) onAbort();
+        else if (!sendRequestToWindows(request)) finalize(requestId, 'decline', [], 'no-window');
     });
 }
 

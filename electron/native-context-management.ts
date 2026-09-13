@@ -1,4 +1,5 @@
 import { OUTPUT_TOKEN_MAX } from './token-counter';
+import type { JSONObject } from '@ai-sdk/provider';
 
 export interface NativeContextManagementConfig {
     providerType?: string;
@@ -14,7 +15,7 @@ export interface NativeContextManagementConfig {
 export interface NativeContextManagementOptions {
     providerKey: 'openai' | 'anthropic';
     thresholdTokens: number;
-    options: Record<string, unknown>;
+    options: JSONObject;
 }
 
 function thresholdTokens(config: NativeContextManagementConfig): number | null {

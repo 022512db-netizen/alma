@@ -25,6 +25,8 @@ import type { UIMessage } from 'ai';
 export interface CompactionViewRow {
     id: string;
     message: UIMessage;
+    createdAt?: string;
+    timestamp?: string;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     metadata?: Record<string, any> | null;
 }
@@ -60,7 +62,29 @@ export function buildEffectiveMessages(rows: CompactionViewRow[]): UIMessage[] {
             continue;
         }
 
-        messages.push(row.message);
+        const sentAt = row.createdAt || row.timestamp;
+        if (sentAt && Number.isFinite(Date.parse(sentAt))) {
+            const iso = new Date(sentAt).toISOString();
+            const timeZone = typeof row.metadata?.sentAtTimeZone === 'string' ? row.metadata.sentAtTimeZone : null;
+            // Preserve DB time through model conversion and compaction, without
+            // changing the original stored text or mistaking it for event time.
+            messages.push({
+                ...row.message,
+                metadata: { ...(row.message.metadata as Record<string, unknown> | undefined), sentAt: iso, ...(timeZone ? { sentAtTimeZone: timeZone } : {}) },
+                parts:
+                    row.message.role === 'user'
+                        ? [
+                              {
+                                  type: 'text',
+                                  text: `[Message sent-at: ${iso}${timeZone ? `; original timezone: ${timeZone}` : '; original local timezone unknown'}; message time is not event/due/completion time.]`,
+                              },
+                              ...(row.message.parts || []),
+                          ]
+                        : row.message.parts,
+            });
+        } else {
+            messages.push(row.message);
+        }
     }
 
     return messages;

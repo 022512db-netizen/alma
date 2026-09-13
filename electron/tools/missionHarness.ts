@@ -559,7 +559,7 @@ export async function runMissionHarness(config: MissionHarnessConfig): Promise<{
                 'planning',
                 `Resuming mission — ${passedCount}/${sprints.length} sprints already passed${resumeFrom ? `, continuing from sprint ${resumeFrom.sprintNumber}` : ''}`
             );
-            updateMissionPhase(config.missionId, 'building');
+            updateMissionPhase(config.missionId, 'generating');
         } else {
             sprints = (await runPlanningPhase(config, abortController.signal)).sprints;
         }

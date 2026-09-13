@@ -18,7 +18,7 @@ export class ThreadArchiver {
     private lastArchiveTime: number = 0;
     private stateFile: string;
 
-    constructor(private workspacePath: string) {
+    constructor(workspacePath: string) {
         this.archiveDir = path.join(workspacePath, 'threads');
         this.stateFile = path.join(this.archiveDir, '.archive-state.json');
     }

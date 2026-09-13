@@ -14,7 +14,7 @@ import { getOpenAIApiKey } from './tts-utils';
 
 // discord.js is loaded lazily to allow ws-proxy-patch to run first.
 // Types are imported for type-checking only.
-import type { Client as ClientType, Message as MessageType, TextChannel as TextChannelType } from 'discord.js';
+import type { Client as ClientType, FetchMessagesOptions, Guild, Message as MessageType, TextChannel as TextChannelType } from 'discord.js';
 type Client = ClientType;
 type Message = MessageType;
 type TextChannel = TextChannelType;
@@ -650,7 +650,7 @@ export class DiscordBot {
     async listServers(): Promise<Array<{ id: string; name: string; memberCount: number; channels: Array<{ id: string; name: string; type: string }> }>> {
         const results: Array<{ id: string; name: string; memberCount: number; channels: Array<{ id: string; name: string; type: string }> }> = [];
         const fetchedGuilds = await this.client.guilds.fetch();
-        const guilds: Array<any> = [];
+        const guilds: Guild[] = [];
         for (const oauthGuild of fetchedGuilds.values()) {
             const full = this.client.guilds.cache.get(oauthGuild.id) || (await oauthGuild.fetch());
             guilds.push(full);
@@ -663,7 +663,7 @@ export class DiscordBot {
                     .map(ch => ({
                         id: ch.id,
                         name: ch.name,
-                        type: ch.type === 0 ? 'text' : ch.type === 2 ? 'voice' : ch.type === 15 ? 'forum' : String(ch.type),
+                        type: ch.type === 0 ? 'text' : ch.type === 2 ? 'voice' : String(ch.type),
                     }))
                     .sort((a, b) => a.name.localeCompare(b.name));
                 results.push({
@@ -875,7 +875,7 @@ export class DiscordBot {
         try {
             const channel = await this.client.channels.fetch(channelId);
             if (!channel || !('messages' in channel)) return [];
-            const options: any = { limit };
+            const options: FetchMessagesOptions = { limit };
             if (aroundMessageId) options.around = aroundMessageId;
             const messages = await (channel as TextChannel).messages.fetch(options);
             return messages

@@ -1,5 +1,5 @@
 import { forwardRef, memo, useCallback, useContext, useMemo, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { FolderOpen, Copy, ExternalLink, PanelRight, ArrowUpRight } from 'lucide-react';
+import { FolderOpen, Copy, ExternalLink, PanelRight, ArrowUpRight, Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { useI18n } from '@/hooks';
@@ -185,8 +185,10 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
     // Open in the OS default app.
     const openExternally = useCallback(() => {
         if (!path) return;
-        window.systemFile?.openInPreview?.(path).catch(() => {});
-    }, [path]);
+        window.systemFile?.openInPreview?.(path).catch(error => {
+            if (platform === 'connected') toast.error(error instanceof Error ? error.message : String(error));
+        });
+    }, [path, platform]);
 
     const revealInFolder = useCallback(() => {
         if (!path) return;
@@ -252,13 +254,19 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
                     </ContextMenuItem>
                 )}
                 <ContextMenuItem onClick={openExternally} className="gap-2">
-                    <ExternalLink className="size-4 shrink-0 text-muted-foreground" />
-                    <span>{t('chat.endResource.openInApp')}</span>
+                    {platform === 'connected' ? (
+                        <Download className="size-4 shrink-0 text-muted-foreground" />
+                    ) : (
+                        <ExternalLink className="size-4 shrink-0 text-muted-foreground" />
+                    )}
+                    <span>{t(platform === 'connected' ? 'remoteHandoff.download' : 'chat.endResource.openInApp')}</span>
                 </ContextMenuItem>
-                <ContextMenuItem onClick={revealInFolder} className="gap-2">
-                    <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
-                    <span>{revealLabel}</span>
-                </ContextMenuItem>
+                {platform !== 'connected' && (
+                    <ContextMenuItem onClick={revealInFolder} className="gap-2">
+                        <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
+                        <span>{revealLabel}</span>
+                    </ContextMenuItem>
+                )}
                 <ContextMenuSeparator />
                 <ContextMenuItem onClick={handleCopyPath} className="gap-2">
                     <Copy className="size-4 shrink-0 text-muted-foreground" />

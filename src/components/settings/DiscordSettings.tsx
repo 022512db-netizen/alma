@@ -57,10 +57,10 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
                 } catch {
                     return {
                         providerId: provider.id,
-                        models: (provider.availableModels || []).map((m: Record<string, string>) => ({
-                            id: m.id || m,
-                            name: m.name || m.id || m,
-                            capabilities: {},
+                        models: (provider.availableModels || []).map(model => ({
+                            id: model.id,
+                            name: model.name || model.id,
+                            capabilities: model.capabilities || {},
                         })) as ModelWithCapabilities[],
                     };
                 }

@@ -1,11 +1,44 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
     setBackgroundResumeHandler,
     setBackgroundConsumedHandler,
     notifyBackgroundTaskConsumed,
     type BackgroundCompletion,
 } from '../services/backgroundTaskResume';
-import { startBackgroundCommand, getShellSnapshot, markShellOutputRead } from './shellManager';
+import { startBackgroundCommand, getShellSnapshot, markShellOutputRead, killShell } from './shellManager';
+import { shellQuote } from './runningCli';
+
+async function readBeforeExit(text: string, tail: string, threadId: string) {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-watermark-gate-'));
+    const release = path.join(directory, 'release');
+    let id: string | undefined;
+    try {
+        const snap = await startBackgroundCommand(
+            `echo ${shellQuote(text)}; while [ ! -f ${shellQuote(release)} ]; do sleep 0.01; done; ${tail || ':'}`,
+            'explicit output-read gate',
+            10_000,
+            threadId
+        );
+        id = snap.id;
+        const start = Date.now();
+        while (!getShellSnapshot(id)?.stdout.includes(text)) {
+            if (Date.now() - start > 8000 || !getShellSnapshot(id)?.running) throw new Error('Expected output never arrived before exit');
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        expect(getShellSnapshot(id)?.running).toBe(true);
+        markShellOutputRead(id);
+        fs.writeFileSync(release, 'release');
+        await waitForShellDone(id);
+        await new Promise(resolve => setTimeout(resolve, 150));
+        return id;
+    } finally {
+        if (id) killShell(id);
+        fs.rmSync(directory, { recursive: true, force: true });
+    }
+}
 
 async function waitForShellDone(id: string, ms = 8000) {
     const start = Date.now();
@@ -82,34 +115,26 @@ describe('read watermark → fullyRead on the completion', () => {
         const seen: BackgroundCompletion[] = [];
         setBackgroundResumeHandler(c => seen.push(c));
 
-        // Prints everything immediately, then lingers before exiting cleanly —
-        // the poll-just-before-exit shape that caused redundant resume notes.
-        const snap = await startBackgroundCommand('echo result-0; sleep 0.4', 'poll shape', undefined, 'thread-watermark');
-        await new Promise(r => setTimeout(r, 200)); // output flushed, still running
-        markShellOutputRead(snap.id); // the BashOutput read
-        await waitForShellDone(snap.id);
-        await new Promise(r => setTimeout(r, 150));
+        // Synchronize with actual output, not a 200ms guess about login-shell
+        // startup under build/CI load. The child cannot exit until after the read.
+        const id = await readBeforeExit('result-0', '', 'thread-watermark');
 
-        const mine = seen.find(c => c.id === snap.id);
+        const mine = seen.find(c => c.id === id);
         expect(mine).toBeTruthy();
         expect(mine!.ok).toBe(true);
         expect(mine!.fullyRead).toBe(true);
-    });
+    }, 20_000);
 
     it('reports fullyRead=false when output arrived after the last read', async () => {
         const seen: BackgroundCompletion[] = [];
         setBackgroundResumeHandler(c => seen.push(c));
 
-        const snap = await startBackgroundCommand('echo first; sleep 0.4; echo late-news', 'tail after read', undefined, 'thread-partial');
-        await new Promise(r => setTimeout(r, 200));
-        markShellOutputRead(snap.id); // read before the late output
-        await waitForShellDone(snap.id);
-        await new Promise(r => setTimeout(r, 150));
+        const id = await readBeforeExit('first', 'echo late-news', 'thread-partial');
 
-        const mine = seen.find(c => c.id === snap.id);
+        const mine = seen.find(c => c.id === id);
         expect(mine).toBeTruthy();
         expect(mine!.fullyRead).toBe(false);
-    });
+    }, 20_000);
 
     it('reports fullyRead=false when the output was never read at all', async () => {
         const seen: BackgroundCompletion[] = [];

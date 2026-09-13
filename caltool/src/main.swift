@@ -7,6 +7,8 @@ struct Args {
     var subcommand: String = "events"
     var fromDate: String?
     var toDate: String?
+    var fromInstant: String?
+    var toInstant: String?
     var json: Bool = false
     var calendarFilter: [String] = []
     // For 'add' subcommand
@@ -35,6 +37,10 @@ func parseArgs() -> Args {
             args.fromDate = iter.next()
         case "--to":
             args.toDate = iter.next()
+        case "--from-at":
+            args.fromInstant = iter.next()
+        case "--to-at":
+            args.toInstant = iter.next()
         case "--json":
             args.json = true
         case "--calendar":
@@ -77,6 +83,8 @@ func printUsage() {
     Query options:
       --from YYYY-MM-DD               Start date (default: today)
       --to YYYY-MM-DD                 End date (default: same as --from)
+      --from-at ISO8601               Exact start instant (requires --to-at)
+      --to-at ISO8601                 Exact exclusive end instant
       --calendar "name"               Filter by calendar name (repeatable)
       --json                          Output as JSON
 
@@ -137,10 +145,19 @@ func isoString(_ date: Date) -> String {
 
 func printError(_ message: String, json: Bool) {
     if json {
-        let escaped = message.replacingOccurrences(of: "\"", with: "\\\"")
-        print("{\"status\":\"error\",\"error\":\"\(escaped)\"}")
+        printJSON(["status": "error", "error": message])
     } else {
         fputs("Error: \(message)\n", stderr)
+    }
+}
+
+func printJSON(_ object: [String: Any]) {
+    do {
+        let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        print(String(data: data, encoding: .utf8)!)
+    } catch {
+        fputs("Error: JSON serialization failed\n", stderr)
+        exit(2)
     }
 }
 
@@ -151,6 +168,23 @@ func queryEvents(store: EKEventStore, args: Args) {
     let start: Date
     let end: Date
 
+    func instant(_ value: String) -> Date? {
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fmt.date(from: value) { return date }
+        fmt.formatOptions = [.withInternetDateTime]
+        return fmt.date(from: value)
+    }
+    if args.fromInstant != nil || args.toInstant != nil {
+        guard args.fromDate == nil, args.toDate == nil,
+              let from = args.fromInstant, let to = args.toInstant,
+              let first = instant(from), let last = instant(to), first < last else {
+            printError("Use both --from-at and --to-at with valid ISO8601 instants, start < exclusive end; do not mix date options.", json: args.json)
+            exit(2)
+        }
+        start = first
+        end = last
+    } else {
     if let fromStr = args.fromDate {
         guard let d = parseDate(fromStr) else {
             printError("Invalid --from date: \(fromStr). Use YYYY-MM-DD format.", json: args.json)
@@ -170,6 +204,7 @@ func queryEvents(store: EKEventStore, args: Args) {
     } else {
         end = endOfDay(start)
     }
+    }
 
     // Filter calendars if requested
     var calendars: [EKCalendar]? = nil
@@ -187,7 +222,9 @@ func queryEvents(store: EKEventStore, args: Args) {
     }
 
     let predicate = store.predicateForEvents(withStart: start, end: end, calendars: calendars)
-    let events = store.events(matching: predicate).sorted { $0.startDate < $1.startDate }
+    let events = store.events(matching: predicate)
+        .filter { $0.startDate < end && $0.endDate > start }
+        .sorted { $0.startDate < $1.startDate }
 
     if args.json {
         printEventsJSON(events)
@@ -197,37 +234,17 @@ func queryEvents(store: EKEventStore, args: Args) {
 }
 
 func printEventsJSON(_ events: [EKEvent]) {
-    let timeFmt = DateFormatter()
-    timeFmt.dateFormat = "HH:mm"
-
-    var items: [String] = []
-    for event in events {
-        var fields: [String] = []
-        let title = (event.title ?? "Untitled").replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        fields.append("\"title\":\"\(title)\"")
-        fields.append("\"startDate\":\"\(isoString(event.startDate))\"")
-        fields.append("\"endDate\":\"\(isoString(event.endDate))\"")
-        fields.append("\"isAllDay\":\(event.isAllDay)")
-        if let loc = event.location, !loc.isEmpty {
-            let escaped = loc.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-            fields.append("\"location\":\"\(escaped)\"")
-        }
-        if let cal = event.calendar?.title {
-            let escaped = cal.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-            fields.append("\"calendar\":\"\(escaped)\"")
-        }
-        fields.append("\"recurrent\":\(event.hasRecurrenceRules || event.occurrenceDate != event.startDate ? "true" : "false")")
-        if let notes = event.notes, !notes.isEmpty {
-            let escaped = notes.replacingOccurrences(of: "\\", with: "\\\\")
-                .replacingOccurrences(of: "\"", with: "\\\"")
-                .replacingOccurrences(of: "\n", with: "\\n")
-                .replacingOccurrences(of: "\r", with: "\\r")
-                .replacingOccurrences(of: "\t", with: "\\t")
-            fields.append("\"notes\":\"\(escaped)\"")
-        }
-        items.append("{\(fields.joined(separator: ","))}")
+    let items: [[String: Any]] = events.prefix(2000).map { event in
+        var item: [String: Any] = ["title": event.title ?? "Untitled", "startDate": isoString(event.startDate),
+            "endDate": isoString(event.endDate), "isAllDay": event.isAllDay,
+            "recurrent": event.hasRecurrenceRules || event.occurrenceDate != event.startDate]
+        if let value = event.eventIdentifier { item["identifier"] = value }
+        if let value = event.location { item["location"] = value }
+        if let value = event.calendar?.title { item["calendar"] = value }
+        if let value = event.notes { item["notes"] = value }
+        return item
     }
-    print("{\"status\":\"ok\",\"count\":\(events.count),\"events\":[\(items.joined(separator: ","))]}")
+    printJSON(["status": "ok", "count": items.count, "hasMore": events.count > items.count, "events": items])
 }
 
 func printEventsHuman(_ events: [EKEvent]) {
@@ -401,4 +418,9 @@ if #available(macOS 14.0, *) {
     }
 }
 
-semaphore.wait()
+// A permission/calendar service that never invokes its callback must not leave
+// an invisible helper alive forever after the caller stops waiting.
+if semaphore.wait(timeout: .now() + 18) == .timedOut {
+    printError("ACCESS_TIMEOUT: Calendar service or permission request did not respond. Check Calendar permissions and retry; no calendar results were read.", json: args.json)
+    exit(1)
+}

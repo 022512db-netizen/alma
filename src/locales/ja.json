@@ -1,4 +1,50 @@
 {
+    "remoteHandoff": {
+        "download": "このコンピューターにダウンロード",
+        "title": "別のパソコンのプロジェクトを続ける",
+        "description": "元のホストでリモートアクセスとエンドツーエンド暗号化を有効にし、ペアリングリンクを貼り付けます。別ウィンドウでホストのプロジェクト、会話、モデル、Skills、MCPを使います。アップロードはホストへ、ダウンロードは現在のPCへ。ホストはオンラインである必要があります。",
+        "placeholder": "自分のホストの暗号化Almaペアリングリンク",
+        "connect": "プロジェクト接続を開く",
+        "security": "リンクはアクセス鍵です。共有しないでください。一時隔離セッションを閉じるとローカルのキャッシュと接続情報を消去しますが、ホストのタスクは停止しません。ローカルのネイティブアプリ操作は使えません。"
+    },
+    "dateReference": {
+        "invalid": "無効な日付参照",
+        "endExclusive": "終了日は範囲に含みません",
+        "coverage": "会話の送信日時、出来事、期限、完了日を区別します。日付参照は読み取り専用で、タスクを自動作成しません。原文の索引は明示操作のみ。カレンダーの読み取りにはホストの許可が必要な場合があります。",
+        "indexOriginal": "会話の原文から日時記録を整理",
+        "indexing": "原文をページごとに整理中…",
+        "workRecords": "関連する作業記録",
+        "workCoverage": "モデルによる整理で、明示的に索引した原文のみが対象です。引用文を確認してください。過去の記録は登録日ではなく実際の日付で関連付けます。結果なしは記録不存在の証明ではありません。ファイルと他のアプリは別途確認が必要です。",
+        "eventDate": "発生日",
+        "dueDate": "期限",
+        "completedDate": "完了日",
+        "states": { "completed": "完了（原文の申告）", "in-progress": "進行中", "planned": "計画", "unconfirmed": "未確認" },
+        "projected": "規則による予定時刻、実行の証明ではありません",
+        "previouslyRun": "実行試行済み。成功・失敗は実行記録で確認",
+        "runHistory": "リマインダーの実行記録",
+        "runCoverage": "保存済みの実行記録のみで、完全な履歴ではありません。リマインダーの成功は作業自体の完了を証明しません。",
+        "runStarted": "実行開始",
+        "runFinished": "実行終了",
+        "runPreview": "結果のプレビューは省略されています。元の会話または実行履歴を確認してください。",
+        "runStates": { "running": "実行中", "succeeded": "実行成功", "failed": "実行失敗", "unconfirmed": "結果未確認" },
+        "calendar": "ホストのカレンダー",
+        "readCalendar": "ホストの予定を読む（読み取り専用）",
+        "retry": "再試行",
+        "noCalendarEvents": "この期間にホストの予定はありません。",
+        "conversations": "この期間にメッセージのある会話",
+        "noConversations": "該当メッセージなし。成果がないとは限りません。",
+        "moreSources": "他にも情報源があり、この一覧は完全ではありません。",
+        "reminders": "この期間のリマインダーと定期予定",
+        "noReminders": "期限を特定できるリマインダーはありません。"
+    },
+    "conversationTime": {
+        "created": "作成日時",
+        "firstConversation": "最初の会話",
+        "lastConversation": "最後の会話",
+        "lastKnownConversation": "確認済みの最後の会話",
+        "lastActivity": "最後のアクティビティ",
+        "partialCoverage": "会話日時は開いたスレッドのみを対象とします。未読の古いスレッドは未索引です。"
+    },
     "app": {
         "name": "Alma",
         "description": "AIプロバイダー管理デスクトップアプリ",
@@ -3732,6 +3778,7 @@
             "prefilled": "抽出プロンプトを入力欄に設定しました"
         },
         "surfaceActions": {
+            "viewDateRecords": "日付の記録と予定を見る",
             "loginTerminal": "ターミナルでログイン",
             "viewHostSettings": "ホスト設定",
             "openInEditor": "エディタで開く",

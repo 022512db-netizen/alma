@@ -775,7 +775,7 @@ export function SettingsWindow() {
                                     <div className="w-2 h-2 bg-orange-500 rounded-full"></div>
                                 </div>
                             )}
-                            {windowControlMode === 'standard-dom' && !isMac && <WindowControls />}
+                            {windowControlMode === 'standard-dom' && !isMac && platform !== 'connected' && <WindowControls />}
                         </div>
                     </div>
                 </div>

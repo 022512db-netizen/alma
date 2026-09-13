@@ -14,9 +14,11 @@ import { Cron } from 'croner';
 import { databaseService } from '../database-sqlite';
 import { WebSocket } from 'ws';
 import { randomUUID } from 'crypto';
+import { forgetIntervalPhase, observeIntervalPhase, validateNativeInterval } from './liveIntervalPhases';
 
 export type ScheduleType = 'at' | 'every' | 'cron';
 export type ExecutionMode = 'main' | 'isolated';
+export type DeliveryPlatform = 'telegram' | 'discord';
 
 export interface CronJobPayload {
     /** System event text injected as user message */
@@ -27,8 +29,10 @@ export interface CronJobPayload {
     model?: string;
     /** Thread ID for main session mode */
     threadId?: string;
-    /** Deliver result to Telegram chat ID */
+    /** Deliver result to an explicitly authorized external chat/channel ID */
     deliverTo?: string;
+    /** Existing jobs default to Telegram; never infer the platform from the target ID. */
+    deliveryPlatform?: DeliveryPlatform;
     /** Timezone for cron schedule, e.g. "Asia/Shanghai" */
     timezone?: string;
 }
@@ -107,6 +111,13 @@ function applyDefaultCronTimezone(scheduleType: ScheduleType, payload?: CronJobP
     return nextPayload;
 }
 
+function getDeliveryPlatform(payload?: CronJobPayload): DeliveryPlatform {
+    const platform = payload?.deliveryPlatform;
+    if (platform === undefined || platform === 'telegram') return 'telegram';
+    if (platform === 'discord') return 'discord';
+    throw new Error('deliveryPlatform must be telegram or discord');
+}
+
 export class CronService {
     private activeJobs = new Map<string, Cron | ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>>();
     private port: number;
@@ -115,14 +126,33 @@ export class CronService {
     private sendToTelegram: ((chatId: string, text: string) => Promise<void>) | null = null;
     private sendToDiscord: ((channelId: string, text: string) => Promise<void>) | null = null;
     // Track active isolated generations: jobId -> threadId
-    private activeIsolatedGenerations = new Map<string, { threadId: string; jobId: string; startedAt: number; retryCount: number; runId?: string }>();
+    private activeIsolatedGenerations = new Map<
+        string,
+        { threadId: string; jobId: string; startedAt: number; retryCount: number; runId?: string; attemptId?: string; settling?: boolean }
+    >();
+    private consumedOneShots = new Set<string>();
+    private retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    private pendingMainDispatches = new Map<string, { threadId: string; runId: string; reserved: boolean }>();
+    private stopped = false;
     private stuckGenerationCleanupTimer?: ReturnType<typeof setInterval>;
 
     // In-memory stores backed by JSON files
     private jobs: CronJobRecord[] = [];
     private runs: CronJobRunRecord[] = [];
-    constructor(port: number) {
+    constructor(
+        port: number,
+        private readonly onStateChanged?: () => void
+    ) {
         this.port = port;
+    }
+
+    private notifyStateChanged(): void {
+        try {
+            this.onStateChanged?.();
+        } catch (error) {
+            // A disconnected UI must never prevent persistence or scheduling.
+            console.error('[CronService] State notification failed:', error);
+        }
     }
 
     private getDefaultWorkspaceId(): string | undefined {
@@ -148,6 +178,7 @@ export class CronService {
     private saveJobsSync(): void {
         this.ensureDir();
         fs.writeFileSync(JOBS_FILE, JSON.stringify(this.jobs, null, 2), 'utf-8');
+        this.notifyStateChanged();
     }
 
     /**
@@ -181,6 +212,7 @@ export class CronService {
         }
         this.runs = trimmed;
         fs.writeFileSync(RUNS_FILE, JSON.stringify(this.runs, null, 2), 'utf-8');
+        this.notifyStateChanged();
     }
 
     /**
@@ -215,10 +247,17 @@ export class CronService {
             this.saveRunsSync();
         }
 
+        let interrupted = false;
+        for (const run of this.runs)
+            if (!run.completedAt) {
+                run.completedAt = new Date().toISOString();
+                run.error = 'Backend restarted before completion was verified';
+                interrupted = true;
+            }
+        if (interrupted) this.saveRunsSync();
         console.log(`[CronService] Loaded ${this.jobs.length} jobs, ${this.runs.length} runs from JSON`);
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private migrateFromSqlite(): CronJobRecord[] {
         try {
             const sqlite = databaseService.getSqlite();
@@ -298,6 +337,7 @@ export class CronService {
      * Start the cron service - load all enabled jobs and schedule them.
      */
     start(): void {
+        this.stopped = false;
         this.loadFromFile();
         this.connectWebSocket();
         this.loadAndScheduleAll();
@@ -312,7 +352,11 @@ export class CronService {
      * Stop the cron service.
      */
     stop(): void {
-        for (const [, job] of this.activeJobs) {
+        this.stopped = true;
+        for (const [jobId] of this.pendingMainDispatches) this.recordRun(jobId, null, 'Service stopped before dispatch');
+        this.pendingMainDispatches.clear();
+        for (const [id, job] of this.activeJobs) {
+            forgetIntervalPhase(this, id);
             if (job instanceof Cron) {
                 job.stop();
             } else {
@@ -321,6 +365,10 @@ export class CronService {
             }
         }
         this.activeJobs.clear();
+        for (const timer of this.retryTimers.values()) clearTimeout(timer);
+        this.retryTimers.clear();
+        for (const [jobId] of this.activeIsolatedGenerations) this.recordRun(jobId, null, 'Service stopped before completion was verified');
+        this.activeIsolatedGenerations.clear();
 
         if (this.wsReconnectTimer) {
             clearTimeout(this.wsReconnectTimer);
@@ -349,21 +397,13 @@ export class CronService {
 
         // Layer 1: Clean up entries in the in-memory map
         for (const [jobId, info] of this.activeIsolatedGenerations) {
+            if (info.settling) continue;
             if (now - info.startedAt > MAX_GENERATION_MS) {
                 console.warn(
                     `[CronService] Force-cleaning stuck generation for job "${jobId}" (thread: ${info.threadId}, age: ${Math.round((now - info.startedAt) / 1000)}s)`
                 );
 
-                // Force-reset isGenerating flag on the thread
-                try {
-                    const thread = databaseService.getThreadById(info.threadId);
-                    if (thread?.isGenerating) {
-                        databaseService.updateThread(info.threadId, { isGenerating: false });
-                        console.warn(`[CronService] Force-reset isGenerating=false on thread ${info.threadId}`);
-                    }
-                } catch (err) {
-                    console.error(`[CronService] Failed to reset isGenerating for ${info.threadId}:`, err);
-                }
+                this.stopOwnedGeneration(info);
 
                 // Record the timeout as a run result
                 this.recordRun(jobId, null, `Generation timed out after ${MAX_GENERATION_MS / 1000}s — force-cleaned`);
@@ -371,31 +411,21 @@ export class CronService {
             }
         }
 
-        // Layer 2: Scan DB for cron threads stuck in isGenerating=true but NOT in our map
-        // This catches cases where the process restarted and lost the in-memory map
-        try {
-            const allThreads = databaseService.getAllThreads();
-            for (const thread of allThreads) {
-                if (!thread.isGenerating) continue;
-                if (!thread.title?.startsWith('⏰ Cron:')) continue;
+        // A title is not generation ownership. Backend startup owns recovery;
+        // users may legitimately continue a previously generated Cron thread.
+    }
 
-                // Skip if we're actively tracking this thread
-                let isTracked = false;
-                for (const [, info] of this.activeIsolatedGenerations) {
-                    if (info.threadId === thread.id) {
-                        isTracked = true;
-                        break;
-                    }
-                }
-                if (isTracked) continue;
-
-                // This is an orphaned stuck cron thread — reset it
-                console.warn(`[CronService] Found orphaned stuck cron thread: ${thread.id} ("${thread.title}") — resetting isGenerating`);
-                databaseService.updateThread(thread.id, { isGenerating: false });
-            }
-        } catch (err) {
-            console.error('[CronService] Failed to scan for orphaned stuck threads:', err);
-        }
+    private stopOwnedGeneration(info: { threadId: string; runId?: string; attemptId?: string }): void {
+        if (this.ws?.readyState === WebSocket.OPEN)
+            this.ws.send(
+                JSON.stringify({
+                    type: 'stop_generation',
+                    data: {
+                        threadId: info.threadId,
+                        expectedCronGeneration: { cronRunId: info.runId, cronAttemptId: info.attemptId },
+                    },
+                })
+            );
     }
 
     /**
@@ -420,6 +450,7 @@ export class CronService {
         });
 
         this.ws.on('close', () => {
+            if (this.stopped) return;
             if (this.wsReconnectTimer) clearTimeout(this.wsReconnectTimer);
             this.wsReconnectTimer = setTimeout(() => this.connectWebSocket(), 5000);
         });
@@ -433,21 +464,19 @@ export class CronService {
             // Check if this is an isolated cron job generation
             for (const [, info] of this.activeIsolatedGenerations) {
                 if (info.threadId === msg.data?.threadId) {
-                    // Check if thread is still generating (multi-step with tool calls)
-                    const thread = databaseService.getThreadById(info.threadId);
-                    if (thread?.isGenerating) {
-                        // Race condition safety: if the generation has been running > 8 min,
-                        // treat this as the final completion even if isGenerating hasn't been reset yet
-                        const age = Date.now() - info.startedAt;
-                        if (age < 8 * 60 * 1000) {
-                            console.log(`[CronService] Thread ${info.threadId} still generating (${Math.round(age / 1000)}s), waiting for final completion`);
-                            return; // Don't process yet, wait for final generation_completed
+                    if (info.settling) return;
+                    if (msg.data?.source !== 'cron' || msg.data?.cronRunId !== info.runId || msg.data?.cronAttemptId !== info.attemptId) continue;
+                    // This is a terminal, run-correlated event, not a generic
+                    // flag transition. A new user turn may already be running.
+                    // Delivery/DB flush is asynchronous too. Keep ownership until
+                    // the receipt is persisted, and ignore duplicate end events.
+                    info.settling = true;
+                    void this.handleIsolatedJobResponse(info.jobId, info.threadId, msg.data?.assistantMessageId).finally(() => {
+                        if (this.activeIsolatedGenerations.get(info.jobId) === info) {
+                            this.activeIsolatedGenerations.delete(info.jobId);
+                            this.consumedOneShots.delete(info.jobId);
                         }
-                        console.warn(`[CronService] Thread ${info.threadId} has been generating for ${Math.round(age / 1000)}s — treating as final completion`);
-                        databaseService.updateThread(info.threadId, { isGenerating: false });
-                    }
-                    this.handleIsolatedJobResponse(info.jobId, info.threadId);
-                    this.activeIsolatedGenerations.delete(info.jobId);
+                    });
                     break;
                 }
             }
@@ -455,27 +484,45 @@ export class CronService {
             // Handle generation errors for isolated cron jobs — clean up temp threads
             for (const [, info] of this.activeIsolatedGenerations) {
                 if (info.threadId === msg.data?.threadId) {
+                    if (info.settling) return;
+                    if (msg.data?.source !== 'cron' || msg.data?.cronRunId !== info.runId || msg.data?.cronAttemptId !== info.attemptId) continue;
+                    info.settling = true;
                     const errorMsg = msg.data?.error || msg.data?.message || 'Unknown generation error';
                     console.error(`[CronService] Generation error for job "${info.jobId}": ${errorMsg}`);
 
                     if (info.retryCount < 3) {
                         const delayMs = (info.retryCount + 1) * 5000;
                         console.log(`[CronService] Retrying job "${info.jobId}" in ${delayMs}ms (attempt ${info.retryCount + 1}/3)...`);
-                        setTimeout(() => {
+                        const timer = setTimeout(() => {
+                            this.retryTimers.delete(info.jobId);
+                            if (this.activeIsolatedGenerations.get(info.jobId) !== info) return;
                             const job = this.getJob(info.jobId);
-                            if (job && job.enabled) {
-                                this.executeIsolated(job, info.retryCount + 1).catch(err => {
+                            if (job && (job.enabled || this.consumedOneShots.has(job.id))) {
+                                const retry =
+                                    job.executionMode === 'main'
+                                        ? this.executeMainSession(job, info.retryCount + 1)
+                                        : this.executeIsolated(job, info.retryCount + 1);
+                                retry.catch(err => {
                                     console.error(`[CronService] Failed to start retry for job "${info.jobId}":`, err);
+                                    this.recordRun(info.jobId, null, String(err));
+                                    this.activeIsolatedGenerations.delete(info.jobId);
+                                    this.consumedOneShots.delete(info.jobId);
                                 });
+                            } else {
+                                this.recordRun(info.jobId, null, 'Job disabled before retry');
+                                this.activeIsolatedGenerations.delete(info.jobId);
+                                this.consumedOneShots.delete(info.jobId);
                             }
                         }, delayMs);
+                        this.retryTimers.set(info.jobId, timer);
                     } else {
                         console.error(`[CronService] Job "${info.jobId}" failed permanently after ${info.retryCount} retries.`);
                         this.recordRun(info.jobId, null, `[Failed after ${info.retryCount} retries] ${errorMsg}`);
+                        this.activeIsolatedGenerations.delete(info.jobId);
+                        this.consumedOneShots.delete(info.jobId);
                     }
 
                     // Keep error threads too for debugging/diary review
-                    this.activeIsolatedGenerations.delete(info.jobId);
                     break;
                 }
             }
@@ -485,116 +532,68 @@ export class CronService {
     /**
      * Handle completion of an isolated cron job generation.
      */
-    private async handleIsolatedJobResponse(jobId: string, threadId: string): Promise<void> {
+    private async handleIsolatedJobResponse(jobId: string, threadId: string, assistantMessageId?: string): Promise<void> {
+        const active = this.activeIsolatedGenerations.get(jobId);
+        const stillCurrent = () => !!this.getJob(jobId) && !!active && this.activeIsolatedGenerations.get(jobId) === active;
+        if (!stillCurrent() || active?.threadId !== threadId) return;
         try {
             const job = this.getJob(jobId);
             if (!job) return;
 
-            // Wait for generation to fully complete (multi-step with tool calls)
-            // Poll isGenerating flag until it's false, with a max wait
-            const maxWaitMs = 120_000; // 2 min max wait for tool-using generations
-            const pollIntervalMs = 2000;
-            const startTime = Date.now();
-            while (Date.now() - startTime < maxWaitMs) {
-                await new Promise(resolve => setTimeout(resolve, pollIntervalMs));
-                const thread = databaseService.getThreadById(threadId);
-                if (!thread?.isGenerating) break;
-                console.log(`[CronService] Waiting for generation to complete on ${threadId}...`);
+            // The end event is emitted AFTER the final message is persisted.
+            // Capture that exact row before awaiting delivery. Never scan old
+            // replies or poll/reset the flag of a subsequent user generation.
+            const response = assistantMessageId ? databaseService.getMessageById(assistantMessageId) : null;
+            if (!response || response.threadId !== threadId || response.message.role !== 'assistant') {
+                this.recordRun(jobId, null, 'Completed generation has no persisted assistant result');
+                return;
+            }
+            const responseText = response.message.parts
+                .filter(part => part.type === 'text')
+                .map(part => (part as { text?: string }).text || '')
+                .join('\n')
+                .trim();
+            if (!responseText) {
+                this.recordRun(jobId, null, 'Generation completed without a text result');
+                return;
             }
 
-            // SAFETY NET: If still generating after timeout, force-reset to prevent blocking future runs
-            const threadAfterWait = databaseService.getThreadById(threadId);
-            if (threadAfterWait?.isGenerating) {
-                console.warn(`[CronService] Thread ${threadId} still generating after ${maxWaitMs}ms timeout — force-resetting isGenerating to false`);
-                databaseService.updateThread(threadId, { isGenerating: false });
-            }
-
-            // Extra buffer for DB flush
-            await new Promise(resolve => setTimeout(resolve, 1000));
-
-            // Read directly from SQLite
-            const sqlite = databaseService.getSqlite();
-            let responseText = '';
-            if (sqlite) {
-                const rows = sqlite.prepare('SELECT message FROM chat_messages WHERE thread_id = ? ORDER BY created_at DESC').all(threadId) as Array<{
-                    message: string;
-                }>;
-                console.log(`[CronService] Raw DB messages for ${threadId}: ${rows.length} rows`);
-                if (rows.length > 0) {
-                    console.log(`[CronService] First row sample: ${JSON.stringify(rows[0]).substring(0, 200)}`);
-                }
-                for (const row of rows) {
-                    try {
-                        const msg = JSON.parse(row.message);
-                        console.log(
-                            `[CronService] Row role=${msg.role}, parts=${JSON.stringify((msg.parts || []).map((p: { type: string; text?: string }) => ({ type: p.type, text: p.text?.substring(0, 30) })))}`
-                        );
-                        if (msg.role === 'assistant') {
-                            const textParts = (msg.parts || [])
-                                .filter((p: { type: string }) => p.type === 'text')
-                                .map((p: { type: string; text?: string }) => p.text || '');
-                            const joined = textParts.join('\n').trim();
-                            console.log(`[CronService] textParts=${JSON.stringify(textParts)}, joined="${joined}"`);
-                            if (joined) {
-                                responseText = joined;
-                                break;
-                            }
-                        }
-                    } catch (e) {
-                        console.error(`[CronService] Parse error:`, e);
-                    }
-                }
-            }
-
-            // Deliver to Telegram/Discord if configured
-            console.log(
-                `[CronService] Delivery check: deliverTo=${job.payload.deliverTo}, hasSendFn=${!!this.sendToTelegram}, responseText=${responseText?.substring(0, 50)}`
-            );
-            if (job.payload.deliverTo && this.sendToTelegram && responseText) {
-                // Skip delivery if the response indicates "nothing to report"
+            // Only an explicit platform selects Discord. Legacy targets remain
+            // Telegram; the numeric ID format cannot distinguish these channels.
+            const platform = getDeliveryPlatform(job.payload);
+            const deliver = platform === 'discord' ? this.sendToDiscord : this.sendToTelegram;
+            console.log(`[CronService] Delivery check: platform=${platform}, hasTarget=${!!job.payload.deliverTo}, hasSendFn=${!!deliver}`);
+            if (job.payload.deliverTo && deliver && responseText) {
+                // The job prompt defines an exact sentinel. Natural-language
+                // substring guessing also suppressed real reminders containing
+                // words such as "无需" or "skip".
                 const trimmed = responseText.trim();
-                const isExactNoOutput = trimmed === '(no output)' || trimmed === '';
-                const skipPatterns = [
-                    /no.?output/i,
-                    /\(no output\)/i,
-                    /不提醒/,
-                    /不发/,
-                    /没有(新|更新)/,
-                    /没(看到|发现).{0,20}(更新|新.*版)/,
-                    /未(发现|检测)/,
-                    /本次不/,
-                    /无需/,
-                    /skip/i,
-                    /nothing.to.(send|report|deliver)/i,
-                    /no.?(new|newer).?version/i,
-                    /no.?update/i,
-                    /目前.*没有/,
-                    /当前.*没有/,
-                    /暂(时|无)/,
-                ];
-                const shouldSkip = isExactNoOutput || skipPatterns.some(p => p.test(trimmed));
+                const shouldSkip = trimmed === '(no output)';
                 if (shouldSkip) {
                     console.log(`[CronService] Skipping delivery — response indicates nothing to report: ${responseText.substring(0, 80)}`);
                     this.recordRun(jobId, responseText, '[Delivery Skipped] Nothing to report');
                 } else {
-                    const text = responseText;
-                    const truncated = text.length > 4000 ? text.substring(0, 4000) + '\n\n... (truncated)' : text;
                     try {
-                        await this.sendToTelegram(job.payload.deliverTo, truncated);
+                        // The channel adapter handles message-size limits and
+                        // must reject unless every chunk has a real receipt.
+                        await deliver(job.payload.deliverTo, responseText);
+                        if (!stillCurrent()) return;
                         console.log(`[CronService] Delivered to ${job.payload.deliverTo}`);
                         this.recordRun(jobId, responseText, '[Delivery Success]');
                     } catch (deliveryErr) {
+                        if (!stillCurrent()) return;
                         const errMsg = deliveryErr instanceof Error ? deliveryErr.message : String(deliveryErr);
                         console.error(`[CronService] Delivery failed to ${job.payload.deliverTo}:`, errMsg);
                         this.recordRun(jobId, responseText, `[Delivery Failed] ${errMsg}`);
                     }
                 }
-            } else if (job.payload.deliverTo && responseText && !this.sendToTelegram) {
+            } else if (job.payload.deliverTo && responseText && !deliver) {
                 // A deliver-to target with no way to reach it is a failed
                 // delivery, not a plain success (the run history is the only
                 // place the user can learn why nothing arrived).
-                console.error(`[CronService] deliverTo=${job.payload.deliverTo} but no Telegram bot token is configured — result not delivered`);
-                this.recordRun(jobId, responseText, '[Delivery Failed] Telegram bot token not configured (Settings → Telegram)');
+                const channel = platform === 'discord' ? 'Discord' : 'Telegram';
+                console.error(`[CronService] ${channel} delivery is unavailable — result not delivered`);
+                this.recordRun(jobId, responseText, `[Delivery Failed] ${channel} bot not configured or active (Settings → ${channel})`);
             } else {
                 this.recordRun(jobId, responseText || '(no output)', null);
             }
@@ -603,7 +602,9 @@ export class CronService {
             // Old cron threads can be cleaned up during daily diary/memory maintenance
             console.log(`[CronService] Keeping cron thread ${threadId} for diary review`);
         } catch (err) {
+            if (!stillCurrent()) return;
             console.error(`[CronService] Failed to handle isolated job response for ${jobId}:`, err);
+            this.recordRun(jobId, null, `Failed to finalize response: ${String(err)}`);
         }
     }
 
@@ -641,12 +642,11 @@ export class CronService {
                 case 'at': {
                     let delay: number;
                     // Normalize: schedule can be string or object { at: "..." }
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     const atStr =
                         typeof job.schedule === 'string' ? job.schedule : ((job.schedule as Record<string, unknown>)?.at as string) || String(job.schedule);
                     // Support relative time strings like "20m", "2h", "1d"
                     if (/^\d+(s|m|h|d)$/.test(atStr)) {
-                        delay = parseInterval(atStr);
+                        delay = Date.parse(job.createdAt) + parseInterval(atStr) - Date.now();
                     } else {
                         const targetTime = new Date(atStr).getTime();
                         if (isNaN(targetTime)) {
@@ -663,17 +663,17 @@ export class CronService {
                             return;
                         }
                         console.log(`[CronService] One-shot job "${job.name}" is in the past, executing now`);
-                        this.executeJob(job).finally(() => this.toggleJob(job.id, false));
+                        void this.executeOneShot(job);
                         return;
                     }
                     const timer = setTimeout(async () => {
                         try {
-                            await this.executeJob(job);
+                            await this.executeOneShot(job);
                         } catch (err) {
                             console.error(`[CronService] One-shot job "${job.name}" error:`, err);
                         }
-                        // Auto-delete one-shot jobs
-                        this.removeJob(job.id);
+                        // Consumed jobs remain disabled, with their run receipt.
+                        // Dispatch is NOT completion: removing here aborts the LLM.
                     }, delay);
                     this.activeJobs.set(job.id, timer);
                     console.log(`[CronService] Scheduled one-shot "${job.name}" at ${job.schedule}`);
@@ -687,8 +687,11 @@ export class CronService {
                         return;
                     }
                     const intervalMs = parseInterval(everyStr);
+                    observeIntervalPhase(this, job.id, everyStr, intervalMs);
                     let isRunning = false;
                     const timer = setInterval(async () => {
+                        observeIntervalPhase(this, job.id, everyStr, intervalMs);
+                        this.notifyStateChanged();
                         if (isRunning) {
                             console.warn(`[CronService] Interval job "${job.name}" is still running, skipping tick.`);
                             return;
@@ -739,6 +742,7 @@ export class CronService {
      * Unschedule a job.
      */
     private unscheduleJob(id: string): void {
+        forgetIntervalPhase(this, id);
         const existing = this.activeJobs.get(id);
         if (existing) {
             if (existing instanceof Cron) {
@@ -751,6 +755,22 @@ export class CronService {
         }
     }
 
+    private async executeOneShot(job: CronJobRecord): Promise<void> {
+        // Persist consumption before dispatch so restarting cannot fire it twice.
+        // Disabling the schedule must not cancel this execution or its retries.
+        this.consumedOneShots.add(job.id);
+        this.toggleJob(job.id, false);
+        try {
+            await this.executeJob(job);
+        } catch (error) {
+            this.recordRun(job.id, null, error instanceof Error ? error.message : String(error));
+            this.activeIsolatedGenerations.delete(job.id);
+            this.pendingMainDispatches.delete(job.id);
+        } finally {
+            if (!this.activeIsolatedGenerations.has(job.id)) this.consumedOneShots.delete(job.id);
+        }
+    }
+
     /**
      * Execute a job.
      */
@@ -758,6 +778,7 @@ export class CronService {
         // Skip if this job already has an active generation in progress
         const activeGen = this.activeIsolatedGenerations.get(job.id);
         if (activeGen) {
+            if (activeGen.settling) return;
             const ageMs = Date.now() - activeGen.startedAt;
             const MAX_JOB_AGE_MS = 8 * 60 * 1000; // 8 minutes hard cap per job execution
             if (ageMs < MAX_JOB_AGE_MS) {
@@ -770,10 +791,7 @@ export class CronService {
             );
             try {
                 // Send stop signal to abort the running generation
-                if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-                    this.ws.send(JSON.stringify({ type: 'stop_generation', data: { threadId: activeGen.threadId } }));
-                }
-                databaseService.updateThread(activeGen.threadId, { isGenerating: false });
+                this.stopOwnedGeneration(activeGen);
             } catch (err) {
                 console.error(`[CronService] Error cleaning stuck generation:`, err);
             }
@@ -799,7 +817,7 @@ export class CronService {
     /**
      * Execute in main session mode - inject into existing thread.
      */
-    private async executeMainSession(job: CronJobRecord): Promise<void> {
+    private async executeMainSession(job: CronJobRecord, retryCount = 0): Promise<void> {
         let threadId = job.payload.threadId;
         // Fallback: use heartbeat thread if no threadId specified
         if (!threadId) {
@@ -833,15 +851,24 @@ export class CronService {
             throw new Error('No model configured for main session cron job');
         }
 
-        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-            throw new Error('WebSocket not connected — cannot trigger LLM generation');
+        // A scheduled turn must not be steered into an unrelated user turn:
+        // its result/receipt needs its own run correlation. Queue without ever
+        // stopping or force-resetting the user's generation.
+        const runId = await this.waitForMainDispatch(job.id, threadId, retryCount);
+        if (!runId) return;
+        const socket = this.ws;
+        if (!socket || socket.readyState !== WebSocket.OPEN) {
+            this.pendingMainDispatches.delete(job.id);
+            this.recordRun(job.id, null, 'Backend disconnected before dispatch');
+            this.activeIsolatedGenerations.delete(job.id);
+            this.consumedOneShots.delete(job.id);
+            return;
         }
-
-        // Track for response handling (reuse isolated tracking)
-        this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id, startedAt: Date.now(), retryCount: 0, runId: this.startRun(job.id) });
+        this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id, startedAt: Date.now(), retryCount, runId, attemptId: randomUUID() });
+        this.pendingMainDispatches.delete(job.id);
 
         // Trigger LLM generation via WebSocket (same as isolated mode, but in existing thread)
-        this.ws.send(
+        socket.send(
             JSON.stringify({
                 type: 'generate_response',
                 data: {
@@ -852,12 +879,46 @@ export class CronService {
                         parts: [{ type: 'text', text: `[System Event - CronJob "${job.name}"]: ${messageText}` }],
                     },
                     source: 'cron',
+                    userMessageMetadata: {
+                        sentAtTimeZone: getLocalTimezone(),
+                        cronRunId: this.activeIsolatedGenerations.get(job.id)?.runId,
+                        cronAttemptId: this.activeIsolatedGenerations.get(job.id)?.attemptId,
+                    },
                 },
             })
         );
 
         console.log(`[CronService] Main session job "${job.name}" triggered LLM in thread ${threadId} with model ${model}`);
         // The run was opened at trigger time; the response handler closes it.
+    }
+
+    private async waitForMainDispatch(jobId: string, threadId: string, retryCount: number): Promise<string | null> {
+        const runId = (retryCount > 0 ? this.activeIsolatedGenerations.get(jobId)?.runId : undefined) || this.startRun(jobId);
+        const pending = { threadId, runId, reserved: false };
+        this.pendingMainDispatches.set(jobId, pending);
+        const deadline = Date.now() + 180_000;
+        while (Date.now() < deadline) {
+            if (this.pendingMainDispatches.get(jobId) !== pending || !this.getJob(jobId) || this.stopped) return null;
+            const thread = databaseService.getThreadById(threadId);
+            if (!thread) break;
+            const claimed =
+                [...this.pendingMainDispatches].some(([id, info]) => id !== jobId && info.threadId === threadId && info.reserved) ||
+                [...this.activeIsolatedGenerations].some(([id, info]) => id !== jobId && info.threadId === threadId);
+            if (!thread.isGenerating && !claimed && this.ws?.readyState === WebSocket.OPEN) {
+                // Reserve synchronously: two timers can otherwise both observe
+                // an idle thread before the WS server processes either request.
+                pending.reserved = true;
+                return runId;
+            }
+            await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+        if (this.pendingMainDispatches.get(jobId) === pending) {
+            this.pendingMainDispatches.delete(jobId);
+            this.recordRun(jobId, null, 'Timed out waiting for an idle thread and connected backend');
+            this.activeIsolatedGenerations.delete(jobId);
+            this.consumedOneShots.delete(jobId);
+        }
+        return null;
     }
 
     /**
@@ -889,11 +950,18 @@ export class CronService {
 
         // Track for response handling
         const runId = retryCount > 0 ? this.activeIsolatedGenerations.get(job.id)?.runId : undefined;
-        this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id, startedAt: Date.now(), retryCount, runId: runId ?? this.startRun(job.id) });
+        this.activeIsolatedGenerations.set(job.id, {
+            threadId,
+            jobId: job.id,
+            startedAt: Date.now(),
+            retryCount,
+            runId: runId ?? this.startRun(job.id),
+            attemptId: randomUUID(),
+        });
 
         const rawMessage = job.payload.agentTurn || job.payload.systemEvent || `[CronJob: ${job.name}]`;
         const messageText = job.payload.deliverTo
-            ? `${rawMessage}\n\n[System: This is a cron job. Your ENTIRE response will be sent directly to Telegram chat ${job.payload.deliverTo}. Output ONLY the final content — no meta-commentary, no "行", no "我去做了", no explanation of what you're doing. If you need to run commands, do so silently and output only the result. If there is NOTHING to report (e.g., no new version found, no updates), output EXACTLY "(no output)" and nothing else — do NOT explain why there is nothing to report.]`
+            ? `${rawMessage}\n\n[System: This is a cron job. Your ENTIRE response will be sent directly to ${getDeliveryPlatform(job.payload)} target ${job.payload.deliverTo}. Output ONLY the final content — no meta-commentary, no "行", no "我去做了", no explanation of what you're doing. If you need to run commands, do so silently and output only the result. If there is NOTHING to report (e.g., no new version found, no updates), output EXACTLY "(no output)" and nothing else — do NOT explain why there is nothing to report.]`
             : rawMessage;
 
         this.ws.send(
@@ -907,6 +975,11 @@ export class CronService {
                         parts: [{ type: 'text', text: messageText }],
                     },
                     source: 'cron',
+                    userMessageMetadata: {
+                        sentAtTimeZone: getLocalTimezone(),
+                        cronRunId: this.activeIsolatedGenerations.get(job.id)?.runId,
+                        cronAttemptId: this.activeIsolatedGenerations.get(job.id)?.attemptId,
+                    },
                 },
             })
         );
@@ -1007,6 +1080,8 @@ export class CronService {
         payload?: CronJobPayload;
         enabled?: boolean;
     }): CronJobRecord {
+        getDeliveryPlatform(opts.payload);
+        if (opts.scheduleType === 'every') validateNativeInterval(parseInterval(opts.schedule));
         this.reloadJobsFromFile();
         const id = randomUUID();
         const now = new Date().toISOString();
@@ -1015,7 +1090,10 @@ export class CronService {
             id,
             name: opts.name,
             scheduleType: opts.scheduleType,
-            schedule: opts.schedule,
+            schedule:
+                opts.scheduleType === 'at' && /^\d+(s|m|h|d)$/.test(opts.schedule)
+                    ? new Date(Date.now() + parseInterval(opts.schedule)).toISOString()
+                    : opts.schedule,
             executionMode: opts.executionMode || 'isolated',
             payload: applyDefaultCronTimezone(opts.scheduleType, opts.payload),
             enabled: opts.enabled !== false,
@@ -1043,18 +1121,18 @@ export class CronService {
     removeJob(id: string): boolean {
         this.reloadJobsFromFile();
         this.unscheduleJob(id);
+        const retryTimer = this.retryTimers.get(id);
+        if (retryTimer) clearTimeout(retryTimer);
+        this.retryTimers.delete(id);
+        this.consumedOneShots.delete(id);
+        this.pendingMainDispatches.delete(id);
 
         // Cancel any in-progress isolated generation for this job
         const activeGen = this.activeIsolatedGenerations.get(id);
         if (activeGen) {
             // Send stop_generation to abort the running generation
-            if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-                this.ws.send(
-                    JSON.stringify({
-                        type: 'stop_generation',
-                        data: { threadId: activeGen.threadId },
-                    })
-                );
+            if (!activeGen.settling && this.ws && this.ws.readyState === WebSocket.OPEN) {
+                this.stopOwnedGeneration(activeGen);
                 console.log(`[CronService] Stopped active generation for deleted job "${id}" (thread: ${activeGen.threadId})`);
             }
             this.activeIsolatedGenerations.delete(id);
@@ -1087,11 +1165,16 @@ export class CronService {
         this.reloadJobsFromFile();
         const job = this.jobs.find(j => j.id === id);
         if (!job) return null;
+        getDeliveryPlatform({ ...job.payload, ...patch.payload });
 
         // Update allowed fields
+        if ((patch.scheduleType ?? job.scheduleType) === 'every') validateNativeInterval(parseInterval(patch.schedule ?? job.schedule));
         if (patch.name !== undefined) job.name = patch.name;
         if (patch.schedule !== undefined) job.schedule = patch.schedule;
         if (patch.scheduleType !== undefined) job.scheduleType = patch.scheduleType;
+        if (patch.schedule !== undefined && job.scheduleType === 'at' && /^\d+(s|m|h|d)$/.test(job.schedule)) {
+            job.schedule = new Date(Date.now() + parseInterval(job.schedule)).toISOString();
+        }
         if (patch.executionMode !== undefined) job.executionMode = patch.executionMode;
         if (patch.enabled !== undefined) job.enabled = patch.enabled;
         if (patch.payload !== undefined) {

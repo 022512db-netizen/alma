@@ -17,6 +17,7 @@ import {
 } from '../../src/lib/references/core';
 
 export interface ReferenceContext {
+    timeZone?: string;
     /** Thread the caller is operating in (scopes files, plans, missions, snippets). */
     threadId?: string | null;
     /** Explicit workspace override (picker on a thread that already knows its workspace). */

@@ -1,6 +1,6 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { getShellSnapshot, listBackgroundShells, markShellOutputRead } from './shellManager';
+import { waitForShellSnapshot, listBackgroundShells, markShellOutputRead } from './shellManager';
 import { notifyBackgroundTaskConsumed } from '../services/backgroundTaskResume';
 import { OUTPUT_LIMIT } from './shellManager';
 import { bufferOverflowNotice, clipOutputForModel } from './outputBudget';
@@ -8,6 +8,17 @@ import { bufferOverflowNotice, clipOutputForModel } from './outputBudget';
 const bashOutputInputSchema = z.object({
     bash_id: z.string(),
     filter: z.string().optional(),
+    block: z
+        .boolean()
+        .optional()
+        .describe('Wait for actual process completion (default true). Use false only to inspect current progress while doing other work.'),
+    timeout: z
+        .number()
+        .int()
+        .min(0)
+        .max(60_000)
+        .optional()
+        .describe('Maximum observation wait in milliseconds (default 30000, maximum 60000); never kills the background command.'),
 });
 
 const bashOutputSchema = z.object({
@@ -51,11 +62,12 @@ const prepareStream = (raw: string, overflowed: boolean, stream: 'stdout' | 'std
 };
 
 export const bashOutputTool = tool({
-    description: 'Retrieve stdout/stderr from a running or completed background bash command.',
+    description:
+        'Retrieve stdout/stderr from a background Bash shell using its bash_id (not TaskOutput). By default wait asynchronously for completion for up to 30 seconds; timeout only ends this read, not the shell. Use block=false for a progress snapshot. When waiting for results use blocking reads, not rapid polling or sleep commands. A running result is not completion; if no other work remains you can end the turn and the shell completion will resume it.',
     inputSchema: zodSchema(bashOutputInputSchema),
     outputSchema: zodSchema(bashOutputSchema),
-    execute: async ({ bash_id, filter }) => {
-        const snapshot = getShellSnapshot(bash_id);
+    execute: async ({ bash_id, filter, block = true, timeout = 30_000 }, { abortSignal }) => {
+        const snapshot = await waitForShellSnapshot(bash_id, block ? timeout : 0, abortSignal);
         if (!snapshot) {
             // Give a helpful hint for long-running commands that were auto-backgrounded
             const shells = listBackgroundShells();
@@ -65,6 +77,10 @@ export const bashOutputTool = tool({
                 .join('\n');
             throw new Error(`Background shell ${bash_id} not found. Recent shells:\n${hint}`);
         }
+        // Invalid filters must not mark a final result consumed when no output
+        // can actually be returned to the model.
+        const stdout = prepareStream(snapshot.stdout, snapshot.stdoutTruncated, 'stdout', filter);
+        const stderr = prepareStream(snapshot.stderr, snapshot.stderrTruncated, 'stderr', filter);
         // Record the read watermark: if the shell later exits successfully without
         // printing anything further, its completion carries no news and the resume
         // bridge suppresses the redundant "task finished" wake-up.
@@ -74,8 +90,6 @@ export const bashOutputTool = tool({
         if (!snapshot.running) {
             notifyBackgroundTaskConsumed(bash_id);
         }
-        const stdout = prepareStream(snapshot.stdout, snapshot.stdoutTruncated, 'stdout', filter);
-        const stderr = prepareStream(snapshot.stderr, snapshot.stderrTruncated, 'stderr', filter);
         return {
             bash_id,
             stdout: stdout.text,

@@ -11,6 +11,8 @@ import { eq, desc, asc, isNull, isNotNull, inArray, and, or, sql } from 'drizzle
 import imageSize from 'image-size';
 import { extractInlineReferences, formatMessageUri, formatReferenceUri } from '../src/lib/references/core';
 import { AIHUBMIX_OPENAI_BASE_URL, isLegacyAihubmixBaseURL } from '../src/lib/aihubmix';
+import { conversationChronology, isUserParticipation } from '../src/lib/conversationTime';
+import { TEMPORAL_INDEX_MIGRATION } from './references/temporalIndex';
 
 /** Raw row shapes for the reference tables (managed with prepared statements, not Drizzle). */
 export interface ReferenceLinkRow {
@@ -271,6 +273,8 @@ export type {
 export interface ThreadSearchResult {
     id: string;
     title: string;
+    workspaceId: string | null;
+    workspaceName: string | null;
     model: string | null;
     isGenerating: boolean;
     createdAt: string;
@@ -1594,6 +1598,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE chat_messages ADD COLUMN parent_tool_call_id TEXT');
         } catch {}
+        // Depends on the migration above, including on a fresh database.
+        // Date discovery must not scan the image/tool-heavy message table.
+        this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_messages_sent_time_sources ON chat_messages(created_at, thread_id, id, parent_tool_call_id)');
+        this.sqlite.exec(TEMPORAL_INDEX_MIGRATION);
         try {
             this.sqlite.exec("ALTER TABLE chat_threads ADD COLUMN reasoning_effort TEXT DEFAULT 'medium'");
         } catch {}
@@ -3515,7 +3523,13 @@ export class DatabaseService {
             };
         }
 
-        return { ...thread, messages };
+        const chronology = conversationChronology(messages);
+        const currentMeta = this.getThreadById(id)?.metadata || {};
+        if (JSON.stringify(currentMeta.chronology) !== JSON.stringify(chronology)) {
+            // Reuse already-loaded rows; no extra full-history scan or model call.
+            this.updateThread(id, { metadata: { chronology } }, { skipUpdatedAt: true });
+        }
+        return { ...thread, metadata: { ...currentMeta, chronology }, messages };
     }
 
     getAgentMissionByThreadAndRootMessage(threadId: string, rootMessageId: string): AgentMission | undefined {
@@ -4256,6 +4270,74 @@ export class DatabaseService {
         return this.db.select().from(chatMessages).where(eq(chatMessages.threadId, threadId)).orderBy(asc(chatMessages.timestamp)).all();
     }
 
+    getThreadsInMessageTimeRange(startAt: string, endAt: string, limit = 100) {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        // Timestamps/IDs only. Never scan/parse multi-MB message bodies in JS.
+        return this.sqlite
+            .prepare(
+                `SELECT t.id, t.title, t.workspace_id AS workspaceId,
+            MIN(m.created_at) AS firstMessageAt, MAX(m.created_at) AS lastMessageAt
+            FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id
+            WHERE m.created_at >= ? AND m.created_at < ? AND m.parent_tool_call_id IS NULL
+              AND COALESCE(t.is_incognito, 0) = 0 AND COALESCE(json_extract(t.metadata, '$.isCron'), 0) = 0
+              AND (json_type(t.metadata, '$.activePath') IS NULL OR EXISTS (
+                  SELECT 1 FROM json_each(t.metadata, '$.activePath') p WHERE p.value = m.id))
+            GROUP BY t.id ORDER BY lastMessageAt DESC LIMIT ?`
+            )
+            .all(startAt, endAt, limit) as Array<{
+            id: string;
+            title: string;
+            workspaceId: string | null;
+            firstMessageAt: string;
+            lastMessageAt: string;
+        }>;
+    }
+
+    /** Bounded original-text retrieval; never load a whole image-heavy thread to page it. */
+    getMessagePageByThreadId(threadId: string, offset: number, limit: number) {
+        if (!this.db) throw new Error('Database not initialized');
+        const thread = this.getThreadById(threadId);
+        const path = thread?.metadata?.activePath;
+        if (Array.isArray(path)) {
+            const ids = path.filter((id): id is string => typeof id === 'string');
+            const pageIds = ids.slice(offset, offset + limit);
+            const rows = pageIds.length
+                ? this.db
+                      .select()
+                      .from(chatMessages)
+                      .where(and(eq(chatMessages.threadId, threadId), inArray(chatMessages.id, pageIds)))
+                      .all()
+                : [];
+            const byId = new Map(rows.map(row => [row.id, row]));
+            return {
+                messages: pageIds.flatMap(id => (byId.has(id) ? [byId.get(id)!] : [])),
+                total: ids.length,
+                scope: 'active-path' as const,
+                missingMessageIds: pageIds.filter(id => !byId.has(id)),
+            };
+        }
+        const condition = and(eq(chatMessages.threadId, threadId), isNull(chatMessages.parentToolCallId));
+        const total =
+            this.db
+                .select({ count: sql<number>`count(*)` })
+                .from(chatMessages)
+                .where(condition)
+                .get()?.count ?? 0;
+        return {
+            messages: this.db
+                .select()
+                .from(chatMessages)
+                .where(condition)
+                .orderBy(asc(chatMessages.timestamp), asc(chatMessages.id))
+                .limit(limit)
+                .offset(offset)
+                .all(),
+            total,
+            scope: 'stored-versions' as const,
+            missingMessageIds: [] as string[],
+        };
+    }
+
     /**
      * Fetch only the newest message of a thread. Startup recovery inspects just
      * the last message of recently-active threads — loading the whole thread
@@ -4466,6 +4548,25 @@ export class DatabaseService {
             }
 
             const inserted = this.db!.insert(chatMessages).values(newMessage).returning().get();
+            if (isUserParticipation(inserted)) {
+                const thread = this.getThreadById(threadId)!;
+                const previous = thread.metadata?.chronology;
+                this.updateThread(
+                    threadId,
+                    {
+                        metadata: {
+                            chronology: {
+                                firstUserMessageAt: previous?.firstUserMessageAt || inserted.createdAt,
+                                lastUserMessageAt: inserted.createdAt,
+                                // Existing threads without a full read have an unknown first
+                                // boundary until getThreadWithMessages computes the active path.
+                                coverage: previous?.coverage || 'observed-since-update',
+                            },
+                        },
+                    },
+                    { skipUpdatedAt: true }
+                );
+            }
 
             // Update thread's updated_at timestamp
             this.db!.update(chatThreads).set({ updatedAt: new Date().toISOString() }).where(eq(chatThreads.id, threadId)).run();
@@ -5959,7 +6060,10 @@ export class DatabaseService {
         return this.db.insert(toolGroupSummaries).values(newEntry).returning().get();
     }
 
-    searchThreads(keyword: string, options?: { limit?: number; contextSize?: number; maxMessagesPerThread?: number }): ThreadSearchResult[] {
+    searchThreads(
+        keyword: string,
+        options?: { limit?: number; contextSize?: number; maxMessagesPerThread?: number; workspaceId?: string; metadataOnly?: boolean }
+    ): ThreadSearchResult[] {
         if (!this.db || !this.sqlite) {
             throw new Error('Database not initialized');
         }
@@ -6030,9 +6134,12 @@ export class DatabaseService {
         for (const [threadId, matchedMessageIds] of threadMatches) {
             const thread = this.getThreadById(threadId);
             if (!thread) continue;
+            // Filter before loading any message bodies. A project is a container,
+            // not a thread with a similar title.
+            if (options?.workspaceId !== undefined && thread.workspaceId !== options.workspaceId) continue;
 
-            const messages = this.getMessagesByThreadId(threadId);
-            if (messages.length === 0 && matchedMessageIds.size === 0) continue;
+            const messages = options?.metadataOnly ? [] : this.getMessagesByThreadId(threadId);
+            if (!options?.metadataOnly && messages.length === 0 && matchedMessageIds.size === 0) continue;
 
             // Build a set of indices for matched messages
             const matchedIndices = new Set<number>();
@@ -6067,6 +6174,8 @@ export class DatabaseService {
             results.push({
                 id: thread.id,
                 title: thread.title,
+                workspaceId: thread.workspaceId ?? null,
+                workspaceName: thread.workspaceId ? (this.getWorkspaceById(thread.workspaceId)?.name ?? null) : null,
                 model: thread.model ?? null,
                 isGenerating: Boolean(thread.isGenerating),
                 createdAt: thread.createdAt,

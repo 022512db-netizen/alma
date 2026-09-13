@@ -192,13 +192,17 @@ function truncate(str, len = 60) {
  * "delivered" into the void, so refuse a value that resolves to a thread and
  * warn on anything that does not look like a Telegram target.
  */
-async function validateDeliverTo(value) {
+async function validateDeliverTo(value, platform = 'telegram') {
+    if (platform !== 'telegram' && platform !== 'discord') {
+        console.error('❌ --delivery-platform must be telegram or discord');
+        process.exit(1);
+    }
     try {
         const resp = await fetch(`${BASE_URL}/api/threads/${encodeURIComponent(value)}`);
         if (resp.ok) {
             console.error(`❌ --deliver-to ${value} is an Alma thread id, not a chat id.`);
             console.error(
-                '   --deliver-to takes the Telegram chat/group id the result should be sent to (ALMA_CHAT_ID when a Telegram message triggered this turn; groups are negative numbers).'
+                '   --deliver-to takes an external chat/channel id, never ALMA_THREAD_ID. Use --delivery-platform discord only for an explicitly authorized Discord target.'
             );
             console.error('   To run the job inside that thread instead, use: --mode main --thread-id ' + value);
             process.exit(1);
@@ -206,7 +210,11 @@ async function validateDeliverTo(value) {
     } catch {
         // Cannot reach Alma here; api() below will report that properly.
     }
-    if (!/^-?\d+$/.test(value) && !/^@[A-Za-z0-9_]{4,}$/.test(value)) {
+    if (platform === 'discord' && !/^\d+$/.test(value)) {
+        console.error('❌ Discord --deliver-to must be a channel id');
+        process.exit(1);
+    }
+    if (platform === 'telegram' && !/^-?\d+$/.test(value) && !/^@[A-Za-z0-9_]{4,}$/.test(value)) {
         console.error(`⚠️  --deliver-to ${value} does not look like a Telegram chat id (numeric, negative for groups) or @channel — delivery may fail.`);
     }
 }
@@ -537,12 +545,12 @@ Usage:
   alma models                          List all available models
   alma model set <provider:model>      Set default model
 
-  alma threads [limit]                 List recent threads
+  alma threads [limit|--all] [--project id] [--json]  List visible thread metadata (source discovery only)
   alma thread create <title> [--project <id>]  Create a new thread (optionally in a project)
   alma thread delete <id>              Delete a thread
-  alma thread search <query>           Search threads
+  alma thread search <query> [--project <id>] [--json]  Discover threads with project metadata
   alma thread compact <id>             Compact a thread's context
-  alma thread messages <id> [limit]    Show messages in a thread
+  alma thread messages <id> [limit] [--full] [--offset n] [--json]  Read message page (default: 80-char previews)
   alma thread switch <id>              Switch current chat to a different thread
 
   alma project list                    List projects (workspaces) with thread counts
@@ -1086,16 +1094,50 @@ Environment:
 
     // ── Threads ─────────────────────────────────────────────
     if (cmd === 'threads') {
-        const limit = parseInt(args[1] || '10', 10);
-        const threads = await api('GET', `/api/threads?limit=${limit}`);
+        const usage = 'Usage: alma threads [limit|--all] [--project id|--workspace id] [--json]. Visible thread metadata only; not original-message coverage.';
+        const options = args.slice(1);
+        if (options.length === 1 && (options[0] === '--help' || options[0] === '-h')) {
+            console.log(usage);
+            return;
+        }
+        let limit = 10, all = false, json = false, workspaceId, limitSet = false;
+        for (let index = 0; index < options.length; index++) {
+            const arg = options[index];
+            if (arg === '--json' && !json) json = true;
+            else if (arg === '--all' && !all && !limitSet) all = true;
+            else if ((arg === '--project' || arg === '--workspace') && workspaceId === undefined && options[index + 1] && !options[index + 1].startsWith('--')) workspaceId = options[++index];
+            else if (!arg.startsWith('-') && !limitSet && !all && Number.isSafeInteger(Number(arg)) && Number(arg) >= 1 && Number(arg) <= 10000) {
+                limit = Number(arg);
+                limitSet = true;
+            } else {
+                console.error(usage);
+                process.exit(1);
+            }
+        }
+        // The existing API returns the visible thread set and older versions
+        // ignore limit/workspace query parameters. Filter BEFORE limiting so
+        // an out-of-project recent thread cannot hide an in-project source.
+        const threads = await api('GET', '/api/threads');
         if (Array.isArray(threads)) {
-            for (const t of threads) {
+            const scoped = workspaceId === undefined ? threads : threads.filter(t => t.workspaceId === workspaceId);
+            const selected = all ? scoped : scoped.slice(0, limit);
+            if (json) {
+                prettyPrint(selected.map(t => ({
+                    id: t.id, title: t.title, workspaceId: t.workspaceId, workspaceName: t.workspaceName,
+                    createdAt: t.createdAt, updatedAt: t.updatedAt, parentThreadId: t.parentThreadId,
+                })));
+                return;
+            }
+            console.log(`SOURCE DISCOVERY ONLY — ${selected.length}/${scoped.length} visible thread metadata rows${workspaceId ? ` in project ${workspaceId}` : ''}; not a transcript or external-thread inventory.`);
+            for (const t of selected) {
                 const date = t.updatedAt || t.createdAt || '';
                 const parent = t.parentThreadId ? ` ← ${t.parentThreadId.slice(0, 8)}…` : '';
                 console.log(`${t.id}  ${date}  ${t.title || '(untitled)'}${parent}`);
             }
+            if (selected.length < scoped.length) console.log('MORE VISIBLE THREADS — use --all to inspect the remaining metadata; this list is not exhaustive.');
         } else {
-            prettyPrint(threads);
+            console.error('Unexpected thread-list response; cannot establish source discovery coverage.');
+            process.exit(1);
         }
         return;
     }
@@ -1137,15 +1179,53 @@ Environment:
         }
 
         if (subcmd === 'search') {
-            const query = args.slice(2).join(' ');
+            const searchArgs = args.slice(2);
+            if (searchArgs.length === 1 && (searchArgs[0] === '--help' || searchArgs[0] === '-h')) {
+                console.log('Usage: alma thread search <query> [--project <id>] [--json]. Source discovery metadata only; read scoped original messages separately.');
+                return;
+            }
+            const projectIndex = searchArgs.indexOf('--project');
+            let workspaceId;
+            if (projectIndex !== -1) {
+                workspaceId = searchArgs[projectIndex + 1];
+                if (!workspaceId || workspaceId.startsWith('--')) {
+                    console.error('--project requires a project ID');
+                    process.exit(1);
+                }
+                searchArgs.splice(projectIndex, 2);
+            }
+            const jsonIndex = searchArgs.indexOf('--json');
+            const json = jsonIndex !== -1;
+            if (json) searchArgs.splice(jsonIndex, 1);
+            if (searchArgs.some(arg => arg.startsWith('--'))) {
+                console.error('Usage: alma thread search <query> [--project <id>] [--json]');
+                process.exit(1);
+            }
+            const query = searchArgs.join(' ').trim();
             if (!query) {
                 console.error('Usage: alma thread search <query>');
                 process.exit(1);
             }
-            const results = await api('GET', `/api/search/threads?q=${encodeURIComponent(query)}`);
+            const results = await api('GET', `/api/search/threads?q=${encodeURIComponent(query)}&metadataOnly=1${workspaceId ? `&workspaceId=${encodeURIComponent(workspaceId)}` : ''}`);
+            if (json) {
+                // Older servers may ignore metadataOnly. Never turn source
+                // discovery into an implicit dump of matching message bodies.
+                prettyPrint(Array.isArray(results) ? results.map(t => ({
+                    id: t.id,
+                    title: t.title,
+                    workspaceId: t.workspaceId,
+                    workspaceName: t.workspaceName,
+                    matchCount: t.matchCount,
+                    createdAt: t.createdAt,
+                    updatedAt: t.updatedAt,
+                })) : results);
+                return;
+            }
+            console.log('SOURCE DISCOVERY ONLY — project membership is metadata, not a matching thread title; read scoped originals before claiming coverage.');
             if (Array.isArray(results) && results.length > 0) {
                 for (const t of results) {
                     console.log(`${t.id}  ${t.title || '(untitled)'}`);
+                    console.log(`  project: ${t.workspaceId || '(unclassified)'}  ${t.workspaceName || '(unknown name)'}`);
                 }
             } else {
                 console.log('No threads found.');
@@ -1168,11 +1248,29 @@ Environment:
         if (subcmd === 'messages') {
             const id = args[2];
             if (!id) {
-                console.error('Usage: alma thread messages <id> [limit]');
+                console.error('Usage: alma thread messages <id> [limit] [--full] [--offset n] [--json]');
                 process.exit(1);
             }
-            const limit = parseInt(args[3] || '20', 10);
-            const messages = await api('GET', `/api/threads/${id}/messages?limit=${limit}`);
+            const limit = Number(args[3] && !args[3].startsWith('--') ? args[3] : '20');
+            const offsetIndex = args.indexOf('--offset');
+            const offset = offsetIndex >= 0 ? Number(args[offsetIndex + 1]) : 0;
+            const full = args.includes('--full');
+            if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) {
+                console.error('limit must be 1–100; --offset must be a nonnegative integer');
+                process.exit(1);
+            }
+            const page = await api('GET', `/api/threads/${encodeURIComponent(id)}/messages?page=1&limit=${limit}&offset=${offset}`);
+            const messages = page.messages;
+            if (!Array.isArray(messages)) {
+                console.error('Server does not support bounded message retrieval. Update Alma; do not treat this response as a full transcript.');
+                process.exit(1);
+            }
+            if (args.includes('--json')) {
+                prettyPrint({ ...page, contentMode: 'original', sourceTextTruncated: false, coverageNote: 'Source pagination only; outer tool compaction may omit content. Inspect compaction markers before claiming full model-visible coverage.' });
+                return;
+            }
+            console.log(full ? 'FULL SOURCE TEXT — outer tool compaction may still omit content; this is not a complete-read receipt.' : 'PREVIEW ONLY — each message is clipped to 80 characters; NOT a full transcript.');
+            console.log(`Scope: ${page.scope}. Page offset=${offset}, total=${page.total}.`);
             if (Array.isArray(messages)) {
                 for (const m of messages) {
                     // Parse message: could be raw DB row with .message JSON string, or already parsed
@@ -1186,7 +1284,7 @@ Environment:
                                 content = msg.parts
                                     .filter(p => p.type === 'text')
                                     .map(p => p.text)
-                                    .join(' ');
+                                    .join('\n');
                             } else if (msg.content) {
                                 content = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
                             }
@@ -1198,9 +1296,15 @@ Environment:
                     if (!content && m.content) {
                         content = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
                     }
-                    console.log(`${role.padEnd(10)} ${truncate(content || '(empty)', 80)}`);
+                    const text = content || '(empty)';
+                    console.log(`\n[${m.id}] ${role} — sent-at: ${m.createdAt || m.timestamp || 'unknown'}`);
+                    console.log(full ? text : `${truncate(text, 80)}${text.length > 80 ? ` [TRUNCATED: ${text.length - 80} characters omitted]` : ''}`);
                 }
-                console.log(`\n(${messages.length} messages)`);
+                console.log(`\n(${messages.length} messages on this page; ${page.total} total)`);
+                if (page.missingMessageIds?.length) console.log(`WARNING: missing stored rows: ${page.missingMessageIds.join(', ')}. Coverage is incomplete.`);
+                if (!full) console.log(`Read original text: alma thread messages ${id} ${limit} --full --offset ${offset}`);
+                if (page.hasMore) console.log(`MORE MESSAGES — continue: alma thread messages ${id} ${limit} --full --offset ${page.nextOffset}`);
+                else console.log('END OF MESSAGE PAGES — source pagination only, NOT full model-visible read coverage. If output is compacted, read the existing archive through every Read page; grep/filter results cover excerpts only. Text does not inline images or expand tool outputs; use --json or specific references for those.');
             } else {
                 prettyPrint(messages);
             }
@@ -3308,6 +3412,17 @@ Environment:
             return;
         }
 
+        if (subcmd === 'time-index') {
+            const target = args[2];
+            const offset = Number(flagValue('--offset') ?? '0');
+            const chunkOffset = Number(flagValue('--chunk-offset') ?? '0');
+            if (!target || target.startsWith('--') || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(chunkOffset) || chunkOffset < 0) {
+                console.error('Usage: alma ref time-index <thread-id> [--offset 0] [--chunk-offset 0] --json');
+                process.exit(1);
+            }
+            return prettyPrint(await api('POST', '/api/refs/time-index', { threadId: target, offset, chunkOffset }));
+        }
+
         if (subcmd === 'kinds') {
             const { kinds } = await api('GET', '/api/refs/kinds');
             if (wantsJson) return prettyPrint(kinds);
@@ -4138,7 +4253,8 @@ Environment:
                 console.error('Options:');
                 console.error('  --mode main|isolated   main = run inside an existing Alma thread; isolated = fresh hidden thread per run (default)');
                 console.error('  --thread-id ID         (main mode) the Alma thread to run in — ALMA_THREAD_ID of the current conversation');
-                console.error('  --deliver-to CHAT_ID   send the result to a Telegram chat/group. CHAT_ID is the Telegram chat id (groups are negative),');
+                console.error('  --delivery-platform telegram|discord   external delivery channel (default: telegram)');
+                console.error('  --deliver-to CHAT_ID   send to an explicitly authorized external target; Telegram chat/group id or Discord channel id,');
                 console.error('                         i.e. ALMA_CHAT_ID when a Telegram message triggered this turn. NOT an Alma thread id.');
                 console.error('Examples:');
                 console.error('  alma cron add "morning-check" cron "0 9 * * *" --prompt "Check my emails"');
@@ -4159,10 +4275,22 @@ Environment:
                 else if (args[i] === '--event' && args[i + 1]) body.payload.systemEvent = args[++i];
                 else if (args[i] === '--thread-id' && args[i + 1]) body.payload.threadId = args[++i];
                 else if (args[i] === '--deliver-to' && args[i + 1]) body.payload.deliverTo = args[++i];
+                else if (args[i] === '--delivery-platform') {
+                    const platform = args[++i];
+                    if (!['telegram', 'discord'].includes(platform)) {
+                        console.error('❌ --delivery-platform must be telegram or discord');
+                        process.exit(1);
+                    }
+                    body.payload.deliveryPlatform = platform;
+                }
                 else if (args[i] === '--model' && args[i + 1]) body.payload.model = args[++i];
                 else if (args[i] === '--timezone' && args[i + 1]) body.payload.timezone = args[++i];
             }
-            if (body.payload.deliverTo) await validateDeliverTo(body.payload.deliverTo);
+            if (body.payload.deliveryPlatform && !['telegram', 'discord'].includes(body.payload.deliveryPlatform)) {
+                console.error('❌ --delivery-platform must be telegram or discord');
+                process.exit(1);
+            }
+            if (body.payload.deliverTo) await validateDeliverTo(body.payload.deliverTo, body.payload.deliveryPlatform);
             const job = await api('POST', '/api/cron/jobs', body);
             const timezoneSuffix = job.scheduleType === 'cron' && job.payload?.timezone ? ` tz:${job.payload.timezone}` : '';
             console.log(`✅ Job created: ${job.id} "${job.name}" [${job.scheduleType}:${job.schedule}]${timezoneSuffix}`);
@@ -4186,11 +4314,25 @@ Environment:
                 else if (args[i] === '--event' && args[i + 1]) patch.payload.systemEvent = args[++i];
                 else if (args[i] === '--schedule' && args[i + 1]) patch.schedule = args[++i];
                 else if (args[i] === '--deliver-to' && args[i + 1]) patch.payload.deliverTo = args[++i];
+                else if (args[i] === '--delivery-platform') {
+                    const platform = args[++i];
+                    if (!['telegram', 'discord'].includes(platform)) {
+                        console.error('❌ --delivery-platform must be telegram or discord');
+                        process.exit(1);
+                    }
+                    patch.payload.deliveryPlatform = platform;
+                }
                 else if (args[i] === '--mode' && args[i + 1]) patch.executionMode = args[++i];
                 else if (args[i] === '--model' && args[i + 1]) patch.payload.model = args[++i];
                 else if (args[i] === '--timezone' && args[i + 1]) patch.payload.timezone = args[++i];
             }
-            if (patch.payload.deliverTo) await validateDeliverTo(patch.payload.deliverTo);
+            if (patch.payload.deliveryPlatform && !['telegram', 'discord'].includes(patch.payload.deliveryPlatform)) {
+                console.error('❌ --delivery-platform must be telegram or discord');
+                process.exit(1);
+            }
+            const deliveryTarget = patch.payload.deliverTo ?? match.payload?.deliverTo;
+            const deliveryPlatform = patch.payload.deliveryPlatform ?? match.payload?.deliveryPlatform;
+            if (deliveryTarget && (patch.payload.deliverTo !== undefined || patch.payload.deliveryPlatform !== undefined)) await validateDeliverTo(deliveryTarget, deliveryPlatform);
             if (Object.keys(patch.payload).length === 0) delete patch.payload;
             const updated = await api('PUT', `/api/cron/jobs/${match.id}`, patch);
             const timezoneSuffix = updated.scheduleType === 'cron' && updated.payload?.timezone ? ` tz:${updated.payload.timezone}` : '';
@@ -5737,9 +5879,9 @@ Environment:
             console.error(`❌ Unknown type: ${subcmd}. Use: photo, file, audio, video, voice`);
             process.exit(1);
         }
-        if (targetMode === 'thread' && endpoint !== 'send-photo') {
+        if (targetMode === 'thread' && endpoint !== 'send-photo' && endpoint !== 'send-document') {
             console.error(
-                `❌ \`${subcmd}\` is not supported for GUI thread delivery yet. Use \`alma send photo\` or target an external chat with --chat <chatId>.`
+                `❌ \`${subcmd}\` is not supported for GUI thread delivery yet. Use \`alma send file\` to deliver the original file, or target an external chat with --chat <chatId>.`
             );
             process.exit(1);
         }
@@ -5752,7 +5894,7 @@ Environment:
             // hand the server the in-flight message + tool call so the photo is
             // spliced inline into THAT message (right after this bash call) rather
             // than appended as a separate assistant bubble afterwards.
-            if (targetMode === 'thread') {
+            if (targetMode === 'thread' && threadId === process.env.ALMA_THREAD_ID) {
                 if (process.env.ALMA_MESSAGE_ID) body.messageId = process.env.ALMA_MESSAGE_ID;
                 if (process.env.ALMA_TOOL_CALL_ID) body.toolCallId = process.env.ALMA_TOOL_CALL_ID;
             }
@@ -6055,6 +6197,8 @@ Usage:
 Query options:
   --from YYYY-MM-DD               Start date (default: today)
   --to YYYY-MM-DD                 End date (default: same as --from)
+  --from-at ISO8601               Exact start instant (requires --to-at)
+  --to-at ISO8601                 Exact exclusive end instant
   --calendar "name"               Filter by calendar name (repeatable)
   --json                          Output as JSON
 
@@ -6099,16 +6243,17 @@ Examples:
         const calArgs = args.slice(1);
 
         // Use temp files for stdout/stderr capture (open -W --stdout writes to file)
-        const tmpOut = `/tmp/alma-cal-${process.pid}.txt`;
-        const tmpErr = `/tmp/alma-cal-${process.pid}-err.txt`;
+        const calendarTemp = _fs.mkdtempSync(_path.join(_os.tmpdir(), 'alma-cal-'));
+        const tmpOut = _path.join(calendarTemp, 'stdout');
+        const tmpErr = _path.join(calendarTemp, 'stderr');
 
         try {
-            const { execSync: calExec } = await import('child_process');
-            const openArgs = ['-W', calToolPath, '--stdout', tmpOut, '--stderr', tmpErr];
+            const { execFileSync: calExec } = await import('child_process');
+            const openArgs = ['-n', '-W', calToolPath, '--stdout', tmpOut, '--stderr', tmpErr];
             if (calArgs.length > 0) {
                 openArgs.push('--args', ...calArgs);
             }
-            calExec(`open ${openArgs.map(a => `"${a}"`).join(' ')}`, {
+            calExec('/usr/bin/open', openArgs, {
                 stdio: 'pipe',
                 timeout: 30000,
             });
@@ -6131,17 +6276,12 @@ Examples:
                 const errOutput = _fs.readFileSync(tmpErr, 'utf-8');
                 if (errOutput) process.stderr.write(errOutput);
             }
-            process.exit(1);
+            process.exitCode = 1;
         } finally {
             // Clean up temp files
-            try {
-                _fs.unlinkSync(tmpOut);
-            } catch {}
-            try {
-                _fs.unlinkSync(tmpErr);
-            } catch {}
+            _fs.rmSync(calendarTemp, { recursive: true, force: true });
         }
-        process.exit(0);
+        process.exit(process.exitCode || 0);
     }
 
     if (cmd === 'tts') {

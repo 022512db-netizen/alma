@@ -15,6 +15,7 @@ import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { cn } from '@/lib/utils';
 import { FileUIPart } from 'ai';
 import { ChatMessageCard } from './ChatMessageCard';
+import { MessageTimeBoundary } from './MessageTimeBoundary';
 import type { ChatMessage, RetrievedMemory, SkillExtractionStage, ExtractedSkillInfo } from '@/types/chat';
 import type { SubagentMessage } from '@/types/streaming';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
@@ -654,9 +655,10 @@ export const VirtualizedMessageList = memo(
                 [messageIndexMap, messages.length, onVisibleMessageChange]
             );
 
+            const messageCount = messages.length;
             const itemContent = useCallback(
                 (index: number, message: ChatMessage) => {
-                    const isLastMessage = index === messages.length - 1;
+                    const isLastMessage = index === messageCount - 1;
                     const isLastAssistant = isLastMessage && message.message.role === 'assistant';
                     const showAutoTools = isLastAssistant && toolAnalysisSelectedTools.length > 0;
                     const showAutoSkills = isLastAssistant && skillAnalysisSelectedSkills.length > 0;
@@ -670,6 +672,7 @@ export const VirtualizedMessageList = memo(
                     // matching the previous inset; the inset lives on each row.
                     return (
                         <div data-message-id={message.id} className="pb-2 pr-[15px]">
+                            <MessageTimeBoundary message={message} previous={messages[index - 1]} />
                             <ChatMessageCard
                                 threadId={threadId}
                                 threadModel={threadModel}
@@ -703,7 +706,8 @@ export const VirtualizedMessageList = memo(
                     );
                 },
                 [
-                    messages.length,
+                    messageCount,
+                    messages,
                     nextAssistantByUserId,
                     threadId,
                     threadModel,

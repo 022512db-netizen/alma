@@ -45,10 +45,12 @@ import {
 } from '@/components/ui/alert-dialog';
 import { workspaceApiClient, type Workspace } from '@/services/workspaceApiClient';
 import { chatApiClient } from '@/services/chatApiClient';
-import { formatDistanceToNow } from 'date-fns';
+import { formatDistance } from 'date-fns';
+import { ja, zhCN } from 'date-fns/locale';
 import useSWR from 'swr';
 import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { firstAvailableSidebarPinSlot } from '@/lib/sidebarPins';
+import { useMinuteNow } from '@/hooks/useMinuteNow';
 
 /** Windows 98 pixel folder (closed / open), replacing the letter chip under
  *  the win98 theme. Drawn with crisp rects — classic yellow. */
@@ -151,7 +153,9 @@ const PROJECT_THREAD_ROW_HEIGHT = 42;
 
 export function ProjectSidebar({ className, collapsed = false, width, onWidthChange, onResizingChange, minWidth = 200, maxWidth = 400 }: ProjectSidebarProps) {
     const isWin98Theme = useIsWin98Theme();
-    const { t } = useI18n();
+    const { t, getCurrentLanguage } = useI18n();
+    const dateLocale = getCurrentLanguage();
+    const relativeNow = useMinuteNow();
     const navigate = useNavigate();
     const location = useLocation();
     const { settings, updateSettings } = useSettings();
@@ -1242,7 +1246,10 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                 return;
             }
 
-            const measurements = rowVirtualizer.getMeasurements();
+            // Refresh through the public API before reading its public cache.
+            // Alignment offsets are clamped near the list end and are not row starts.
+            rowVirtualizer.getVirtualItems();
+            const measurements = rowVirtualizer.measurementsCache;
             let candidate: { workspaceId: string; workspace: Workspace | null; headerStart: number } | null = null;
 
             for (let index = 0; index < virtualItems.length; index++) {
@@ -1291,7 +1298,10 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     // Format relative time
     const formatRelativeTime = (dateString: string) => {
         try {
-            return formatDistanceToNow(new Date(dateString), { addSuffix: false });
+            return formatDistance(new Date(dateString), relativeNow, {
+                addSuffix: false,
+                locale: dateLocale.startsWith('zh') ? zhCN : dateLocale.startsWith('ja') ? ja : undefined,
+            });
         } catch {
             return '';
         }
@@ -1729,7 +1739,20 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                         const pendingApprovalCount = pendingToolApprovalsByThread.get(thread.id)?.length ?? 0;
                                         const pendingQuestionCount = pendingUserQuestionsByThread.get(thread.id)?.length ?? 0;
                                         const isUnread = !thread.isGenerating && unreadIds.has(thread.id);
-                                        const relativeTime = formatRelativeTime(thread.updatedAt);
+                                        const chronology = thread.metadata?.chronology;
+                                        const relativeTime = formatRelativeTime(chronology?.lastUserMessageAt || thread.updatedAt);
+                                        const timeDetails = [
+                                            `${t('conversationTime.created', { defaultValue: 'Created' })}: ${new Date(thread.createdAt).toLocaleString(dateLocale)}`,
+                                            chronology?.coverage === 'active-path' && chronology.firstUserMessageAt
+                                                ? `${t('conversationTime.firstConversation', { defaultValue: 'First conversation' })}: ${new Date(chronology.firstUserMessageAt).toLocaleString(dateLocale)}`
+                                                : '',
+                                            chronology?.lastUserMessageAt
+                                                ? `${t('conversationTime.lastConversation', { defaultValue: 'Last conversation' })}: ${new Date(chronology.lastUserMessageAt).toLocaleString(dateLocale)}`
+                                                : '',
+                                            `${t('conversationTime.lastActivity', { defaultValue: 'Last activity' })}: ${new Date(thread.updatedAt).toLocaleString(dateLocale)}`,
+                                        ]
+                                            .filter(Boolean)
+                                            .join('\n');
                                         const threadWorkspace = thread.workspaceId ? workspaceById.get(thread.workspaceId) : null;
                                         const isBranchMerged = !!(threadWorkspace?.isWorktree && workspacePRMergedMap.get(threadWorkspace.id));
 
@@ -1906,7 +1929,14 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                     </div>
                                                                                     <div className="text-[10px] text-muted-foreground/55 mt-px flex items-center gap-1 tracking-[0.01em]">
                                                                                         <span className="truncate">
-                                                                                            {relativeTime && <span>{relativeTime}</span>}
+                                                                                            {relativeTime && (
+                                                                                                <span title={timeDetails}>
+                                                                                                    {chronology?.lastUserMessageAt
+                                                                                                        ? `${t('conversationTime.lastConversation', { defaultValue: 'Last conversation' })}: `
+                                                                                                        : `${t('conversationTime.lastActivity', { defaultValue: 'Last activity' })}: `}
+                                                                                                    {relativeTime}
+                                                                                                </span>
+                                                                                            )}
                                                                                         </span>
                                                                                         <DiffStatsBadge threadId={thread.id} />
                                                                                     </div>

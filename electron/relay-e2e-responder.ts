@@ -12,6 +12,12 @@
 
 import WebSocket from 'ws';
 import { E2ESession } from '../src/lib/relayE2E/session';
+import { HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
+import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
+import { subscribeToolApprovals } from './tool-approval';
+import { HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
+import { handleHandoffQuestionRequest } from './handoffQuestionEndpoint';
+import { subscribeUserQuestions } from './user-question';
 
 const CHUNK_SIZE = 256 * 1024;
 
@@ -20,6 +26,7 @@ export class RelayE2EResponder {
     private localPort: number;
     private httpAborts = new Map<string, AbortController>();
     private localSockets = new Map<string, WebSocket>();
+    private approvalSockets = new Map<string, () => void>();
     private destroyed = false;
 
     constructor(opts: { code: string; localPort: number; send: (data: Uint8Array | string) => void; onError?: (message: string) => void }) {
@@ -54,6 +61,8 @@ export class RelayE2EResponder {
             }
         }
         this.localSockets.clear();
+        for (const unsubscribe of this.approvalSockets.values()) unsubscribe();
+        this.approvalSockets.clear();
     }
 
     private send(frame: Record<string, unknown>): void {
@@ -84,6 +93,12 @@ export class RelayE2EResponder {
                 break;
             }
             case 'wclose': {
+                const unsubscribe = this.approvalSockets.get(String(frame.id));
+                if (unsubscribe) {
+                    unsubscribe();
+                    this.approvalSockets.delete(String(frame.id));
+                    break;
+                }
                 const socket = this.localSockets.get(String(frame.id));
                 if (!socket) return;
                 this.localSockets.delete(String(frame.id));
@@ -113,13 +128,16 @@ export class RelayE2EResponder {
             const method = (req.method || 'GET').toUpperCase();
             const body = req.b && method !== 'GET' && method !== 'HEAD' ? Buffer.from(req.b, 'base64') : undefined;
 
-            const response = await fetch(`http://127.0.0.1:${this.localPort}${req.path}`, {
-                method,
-                headers,
-                body,
-                signal: controller.signal,
-                redirect: 'manual',
-            });
+            const response =
+                handleHandoffApprovalRequest(req.path, method, body) ??
+                handleHandoffQuestionRequest(req.path, method, body) ??
+                (await fetch(`http://127.0.0.1:${this.localPort}${req.path}`, {
+                    method,
+                    headers,
+                    body,
+                    signal: controller.signal,
+                    redirect: 'manual',
+                }));
 
             const resHeaders: Record<string, string> = {};
             response.headers.forEach((value, key) => {
@@ -151,6 +169,13 @@ export class RelayE2EResponder {
     }
 
     private proxyWsOpen(id: string, path: string): void {
+        if (path === HANDOFF_APPROVAL_WS_PATH || path === HANDOFF_QUESTION_WS_PATH) {
+            this.approvalSockets.get(id)?.();
+            const notify = (event: unknown) => this.send({ t: 'wmsg', id, s: JSON.stringify(event) });
+            this.approvalSockets.set(id, path === HANDOFF_APPROVAL_WS_PATH ? subscribeToolApprovals(notify) : subscribeUserQuestions(notify));
+            this.send({ t: 'wopened', id });
+            return;
+        }
         let socket: WebSocket;
         try {
             socket = new WebSocket(`ws://127.0.0.1:${this.localPort}${path}`);

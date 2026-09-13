@@ -178,6 +178,11 @@ export interface AssistantEndResource {
 }
 
 export interface ChatMessageMetadata {
+    /** Server repair revision for interrupted streaming tool/reasoning parts. */
+    _stuckStateFixed?: number;
+    /** Origin of the message; automation must not advance user participation time. */
+    source?: string;
+    sentAtTimeZone?: string;
     reasoningDuration?: number;
     usage?: ChatMessageUsageMetadata;
     turnEndReason?: string; // Why the LLM turn ended (e.g. "stop", "length", "error", "abort", etc.)

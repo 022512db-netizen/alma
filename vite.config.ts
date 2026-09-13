@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite';
 import Icons from 'unplugin-icons/vite';
 
 const rendererHtmlEntries = [
+    'connected.html',
     'index.html',
     'settings.html',
     'gallery.html',

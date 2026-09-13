@@ -56,6 +56,13 @@ export interface ChannelMapping {
     updatedAt: string;
 }
 
+type StoredChannelMapping = Omit<ChannelMapping, 'isActive'> & { isActive: boolean | null };
+
+function normalizeChannelMapping(mapping: StoredChannelMapping): ChannelMapping {
+    // A legacy NULL is not evidence that this mapping is active.
+    return { ...mapping, isActive: mapping.isActive === true };
+}
+
 export class ChannelMappingService {
     /**
      * Find or create a mapping from external chat to Alma thread.
@@ -101,7 +108,8 @@ export class ChannelMappingService {
         externalChatId: string,
         externalUserId: string
     ): ChannelMapping | undefined {
-        return databaseService.getActiveChannelMapping(platform, externalChatId, externalUserId);
+        const mapping = databaseService.getActiveChannelMapping(platform, externalChatId, externalUserId);
+        return mapping ? normalizeChannelMapping(mapping) : undefined;
     }
 
     /**
@@ -116,6 +124,7 @@ export class ChannelMappingService {
      */
     getMappingByThreadId(threadId: string): { platform: string; chatId: string; userId: string } | undefined {
         const db = databaseService.getSqlite();
+        if (!db) return undefined;
         const row = db
             .prepare('SELECT platform, external_chat_id, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1')
             .get(threadId) as { platform: string; external_chat_id: string; external_user_id: string } | undefined;
@@ -129,6 +138,7 @@ export class ChannelMappingService {
      */
     getAnyMappingByThreadId(threadId: string): { platform: string; chatId: string; userId: string } | undefined {
         const db = databaseService.getSqlite();
+        if (!db) return undefined;
         const row = db.prepare('SELECT platform, external_chat_id, external_user_id FROM channel_mappings WHERE thread_id = ? LIMIT 1').get(threadId) as
             | { platform: string; external_chat_id: string; external_user_id: string }
             | undefined;
@@ -140,7 +150,7 @@ export class ChannelMappingService {
      * Get all mappings for a user to list their threads.
      */
     getUserMappings(platform: 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin', externalUserId: string): ChannelMapping[] {
-        return databaseService.getChannelMappingsForUser(platform, externalUserId);
+        return databaseService.getChannelMappingsForUser(platform, externalUserId).map(normalizeChannelMapping);
     }
 }
 

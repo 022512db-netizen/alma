@@ -24,6 +24,7 @@
 
 import { generateText } from 'ai';
 import { memoryService } from './memory-service';
+import { MEMORY_TIME_RULES, memoryTemporalContext, requiresTemporalMediation } from './memory-chronology';
 import { databaseService } from './database-sqlite';
 import { getMemoryToolModel } from './tool-model';
 import { getAIModelByProviderId } from './ai-model';
@@ -563,7 +564,7 @@ export class MemorySleepService {
 
             const maxSim = clusterMaxSim.get(root) ?? 0;
 
-            if (maxSim >= settings.similarityMergeThreshold) {
+            if (maxSim >= settings.similarityMergeThreshold && !requiresTemporalMediation(memsInCluster)) {
                 // Layer 2: pure threshold — pick survivor, archive the rest.
                 archivedSimilarity += this.archiveCluster(memsInCluster, 'similarity_merge', runId);
             } else if (settings.llmEnabled) {
@@ -627,7 +628,7 @@ export class MemorySleepService {
         const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
         if (!aiModel) return 0;
 
-        const memoryList = cluster.map(m => `- id: "${m.id}", content: "${m.content}"`).join('\n');
+        const memoryList = cluster.map(m => `- id: "${m.id}", content: "${m.content}" ${memoryTemporalContext(m)}`).join('\n');
         const userPrompt = `Cluster of related memories:\n${memoryList}`;
 
         let raw: string;
@@ -821,6 +822,8 @@ export class MemorySleepService {
 }
 
 const LAYER3_MERGE_SYSTEM_PROMPT = `You are a memory consolidation assistant working on a cluster of related memories. Your job is to compress them WITHOUT losing information.
+
+${MEMORY_TIME_RULES}
 
 You can do three things in a single response:
 

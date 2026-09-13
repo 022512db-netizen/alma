@@ -84,6 +84,7 @@ export const AskUserQuestionCard = memo(function AskUserQuestionCard({ question 
     const [currentIndex, setCurrentIndex] = useState(0);
     const [drafts, setDrafts] = useState<DraftAnswer[]>(() => createDrafts(questions));
     const [isResponding, setIsResponding] = useState(false);
+    const [responseError, setResponseError] = useState<string | null>(null);
 
     const total = questions.length;
     const current = questions[currentIndex];
@@ -123,6 +124,7 @@ export const AskUserQuestionCard = memo(function AskUserQuestionCard({ question 
         async (action: 'accept' | 'decline' | 'cancel', answers?: DraftAnswer[]) => {
             if (isResponding) return;
             setIsResponding(true);
+            setResponseError(null);
             const normalizedAnswers = (answers ?? questions.map(() => ({ selected: [], custom: '' }))).map(d => ({
                 selected: d.selected,
                 custom: d.custom.trim() || undefined,
@@ -130,23 +132,26 @@ export const AskUserQuestionCard = memo(function AskUserQuestionCard({ question 
             // Remember what the user submitted so the thread can show it after this
             // interactive card is dismissed (matched to the tool part by toolCallId).
             const toolCallId = typeof question.metadata?.toolCallId === 'string' ? question.metadata.toolCallId : undefined;
-            recordResolvedUserQuestion({
-                requestId: question.requestId,
-                toolCallId,
-                threadId: question.threadId,
-                source: question.source,
-                action,
-                questions,
-                answers: normalizedAnswers,
-                resolvedAt: Date.now(),
-            });
             try {
                 await respondToUserQuestion(question.requestId, { action, answers: answers ? normalizedAnswers : undefined });
+                recordResolvedUserQuestion({
+                    requestId: question.requestId,
+                    toolCallId,
+                    threadId: question.threadId,
+                    source: question.source,
+                    action,
+                    questions,
+                    answers: normalizedAnswers,
+                    resolvedAt: Date.now(),
+                });
+            } catch (error) {
+                console.error('[AskUserQuestion] Response failed:', error);
+                setResponseError(t('askUserQuestion.responseFailed', 'Could not submit your answer. Please reconnect and try again.'));
             } finally {
                 setIsResponding(false);
             }
         },
-        [isResponding, question.requestId, question.metadata, question.threadId, question.source, questions]
+        [isResponding, question.requestId, question.metadata, question.threadId, question.source, questions, t]
     );
 
     const handlePrimary = useCallback(() => {
@@ -187,6 +192,11 @@ export const AskUserQuestionCard = memo(function AskUserQuestionCard({ question 
             </div>
 
             {/* Options */}
+            {responseError && (
+                <p role="alert" className="mt-2 text-xs text-destructive">
+                    {responseError}
+                </p>
+            )}
             <div className="mt-3 flex flex-col gap-1.5">
                 {current.options.map(option => (
                     <OptionRow

@@ -45,6 +45,7 @@ import {
     type PermissionKey,
 } from './services/platformPermissions';
 import { findSystemSettingsWindow } from './services/settingsWindowLocator';
+import { openRemoteHandoffWindow } from './remoteHandoffWindow';
 import { getFrontAppContext, traverseApp, warmProbeBinary, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
 import { initSentry, captureDiagnosticWarning, captureError, captureWarning } from './observability';
@@ -1894,6 +1895,10 @@ ipcMain.handle('app-quit-and-install', () => {
 });
 
 // Settings window management IPC handlers
+ipcMain.handle('remote-handoff-open', (_event, pairingLink: string) =>
+    openRemoteHandoffWindow(pairingLink, path.join(__dirname, '../renderer'), process.env.ELECTRON_RENDERER_URL)
+);
+
 ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
     return openSettingsWindow(initialTab);
 });

@@ -30,7 +30,7 @@ const main = async () => {
     const { query, maxResults } = parseArgs();
     console.log(`Running web search for "${query}" (max_results=${maxResults})...`);
     console.log('Search engine priority: Google -> Bing -> Brave -> DuckDuckGo');
-    const results = await performSearch({ query, max_results: maxResults });
+    const results = await performSearch({ query, max_results: maxResults, include_markdown: false });
     if (results.length === 0) {
         console.error('No results returned from any search engine.');
         console.error('Try rerunning with a residential network or manually solving any challenges in a browser.');

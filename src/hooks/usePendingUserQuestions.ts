@@ -50,6 +50,31 @@ function ensureInitialized(): void {
             notifyListeners();
         }
     });
+    if (window.userQuestionDialog.onPending) {
+        window.userQuestionDialog.onPending(requests => {
+            pendingByRequestId.clear();
+            for (const request of requests) pendingByRequestId.set(request.requestId, { ...request, createdAt: Date.now() });
+            notifyListeners();
+        });
+    }
+    // Native windows also need a pull-sync after reload. Live resolutions
+    // received while pulling must win over the older pending snapshot.
+    const settledDuringPull = new Set<string>();
+    const unsubscribe = window.userQuestionDialog.onResolved(resolution => {
+        settledDuringPull.add(resolution.requestId);
+    });
+    const pull = window.userQuestionDialog.getPending?.();
+    if (pull)
+        void pull
+            .then(requests => {
+                for (const request of requests) {
+                    if (!settledDuringPull.has(request.requestId)) pendingByRequestId.set(request.requestId, { ...request, createdAt: Date.now() });
+                }
+                notifyListeners();
+            })
+            .catch(error => console.error('[UserQuestion] Pending synchronization failed:', error))
+            .finally(unsubscribe);
+    else unsubscribe();
 }
 
 function subscribe(listener: () => void): () => void {
@@ -142,14 +167,12 @@ export function useResolvedUserQuestion(toolCallId?: string): ResolvedUserQuesti
     return useSyncExternalStore(subscribeResolved, () => (toolCallId ? resolvedByToolCallId.get(toolCallId) : undefined));
 }
 
-/** Respond to a pending question. Safe no-op if the bridge is unavailable. */
+/** Resolve locally only after an actual host acknowledgement. */
 export async function respondToUserQuestion(
     requestId: string,
     response: { action: 'accept' | 'decline' | 'cancel'; answers?: { selected: string[]; custom?: string }[] }
 ): Promise<void> {
-    try {
-        await window.userQuestionDialog?.respond(requestId, response);
-    } catch (error) {
-        console.error('[usePendingUserQuestions] Failed to respond:', error);
-    }
+    if (!window.userQuestionDialog) throw new Error('Question response bridge unavailable');
+    const receipt = await window.userQuestionDialog.respond(requestId, response);
+    if (!receipt?.ok) throw new Error('Question is no longer pending or the host rejected the response');
 }

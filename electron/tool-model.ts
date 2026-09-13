@@ -51,7 +51,7 @@ interface ExtendedProviderInfo {
     type: Provider['type'] | 'plugin';
     enabled: boolean;
     hasCredentials: boolean; // apiKey for DB providers, isAuthenticated for plugin providers
-    sdkType?: 'openai' | 'google' | 'anthropic'; // SDK type for plugin providers
+    sdkType?: 'openai' | 'openai-compatible' | 'google' | 'anthropic'; // SDK type for plugin providers
 }
 
 /**

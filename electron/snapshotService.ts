@@ -556,8 +556,9 @@ export class SnapshotService {
      * Hash file content using SHA-256
      */
     private async hashContent(content: Buffer): Promise<string> {
-        const digest = await crypto.webcrypto.subtle.digest('SHA-256', content);
-        return Buffer.from(digest).toString('hex');
+        // Buffer already describes the exact byte view; do not copy whole files
+        // solely to accommodate the WebCrypto BufferSource declaration.
+        return crypto.createHash('sha256').update(content).digest('hex');
     }
 
     // ========================================================================

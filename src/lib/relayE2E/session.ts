@@ -48,6 +48,8 @@ export class E2ESession {
     private recvStream: AeadStream | null = null;
     private state: 'init' | 'await-hi' | 'await-ok' | 'ready' | 'failed' = 'init';
     private outbox: Record<string, unknown>[] = [];
+    private outgoing: Promise<void> = Promise.resolve();
+    private incoming: Promise<void> = Promise.resolve();
 
     constructor(opts: E2ESessionOptions) {
         this.role = opts.role;
@@ -77,11 +79,23 @@ export class E2ESession {
             this.outbox.push(frame);
             return;
         }
-        const sealed = await this.sendStream.seal(enc.encode(JSON.stringify(frame)));
-        this.send(sealed);
+        // WebCrypto is asynchronous: concurrent encryptions/decryptions may
+        // finish out of order, losing HTTP chunks before their end frame.
+        const work = this.outgoing.then(async () => {
+            if (this.state === 'failed' || !this.sendStream) throw new Error('E2E session failed');
+            const sealed = await this.sendStream.seal(enc.encode(JSON.stringify(frame)));
+            this.send(sealed);
+        });
+        this.outgoing = work.catch(error => this.fail(error instanceof Error ? error.message : String(error)));
+        return work;
     }
 
-    async onMessage(data: Uint8Array | string): Promise<void> {
+    onMessage(data: Uint8Array | string): Promise<void> {
+        this.incoming = this.incoming.then(() => this.consumeMessage(data));
+        return this.incoming;
+    }
+
+    private async consumeMessage(data: Uint8Array | string): Promise<void> {
         if (this.state === 'failed') return;
         try {
             if (typeof data === 'string') {
