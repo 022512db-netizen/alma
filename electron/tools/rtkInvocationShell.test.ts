@@ -23,6 +23,9 @@ describe.skipIf(!native)('actual bundled RTK POSIX shell execution (Mac only)', 
             fs.copyFileSync(path.resolve('electron/tools/rtkGitReceiver.fixture.sh'), receiver);
             fs.chmodSync(receiver, 0o700);
             const receipt = path.join(directory, 'env-receipt');
+            const repositoryDir = path.join(directory, 'repository');
+            await run('/usr/bin/git', ['init', '--quiet', repositoryDir]);
+            fs.writeFileSync(path.join(repositoryDir, 'self-fixture.txt'), 'self-fixture\n');
             Object.defineProperty(process, 'resourcesPath', { configurable: true, value: resourceDir });
             vi.resetModules();
             const api = await import('./rtkBridge');
@@ -30,7 +33,7 @@ describe.skipIf(!native)('actual bundled RTK POSIX shell execution (Mac only)', 
             const command = api.maybeApplyRtk('TASK_LABEL=self-fixture git status --short');
             expect(api.isRtkPrefixed(command)).toBe(true);
             const result = await run('/bin/bash', ['-c', command], {
-                cwd: process.cwd(),
+                cwd: repositoryDir,
                 timeout: 20000,
                 env: {
                     ...process.env,
@@ -40,7 +43,7 @@ describe.skipIf(!native)('actual bundled RTK POSIX shell execution (Mac only)', 
                 },
             });
             expect(result.stderr).not.toContain('command not found');
-            expect(result.stdout.length).toBeGreaterThan(0);
+            expect(result.stdout).toContain('self-fixture.txt');
             expect(fs.readFileSync(receipt, 'utf8')).toBe('self-fixture\n');
         } finally {
             if (descriptor) Object.defineProperty(process, 'resourcesPath', descriptor);

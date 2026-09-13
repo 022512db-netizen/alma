@@ -39,3 +39,7 @@ resource查找改为process.resourcesPath/rtk；开发vendor与已安装system f
 两个包各用其自己的实际Contents/MacOS/Alma，以ELECTRON_RUN_AS_NODE=1运行-e，不启动Alma主程序或读取正常用户数据库：实际加载包内better-sqlite3、:memory: SELECT1、close，再实际加载alma-notifications列函数导出。50266（对照）和91248（锁定）均终态退出0；Electron38.7.2/Node22.21.1，通知导出12个函数。包内CLI也通过各自Electron执行threads --help，API明确指向不可达127.0.0.1:1仍退出0。实际锁定包Resources/rtk/rtk --version退出0、rtk0.29.0；其tracking位置只指向自建临时目录，最后清理该自造目录，没有正常Alma跟踪数据库写入。
 
 这些证明最新Mac arm64未签名产物的资源、代码内容、原生模块与CLI运行，不证明安装包GUI、Windows跨机、签名/公证/发布。未绕过dev-only用户目录保护启动生产GUI；没有关闭或改动普通实例、使用Docker、提交/推送/合并/发布或向Discord发送消息。最新原生续聊终态与旧原文完整保留的证明另见229。
+
+## v0.4.40：干净CI的真实执行前提
+
+发布前静态复核确认，新增Mac arm64实际RTK用例明确要求vendor二进制存在，而现有Tests工作流仅ignore-scripts安装依赖，没有下载vendor。干净CI不能继承本机验收目录已有二进制；本次在unit执行前调用既有固定v0.29.0下载脚本，不改成缺资源时跳过。该用例此前在当前工作树执行git status并断言非空stdout，结果依赖工作树状态；改为在同一自造临时目录中建立独立Git仓库与明确未跟踪文件，保留实际Resources路径引用、真实RTK/子进程和隔离tracking收据断言。这里是发布前发现的测试前提缺口，不声称已有线上产品故障或已观测到远端CI失败。
