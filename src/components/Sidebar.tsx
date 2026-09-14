@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { TimeCluesEntry } from './references/TimeCluesEntry';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -686,6 +687,7 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
             ></div>
 
             <div className="flex-1 p-2 relative z-10 overflow-hidden flex flex-col">
+                {!collapsed && <TimeCluesEntry />}
                 {/* Scroll gradient indicators */}
                 <div
                     className={cn(

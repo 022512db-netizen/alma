@@ -1,6 +1,27 @@
 import type { APIServerInfo } from '@/types';
 import { fetchWithTimeout } from './fetchWithTimeout';
 import type { ReferenceBacklink, ReferenceCandidate, ReferenceGraphEdge, ReferenceGraphNode, ReferenceKind, ResolvedReference } from '@/lib/references/core';
+import type { TimeExpressionClue } from '@/lib/references/timeClues';
+
+export interface TimeClueResult {
+    clues: Array<
+        TimeExpressionClue & {
+            id: string;
+            threadId: string;
+            threadTitle: string;
+            sourceUri: string;
+            threadUri: string;
+            originalSentAt: string;
+            originalTimeZone: string;
+            seen: boolean;
+        }
+    >;
+    unread: number;
+    hasMore: boolean;
+    nextOffset: number | null;
+    coverage: string;
+    allHistoryIndexed: false;
+}
 
 export interface ReferenceKindInfo {
     kind: ReferenceKind;
@@ -87,6 +108,16 @@ class ReferencesAPIClient {
     async getKinds(): Promise<ReferenceKindInfo[]> {
         const r = await this.request<{ kinds: ReferenceKindInfo[] }>('/api/refs/kinds');
         return r.kinds;
+    }
+
+    async timeClues(rangeId: string, threadId?: string, offset = 0): Promise<TimeClueResult> {
+        const params = new URLSearchParams({ rangeId, offset: String(offset) });
+        if (threadId) params.set('threadId', threadId);
+        return this.request(`/api/refs/time-clues?${params}`);
+    }
+
+    async markTimeCluesSeen(rangeId: string, ids: string[]): Promise<void> {
+        await this.request('/api/refs/time-clues/seen', { method: 'POST', body: JSON.stringify({ rangeId, ids }) });
     }
 
     async indexTime(threadId: string, offset: number, chunkOffset: number): Promise<{ nextOffset: number | null; nextChunkOffset: number | null }> {

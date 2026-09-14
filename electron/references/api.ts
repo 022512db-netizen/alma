@@ -24,7 +24,8 @@ import { createSnippetFromTurns, type SmallTextGenerator } from './extraction';
 import { evaluateRecipes, markRecipeState } from './recipes';
 import { indexTemporalMessage } from './temporalIndex';
 import { readCalendarDateSources } from './calendarDateSources';
-import { parseDateRangeId } from '../../src/lib/references/dateRange';
+import { naturalDateRange, parseDateRangeId } from '../../src/lib/references/dateRange';
+import { acknowledgeTimeClues, indexMessageTimeClues, readTimeClues } from './timeClues';
 
 export interface ReferenceApiDeps {
     /** Broadcast to /ws/threads subscribers (renderer + bridges). */
@@ -51,6 +52,36 @@ function parseKinds(raw: string | undefined): ReferenceKind[] | undefined {
 export function registerReferenceRoutes(app: Application, deps: ReferenceApiDeps): void {
     registerBuiltinReferenceProviders();
 
+    app.get('/api/refs/time-clues', (req: Request, res: Response) => {
+        const range = parseDateRangeId(str(req.query.rangeId) || '');
+        const offset = Number(str(req.query.offset) || '0');
+        if (!range || !Number.isSafeInteger(offset) || offset < 0) return res.status(400).json({ error: 'Valid range and offset required' });
+        try {
+            return res.json(readTimeClues(databaseService, range, str(req.query.threadId), offset));
+        } catch (error) {
+            return res.status(422).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    });
+
+    app.post('/api/refs/time-clues/seen', (req: Request, res: Response) => {
+        const { rangeId, ids } = req.body || {};
+        const range = typeof rangeId === 'string' ? parseDateRangeId(rangeId) : null;
+        if (!range || !Array.isArray(ids) || ids.length > 50 || ids.some(id => typeof id !== 'string' || id.length > 64)) {
+            return res.status(400).json({ error: 'Valid range and up to 50 clue IDs required' });
+        }
+        const today = naturalDateRange('today', new Date(), range.timeZone);
+        if (!today || range.startDate !== today.startDate || range.endDate !== today.endDate) {
+            return res.status(400).json({ error: 'Seen receipts require the current local day, not past or future dates' });
+        }
+        try {
+            acknowledgeTimeClues(databaseService, range.startDate, ids);
+            deps.broadcast('time_clues_seen', { day: range.startDate });
+            return res.json({ ok: true });
+        } catch (error) {
+            return res.status(422).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    });
+
     app.get('/api/refs/date-calendar', async (req: Request, res: Response) => {
         const range = parseDateRangeId(str(req.query.rangeId) || '');
         if (!range) return res.status(400).json({ error: 'Valid absolute date range required' });
@@ -68,6 +99,10 @@ export function registerReferenceRoutes(app: Application, deps: ReferenceApiDeps
         }
         try {
             const result = await indexTemporalMessage(databaseService, deps.generateSmallText || null, threadId, offset, chunkOffset);
+            if ('messageId' in result && result.messageId) {
+                indexMessageTimeClues(databaseService, result.messageId);
+                deps.broadcast('time_clues_changed', { threadId });
+            }
             invalidateResolveCache();
             return res.json(result);
         } catch (error) {

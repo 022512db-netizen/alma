@@ -67,6 +67,15 @@ export function naturalDateRange(query: string, now = new Date(), timeZone = Int
             if (['上周', 'last week'].includes(value)) start -= 7 * dayMs;
             if (['下周', 'next week'].includes(value)) start += 7 * dayMs;
             days = 7;
+        } else if (['本月', '这个月', 'this month', '下个月', 'next month'].includes(value)) {
+            const date = new Date(start);
+            const month = date.getUTCMonth() + (['下个月', 'next month'].includes(value) ? 1 : 0);
+            start = Date.UTC(date.getUTCFullYear(), month, 1);
+            days = (Date.UTC(date.getUTCFullYear(), month + 1, 1) - start) / dayMs;
+        } else if (['今年', 'this year', '明年', 'next year'].includes(value)) {
+            const year = new Date(start).getUTCFullYear() + (['明年', 'next year'].includes(value) ? 1 : 0);
+            start = Date.UTC(year, 0, 1);
+            days = (Date.UTC(year + 1, 0, 1) - start) / dayMs;
         } else {
             const nextDay = /^下周([一二三四五六日天])$/.exec(value);
             if (nextDay) start += (8 - weekday + '一二三四五六日'.indexOf(nextDay[1] === '天' ? '日' : nextDay[1])) * dayMs;

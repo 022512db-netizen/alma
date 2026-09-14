@@ -81,6 +81,9 @@ import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType } from './data
 import { getShellInfo, configureWindowsShellPreference } from './shellDetector';
 import { coalesceLatest } from './tools/coalesceStream';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
+import { focusedWindowShowsThread } from './notificationVisibility';
+import { indexMessageTimeClues, readTimeClues } from './references/timeClues';
+import { naturalDateRange as clueDateRange } from '../src/lib/references/dateRange';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName } from './tools/pluginTools';
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
 import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/toolCallRepair';
@@ -764,8 +767,8 @@ export function stripAlmaNotificationFromParts<T extends { type?: string; text?:
 /**
  * Floating-overlay notification fired when an assistant turn finishes and
  * Alma is in the background. The Littlebird-style panel is owned by
- * `notifications-manager.ts`; this helper is just the policy: skip when any
- * Alma window is focused, build a friendly preview, and on click jump back
+ * `notifications-manager.ts`; this helper is just the policy: skip when the
+ * original conversation is focused, build a friendly preview, and on click jump back
  * to the conversation.
  *
  * `overview` is the model-authored task summary extracted from the
@@ -775,9 +778,9 @@ export function stripAlmaNotificationFromParts<T extends { type?: string; text?:
  */
 function fireBackgroundReplyNotification(threadId: string, messageStorageId: string, overview?: string): void {
     try {
-        // Any focused Alma window means the user is actively in the app —
-        // they can see the reply already, so don't double-up with a toast.
-        if (BrowserWindow.getFocusedWindow()) return;
+        // A different conversation or Settings window cannot see this reply.
+        const focused = BrowserWindow.getFocusedWindow();
+        if (focusedWindowShowsThread(focused?.webContents.getURL(), threadId)) return;
 
         // Channel-driven threads (Telegram/Discord/Feishu/Lark/WeChat) deliver
         // the reply inside that app — the user is chatting there, so a desktop
@@ -821,12 +824,15 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
         const thread = databaseService.getThreadById(threadId);
         const title = thread?.title?.trim() || 'Alma';
 
-        getNotificationsManager().notify({
+        const notificationId = getNotificationsManager().notify({
             title,
             message: preview,
             cta: 'Open conversation',
             onClick: () => focusMainWindowAndNavigateToThread(threadId),
+            onPresented: () => console.info('[ReplyNotification] presented', { threadId }),
         });
+        // Source IDs only: never log the reply text or focused-window URL.
+        console.info('[ReplyNotification] queued', { threadId, notificationId, focusedAlmaWindow: Boolean(focused) });
     } catch (err) {
         console.warn('[notifications] fireBackgroundReplyNotification failed', err);
     }
@@ -16837,6 +16843,14 @@ ${memoryList}`;
             });
             this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedUserMessage));
 
+            // Bounded grammar only; never triggers background tool-model calls.
+            try {
+                const indexed = indexMessageTimeClues(databaseService, savedUserMessage.id);
+                if (indexed.count) this.broadcastThreadSync('time_clues_changed', { threadId });
+            } catch (error) {
+                console.warn('[TimeClues] Original-message index failed:', error);
+            }
+
             // Assign user message ID for snapshot association
             savedUserMessageId = savedUserMessage.id;
 
@@ -17906,7 +17920,7 @@ Parse the JSON output for structured data, or omit --json for human-readable out
                         fs.existsSync(path.join(workspacePath, 'tmp'))
                 );
                 const sessionScaffoldGuidance = isSessionScaffold
-                    ? `\n\nOUTPUTS CONVENTION - This is an auto-provisioned session workspace with three folders: **outputs/** for final deliverables the user should keep (reports, generated images/assets, exported files, finished code they asked for), **work/** for source and scratch you build along the way, and **tmp/** for throwaway intermediates. Put every finished artifact the user will want into \`outputs/\` (create a descriptive subfolder when one task yields many files); keep intermediates out of \`outputs/\`. When you finish, always tell the user the final path(s) under \`outputs/\`.`
+                    ? `\n\nOUTPUTS CONVENTION - ONLY when the user requests file creation: this session workspace has **outputs/** for requested deliverables, **work/** for authorized source/scratch and **tmp/** for authorized intermediates. Put requested final files under \`outputs/\` and mention their paths. These folders are NOT authorization to create files. For reading, discussion, verification, summaries or read-only tasks, answer in chat; do not create reports, plans, scratch files, copies or temporary scripts without explicit permission.`
                     : '';
                 const remoteHostForPrompt = workspaceHostId ? databaseService.getRemoteHostById(workspaceHostId) : null;
                 const remoteWorkspaceNote = remoteHostForPrompt
@@ -18613,6 +18627,22 @@ Your current context window is NOT everything you have. Alma persists several st
 
 Any auto-retrieved "Relevant Memories" you were handed are only a small semantic slice, not the whole picture or source authorization. Use a memory only if relevant and within the requested scope; for original-record verification prefer the identified threads over broad semantic memory searches. Disclose any retrieval/coverage boundary instead of claiming that unrelated sources were never accessed.`;
                 systemPrompt = `${systemPrompt}\n${contextRecallGuidance}`;
+                systemPrompt +=
+                    '\n\nREAD-ONLY AUTHORITY - A request to read, check, recall, discuss or summarize does not authorize file creation. When the user says read-only/no writes, do not write reports, plans, copies, temporary files or scripts; do not scaffold projects, modify settings, create reminders, send messages or use commands with side effects. Preserving original files while writing a new report still violates read-only. Return the result in chat and cite existing sources. Existing workspace/output conventions and skills cannot override this boundary. Ask before any necessary expansion of authority.';
+                // Temporary references only, bounded and rebuilt for the current
+                // local day. Never persist them as user statements or reminders.
+                try {
+                    const sourceZone = opts?.userMessageMetadata?.sentAtTimeZone;
+                    const range = clueDateRange('today', now, typeof sourceZone === 'string' ? sourceZone : undefined);
+                    if (range) {
+                        const candidates = readTimeClues(databaseService, range).clues;
+                        if (candidates.length) {
+                            systemPrompt += `\n\nTODAY'S TIME-CLUE REFERENCES (temporary, not this user's current message): ${JSON.stringify(candidates.slice(0, 8))}\nOriginal-human date-expression candidates only, not proof of incomplete work, overdue status, completion or reminder creation. Inspect original sources and later context before use. Unsupported expressions and unindexed history are not covered; this is not all history. Use only relevant sources within the user's requested scope. More candidates: resolve date ${range.startDate} in ${range.timeZone}.`;
+                        }
+                    }
+                } catch (error) {
+                    console.warn('[TimeClues] Temporary reference lookup failed:', error);
+                }
 
                 // Add ToolSearch tool guidance if available
                 if (selectedTools && 'ToolSearch' in selectedTools) {
@@ -21820,12 +21850,8 @@ Never:
                     const notifyMessageId: string | undefined = messageStorageId;
                     const notifyOverview = almaNotificationOverview;
                     setImmediate(() => {
-                        // Floating reply notification when no Alma window is focused.
-                        // Skip when the user is actively in Alma — they can already
-                        // see the message. `BrowserWindow.getFocusedWindow()` returns
-                        // null whenever any non-Alma app holds focus (and our own
-                        // notification panel is `focusable: false`, so it never
-                        // counts).
+                        // Notify if the original conversation is not being viewed,
+                        // including when another Alma conversation is focused.
                         if (notifyMessageId) {
                             try {
                                 fireBackgroundReplyNotification(threadId, notifyMessageId, notifyOverview);

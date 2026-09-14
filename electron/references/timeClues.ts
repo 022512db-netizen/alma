@@ -1,0 +1,122 @@
+import { createHash } from 'node:crypto';
+import type { DatabaseService } from '../database-sqlite';
+import { isUserParticipation } from '../../src/lib/conversationTime';
+import { extractTimeClues, type TimeExpressionClue } from '../../src/lib/references/timeClues';
+import { formatMessageUri, formatReferenceUri } from '../../src/lib/references/core';
+import type { DateReferenceRange } from '../../src/lib/references/dateRange';
+import { uiMessageText } from './messageText';
+
+export const TIME_CLUES_MIGRATION = `
+CREATE TABLE IF NOT EXISTS message_time_clues (
+ id TEXT PRIMARY KEY, message_id TEXT NOT NULL, thread_id TEXT NOT NULL,
+ date TEXT, clue TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_time_clues_date ON message_time_clues(date);
+CREATE INDEX IF NOT EXISTS idx_time_clues_thread ON message_time_clues(thread_id);
+CREATE INDEX IF NOT EXISTS idx_time_clues_message ON message_time_clues(message_id);
+CREATE TABLE IF NOT EXISTS time_clue_seen (day TEXT NOT NULL, clue_id TEXT NOT NULL, PRIMARY KEY(day, clue_id));
+CREATE TRIGGER IF NOT EXISTS invalidate_time_clues_update AFTER UPDATE OF message, created_at, metadata ON chat_messages
+WHEN OLD.message IS NOT NEW.message OR OLD.created_at IS NOT NEW.created_at
+ OR json_extract(OLD.metadata,'$.sentAtTimeZone') IS NOT json_extract(NEW.metadata,'$.sentAtTimeZone')
+ OR json_extract(OLD.metadata,'$.source') IS NOT json_extract(NEW.metadata,'$.source')
+ OR json_extract(OLD.metadata,'$.automated') IS NOT json_extract(NEW.metadata,'$.automated')
+BEGIN DELETE FROM time_clue_seen WHERE clue_id IN (SELECT id FROM message_time_clues WHERE message_id=NEW.id);
+DELETE FROM message_time_clues WHERE message_id=NEW.id; END;
+CREATE TRIGGER IF NOT EXISTS invalidate_time_clues_delete AFTER DELETE ON chat_messages
+BEGIN DELETE FROM time_clue_seen WHERE clue_id IN (SELECT id FROM message_time_clues WHERE message_id=OLD.id);
+DELETE FROM message_time_clues WHERE message_id=OLD.id; END;
+CREATE TRIGGER IF NOT EXISTS invalidate_time_clues_thread_delete AFTER DELETE ON chat_threads
+BEGIN DELETE FROM time_clue_seen WHERE clue_id IN (SELECT id FROM message_time_clues WHERE thread_id=OLD.id);
+DELETE FROM message_time_clues WHERE thread_id=OLD.id; END;
+`;
+
+/** New original human messages only; no models, history scans or schedules. */
+export function indexMessageTimeClues(db: DatabaseService, messageId: string): { count: number; hasMore: boolean } {
+    const row = db.getMessageById(messageId);
+    if (!row || !isUserParticipation(row) || db.getThreadById(row.threadId)?.isIncognito) return { count: 0, hasMore: false };
+    const { clues, hasMore } = extractTimeClues(uiMessageText(row.message), row.createdAt, row.metadata?.sentAtTimeZone);
+    const sqlite = db.getSqlite()!;
+    sqlite.transaction(() => {
+        const insert = sqlite.prepare('INSERT OR IGNORE INTO message_time_clues(id,message_id,thread_id,date,clue) VALUES(?,?,?,?,?)');
+        for (const clue of clues) {
+            const id = createHash('sha256')
+                .update(JSON.stringify([row.id, row.createdAt, row.metadata?.sentAtTimeZone, clue]))
+                .digest('hex');
+            insert.run(id, row.id, row.threadId, clue.date, JSON.stringify(clue));
+        }
+    })();
+    return { count: clues.length, hasMore };
+}
+
+export interface IndexedTimeClue extends TimeExpressionClue {
+    id: string;
+    threadId: string;
+    threadTitle: string;
+    sourceUri: string;
+    threadUri: string;
+    originalSentAt: string;
+    originalTimeZone: string;
+    seen: boolean;
+}
+
+export function readTimeClues(db: DatabaseService, range: DateReferenceRange, threadId?: string, offset = 0) {
+    const sqlite = db.getSqlite()!;
+    const rows = sqlite
+        .prepare(
+            `SELECT c.id,c.thread_id,c.clue,m.id AS message_id,m.slot_id,m.created_at,m.metadata,t.title,
+      EXISTS(SELECT 1 FROM time_clue_seen s WHERE s.day=? AND s.clue_id=c.id) AS seen
+      FROM message_time_clues c JOIN chat_messages m ON m.id=c.message_id JOIN chat_threads t ON t.id=c.thread_id
+      WHERE t.is_incognito=0 AND (c.date>=? AND c.date<? OR c.thread_id=?)
+      AND EXISTS(SELECT 1 FROM json_each(json_extract(t.metadata,'$.activePath')) p WHERE p.value=m.id)
+      ORDER BY CASE WHEN c.date>=? AND c.date<? THEN 0 ELSE 1 END,c.date IS NULL,c.date,m.created_at,c.id LIMIT 51 OFFSET ?`
+        )
+        .all(range.startDate, range.startDate, range.endDate, threadId || '', range.startDate, range.endDate, offset) as Array<{
+        id: string;
+        thread_id: string;
+        clue: string;
+        message_id: string;
+        slot_id: string | null;
+        created_at: string;
+        metadata: string | null;
+        title: string;
+        seen: number;
+    }>;
+    const clues: IndexedTimeClue[] = rows.slice(0, 50).map(row => ({
+        ...JSON.parse(row.clue),
+        id: row.id,
+        threadId: row.thread_id,
+        threadTitle: row.title,
+        sourceUri: formatMessageUri(row.thread_id, row.slot_id || row.message_id),
+        threadUri: formatReferenceUri('thread', row.thread_id),
+        originalSentAt: row.created_at,
+        originalTimeZone: JSON.parse(row.metadata || '{}').sentAtTimeZone || 'unknown',
+        seen: Boolean(row.seen),
+    }));
+    const unread = sqlite
+        .prepare(
+            `SELECT COUNT(*) AS count FROM message_time_clues c
+        JOIN chat_messages m ON m.id=c.message_id JOIN chat_threads t ON t.id=c.thread_id
+        WHERE c.date>=? AND c.date<? AND t.is_incognito=0
+        AND EXISTS(SELECT 1 FROM json_each(json_extract(t.metadata,'$.activePath')) p WHERE p.value=m.id)
+        AND NOT EXISTS(SELECT 1 FROM time_clue_seen s WHERE s.day=? AND s.clue_id=c.id)`
+        )
+        .get(range.startDate, range.endDate, range.startDate) as { count: number };
+    return {
+        clues,
+        unread: unread.count,
+        hasMore: rows.length > 50,
+        nextOffset: rows.length > 50 ? offset + 50 : null,
+        coverage: 'new-original-user-messages-supported-date-grammar' as const,
+        allHistoryIndexed: false as const,
+    };
+}
+
+/** Acknowledge exactly the displayed IDs: later arrivals cannot be marked seen. */
+export function acknowledgeTimeClues(db: DatabaseService, day: string, ids: string[]): void {
+    const sqlite = db.getSqlite()!;
+    sqlite.transaction(() => {
+        const insert = sqlite.prepare('INSERT OR IGNORE INTO time_clue_seen(day,clue_id) SELECT ?,id FROM message_time_clues WHERE id=? AND date=?');
+        for (const id of ids.slice(0, 50)) insert.run(day, id, day);
+        sqlite.prepare('DELETE FROM time_clue_seen WHERE day<?').run(day);
+    })();
+}

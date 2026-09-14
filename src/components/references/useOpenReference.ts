@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import { referencesApiClient } from '@/services';
 import { parseReferenceUri, type ResolvedReference } from '@/lib/references/core';
+import { messageReferenceRoute } from '@/lib/references/messageNavigation';
 
 /**
  * The one router for "open this reference": threads/messages navigate, files
@@ -29,6 +30,10 @@ export function useOpenReference() {
                 toast.error(`${resolved.title || resolved.uri} no longer exists`);
             }
             const nav = resolved.nav ?? {};
+            if (nav.threadId && nav.messageId) {
+                navigate(messageReferenceRoute(nav.threadId, nav.messageId));
+                return;
+            }
 
             if (resolved.kind === 'file') {
                 const payload = (resolved.payload ?? {}) as { absolutePath?: string; relativePath?: string; workspaceId?: string; isDirectory?: boolean };

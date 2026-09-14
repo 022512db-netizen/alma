@@ -1,0 +1,104 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseService } from '../database-sqlite';
+import { acknowledgeTimeClues, indexMessageTimeClues, readTimeClues } from './timeClues';
+import { parseDateRangeId } from '../../src/lib/references/dateRange';
+
+let db: DatabaseService;
+const range = parseDateRangeId('2026-09-14..2026-09-15~Asia/Shanghai')!;
+beforeEach(async () => {
+    db = new DatabaseService();
+    (db as unknown as { dbPath: string }).dbPath = join(mkdtempSync(join(tmpdir(), 'alma-time-clues-')), 'test.db');
+    await db.initialize();
+});
+afterEach(() => db.close());
+const add = (text: string, role: 'user' | 'assistant' = 'user', metadata: Record<string, unknown> = {}) => {
+    const thread = db.createThread('source');
+    const [message] = db.addMessage(thread.id, { id: `source-${thread.id}`, role, parts: [{ type: 'text', text }] }, { appendToActivePath: true, metadata });
+    return { thread, message };
+};
+describe('time clues real SQLite provenance and shared receipts', () => {
+    it('freezes relative dates on source time and reanchors only when origin metadata is corrected', () => {
+        const { message, thread } = add('明天下午三点核查。', 'user', { sentAtTimeZone: 'Asia/Shanghai' });
+        db.getSqlite()!.prepare('UPDATE chat_messages SET created_at=? WHERE id=?').run('2026-09-14T06:00:00Z', message.id);
+        db.updateMessageMetadata(message.id, { sentAtTimeZone: 'Asia/Shanghai' });
+        expect(readTimeClues(db, range, thread.id).clues[0]).toMatchObject({ date: '2026-09-15', time: '15:00', originalSentAt: '2026-09-14T06:00:00Z' });
+        db.updateMessageMetadata(message.id, { sentAtTimeZone: 'America/Los_Angeles' });
+        expect(readTimeClues(db, range, thread.id).clues[0]).toMatchObject({ date: '2026-09-14', originalTimeZone: 'America/Los_Angeles' });
+        db.updateMessageMetadata(message.id, { sentAtTimeZone: 'unknown' });
+        expect(readTimeClues(db, range, thread.id).clues[0].date).toBeNull();
+        expect(readTimeClues(db, range).clues).toEqual([]);
+    });
+    it('indexes human source expressions once and shares seen state across threads', () => {
+        const a = add('2026-09-14 15:00 检查。2026-09-25 承诺。');
+        indexMessageTimeClues(db, a.message.id);
+        indexMessageTimeClues(db, a.message.id);
+        const own = readTimeClues(db, range, a.thread.id);
+        expect(own.clues).toHaveLength(2);
+        expect(own.unread).toBe(1);
+        expect(own.clues[0]).toMatchObject({ date: '2026-09-14', time: '15:00' });
+        expect(own.clues[0].sourceUri).toContain(a.thread.id);
+        acknowledgeTimeClues(db, range.startDate, [own.clues[0].id]);
+        expect(readTimeClues(db, range).unread).toBe(0);
+        add('2026-09-14 新线索。');
+        expect(readTimeClues(db, range).unread).toBe(1);
+        expect(readTimeClues(db, range, 'another-thread').clues).toHaveLength(2);
+    });
+    it('edits replace source bindings; unrelated usage metadata must not clear seen state', () => {
+        const { message } = add('2026-09-14 旧日期。');
+        const id = readTimeClues(db, range).clues[0].id;
+        acknowledgeTimeClues(db, range.startDate, [id]);
+        db.updateMessageMetadata(message.id, { usage: { inputTokens: 1 } });
+        expect(readTimeClues(db, range)).toMatchObject({ unread: 0, clues: [expect.objectContaining({ id })] });
+        db.updateMessageContent(message.id, { id: 'updated', role: 'user', parts: [{ type: 'text', text: '2026-09-25 新日期。' }] });
+        expect(readTimeClues(db, range).clues).toEqual([]);
+        const future = parseDateRangeId('2026-09-21..2026-09-28~Asia/Shanghai')!;
+        expect(readTimeClues(db, future).clues).toHaveLength(1);
+        db.deleteMessage(message.id);
+        expect(readTimeClues(db, future).clues).toEqual([]);
+    });
+    it('excludes assistants, automated jobs, incognito and abandoned branches', () => {
+        add('2026-09-14 助手声称完成。', 'assistant');
+        add('2026-09-14 自动注入。', 'user', { source: 'cron' });
+        const { thread } = add('2026-09-14 来源。');
+        db.updateThread(thread.id, { metadata: { activePath: [] } });
+        expect(readTimeClues(db, range).clues).toEqual([]);
+        const hidden = add('2026-09-14 私密。');
+        db.updateThread(hidden.thread.id, { isIncognito: true });
+        expect(readTimeClues(db, range).clues).toEqual([]);
+    });
+    it('does not mark arrivals after a displayed-page snapshot seen, or fabricate IDs', () => {
+        add('2026-09-14 A。');
+        const snapshot = readTimeClues(db, range);
+        add('2026-09-14 B。');
+        acknowledgeTimeClues(db, range.startDate, [...snapshot.clues.map(clue => clue.id), 'fake']);
+        expect(readTimeClues(db, range).unread).toBe(1);
+        expect(db.getSqlite()!.prepare('SELECT COUNT(*) AS count FROM time_clue_seen').get()).toEqual({ count: 1 });
+    });
+    it('cleans index rows and seen receipts when the source thread is deleted', () => {
+        const { thread } = add('2026-09-14 核查。');
+        acknowledgeTimeClues(
+            db,
+            range.startDate,
+            readTimeClues(db, range).clues.map(clue => clue.id)
+        );
+        db.deleteThread(thread.id);
+        expect(readTimeClues(db, range).clues).toEqual([]);
+        expect(db.getSqlite()!.prepare('SELECT COUNT(*) AS count FROM time_clue_seen').get()).toEqual({ count: 0 });
+        expect(db.getSqlite()!.prepare('SELECT COUNT(*) AS count FROM message_time_clues').get()).toEqual({ count: 0 });
+    });
+    it('pages dense matches with an explicit partial-history boundary and no reminders', () => {
+        add('2026-09-14 同日。'.repeat(60));
+        const first = readTimeClues(db, range);
+        const second = readTimeClues(db, range, undefined, first.nextOffset!);
+        expect(first).toMatchObject({ hasMore: true, nextOffset: 50, allHistoryIndexed: false });
+        expect(first.clues).toHaveLength(50);
+        expect(second.clues).toHaveLength(10);
+        expect(new Set([...first.clues, ...second.clues].map(clue => clue.id)).size).toBe(60);
+        const tomorrow = parseDateRangeId('2026-09-15..2026-09-16~Asia/Shanghai')!;
+        expect(readTimeClues(db, tomorrow).clues).toEqual([]);
+        expect(readTimeClues(db, tomorrow).allHistoryIndexed).toBe(false);
+    });
+});

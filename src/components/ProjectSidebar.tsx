@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { TimeCluesEntry } from './references/TimeCluesEntry';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -1510,6 +1511,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                 ></div>
 
                 <div className="flex-1 px-2.5 pb-2.5 pt-2 relative z-10 overflow-hidden flex flex-col">
+                    <TimeCluesEntry />
                     {/* Scroll gradient indicators */}
                     <div
                         className={cn(

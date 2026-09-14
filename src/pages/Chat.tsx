@@ -9,6 +9,7 @@ import { ConversationTimeline } from '@/components/ConversationTimeline';
 import { setVisibleMessageId, useVisibleMessageId } from '@/lib/visibleMessageStore';
 import { markPendingReplacement, clearPendingReplacement } from '@/lib/threadStateLedger';
 import { isTurnCompletionTransition } from '@/lib/threadEventGates';
+import { referencedMessageTarget } from '@/lib/references/messageNavigation';
 import { VirtualizedMessageList, VirtualizedMessageListHandle } from '@/components/VirtualizedMessageList';
 import { apiClient, chatApiClient } from '@/services';
 import { BroadcastMessage } from '@/services';
@@ -2138,15 +2139,14 @@ export function Chat({
     const location = useLocation();
     const consumedHashRef = useRef<string | null>(null);
     useEffect(() => {
-        const hash = location.hash;
-        if (!hash.startsWith('#msg-') || !threadContentReady) return;
-        const key = `${threadId}:${hash}`;
+        const target = referencedMessageTarget(location.search, location.hash);
+        if (!target || !threadContentReady) return;
+        const key = `${threadId}:${target}`;
         if (consumedHashRef.current === key) return;
         consumedHashRef.current = key;
-        const target = decodeURIComponent(hash.slice('#msg-'.length));
         const timer = setTimeout(() => scrollToMessage(target), 80);
         return () => clearTimeout(timer);
-    }, [location.hash, threadContentReady, threadId, scrollToMessage]);
+    }, [location.hash, location.search, threadContentReady, threadId, scrollToMessage]);
 
     const openReference = useOpenReference();
     const openReferenceRef = useRef(openReference);

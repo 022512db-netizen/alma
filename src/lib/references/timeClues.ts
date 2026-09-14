@@ -1,0 +1,84 @@
+import { naturalDateRange } from './dateRange';
+import { validMessageTimeZone } from '../conversationTime';
+
+export interface TimeExpressionClue {
+    expression: string;
+    quote: string;
+    offset: number;
+    date: string | null;
+    time: string | null;
+}
+
+// This is a date-expression grammar, not a classifier for user intent or task
+// completion. Longest alternatives first: 下周五 must not become 下周 + 五.
+const expressions =
+    /(?:\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|下周[一二三四五六日天]|今天|明天|后天|昨天|本周|这周|下周|下个月|明年)(?:[ \t]*(?:上午|下午|晚上|中午|凌晨)?(?:\d{1,2}:\d{2}|[零一二三四五六七八九十两\d]{1,3}[点时](?:半|[零一二三四五六七八九十两\d]{1,3}分)?))?/g;
+const dayMs = 86400000;
+function number(value: string): number {
+    if (/^\d+$/.test(value)) return Number(value);
+    if (value === '十') return 10;
+    const digits = '零一二三四五六七八九';
+    const normalized = value.replace(/两/g, '二');
+    if (normalized.includes('十')) {
+        const [tens, units] = normalized.split('十');
+        return (tens ? digits.indexOf(tens) : 1) * 10 + (units ? digits.indexOf(units) : 0);
+    }
+    return normalized.length === 1 ? digits.indexOf(normalized) : NaN;
+}
+function clock(value: string): string | null {
+    const match =
+        /(?:(上午|下午|晚上|中午|凌晨))?(?:(\d{1,2}):(\d{2})|([零一二三四五六七八九十两\d]{1,3})[点时](半|[零一二三四五六七八九十两\d]{1,3}分)?)$/.exec(value);
+    if (!match) return null;
+    let hour = number(match[2] || match[4]);
+    const minute = match[3] ? Number(match[3]) : match[5] === '半' ? 30 : match[5] ? number(match[5].slice(0, -1)) : 0;
+    if (match[1] && hour >= 1 && hour <= 12) {
+        if (['下午', '晚上', '中午'].includes(match[1]) && hour < 12) hour += 12;
+        if (['上午', '凌晨'].includes(match[1]) && hour === 12) hour = 0;
+    }
+    return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59 ? `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` : null;
+}
+function absoluteDay(value: string): string | null {
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : null;
+}
+
+/** Frozen against original send time, never the date of viewing a thread. */
+export function extractTimeClues(text: string, sentAt: string, timeZone: unknown): { clues: TimeExpressionClue[]; hasMore: boolean } {
+    const zone = validMessageTimeZone(timeZone);
+    const anchor = new Date(sentAt);
+    const today = zone && Number.isFinite(anchor.getTime()) ? naturalDateRange('今天', anchor, zone)?.startDate : undefined;
+    const clues: TimeExpressionClue[] = [];
+    for (const match of text.matchAll(expressions)) {
+        if (clues.length === 128) return { clues, hasMore: true };
+        const expression = match[0];
+        const dateText = /^(\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|下周[一二三四五六日天]|今天|明天|后天|昨天|本周|这周|下周|下个月|明年)/.exec(
+            expression
+        )![0];
+        let date: string | null = null;
+        const chineseDate = /^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]$/.exec(dateText);
+        if (chineseDate && (chineseDate[1] || today)) {
+            const value = `${chineseDate[1] || today!.slice(0, 4)}-${chineseDate[2].padStart(2, '0')}-${chineseDate[3].padStart(2, '0')}`;
+            date = absoluteDay(value);
+        } else if (/^\d{4}-/.test(dateText)) date = absoluteDay(dateText);
+        else if (today && zone) {
+            const base = new Date(`${today}T00:00:00Z`);
+            if (dateText === '后天') date = new Date(base.getTime() + 2 * dayMs).toISOString().slice(0, 10);
+            else if (dateText === '下个月') date = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+            else if (dateText === '明年') date = `${base.getUTCFullYear() + 1}-01-01`;
+            else date = naturalDateRange(dateText, anchor, zone)?.startDate || null;
+        }
+        const start = match.index!;
+        const before = text.slice(Math.max(0, start - 120), start);
+        const boundary = Math.max(before.lastIndexOf('\n'), before.lastIndexOf('。'), before.lastIndexOf('！'), before.lastIndexOf('？'));
+        const after = text.slice(start, start + expression.length + 160);
+        const end = after.search(/[\n。！？]/);
+        clues.push({
+            expression,
+            date,
+            time: clock(expression.slice(dateText.length)),
+            offset: start,
+            quote: before.slice(boundary + 1) + (end < 0 ? after : after.slice(0, end + 1)),
+        });
+    }
+    return { clues, hasMore: false };
+}

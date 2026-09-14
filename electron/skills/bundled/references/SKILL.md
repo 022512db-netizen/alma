@@ -6,6 +6,22 @@ allowed-tools:
 always-inject: true
 ---
 
+## Read-only and time-clue boundaries
+
+Reading, discussing, verifying or summarizing existing records does not authorize
+creating a report, plan, scratch copy or temporary script. For a read-only request,
+return the answer in chat with existing source links. Output-folder conventions
+do not grant write permission. Ask before changing files, settings or schedules.
+
+The sidebar's Time clues entry is an index of original human date expressions,
+not a task list. Date-reference JSON includes `timeClues`, with source URIs,
+original send times/timezones, explicit clocks and partial coverage. Relative
+dates are frozen at original send time. Red dots only mean unseen. Follow the
+original message and subsequent conversation; never infer overdue, completion,
+or successful scheduling from a clue. An update referring to a prior record
+should cite its original message URI so existing backlinks preserve the relation.
+The index is not all history and does not schedule reminders.
+
 # References (双链)
 
 A reference is a **pointer** to a real object inside Alma. The user creates them by typing `@` in the composer; you receive them as inline tokens:

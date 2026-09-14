@@ -1,4 +1,21 @@
 {
+    "timeClues": {
+        "title": "Time clues",
+        "description": "Original-message date references, not tasks or execution receipts. Click a clue to inspect its source and subsequent conversation.",
+        "unread": "{{count}} unseen clues for today",
+        "ranges": { "today": "Today", "this week": "This week", "next week": "Next week" },
+        "start": "From",
+        "end": "Until (exclusive)",
+        "currentAndToday": "This conversation + today's cross-thread matches",
+        "failed": "Could not load clues.",
+        "empty": "No indexed clues in this view; this does not prove there are none in history.",
+        "unresolved": "Unresolved date",
+        "previous": "Previous page",
+        "next": "Next page",
+        "markSeen": "Mark visible today's clues as seen",
+        "seenFailed": "Could not save seen state. Please retry.",
+        "coverage": "Only new original human messages and explicitly indexed sources; supported date expressions only (max. 128 per message). Relative dates use the source time and timezone. Red dots mean unseen, never overdue or incomplete. No reminders are created."
+    },
     "remoteHandoff": {
         "download": "Download to this computer",
         "title": "Continue projects on another computer",

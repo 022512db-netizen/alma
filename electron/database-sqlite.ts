@@ -13,6 +13,7 @@ import { extractInlineReferences, formatMessageUri, formatReferenceUri } from '.
 import { AIHUBMIX_OPENAI_BASE_URL, isLegacyAihubmixBaseURL } from '../src/lib/aihubmix';
 import { conversationChronology, isUserParticipation } from '../src/lib/conversationTime';
 import { TEMPORAL_INDEX_MIGRATION } from './references/temporalIndex';
+import { indexMessageTimeClues, TIME_CLUES_MIGRATION } from './references/timeClues';
 
 /** Raw row shapes for the reference tables (managed with prepared statements, not Drizzle). */
 export interface ReferenceLinkRow {
@@ -1602,6 +1603,7 @@ export class DatabaseService {
         // Date discovery must not scan the image/tool-heavy message table.
         this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_messages_sent_time_sources ON chat_messages(created_at, thread_id, id, parent_tool_call_id)');
         this.sqlite.exec(TEMPORAL_INDEX_MIGRATION);
+        this.sqlite.exec(TIME_CLUES_MIGRATION);
         try {
             this.sqlite.exec("ALTER TABLE chat_threads ADD COLUMN reasoning_effort TEXT DEFAULT 'medium'");
         } catch {}
@@ -4591,6 +4593,8 @@ export class DatabaseService {
         // Update FTS index
         this.updateFtsForMessage(messageId, threadId, uiMesssage);
 
+        if (isUserParticipation(result)) indexMessageTimeClues(this, result.id);
+
         return [result, false];
     }
 
@@ -4704,6 +4708,7 @@ export class DatabaseService {
             return undefined;
         }
 
+        if (isUserParticipation(result)) indexMessageTimeClues(this, result.id);
         return result;
     }
 
@@ -4741,6 +4746,8 @@ export class DatabaseService {
         this.syncGalleryImagesForMessage(result);
         this.updateFtsForMessage(messageId, existing.threadId, message);
 
+        if (isUserParticipation(result)) indexMessageTimeClues(this, result.id);
+
         return result;
     }
 
@@ -4766,6 +4773,8 @@ export class DatabaseService {
 
         // Update FTS index
         this.updateFtsForMessage(messageId, existing.threadId, message);
+
+        if (isUserParticipation(result)) indexMessageTimeClues(this, result.id);
 
         return result;
     }

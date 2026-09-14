@@ -51,6 +51,7 @@ import { uiMessageText } from './messageText';
 import { naturalDateRange, dateRangeId, parseDateRangeId } from '../../src/lib/references/dateRange';
 import { scheduledDateSources } from './scheduledDateSources';
 import { temporalDateSources } from './temporalIndex';
+import { readTimeClues } from './timeClues';
 import { cronDateHistory } from './cronDateHistory';
 
 function threadWorkspace(threadId: string | null | undefined): Workspace | undefined {
@@ -144,6 +145,7 @@ const dateProvider: ReferenceProvider = {
         const schedules = scheduledDateSources(jobs, range);
         const runHistory = cronDateHistory(readCronRunHistory(), jobs, range);
         const workRecords = temporalDateSources(databaseService, range);
+        const timeClues = readTimeClues(databaseService, range);
         const scheduledTasks = schedules.occurrences.map(job => ({ ...job, uri: formatReferenceUri('cron', job.id) }));
         const actions = [
             `alma ref resolve ${ref.uri} --json  # semantic dates, original quotes, schedules and coverage`,
@@ -169,6 +171,7 @@ const dateProvider: ReferenceProvider = {
                 threads,
                 scheduledTasks,
                 workRecords,
+                timeClues,
                 runHistory: { ...runHistory, coverage: 'retained-cron-run-receipts-not-all-history', workCompletionProven: false },
                 scheduleErrors: schedules.errors,
                 schedulesHaveMore: schedules.hasMore,
