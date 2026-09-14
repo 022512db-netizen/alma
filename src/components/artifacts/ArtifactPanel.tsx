@@ -4,6 +4,8 @@ import { X, Code2, Eye, Copy, Download, Check, Maximize2, Minimize2 } from 'luci
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { windowChromeRightPadding } from '@/lib/windowChrome';
+import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
@@ -16,7 +18,8 @@ import { writeTextToClipboard } from '@/lib/clipboard';
 
 export function ArtifactPanel() {
     const { t } = useI18n();
-    const { isMac } = usePlatformContext();
+    const { isMac, isIOS, platform } = usePlatformContext();
+    const isWin98Theme = useIsWin98Theme();
     const { collapsed: mainSidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
     const {
         isOpen,
@@ -183,10 +186,16 @@ export function ArtifactPanel() {
 
             {/* Header */}
             <div
-                className="relative z-20 flex items-center justify-between h-12 px-3 border-b border-border/50 shrink-0"
-                style={isFullscreen ? ({ WebkitAppRegion: 'drag' } as React.CSSProperties) : undefined}
+                data-artifact-panel-header
+                className="relative z-20 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 min-h-12 px-3 py-2 border-b border-border/50 shrink-0"
+                style={
+                    {
+                        paddingRight: isFullscreen ? undefined : windowChromeRightPadding(platform, isWin98Theme),
+                        WebkitAppRegion: isFullscreen ? 'drag' : undefined,
+                    } as React.CSSProperties
+                }
             >
-                <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden">
+                <div className="flex items-center gap-3 min-w-16 flex-1 overflow-hidden">
                     {/* In fullscreen the panel covers the whole window — and via the portal it also
                         covers the app's own DOM traffic-light controls (macOS native ones are parked
                         off-screen). Re-host them here, inline with the title, so they stay visible AND
@@ -198,15 +207,18 @@ export function ArtifactPanel() {
                     )}
                     <span className="text-sm font-medium truncate">{activeArtifact?.title || t('artifact.panel.title')}</span>
                 </div>
-                <div className="flex items-center gap-1 shrink-0" style={isFullscreen ? ({ WebkitAppRegion: 'no-drag' } as React.CSSProperties) : undefined}>
+                <div
+                    className="flex flex-wrap items-center gap-1 min-w-0"
+                    style={isFullscreen ? ({ WebkitAppRegion: 'no-drag' } as React.CSSProperties) : undefined}
+                >
                     {/* View mode toggle */}
                     <div className="flex items-center border rounded-md p-0.5 mr-2">
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <Button
-                                    size="icon"
+                                    size="icon-xs"
                                     variant={viewMode === 'preview' ? 'secondary' : 'ghost'}
-                                    className="h-6 w-6"
+                                    aria-label={t('artifact.viewMode.preview')}
                                     onClick={() => setViewMode('preview')}
                                 >
                                     <Eye className="size-3.5" />
@@ -217,9 +229,9 @@ export function ArtifactPanel() {
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <Button
-                                    size="icon"
+                                    size="icon-xs"
                                     variant={viewMode === 'code' ? 'secondary' : 'ghost'}
-                                    className="h-6 w-6"
+                                    aria-label={t('artifact.viewMode.code')}
                                     onClick={() => setViewMode('code')}
                                 >
                                     <Code2 className="size-3.5" />
@@ -232,9 +244,10 @@ export function ArtifactPanel() {
                     <Tooltip>
                         <TooltipTrigger asChild>
                             <Button
-                                size="icon"
+                                size="icon-xs"
                                 variant="ghost"
-                                className={cn('h-7 w-7', copySuccess && 'text-green-600 dark:text-green-400')}
+                                className={cn(copySuccess && 'text-green-600 dark:text-green-400')}
+                                aria-label={t('artifact.actions.copy')}
                                 onClick={handleCopy}
                             >
                                 {copySuccess ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
@@ -245,7 +258,7 @@ export function ArtifactPanel() {
 
                     <Tooltip>
                         <TooltipTrigger asChild>
-                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={handleDownload}>
+                            <Button size="icon-xs" variant="ghost" aria-label={t('artifact.actions.download')} onClick={handleDownload}>
                                 <Download className="size-3.5" />
                             </Button>
                         </TooltipTrigger>
@@ -254,7 +267,12 @@ export function ArtifactPanel() {
 
                     <Tooltip>
                         <TooltipTrigger asChild>
-                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={toggleFullscreen}>
+                            <Button
+                                size="icon-xs"
+                                variant="ghost"
+                                aria-label={isFullscreen ? t('artifact.actions.exitFullscreen') : t('artifact.actions.fullscreen')}
+                                onClick={toggleFullscreen}
+                            >
                                 {isFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
                             </Button>
                         </TooltipTrigger>
@@ -263,12 +281,13 @@ export function ArtifactPanel() {
 
                     <Tooltip>
                         <TooltipTrigger asChild>
-                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={handleClose}>
+                            <Button size="icon-xs" variant="ghost" aria-label={t('common.close')} onClick={handleClose}>
                                 <X className="size-3.5" />
                             </Button>
                         </TooltipTrigger>
                         <TooltipContent>{t('common.close')}</TooltipContent>
                     </Tooltip>
+                    {isFullscreen && !isMac && !isIOS && platform !== 'connected' && <WindowControls />}
                 </div>
             </div>
 

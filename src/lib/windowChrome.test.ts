@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { resolveSettingsWindowControlMode, resolveThreadTitleBarPresentation } from './windowChrome';
+import { resolveSettingsWindowControlMode, resolveThreadTitleBarPresentation, windowChromeRightPadding } from './windowChrome';
+
+describe('standard window chrome reservation in every dock', () => {
+    it.each(['win32', 'linux'] as const)('reserves density-scaled chrome on %s', platform => {
+        expect(windowChromeRightPadding(platform, false)).toBe('6.5rem');
+        expect(windowChromeRightPadding(platform, true)).toBeUndefined();
+    });
+    it.each(['darwin', 'ios', 'connected'] as const)('does not leave phantom space on %s', platform => {
+        expect(windowChromeRightPadding(platform, false)).toBeUndefined();
+    });
+});
 
 describe('window chrome', () => {
     it('uses the actual native frame in temporary handoff windows, in all themes', () => {

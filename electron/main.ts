@@ -1,5 +1,6 @@
 // Keep this first: it re-points userData in dev before any module captures it.
 import './devUserDataOverride';
+import { menuTriggerToScreen, menuSizeToScreen, menuHorizontalPosition } from './moreMenuGeometry';
 import {
     app,
     BrowserWindow,
@@ -2781,6 +2782,7 @@ let inAppMoreMenuSender: Electron.WebContents | null = null;
 // Cache the last size reported by the popover renderer so that prewarm-time
 // reports (which arrive before any trigger rect is known) aren't lost.
 let moreMenuLastReportedSize: { width: number; height: number } | null = null;
+let moreMenuOwnerBounds: Electron.Rectangle | null = null;
 
 function cancelMoreMenuCloseTimer() {
     if (moreMenuCloseTimer) {
@@ -2885,6 +2887,7 @@ async function ensureMoreMenuWindow(): Promise<BrowserWindow> {
         moreMenuFirstShown = false;
         moreMenuLoadPromise = null;
         moreMenuLastReportedSize = null;
+        moreMenuOwnerBounds = null;
     });
 
     await moreMenuLoadPromise;
@@ -2898,14 +2901,13 @@ function placeMoreMenu(triggerRect: Electron.Rectangle, contentSize: { width: nu
     const display = screen.getDisplayMatching({ ...triggerRect, x: Math.round(triggerRect.x), y: Math.round(triggerRect.y) });
     const workArea = display.workArea;
 
-    let x = triggerCenterX - Math.round(contentSize.width / 2);
-    x = Math.max(workArea.x + 4, Math.min(x, workArea.x + workArea.width - contentSize.width - 4));
-    let y = Math.round(triggerRect.y - MORE_MENU_GAP - contentSize.height + MORE_MENU_ARROW_TIP_FROM_WINDOW_BOTTOM);
+    const x = menuHorizontalPosition(triggerCenterX, contentSize.width, workArea, moreMenuOwnerBounds, moreMenuWin.webContents.getZoomFactor());
+    let y = Math.round(triggerRect.y - MORE_MENU_GAP - contentSize.height + MORE_MENU_ARROW_TIP_FROM_WINDOW_BOTTOM * moreMenuWin.webContents.getZoomFactor());
     y = Math.max(workArea.y + 4, y);
 
     moreMenuWin.setBounds({ x, y, width: contentSize.width, height: contentSize.height });
 
-    const arrowOffsetX = triggerCenterX - x;
+    const arrowOffsetX = (triggerCenterX - x) / moreMenuWin.webContents.getZoomFactor();
     moreMenuWin.webContents.send('more-menu:set-anchor', {
         arrowOffsetX,
         showExternalThreads: pendingMoreMenuExternalThreads,
@@ -2926,21 +2928,28 @@ ipcMain.handle('more-menu:open', async (event, payload: { clientRect: Electron.R
     const senderWin = BrowserWindow.fromWebContents(event.sender);
     if (!senderWin) return 'no-sender';
     const senderBounds = senderWin.getContentBounds();
-    moreMenuTriggerScreenRect = {
-        x: Math.round(senderBounds.x + payload.clientRect.x),
-        y: Math.round(senderBounds.y + payload.clientRect.y),
-        width: Math.round(payload.clientRect.width),
-        height: Math.round(payload.clientRect.height),
-    };
+    moreMenuOwnerBounds = senderBounds;
+    moreMenuTriggerScreenRect = menuTriggerToScreen(payload.clientRect, senderBounds, event.sender.getZoomFactor());
     pendingMoreMenuExternalThreads = !!payload.showExternalThreads;
 
     const popoverWin = await ensureMoreMenuWindow();
     // Use the size cached from the most recent reportSize (which may have
     // arrived during prewarm before any trigger rect existed). Fall back to
     // the live window bounds if we somehow don't have a cached size yet.
-    const size = moreMenuLastReportedSize ?? popoverWin.getBounds();
+    const size = moreMenuLastReportedSize
+        ? menuSizeToScreen(moreMenuLastReportedSize.width, moreMenuLastReportedSize.height, popoverWin.webContents.getZoomFactor())
+        : popoverWin.getBounds();
     placeMoreMenu(moreMenuTriggerScreenRect, { width: size.width, height: size.height });
     popoverWin.showInactive();
+    if (!app.isPackaged) {
+        console.debug('[MoreMenu] open geometry', {
+            senderZoom: event.sender.getZoomFactor(),
+            popupZoom: popoverWin.webContents.getZoomFactor(),
+            trigger: moreMenuTriggerScreenRect,
+            bounds: popoverWin.getBounds(),
+            visible: popoverWin.isVisible(),
+        });
+    }
     if (!moreMenuFirstShown) {
         moreMenuFirstShown = true;
     }
@@ -2969,13 +2978,12 @@ ipcMain.handle('more-menu:schedule-close', () => {
     scheduleMoreMenuClose();
 });
 
-ipcMain.handle('more-menu:report-size', (_event, width: number, height: number) => {
+ipcMain.handle('more-menu:report-size', (event, width: number, height: number) => {
     if (!moreMenuWin || moreMenuWin.isDestroyed()) return;
-    const size = {
-        width: Math.max(80, Math.round(width)),
-        height: Math.max(40, Math.round(height)),
-    };
-    moreMenuLastReportedSize = size;
+    if (event.sender !== moreMenuWin.webContents || !Number.isFinite(width) || !Number.isFinite(height)) return;
+    const size = menuSizeToScreen(width, height, event.sender.getZoomFactor());
+    // Cache CSS size, not DIP: the popup's zoom can change between opens.
+    moreMenuLastReportedSize = { width, height };
     // Only place + show if we already have a trigger rect (i.e. open() has
     // been called). During prewarm we just cache the size for later.
     if (!moreMenuTriggerScreenRect) return;

@@ -36,3 +36,9 @@ export function resolveThreadTitleBarPresentation(platform: Platform, isRetroThe
         showCollapsedThreadTitle: true,
     };
 }
+
+// Layout's standard DOM window controls: three 2rem buttons and a .5rem
+// right inset. Keep reservations density-scaled and identical in every dock.
+export function windowChromeRightPadding(platform: Platform, isWin98Theme: boolean): string | undefined {
+    return (platform === 'win32' || platform === 'linux') && !isWin98Theme ? '6.5rem' : undefined;
+}

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
 import './ws-proxy-patch';
+import { CompletionRecovery } from './completionRecovery';
 import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
 import { messageOriginMetadata } from '../src/lib/conversationTime';
 import { matchesCronGenerationStop, type CronGenerationIdentity } from './cronGenerationOwnership';
@@ -20016,8 +20017,7 @@ Never:
 
                 // Track AttemptCompletion reminder count for Gemini models
                 // This is used to remind the model to call AttemptCompletion if it stops without calling it
-                let attemptCompletionReminderCount = 0;
-                const MAX_ATTEMPT_COMPLETION_REMINDERS = 3;
+                const completionRecovery = new CompletionRecovery();
                 // Track if any tools (excluding AttemptCompletion) were called across all retry iterations
                 let hasCalledOtherToolsInSession = false;
 
@@ -20349,13 +20349,8 @@ Never:
                                     step.toolCalls?.some((tc: any) => tc.toolName === 'AttemptCompletion')
                                 );
 
-                                if (
-                                    hasCalledOtherToolsInSession &&
-                                    !calledAttemptCompletion &&
-                                    attemptCompletionReminderCount < MAX_ATTEMPT_COMPLETION_REMINDERS
-                                ) {
-                                    attemptCompletionReminderCount++;
-                                    console.log(`[AttemptCompletion:prepareStep] Injecting reminder #${attemptCompletionReminderCount} for Gemini model`);
+                                if (hasCalledOtherToolsInSession && !calledAttemptCompletion && completionRecovery.takeStepReminder()) {
+                                    console.log('[AttemptCompletion:prepareStep] Reminding Gemini to finish the tool loop');
 
                                     // Inject a user message to remind the model to call AttemptCompletion
                                     const reminderMessage: ModelMessage = {
@@ -21388,11 +21383,20 @@ Never:
                         // Check if any step called AttemptCompletion
                         const calledAttemptCompletion = allSteps.some((step: any) => step.toolCalls?.some((tc: any) => tc.toolName === 'AttemptCompletion'));
 
-                        if (hasCalledOtherToolsInSession && !calledAttemptCompletion && attemptCompletionReminderCount < MAX_ATTEMPT_COMPLETION_REMINDERS) {
-                            attemptCompletionReminderCount++;
-                            console.log(
-                                `[AttemptCompletion] Gemini model stopped without calling AttemptCompletion, injecting reminder #${attemptCompletionReminderCount}`
-                            );
+                        const completionLastStep = allSteps[allSteps.length - 1];
+                        const hasFinalAnswer =
+                            completionLastStep?.finishReason === 'stop' && !completionLastStep?.toolCalls?.length && !!completionLastStep?.text?.trim();
+                        if (
+                            completionRecovery.shouldRetry({
+                                aborted: abortController.signal.aborted,
+                                finishReason: completionLastStep?.finishReason,
+                                calledOtherTools: hasCalledOtherToolsInSession,
+                                calledCompletion: calledAttemptCompletion,
+                                hasFinalAnswer,
+                            })
+                        ) {
+                            const retryNumber = completionRecovery.startRetry();
+                            console.log(`[AttemptCompletion] Gemini stopped mid-task, starting recovery #${retryNumber}`);
 
                             // Get the response messages from the current stream result
                             try {
@@ -21423,10 +21427,8 @@ Never:
                             } catch (responseError) {
                                 console.warn('[AttemptCompletion] Failed to get response messages for retry:', responseError);
                             }
-                        } else if (hasCalledOtherToolsInSession && !calledAttemptCompletion) {
-                            console.log(
-                                `[AttemptCompletion] Gemini model stopped without calling AttemptCompletion (max reminders reached: ${attemptCompletionReminderCount})`
-                            );
+                        } else if (hasCalledOtherToolsInSession && !calledAttemptCompletion && !hasFinalAnswer && !abortController.signal.aborted) {
+                            console.log(`[AttemptCompletion] Gemini stopped without final output (recovery attempts: ${completionRecovery.retryCount})`);
                         }
                     }
 

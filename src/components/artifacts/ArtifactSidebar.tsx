@@ -8,6 +8,7 @@ import { MentionInspector } from './MentionInspector';
 import { mentionPageVisibleAtom } from '@/atoms/references';
 import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff, Wrench, PanelLeftOpen, Loader2, AtSign } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { windowChromeRightPadding } from '@/lib/windowChrome';
 import { browserTabsAtom, makeBlankTab } from '@/atoms/browserTabs';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -71,7 +72,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts } = useArtifactPanelContext();
     const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
     const isWin98Theme = useIsWin98Theme();
-    const { isMac, isIOS } = usePlatformContext();
+    const { platform } = usePlatformContext();
     // The `@` page is not a fixture: it exists only while the composer has
     // something attached, and leaves with it. A permanent tab would claim there
     // is always something to inspect.
@@ -764,7 +765,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                     // fixed overlay at the window's top-right (Layout), and the
                                     // dock always touches that corner — keep the tab strip and
                                     // the × clear of it.
-                                    paddingRight: !isMac && !isIOS && !isWin98Theme ? 104 : undefined,
+                                    paddingRight: windowChromeRightPadding(platform, isWin98Theme),
                                     WebkitAppRegion: 'drag',
                                 } as React.CSSProperties
                             }
