@@ -80,3 +80,56 @@ Evidence logs: `/tmp/alma-time-clues-unit-final-20260915.log`,
 Initial-version limits remain visible in the UI: bounded fixed date grammar,
 no automatic historical backfill, explicit acknowledgement of displayed
 today-clue IDs, and clues are neither reminders nor completion evidence.
+
+## User visual review follow-up
+
+The first layout repeated complete multi-date quotations per clue, exposed raw
+ISO timestamps and technical coverage text by default, padded the dialog and
+header twice, and used equally prominent date inputs and disabled pagination.
+The user rejected this screenshot. Refine the renderer into day-grouped original
+clauses, a compact segmented range control, explicit separation of today's
+matches and other current-thread clues, and progressively disclosed original
+source/coverage details. Preserve the full original quotation and recorded
+timezone, keep pagination available when needed, and use inclusive endpoints in
+the custom-range UI while retaining the API's exclusive end contract.
+
+The long-reply follow-up exposed a source-position race: route navigation was
+correct, but the reference effect marked a target consumed before its delayed
+scroll executed. A loading/reveal rerender could cancel the timer and prevent a
+retry. Gate on the destination thread's ready/revealed list and actual message,
+resolve stable slots to the selected row, and consume only after execution.
+This is view-only and does not write message arrays or active paths.
+
+Repeated warm navigation still revealed an independent pull-back: imperative
+`scrollToMessage` disabled Chat's follow flag but not the virtualizer's internal
+pin gate. Treat source/timeline jumps as deliberate reading intent at that gate
+as well; otherwise late data/measurement updates can pin the view to the end.
+
+Warm cross-thread navigation also requires a correct initial virtualizer
+location, not a delayed fight with its initial bottom mount. Key the mounted
+list by its actual data thread (not a URL that may still be awaiting data), and
+provide the resolved source row as its initial location. Normal navigation
+retains the last-row/end default; unknown anchors retain that fallback. A
+deterministic initial-location regression covers these alternatives.
+
+### Follow-up verification
+
+- 50 focused tests passed, including the message-state ledger, date grammar,
+  exact-clause grouping/calendar presentation and initial source-location
+  defaults. Changed-file lint and renderer TypeScript checks passed. Final
+  normal application build passed (`alma-time-clues-ui-build-final3-20260915.log`).
+- Actual isolated Alma: day grouping shows 09:30 before 15:00; the four date
+  clauses no longer repeat the whole multi-date quotation. Source disclosure
+  retains the full quote, original title and localized source time/timezone.
+- Actual date entry: an end date before the start date is rejected visibly;
+  selecting September 15–25 includes the September 25 clue; a September 2027
+  empty range displays a proper indexed-clue empty state.
+- Actual long-history source positioning: reload and repeated warm cross-thread
+  navigation show the original candidate at the top, not the final 60-item
+  reply. Ordinary sidebar thread selection still opens at the newest reply;
+  clicking a source from that same thread then returns to the original message.
+- The fixed-height dialog has one scrollable results region, compact selected
+  range controls, a visible close button, secondary source disclosures and
+  collapsed coverage information. The isolated Alma review window is retained.
+
+No release, push or Discord reply was requested for this visual follow-up.

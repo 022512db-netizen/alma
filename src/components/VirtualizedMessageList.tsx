@@ -22,6 +22,7 @@ import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { updateScrollMetrics } from '@/lib/scrollDebugLog';
 import { useStreamPhase } from '@/lib/streamDebugStore';
+import { referenceInitialLocation } from '@/lib/references/messageNavigation';
 
 export interface VirtualizedMessageListProps {
     messages: ChatMessage[];
@@ -51,6 +52,8 @@ export interface VirtualizedMessageListProps {
     className?: string;
     /** Unique key to trigger initial scroll (e.g., threadId) */
     scrollKey?: string;
+    /** Source-message navigation starts at this row, not the last reply. */
+    initialMessageId?: string;
     /** Callback when initial scroll is complete */
     onInitialScrollComplete?: () => void;
 }
@@ -121,6 +124,7 @@ export const VirtualizedMessageList = memo(
                 footerContent,
                 className,
                 scrollKey,
+                initialMessageId,
                 onInitialScrollComplete,
             },
             ref
@@ -643,6 +647,11 @@ export const VirtualizedMessageList = memo(
                     scrollToMessage: (messageId: string) => {
                         const index = messageIndexMap.get(messageId);
                         if (index === undefined) return;
+                        // A source/timeline jump is the same reading intent as
+                        // scrolling up. Disable the internal pin too, not only
+                        // Chat's follow-bottom state, or late measurements and
+                        // data refreshes can pull the reader back to the end.
+                        pinDisengagedRef.current = true;
                         virtuosoRef.current?.scrollToIndex({ index, align: 'start', behavior: 'smooth' });
                         isAtBottomRef.current = false;
                         onVisibleMessageChange?.(messageId);
@@ -783,7 +792,14 @@ export const VirtualizedMessageList = memo(
                         // visibly blinked out and back (PM: new-chat message
                         // flicker). Scrolling to the end is a no-op for one message,
                         // so nothing is lost by skipping it.
-                        initialTopMostItemIndex={messages.length === 1 ? undefined : { index: messages.length - 1, align: 'end' }}
+                        initialTopMostItemIndex={
+                            messages.length === 1
+                                ? undefined
+                                : referenceInitialLocation(
+                                      messages.map(message => message.id),
+                                      initialMessageId
+                                  )
+                        }
                         initialItemCount={messages.length === 1 ? 1 : undefined}
                         increaseViewportBy={OVERSCAN_PX}
                         components={{ Footer }}

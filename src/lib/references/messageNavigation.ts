@@ -13,3 +13,8 @@ export function referencedMessageTarget(search: string, hash: string): string | 
         return null;
     }
 }
+/** Let the virtualizer mount at the source, instead of racing its bottom mount. */
+export function referenceInitialLocation(messageIds: string[], target?: string) {
+    const index = target ? messageIds.indexOf(target) : -1;
+    return { index: index < 0 ? Math.max(0, messageIds.length - 1) : index, align: index < 0 ? ('end' as const) : ('start' as const) };
+}

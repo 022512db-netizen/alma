@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { groupTimeClues, shiftCalendarDate, timeClueExcerpt } from './timeCluePresentation';
+
+describe('time clue presentation', () => {
+    it('uses the relevant original clause instead of repeating the whole source', () => {
+        const quote = '原文记录：明天下午三点开会；下周五交付；下个月复盘；明年规划。';
+        expect(timeClueExcerpt({ quote, expression: '下周五' })).toBe('下周五交付');
+        expect(timeClueExcerpt({ quote, expression: '明年' })).toBe('明年规划。');
+        expect(timeClueExcerpt({ quote: '明天 09:30 只是候选，不表示已完成。', expression: '明天 09:30' })).toBe('明天 09:30 只是候选，不表示已完成。');
+        expect(timeClueExcerpt({ quote: '未找到匹配的原文', expression: '明天' })).toBe('未找到匹配的原文');
+    });
+    it('groups by calendar day and sorts clocks without mutating source order', () => {
+        const clues = [
+            { date: '2026-09-15', time: '15:00' },
+            { date: null, time: null },
+            { date: '2026-09-15', time: '09:30' },
+            { date: '2026-09-14', time: null },
+        ];
+        const groups = groupTimeClues(clues);
+        expect(groups.map(group => group.date)).toEqual(['2026-09-14', '2026-09-15', null]);
+        expect(groups[1].clues.map(clue => clue.time)).toEqual(['09:30', '15:00']);
+        expect(clues[0].time).toBe('15:00');
+    });
+    it('converts inclusive calendar endpoints across month/year and DST boundaries', () => {
+        expect(shiftCalendarDate('2027-01-01', -1)).toBe('2026-12-31');
+        expect(shiftCalendarDate('2026-03-08', 1)).toBe('2026-03-09');
+        expect(shiftCalendarDate('2028-03-01', -1)).toBe('2028-02-29');
+    });
+});

@@ -2135,18 +2135,42 @@ export function Chat({
 
     // Reference routing: `/chat/<id>#msg-<messageId>` (from alma:// message
     // links, reference chips and `alma ref open`) scrolls to that message once
-    // the list has mounted. Consumed once per distinct hash.
+    // the destination list has mounted. Do not consume a deferred scroll until
+    // it executes: loading/reveal changes can cancel the timer before it fires.
     const location = useLocation();
     const consumedHashRef = useRef<string | null>(null);
+    const referenceTarget = referencedMessageTarget(location.search, location.hash);
+    const referenceMessageId = currentThread?.messages.find(message => message.id === referenceTarget || message.slotId === referenceTarget)?.id;
+    const mountedThreadId = currentThread?.id;
     useEffect(() => {
-        const target = referencedMessageTarget(location.search, location.hash);
-        if (!target || !threadContentReady) return;
-        const key = `${threadId}:${target}`;
+        if (
+            !referenceTarget ||
+            !referenceMessageId ||
+            !messagesVisible ||
+            !threadContentReady ||
+            threadContentReadyThreadId !== threadId ||
+            mountedThreadId !== threadId
+        )
+            return;
+        const key = `${location.key}:${threadId}:${referenceTarget}`;
         if (consumedHashRef.current === key) return;
-        consumedHashRef.current = key;
-        const timer = setTimeout(() => scrollToMessage(target), 80);
+        const timer = setTimeout(() => {
+            if (!virtualizedListRef.current) return;
+            scrollToMessage(referenceMessageId);
+            consumedHashRef.current = key;
+        }, 80);
         return () => clearTimeout(timer);
-    }, [location.hash, location.search, threadContentReady, threadId, scrollToMessage]);
+    }, [
+        location.key,
+        referenceTarget,
+        referenceMessageId,
+        messagesVisible,
+        threadContentReady,
+        threadContentReadyThreadId,
+        mountedThreadId,
+        threadId,
+        scrollToMessage,
+    ]);
 
     const openReference = useOpenReference();
     const openReferenceRef = useRef(openReference);
@@ -3105,7 +3129,8 @@ export function Chat({
                     onRollbackRequest={handleRollbackRequest}
                     onScroll={handleVirtualizedScroll}
                     onVisibleMessageChange={handleVisibleMessageChange}
-                    scrollKey={threadId}
+                    scrollKey={currentThread.id}
+                    initialMessageId={currentThread.id === threadId ? referenceMessageId : undefined}
                     onInitialScrollComplete={handleInitialScrollComplete}
                     footerContent={
                         <>
