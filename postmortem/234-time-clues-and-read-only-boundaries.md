@@ -133,3 +133,30 @@ deterministic initial-location regression covers these alternatives.
   collapsed coverage information. The isolated Alma review window is retained.
 
 No release, push or Discord reply was requested for this visual follow-up.
+
+## Second visual review: inconsistent alignment
+
+The user rejected the two-column result layout: date headings began at the
+content edge while original text began after a time gutter, unresolved clocks
+left pointless dashes, and the unread dot used negative absolute positioning.
+Footer date and explanation occupied different baselines. Use a single content
+axis for headings, original clauses and source rows; move clocks to the right
+of metadata, put unread status inside the row's first line, and align footer
+actions on one line. Let the dialog fit its content up to a viewport cap rather
+than force an oversized fixed-height shell. Backend, fetching and source
+navigation behavior remain unchanged in this alignment-only follow-up.
+
+### Alignment verification
+
+- Changed-file lint, renderer TypeScript, 12 focused date/presentation/navigation
+  tests and the normal application build passed. `git diff --check` passed.
+- In the actual isolated Alma window, date headings, original clauses and source
+  summaries share the same left edge. The unread dot is inside the first line;
+  available clocks align on the metadata row's right edge, and date-only entries
+  have no placeholder clock gutter. Footer disclosure and seen action share a
+  baseline.
+- Expanded source and coverage disclosures, Next week/Today switching, custom
+  date controls, and closing/reopening the dialog were exercised. Short lists
+  fit their content; expanded content remains within the viewport cap and the
+  results region scrolls. The Today dialog is left open for user review.
+- This is local verification only; no release, push or external reply occurred.

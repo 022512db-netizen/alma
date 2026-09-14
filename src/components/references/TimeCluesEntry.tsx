@@ -22,7 +22,17 @@ function formatDay(date: string, locale: string, includeYear: boolean) {
     );
 }
 
-function TimeClueRow({ clue, currentThread, onOpen }: { clue: TimeClueResult['clues'][number]; currentThread: boolean; onOpen: () => void }) {
+function TimeClueRow({
+    clue,
+    currentThread,
+    unread,
+    onOpen,
+}: {
+    clue: TimeClueResult['clues'][number];
+    currentThread: boolean;
+    unread: boolean;
+    onOpen: () => void;
+}) {
     const { t, getCurrentLanguage } = useI18n();
     const zone = validMessageTimeZone(clue.originalTimeZone);
     const sentAt = new Date(clue.originalSentAt);
@@ -31,21 +41,26 @@ function TimeClueRow({ clue, currentThread, onOpen }: { clue: TimeClueResult['cl
             ? new Intl.DateTimeFormat(getCurrentLanguage(), { dateStyle: 'medium', timeStyle: 'short', timeZone: zone }).format(sentAt)
             : clue.originalSentAt;
     return (
-        <div className="group flex gap-3 rounded-lg py-3">
-            <span className="w-12 shrink-0 pt-0.5 text-xs tabular-nums text-muted-foreground">{clue.time || t('timeClues.dateOnly')}</span>
-            <div className="min-w-0 flex-1 text-left">
-                <button
-                    type="button"
-                    onClick={onOpen}
-                    className="flex w-full items-start gap-2 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                    <span className="min-w-0 flex-1 break-words text-left text-sm leading-relaxed">{timeClueExcerpt(clue)}</span>
-                    <ArrowUpRight
-                        size={14}
-                        className="mt-1 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none"
-                    />
-                </button>
-                <details className="mt-1.5 text-xs text-muted-foreground">
+        <div className="group min-w-0 py-2 text-left">
+            <button
+                type="button"
+                onClick={onOpen}
+                className="flex w-full items-start gap-3 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+                <span className="min-w-0 flex-1 break-words text-left text-sm leading-6">{timeClueExcerpt(clue)}</span>
+                <span className="flex h-6 w-4 shrink-0 items-center justify-center">
+                    {unread ? (
+                        <span className="size-1.5 rounded-full bg-red-500" aria-label={t('timeClues.unreadOne')} />
+                    ) : (
+                        <ArrowUpRight
+                            size={14}
+                            className="text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none"
+                        />
+                    )}
+                </span>
+            </button>
+            <div className="mt-1 flex items-start justify-between gap-4 text-xs leading-5 text-muted-foreground">
+                <details className="min-w-0 flex-1">
                     <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                         <MessageSquare size={11} className="shrink-0" />
                         <span className="min-w-0 truncate">{currentThread ? t('timeClues.currentThread') : clue.threadTitle || t('chat.newChat')}</span>
@@ -66,6 +81,7 @@ function TimeClueRow({ clue, currentThread, onOpen }: { clue: TimeClueResult['cl
                         </button>
                     </div>
                 </details>
+                {clue.time && <time className="shrink-0 tabular-nums">{clue.time}</time>}
             </div>
         </div>
     );
@@ -193,17 +209,17 @@ export function TimeCluesEntry() {
                 {!!daily?.unread && <span className="size-1.5 shrink-0 rounded-full bg-red-500" aria-label={t('timeClues.unread', { count: daily.unread })} />}
             </button>
             <Dialog open={open} onOpenChange={setOpen}>
-                <DialogContent className="flex h-[min(640px,82vh)] max-w-[600px] flex-col overflow-hidden">
-                    <div className="flex shrink-0 items-start justify-between gap-4 px-6 pb-4 pt-6">
+                <DialogContent className="flex max-h-[82vh] max-w-[600px] flex-col overflow-hidden">
+                    <div className="flex shrink-0 items-start justify-between gap-4 px-6 pb-3 pt-5">
                         <div>
                             <DialogTitle className="text-lg font-semibold">{t('timeClues.title')}</DialogTitle>
-                            <DialogDescription className="mt-2 text-xs leading-relaxed">{t('timeClues.description')}</DialogDescription>
+                            <DialogDescription className="mt-1.5 text-xs leading-relaxed">{t('timeClues.description')}</DialogDescription>
                         </div>
                         <Button variant="ghost" size="icon-xs" aria-label={t('common.close')} onClick={() => setOpen(false)}>
                             <X size={16} />
                         </Button>
                     </div>
-                    <div className="shrink-0 border-b border-border px-6 pb-4">
+                    <div className="shrink-0 border-b border-border px-6 pb-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="inline-flex rounded-lg bg-muted/60 p-1">
                                 {['today', 'this week', 'next week'].map(value => {
@@ -238,7 +254,7 @@ export function TimeCluesEntry() {
                                     setDateError(false);
                                     setCustomOpen(!customOpen);
                                 }}
-                                className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                                className="inline-flex items-center gap-1.5 rounded-md py-1.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                             >
                                 <CalendarClock size={13} />
                                 {t('timeClues.custom')}
@@ -286,7 +302,7 @@ export function TimeCluesEntry() {
                             </form>
                         )}
                     </div>
-                    <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4" aria-live="polite">
+                    <div className="min-h-32 overflow-y-auto px-6 py-4" aria-live="polite">
                         {isLoading && (
                             <div className="flex h-full items-center justify-center">
                                 <Loader2 className="animate-spin motion-reduce:animate-none" size={18} aria-label={t('common.loading')} />
@@ -307,11 +323,11 @@ export function TimeCluesEntry() {
                             </div>
                         )}
                         {groups.map((group, index) => (
-                            <section key={group.date || 'unresolved'} className={cn(index > 0 && 'mt-5')}>
+                            <section key={group.date || 'unresolved'} className={cn(index > 0 && 'mt-3')}>
                                 {ownCluesIncluded && group.date !== today.startDate && (index === 0 || groups[index - 1].date === today.startDate) && (
-                                    <p className="mb-4 border-t border-border pt-4 text-[11px] text-muted-foreground">{t('timeClues.otherInThread')}</p>
+                                    <p className="mb-3 border-t border-border pt-3 text-xs text-muted-foreground">{t('timeClues.otherInThread')}</p>
                                 )}
-                                <h4 className="flex items-center gap-2 text-xs font-medium">
+                                <h4 className="flex items-center gap-2 text-xs font-medium leading-5">
                                     {group.date === today.startDate
                                         ? t('timeClues.ranges.today')
                                         : group.date
@@ -319,24 +335,18 @@ export function TimeCluesEntry() {
                                           : t('timeClues.unresolved')}
                                     {group.date === today.startDate && <span className="font-normal text-muted-foreground">{formatDate(group.date)}</span>}
                                 </h4>
-                                <div className="mt-1 divide-y divide-border/50">
+                                <div className="divide-y divide-border/50">
                                     {group.clues.map(clue => (
-                                        <div key={clue.id} className="relative">
-                                            {!clue.seen && clue.date === today.startDate && (
-                                                <span
-                                                    className="absolute -left-3 top-[19px] size-1.5 rounded-full bg-red-500"
-                                                    aria-label={t('timeClues.unreadOne')}
-                                                />
-                                            )}
-                                            <TimeClueRow
-                                                clue={clue}
-                                                currentThread={clue.threadId === threadId}
-                                                onOpen={() => {
-                                                    setOpen(false);
-                                                    void openReference(clue.sourceUri);
-                                                }}
-                                            />
-                                        </div>
+                                        <TimeClueRow
+                                            key={clue.id}
+                                            clue={clue}
+                                            unread={!clue.seen && clue.date === today.startDate}
+                                            currentThread={clue.threadId === threadId}
+                                            onOpen={() => {
+                                                setOpen(false);
+                                                void openReference(clue.sourceUri);
+                                            }}
+                                        />
                                     ))}
                                 </div>
                             </section>
@@ -355,17 +365,28 @@ export function TimeCluesEntry() {
                                 </Button>
                             </div>
                         )}
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-[11px] text-muted-foreground">
-                                {formatDate(range.startDate)}
-                                {range.endDate !== shiftCalendarDate(range.startDate, 1) ? ` – ${formatDate(shiftCalendarDate(range.endDate, -1))}` : ''}
-                            </span>
+                        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 text-xs leading-5 text-muted-foreground">
+                            <details className="min-w-0 flex-1">
+                                <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                                    <ChevronDown size={12} className="shrink-0" />
+                                    {t('timeClues.about')}
+                                </summary>
+                                <p className="mt-2 leading-relaxed">{t('timeClues.coverage')}</p>
+                                <p className="mt-1">
+                                    {range.timeZone}
+                                    {ownCluesIncluded ? ` · ${t('timeClues.currentAndToday')}` : ''}
+                                </p>
+                                <p className="mt-1">
+                                    {formatDate(range.startDate)}
+                                    {range.endDate !== shiftCalendarDate(range.startDate, 1) ? ` – ${formatDate(shiftCalendarDate(range.endDate, -1))}` : ''}
+                                </p>
+                            </details>
                             {hasVisibleUnread && (
                                 <button
                                     type="button"
                                     disabled={markingSeen}
                                     onClick={() => void markSeen()}
-                                    className="inline-flex items-center gap-1.5 rounded-md py-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                                    className="inline-flex items-center gap-1.5 rounded-md outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                                 >
                                     {markingSeen ? <Loader2 size={13} className="animate-spin motion-reduce:animate-none" /> : <CheckCheck size={13} />}
                                     {t('timeClues.markSeen')}
@@ -373,16 +394,6 @@ export function TimeCluesEntry() {
                             )}
                         </div>
                         {seenError && <p className="mt-2 text-xs text-destructive">{t('timeClues.seenFailed')}</p>}
-                        <details className="mt-2 text-[11px] text-muted-foreground">
-                            <summary className="cursor-pointer rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-                                {t('timeClues.about')}
-                            </summary>
-                            <p className="mt-2 leading-relaxed">{t('timeClues.coverage')}</p>
-                            <p className="mt-1">
-                                {range.timeZone}
-                                {ownCluesIncluded ? ` · ${t('timeClues.currentAndToday')}` : ''}
-                            </p>
-                        </details>
                     </div>
                 </DialogContent>
             </Dialog>
