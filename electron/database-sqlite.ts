@@ -1604,6 +1604,10 @@ export class DatabaseService {
         this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_messages_sent_time_sources ON chat_messages(created_at, thread_id, id, parent_tool_call_id)');
         this.sqlite.exec(TEMPORAL_INDEX_MIGRATION);
         this.sqlite.exec(TIME_CLUES_MIGRATION);
+        // Migration: date spans (10月12日至10月14日) carry an inclusive end day.
+        try {
+            this.sqlite.exec('ALTER TABLE message_time_clues ADD COLUMN end_date TEXT');
+        } catch {}
         try {
             this.sqlite.exec("ALTER TABLE chat_threads ADD COLUMN reasoning_effort TEXT DEFAULT 'medium'");
         } catch {}

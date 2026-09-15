@@ -686,8 +686,8 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                 style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
             ></div>
 
+            {!collapsed && <TimeCluesEntry />}
             <div className="flex-1 p-2 relative z-10 overflow-hidden flex flex-col">
-                {!collapsed && <TimeCluesEntry />}
                 {/* Scroll gradient indicators */}
                 <div
                     className={cn(

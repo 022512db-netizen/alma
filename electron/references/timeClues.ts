@@ -3,13 +3,13 @@ import type { DatabaseService } from '../database-sqlite';
 import { isUserParticipation } from '../../src/lib/conversationTime';
 import { extractTimeClues, type TimeExpressionClue } from '../../src/lib/references/timeClues';
 import { formatMessageUri, formatReferenceUri } from '../../src/lib/references/core';
-import type { DateReferenceRange } from '../../src/lib/references/dateRange';
+import { naturalDateRange, type DateReferenceRange } from '../../src/lib/references/dateRange';
 import { uiMessageText } from './messageText';
 
 export const TIME_CLUES_MIGRATION = `
 CREATE TABLE IF NOT EXISTS message_time_clues (
  id TEXT PRIMARY KEY, message_id TEXT NOT NULL, thread_id TEXT NOT NULL,
- date TEXT, clue TEXT NOT NULL
+ date TEXT, clue TEXT NOT NULL, end_date TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_time_clues_date ON message_time_clues(date);
 CREATE INDEX IF NOT EXISTS idx_time_clues_thread ON message_time_clues(thread_id);
@@ -37,12 +37,12 @@ export function indexMessageTimeClues(db: DatabaseService, messageId: string): {
     const { clues, hasMore } = extractTimeClues(uiMessageText(row.message), row.createdAt, row.metadata?.sentAtTimeZone);
     const sqlite = db.getSqlite()!;
     sqlite.transaction(() => {
-        const insert = sqlite.prepare('INSERT OR IGNORE INTO message_time_clues(id,message_id,thread_id,date,clue) VALUES(?,?,?,?,?)');
+        const insert = sqlite.prepare('INSERT OR IGNORE INTO message_time_clues(id,message_id,thread_id,date,end_date,clue) VALUES(?,?,?,?,?,?)');
         for (const clue of clues) {
             const id = createHash('sha256')
                 .update(JSON.stringify([row.id, row.createdAt, row.metadata?.sentAtTimeZone, clue]))
                 .digest('hex');
-            insert.run(id, row.id, row.threadId, clue.date, JSON.stringify(clue));
+            insert.run(id, row.id, row.threadId, clue.date, clue.endDate, JSON.stringify(clue));
         }
     })();
     return { count: clues.length, hasMore };
@@ -59,18 +59,25 @@ export interface IndexedTimeClue extends TimeExpressionClue {
     seen: boolean;
 }
 
-export function readTimeClues(db: DatabaseService, range: DateReferenceRange, threadId?: string, offset = 0) {
+// A clue covers [date, end_date] inclusively; single dates have no end_date.
+const coversRange = 'c.date<? AND COALESCE(c.end_date,c.date)>=?';
+const coversDay = 'c.date<=? AND COALESCE(c.end_date,c.date)>=?';
+
+/** Seen receipts are always stamped with the current local day (see acknowledgeTimeClues), so any
+ * range — today, this week, a custom span — must check them against today, not its own start date. */
+export function readTimeClues(db: DatabaseService, range: DateReferenceRange, threadId?: string, offset = 0, now = new Date()) {
     const sqlite = db.getSqlite()!;
+    const today = naturalDateRange('today', now, range.timeZone)?.startDate ?? range.startDate;
     const rows = sqlite
         .prepare(
             `SELECT c.id,c.thread_id,c.clue,m.id AS message_id,m.slot_id,m.created_at,m.metadata,t.title,
       EXISTS(SELECT 1 FROM time_clue_seen s WHERE s.day=? AND s.clue_id=c.id) AS seen
       FROM message_time_clues c JOIN chat_messages m ON m.id=c.message_id JOIN chat_threads t ON t.id=c.thread_id
-      WHERE t.is_incognito=0 AND (c.date>=? AND c.date<? OR c.thread_id=?)
+      WHERE t.is_incognito=0 AND (${coversRange} OR c.thread_id=?)
       AND EXISTS(SELECT 1 FROM json_each(json_extract(t.metadata,'$.activePath')) p WHERE p.value=m.id)
-      ORDER BY CASE WHEN c.date>=? AND c.date<? THEN 0 ELSE 1 END,c.date IS NULL,c.date,m.created_at,c.id LIMIT 51 OFFSET ?`
+      ORDER BY CASE WHEN ${coversRange} THEN 0 ELSE 1 END,c.date IS NULL,c.date,m.created_at,c.id LIMIT 51 OFFSET ?`
         )
-        .all(range.startDate, range.startDate, range.endDate, threadId || '', range.startDate, range.endDate, offset) as Array<{
+        .all(today, range.endDate, range.startDate, threadId || '', range.endDate, range.startDate, offset) as Array<{
         id: string;
         thread_id: string;
         clue: string;
@@ -96,11 +103,11 @@ export function readTimeClues(db: DatabaseService, range: DateReferenceRange, th
         .prepare(
             `SELECT COUNT(*) AS count FROM message_time_clues c
         JOIN chat_messages m ON m.id=c.message_id JOIN chat_threads t ON t.id=c.thread_id
-        WHERE c.date>=? AND c.date<? AND t.is_incognito=0
+        WHERE ${coversRange} AND ${coversDay} AND t.is_incognito=0
         AND EXISTS(SELECT 1 FROM json_each(json_extract(t.metadata,'$.activePath')) p WHERE p.value=m.id)
         AND NOT EXISTS(SELECT 1 FROM time_clue_seen s WHERE s.day=? AND s.clue_id=c.id)`
         )
-        .get(range.startDate, range.endDate, range.startDate) as { count: number };
+        .get(range.endDate, range.startDate, today, today, today) as { count: number };
     return {
         clues,
         unread: unread.count,
@@ -115,8 +122,8 @@ export function readTimeClues(db: DatabaseService, range: DateReferenceRange, th
 export function acknowledgeTimeClues(db: DatabaseService, day: string, ids: string[]): void {
     const sqlite = db.getSqlite()!;
     sqlite.transaction(() => {
-        const insert = sqlite.prepare('INSERT OR IGNORE INTO time_clue_seen(day,clue_id) SELECT ?,id FROM message_time_clues WHERE id=? AND date=?');
-        for (const id of ids.slice(0, 50)) insert.run(day, id, day);
+        const insert = sqlite.prepare(`INSERT OR IGNORE INTO time_clue_seen(day,clue_id) SELECT ?,id FROM message_time_clues c WHERE id=? AND ${coversDay}`);
+        for (const id of ids.slice(0, 50)) insert.run(day, id, day, day);
         sqlite.prepare('DELETE FROM time_clue_seen WHERE day<?').run(day);
     })();
 }

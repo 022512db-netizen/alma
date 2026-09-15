@@ -46,6 +46,32 @@ describe('source-anchored time expression clues', () => {
         expect(extractTimeClues('明天。'.repeat(5000), sentAt, zone).clues).toHaveLength(128);
         expect(extractTimeClues('没有日期，也没有任务。', sentAt, zone).clues).toEqual([]);
     });
+    it('resolves week-qualified weekdays from the original send week and skips bare or 周期 forms', () => {
+        // sentAt is Monday 2026-09-14 in Asia/Shanghai.
+        const { clues } = extractTimeClues('上周一立项，上周五评审，本周三复盘，这星期天休息，下礼拜二汇报。周五再说。上周期望。基本周期。', sentAt, zone);
+        expect(clues.map(clue => [clue.expression, clue.date])).toEqual([
+            ['上周一', '2026-09-07'],
+            ['上周五', '2026-09-11'],
+            ['本周三', '2026-09-16'],
+            ['这星期天', '2026-09-20'],
+            ['下礼拜二', '2026-09-22'],
+        ]);
+    });
+    it('folds date spans into one clue with an inclusive end date', () => {
+        const text = '计划于2026年10月12日至2026年10月14日进行施工。2026-11-01 - 2026-11-03 出差。10月20日到10月20日只有一天。明天到后天不定。';
+        const { clues } = extractTimeClues(text, sentAt, zone);
+        expect(clues.map(clue => [clue.expression, clue.date, clue.endDate])).toEqual([
+            ['2026年10月12日至2026年10月14日', '2026-10-12', '2026-10-14'],
+            ['2026-11-01 - 2026-11-03', '2026-11-01', '2026-11-03'],
+            ['10月20日到10月20日', '2026-10-20', null],
+            ['明天到后天', '2026-09-15', '2026-09-16'],
+        ]);
+        expect(clues[0].quote).toBe('计划于2026年10月12日至2026年10月14日进行施工。');
+        // A reversed span is two separate clues, never a negative range.
+        expect(extractTimeClues('2026-10-14至2026-10-12', sentAt, zone).clues.map(clue => clue.endDate)).toEqual([null, null]);
+        // Without a resolvable anchor, relative spans stay two undated clues.
+        expect(extractTimeClues('明天到后天', 'unknown', 'unknown').clues).toHaveLength(2);
+    });
     it('supports month/year retrieval as ranges rather than clue points', () => {
         expect(naturalDateRange('下个月', new Date(sentAt), zone)).toMatchObject({ startDate: '2026-10-01', endDate: '2026-11-01' });
         expect(naturalDateRange('明年', new Date(sentAt), zone)).toMatchObject({ startDate: '2027-01-01', endDate: '2028-01-01' });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupTimeClues, shiftCalendarDate, timeClueExcerpt } from './timeCluePresentation';
+import { groupTimeClues, shiftCalendarDate, timeClueCoversDay, timeClueExcerpt } from './timeCluePresentation';
 
 describe('time clue presentation', () => {
     it('uses the relevant original clause instead of repeating the whole source', () => {
@@ -11,15 +11,23 @@ describe('time clue presentation', () => {
     });
     it('groups by calendar day and sorts clocks without mutating source order', () => {
         const clues = [
-            { date: '2026-09-15', time: '15:00' },
-            { date: null, time: null },
-            { date: '2026-09-15', time: '09:30' },
-            { date: '2026-09-14', time: null },
+            { date: '2026-09-15', endDate: null, time: '15:00' },
+            { date: null, endDate: null, time: null },
+            { date: '2026-09-15', endDate: null, time: '09:30' },
+            { date: '2026-09-14', endDate: null, time: null },
         ];
         const groups = groupTimeClues(clues);
         expect(groups.map(group => group.date)).toEqual(['2026-09-14', '2026-09-15', null]);
         expect(groups[1].clues.map(clue => clue.time)).toEqual(['09:30', '15:00']);
         expect(clues[0].time).toBe('15:00');
+    });
+    it('files spans that cover today under today and everything else under its start day', () => {
+        const span = { date: '2026-10-12', endDate: '2026-10-14', time: null };
+        expect(timeClueCoversDay(span, '2026-10-13')).toBe(true);
+        expect(timeClueCoversDay(span, '2026-10-15')).toBe(false);
+        expect(timeClueCoversDay({ date: null, endDate: null }, '2026-10-13')).toBe(false);
+        expect(groupTimeClues([span], '2026-10-13').map(group => group.date)).toEqual(['2026-10-13']);
+        expect(groupTimeClues([span], '2026-10-20').map(group => group.date)).toEqual(['2026-10-12']);
     });
     it('converts inclusive calendar endpoints across month/year and DST boundaries', () => {
         expect(shiftCalendarDate('2027-01-01', -1)).toBe('2026-12-31');

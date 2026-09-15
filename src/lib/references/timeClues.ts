@@ -6,13 +6,24 @@ export interface TimeExpressionClue {
     quote: string;
     offset: number;
     date: string | null;
+    /** Inclusive last day of a span such as 10月12日至10月14日; null for a single date. */
+    endDate: string | null;
     time: string | null;
 }
 
 // This is a date-expression grammar, not a classifier for user intent or task
-// completion. Longest alternatives first: 下周五 must not become 下周 + 五.
-const expressions =
-    /(?:\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|下周[一二三四五六日天]|今天|明天|后天|昨天|本周|这周|下周|下个月|明年)(?:[ \t]*(?:上午|下午|晚上|中午|凌晨)?(?:\d{1,2}:\d{2}|[零一二三四五六七八九十两\d]{1,3}[点时](?:半|[零一二三四五六七八九十两\d]{1,3}分)?))?/g;
+// completion. Longest alternatives first: 下周五 must not become 下周 + 五. Only
+// week-qualified weekdays (上/本/这/下 + 周/星期/礼拜) are covered; a bare 周五 is
+// ambiguous and stays out. 周 is not followed by 期 so 周期 never yields a clue.
+const dateGrammar =
+    '\\d{4}-\\d{2}-\\d{2}|(?:\\d{4}年)?\\d{1,2}月\\d{1,2}[日号]|[上本这下](?:周|星期|礼拜)[一二三四五六日天]|今天|明天|后天|昨天|[上本这下](?:周|星期|礼拜)(?!期)|下个月|明年';
+const expressions = new RegExp(
+    `(?:${dateGrammar})(?:[ \\t]*(?:上午|下午|晚上|中午|凌晨)?(?:\\d{1,2}:\\d{2}|[零一二三四五六七八九十两\\d]{1,3}[点时](?:半|[零一二三四五六七八九十两\\d]{1,3}分)?))?`,
+    'g'
+);
+const expressionDate = new RegExp(`^(?:${dateGrammar})`);
+// Two dated expressions joined by a span connector form one clue covering every day between.
+const spanConnector = /^[ \t]*(?:至|到|—|–|-|~|～)[ \t]*$/;
 const dayMs = 86400000;
 function number(value: string): number {
     if (/^\d+$/.test(value)) return Number(value);
@@ -42,6 +53,14 @@ function absoluteDay(value: string): string | null {
     return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : null;
 }
 
+function quoteAround(text: string, start: number, length: number): string {
+    const before = text.slice(Math.max(0, start - 120), start);
+    const boundary = Math.max(before.lastIndexOf('\n'), before.lastIndexOf('。'), before.lastIndexOf('！'), before.lastIndexOf('？'));
+    const after = text.slice(start, start + length + 160);
+    const end = after.search(/[\n。！？]/);
+    return before.slice(boundary + 1) + (end < 0 ? after : after.slice(0, end + 1));
+}
+
 /** Frozen against original send time, never the date of viewing a thread. */
 export function extractTimeClues(text: string, sentAt: string, timeZone: unknown): { clues: TimeExpressionClue[]; hasMore: boolean } {
     const zone = validMessageTimeZone(timeZone);
@@ -51,9 +70,7 @@ export function extractTimeClues(text: string, sentAt: string, timeZone: unknown
     for (const match of text.matchAll(expressions)) {
         if (clues.length === 128) return { clues, hasMore: true };
         const expression = match[0];
-        const dateText = /^(\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|下周[一二三四五六日天]|今天|明天|后天|昨天|本周|这周|下周|下个月|明年)/.exec(
-            expression
-        )![0];
+        const dateText = expressionDate.exec(expression)![0];
         let date: string | null = null;
         const chineseDate = /^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]$/.exec(dateText);
         if (chineseDate && (chineseDate[1] || today)) {
@@ -68,16 +85,23 @@ export function extractTimeClues(text: string, sentAt: string, timeZone: unknown
             else date = naturalDateRange(dateText, anchor, zone)?.startDate || null;
         }
         const start = match.index!;
-        const before = text.slice(Math.max(0, start - 120), start);
-        const boundary = Math.max(before.lastIndexOf('\n'), before.lastIndexOf('。'), before.lastIndexOf('！'), before.lastIndexOf('？'));
-        const after = text.slice(start, start + expression.length + 160);
-        const end = after.search(/[\n。！？]/);
+        const previous = clues[clues.length - 1];
+        if (previous && date && previous.date && !previous.endDate && date >= previous.date) {
+            const gap = text.slice(previous.offset + previous.expression.length, start);
+            if (spanConnector.test(gap)) {
+                previous.endDate = date === previous.date ? null : date;
+                previous.expression = text.slice(previous.offset, start + expression.length);
+                previous.quote = quoteAround(text, previous.offset, previous.expression.length);
+                continue;
+            }
+        }
         clues.push({
             expression,
             date,
+            endDate: null,
             time: clock(expression.slice(dateText.length)),
             offset: start,
-            quote: before.slice(boundary + 1) + (end < 0 ? after : after.slice(0, end + 1)),
+            quote: quoteAround(text, start, expression.length),
         });
     }
     return { clues, hasMore: false };

@@ -1510,8 +1510,8 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
                 ></div>
 
+                <TimeCluesEntry />
                 <div className="flex-1 px-2.5 pb-2.5 pt-2 relative z-10 overflow-hidden flex flex-col">
-                    <TimeCluesEntry />
                     {/* Scroll gradient indicators */}
                     <div
                         className={cn(

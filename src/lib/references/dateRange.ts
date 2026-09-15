@@ -53,7 +53,12 @@ export function parseDateRangeId(id: string): DateReferenceRange | null {
 /** Exact date grammar, frozen on selection; never infer event/completion date from message date. */
 export function naturalDateRange(query: string, now = new Date(), timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone): DateReferenceRange | null {
     try {
-        const value = query.trim().replace(/^@/, '').toLowerCase();
+        // 星期/礼拜 are spelling variants of 周: 上星期三 ≡ 上周三.
+        const value = query
+            .trim()
+            .replace(/^@/, '')
+            .toLowerCase()
+            .replace(/星期|礼拜/g, '周');
         const today = dateParts(now, timeZone);
         let start = Date.parse(`${today}T00:00:00Z`);
         let days = 1;
@@ -77,9 +82,12 @@ export function naturalDateRange(query: string, now = new Date(), timeZone = Int
             start = Date.UTC(year, 0, 1);
             days = (Date.UTC(year + 1, 0, 1) - start) / dayMs;
         } else {
-            const nextDay = /^下周([一二三四五六日天])$/.exec(value);
-            if (nextDay) start += (8 - weekday + '一二三四五六日'.indexOf(nextDay[1] === '天' ? '日' : nextDay[1])) * dayMs;
-            else if (validDate(value)) start = Date.parse(`${value}T00:00:00Z`);
+            // Only week-qualified weekdays are unambiguous; a bare 周三 is not resolved.
+            const weekDay = /^([上本这下])周([一二三四五六日天])$/.exec(value);
+            if (weekDay) {
+                const weekOffset = weekDay[1] === '上' ? -1 : weekDay[1] === '下' ? 1 : 0;
+                start += (1 - weekday + weekOffset * 7 + '一二三四五六日'.indexOf(weekDay[2] === '天' ? '日' : weekDay[2])) * dayMs;
+            } else if (validDate(value)) start = Date.parse(`${value}T00:00:00Z`);
             else return null;
         }
         return parseDateRangeId(`${new Date(start).toISOString().slice(0, 10)}..${new Date(start + days * dayMs).toISOString().slice(0, 10)}~${timeZone}`);

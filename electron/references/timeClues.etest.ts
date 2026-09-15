@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,11 +9,17 @@ import { parseDateRangeId } from '../../src/lib/references/dateRange';
 let db: DatabaseService;
 const range = parseDateRangeId('2026-09-14..2026-09-15~Asia/Shanghai')!;
 beforeEach(async () => {
+    // Seen receipts are keyed by the current local day; pin it to the fixture's day.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-14T04:00:00Z'));
     db = new DatabaseService();
     (db as unknown as { dbPath: string }).dbPath = join(mkdtempSync(join(tmpdir(), 'alma-time-clues-')), 'test.db');
     await db.initialize();
 });
-afterEach(() => db.close());
+afterEach(() => {
+    db.close();
+    vi.useRealTimers();
+});
 const add = (text: string, role: 'user' | 'assistant' = 'user', metadata: Record<string, unknown> = {}) => {
     const thread = db.createThread('source');
     const [message] = db.addMessage(thread.id, { id: `source-${thread.id}`, role, parts: [{ type: 'text', text }] }, { appendToActivePath: true, metadata });
@@ -76,6 +82,48 @@ describe('time clues real SQLite provenance and shared receipts', () => {
         acknowledgeTimeClues(db, range.startDate, [...snapshot.clues.map(clue => clue.id), 'fake']);
         expect(readTimeClues(db, range).unread).toBe(1);
         expect(db.getSqlite()!.prepare('SELECT COUNT(*) AS count FROM time_clue_seen').get()).toEqual({ count: 1 });
+    });
+    it('marks today seen from any range that contains today (today → seen → this week → seen)', () => {
+        vi.setSystemTime(new Date('2026-09-15T04:00:00Z'));
+        const today = parseDateRangeId('2026-09-15..2026-09-16~Asia/Shanghai')!;
+        const week = parseDateRangeId('2026-09-14..2026-09-21~Asia/Shanghai')!;
+        add('2026-09-15 今天。2026-09-14 昨天。2026-09-16 明天。');
+        acknowledgeTimeClues(
+            db,
+            today.startDate,
+            readTimeClues(db, today).clues.map(clue => clue.id)
+        );
+        expect(readTimeClues(db, today).unread).toBe(0);
+        const weekView = readTimeClues(db, week);
+        expect(weekView.unread).toBe(0);
+        expect(weekView.clues.find(clue => clue.date === '2026-09-15')?.seen).toBe(true);
+        add('2026-09-15 又一条。');
+        const weekAgain = readTimeClues(db, week);
+        expect(weekAgain.unread).toBe(1);
+        acknowledgeTimeClues(
+            db,
+            today.startDate,
+            weekAgain.clues.filter(clue => clue.date === '2026-09-15').map(clue => clue.id)
+        );
+        expect(readTimeClues(db, week).unread).toBe(0);
+        expect(
+            readTimeClues(db, week)
+                .clues.filter(clue => clue.date === '2026-09-15')
+                .every(clue => clue.seen)
+        ).toBe(true);
+        expect(readTimeClues(db, today).unread).toBe(0);
+    });
+    it('surfaces a date span on every covered day and lets each covered day be marked seen', () => {
+        add('计划于2026年10月12日至2026年10月14日进行施工。');
+        const middle = parseDateRangeId('2026-10-13..2026-10-14~Asia/Shanghai')!;
+        const after = parseDateRangeId('2026-10-15..2026-10-16~Asia/Shanghai')!;
+        expect(readTimeClues(db, middle).clues).toMatchObject([{ date: '2026-10-12', endDate: '2026-10-14' }]);
+        expect(readTimeClues(db, after).clues).toEqual([]);
+        vi.setSystemTime(new Date('2026-10-13T04:00:00Z'));
+        const view = readTimeClues(db, middle);
+        expect(view.unread).toBe(1);
+        acknowledgeTimeClues(db, '2026-10-13', [view.clues[0].id]);
+        expect(readTimeClues(db, middle)).toMatchObject({ unread: 0, clues: [{ seen: true }] });
     });
     it('cleans index rows and seen receipts when the source thread is deleted', () => {
         const { thread } = add('2026-09-14 核查。');

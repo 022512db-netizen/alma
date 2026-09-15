@@ -5,7 +5,7 @@ import { ArrowUpRight, CalendarClock, CheckCheck, ChevronDown, ChevronLeft, Chev
 import { useI18n } from '@/hooks';
 import { chatApiClient, referencesApiClient } from '@/services';
 import { dateRangeId, naturalDateRange, parseDateRangeId } from '@/lib/references/dateRange';
-import { groupTimeClues, shiftCalendarDate, timeClueExcerpt } from '@/lib/references/timeCluePresentation';
+import { groupTimeClues, shiftCalendarDate, timeClueCoversDay, timeClueExcerpt } from '@/lib/references/timeCluePresentation';
 import { validMessageTimeZone } from '@/lib/conversationTime';
 import { cn } from '@/lib/utils';
 import type { TimeClueResult } from '@/services/referencesApiClient';
@@ -26,11 +26,13 @@ function TimeClueRow({
     clue,
     currentThread,
     unread,
+    span,
     onOpen,
 }: {
     clue: TimeClueResult['clues'][number];
     currentThread: boolean;
     unread: boolean;
+    span: string | null;
     onOpen: () => void;
 }) {
     const { t, getCurrentLanguage } = useI18n();
@@ -81,7 +83,7 @@ function TimeClueRow({
                         </button>
                     </div>
                 </details>
-                {clue.time && <time className="shrink-0 tabular-nums">{clue.time}</time>}
+                {span ? <span className="shrink-0 tabular-nums">{span}</span> : clue.time && <time className="shrink-0 tabular-nums">{clue.time}</time>}
             </div>
         </div>
     );
@@ -100,6 +102,7 @@ export function TimeCluesEntry() {
     const [offset, setOffset] = useState(0);
     const [seenError, setSeenError] = useState(false);
     const [markingSeen, setMarkingSeen] = useState(false);
+    const [aboutOpen, setAboutOpen] = useState(false);
     const [customOpen, setCustomOpen] = useState(false);
     const [dateError, setDateError] = useState(false);
     const [draftStart, setDraftStart] = useState('');
@@ -119,11 +122,11 @@ export function TimeCluesEntry() {
     );
     const range = parseDateRangeId(rangeId)!;
     const ownCluesIncluded = rangeId === todayId && Boolean(threadId);
-    const dateGroups = groupTimeClues(data?.clues || []);
+    const dateGroups = groupTimeClues(data?.clues || [], today.startDate);
     const groups = ownCluesIncluded
         ? [...dateGroups.filter(group => group.date === today.startDate), ...dateGroups.filter(group => group.date !== today.startDate)]
         : dateGroups;
-    const hasVisibleUnread = !!data?.clues.some(clue => clue.date === today.startDate && !clue.seen);
+    const hasVisibleUnread = !!data?.clues.some(clue => timeClueCoversDay(clue, today.startDate) && !clue.seen);
     const formatDate = (date: string) => formatDay(date, locale, date.slice(0, 4) !== today.startDate.slice(0, 4));
 
     useEffect(() => {
@@ -185,7 +188,7 @@ export function TimeCluesEntry() {
         try {
             await referencesApiClient.markTimeCluesSeen(
                 todayId,
-                data.clues.filter(clue => clue.date === today.startDate).map(clue => clue.id)
+                data.clues.filter(clue => timeClueCoversDay(clue, today.startDate)).map(clue => clue.id)
             );
             await mutate(key => Array.isArray(key) && key[0] === 'time-clues');
         } catch {
@@ -196,18 +199,25 @@ export function TimeCluesEntry() {
     };
     return (
         <>
-            <button
-                type="button"
-                onClick={() => {
-                    setOffset(0);
-                    setOpen(true);
-                }}
-                className="flex w-full shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-                <CalendarClock size={14} className="shrink-0" />
-                <span className="min-w-0 flex-1 truncate">{t('timeClues.title')}</span>
-                {!!daily?.unread && <span className="size-1.5 shrink-0 rounded-full bg-red-500" aria-label={t('timeClues.unread', { count: daily.unread })} />}
-            </button>
+            {/* Owns its geometry so the entry sits at the same indent/width/top gap in every
+                sidebar mode; hosts mount it directly under the titlebar strip, not inside
+                their (differently padded) list containers. */}
+            <div className="shrink-0 px-2 pb-1 pt-2">
+                <button
+                    type="button"
+                    onClick={() => {
+                        setOffset(0);
+                        setOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                    <CalendarClock size={14} className="shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">{t('timeClues.title')}</span>
+                    {!!daily?.unread && (
+                        <span className="size-1.5 shrink-0 rounded-full bg-red-500" aria-label={t('timeClues.unread', { count: daily.unread })} />
+                    )}
+                </button>
+            </div>
             <Dialog open={open} onOpenChange={setOpen}>
                 <DialogContent className="flex max-h-[82vh] max-w-[600px] flex-col overflow-hidden">
                     <div className="flex shrink-0 items-start justify-between gap-4 px-6 pb-3 pt-5">
@@ -340,7 +350,8 @@ export function TimeCluesEntry() {
                                         <TimeClueRow
                                             key={clue.id}
                                             clue={clue}
-                                            unread={!clue.seen && clue.date === today.startDate}
+                                            unread={!clue.seen && timeClueCoversDay(clue, today.startDate)}
+                                            span={clue.endDate ? `${formatDate(clue.date!)} – ${formatDate(clue.endDate)}` : null}
                                             currentThread={clue.threadId === threadId}
                                             onOpen={() => {
                                                 setOpen(false);
@@ -365,32 +376,46 @@ export function TimeCluesEntry() {
                                 </Button>
                             </div>
                         )}
-                        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 text-xs leading-5 text-muted-foreground">
-                            <details className="min-w-0 flex-1">
-                                <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                                    <ChevronDown size={12} className="shrink-0" />
-                                    {t('timeClues.about')}
-                                </summary>
-                                <p className="mt-2 leading-relaxed">{t('timeClues.coverage')}</p>
-                                <p className="mt-1">
-                                    {range.timeZone}
-                                    {ownCluesIncluded ? ` · ${t('timeClues.currentAndToday')}` : ''}
-                                </p>
-                                <p className="mt-1">
-                                    {formatDate(range.startDate)}
-                                    {range.endDate !== shiftCalendarDate(range.startDate, 1) ? ` – ${formatDate(shiftCalendarDate(range.endDate, -1))}` : ''}
-                                </p>
-                            </details>
-                            {hasVisibleUnread && (
+                        {/* The toggle and the mark-seen action share one row and never shrink; the
+                            expanded hint always spans the full width below them instead of being
+                            squeezed into whatever column the action leaves over. */}
+                        <div className="text-xs leading-5 text-muted-foreground">
+                            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                                 <button
                                     type="button"
-                                    disabled={markingSeen}
-                                    onClick={() => void markSeen()}
-                                    className="inline-flex items-center gap-1.5 rounded-md outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                                    aria-expanded={aboutOpen}
+                                    onClick={() => setAboutOpen(value => !value)}
+                                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                                 >
-                                    {markingSeen ? <Loader2 size={13} className="animate-spin motion-reduce:animate-none" /> : <CheckCheck size={13} />}
-                                    {t('timeClues.markSeen')}
+                                    <ChevronDown size={12} className={cn('shrink-0 transition-transform', !aboutOpen && '-rotate-90')} />
+                                    {t('timeClues.about')}
                                 </button>
+                                {hasVisibleUnread && (
+                                    <button
+                                        type="button"
+                                        disabled={markingSeen}
+                                        onClick={() => void markSeen()}
+                                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                                    >
+                                        {markingSeen ? <Loader2 size={13} className="animate-spin motion-reduce:animate-none" /> : <CheckCheck size={13} />}
+                                        {t('timeClues.markSeen')}
+                                    </button>
+                                )}
+                            </div>
+                            {aboutOpen && (
+                                <div>
+                                    <p className="mt-2 leading-relaxed">{t('timeClues.coverage')}</p>
+                                    <p className="mt-1">
+                                        {range.timeZone}
+                                        {ownCluesIncluded ? ` · ${t('timeClues.currentAndToday')}` : ''}
+                                    </p>
+                                    <p className="mt-1">
+                                        {formatDate(range.startDate)}
+                                        {range.endDate !== shiftCalendarDate(range.startDate, 1)
+                                            ? ` – ${formatDate(shiftCalendarDate(range.endDate, -1))}`
+                                            : ''}
+                                    </p>
+                                </div>
                             )}
                         </div>
                         {seenError && <p className="mt-2 text-xs text-destructive">{t('timeClues.seenFailed')}</p>}

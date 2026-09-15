@@ -18,12 +18,22 @@ export function shiftCalendarDate(date: string, days: number): string {
     return value.toISOString().slice(0, 10);
 }
 
-export function groupTimeClues<T extends Pick<TimeExpressionClue, 'date' | 'time'>>(clues: T[]): Array<{ date: string | null; clues: T[] }> {
+/** A span (date..endDate, inclusive) covers every day in between; a single date covers itself. */
+export function timeClueCoversDay(clue: Pick<TimeExpressionClue, 'date' | 'endDate'>, day: string): boolean {
+    return clue.date !== null && clue.date <= day && (clue.endDate ?? clue.date) >= day;
+}
+
+/** Spans that cover `today` are grouped under today; everything else under its start date. */
+export function groupTimeClues<T extends Pick<TimeExpressionClue, 'date' | 'endDate' | 'time'>>(
+    clues: T[],
+    today?: string
+): Array<{ date: string | null; clues: T[] }> {
     const groups = new Map<string | null, T[]>();
     for (const clue of clues) {
-        const group = groups.get(clue.date) || [];
+        const key = today && clue.endDate && timeClueCoversDay(clue, today) ? today : clue.date;
+        const group = groups.get(key) || [];
         group.push(clue);
-        groups.set(clue.date, group);
+        groups.set(key, group);
     }
     return [...groups]
         .sort(([a], [b]) => (a === null ? 1 : b === null ? -1 : a.localeCompare(b)))
