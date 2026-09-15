@@ -36,6 +36,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CompactionDivider } from '@/components/CompactionDivider';
 import { cn } from '@/lib/utils';
+import { ContextInjectIcon } from '@/components/icons/ContextInjectIcon';
 import { messageSendTime } from '@/lib/conversationTime';
 import { stripAnsi } from '@/lib/stripAnsi';
 import { writeTextToClipboard, copyImageFromUrlToClipboard } from '@/lib/clipboard';
@@ -62,7 +63,6 @@ import {
     Save,
     Info,
     Brain,
-    Import,
     Wrench,
     Wand2,
     SquareDashedMousePointer,
@@ -2255,11 +2255,11 @@ const ChatMessageContent = memo(function ChatMessageContent({
                             // row while scrolling (starts invisible, fades in = flicker).
                             className={cn('flex h-8 items-center gap-2.5 text-sm text-muted-foreground', isStreaming && 'result-settle-in')}
                         >
-                            {/* Import: these were pulled into the context before the request
-                                went out. Not the brain — that is the thinking phase's avatar
-                                one row below. */}
+                            {/* These were injected into the context before the request went
+                                out. Not the brain — that is the thinking phase's avatar one
+                                row below. */}
                             <span className="flex size-6 shrink-0 items-center justify-center">
-                                <Import className="size-3" />
+                                <ContextInjectIcon className="size-3" />
                             </span>
                             <span className="flex min-w-0 items-center gap-2 truncate">
                                 {displayMemories && displayMemories.length > 0 && (
