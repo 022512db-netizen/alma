@@ -730,10 +730,19 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                  * `overflow-hidden` (see MessageContent); `hidden` would make the
                  * bubble a scrollport and this would never move.
                  */}
-                <CollapsibleTrigger className={cn('sticky top-0 z-10 flex w-full items-start justify-between gap-4 bg-background p-3', isOpen && 'border-b')}>
+                <CollapsibleTrigger
+                    className={cn('sticky top-0 z-10 flex w-full items-start justify-between gap-4 bg-background px-4 py-3', isOpen && 'border-b')}
+                >
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
-                        <div className="flex items-center gap-2 min-w-0">
-                            <BotIcon className="size-4 shrink-0 text-muted-foreground" />
+                        <div className="flex items-center gap-2.5 min-w-0">
+                            {/* Same horizontal padding as the body (`p-4`) and the icon /
+                                chevron each sit in a `size-6` box: that is exactly the
+                                geometry of the ActivitySegment header row inside, so the
+                                bot icon centres on its avatar circle, the title starts on
+                                its label, and the chevrons share one column. */}
+                            <span className="flex size-6 shrink-0 items-center justify-center">
+                                <BotIcon className="size-4 text-muted-foreground" />
+                            </span>
                             <span className="font-medium text-sm break-all">{description}</span>
                             {agentName && (
                                 <Badge variant="outline" className="rounded-full text-[10px] uppercase tracking-[0.18em]">
@@ -763,9 +772,9 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                         one particular height: measured 11.4px above and 15.4px
                         below on a single-line header, and 11.4 / 28.6 once the
                         title wrapped. Centering is symmetric at any height. */}
-                    <ChevronDownIcon
-                        className={cn('size-4 shrink-0 self-center text-muted-foreground transition-transform', isOpen && !closing && 'rotate-180')}
-                    />
+                    <span className="flex size-6 shrink-0 items-center justify-center self-center">
+                        <ChevronDownIcon className={cn('size-4 text-muted-foreground transition-transform', isOpen && !closing && 'rotate-180')} />
+                    </span>
                 </CollapsibleTrigger>
 
                 <div ref={heightWrapperRef}>
