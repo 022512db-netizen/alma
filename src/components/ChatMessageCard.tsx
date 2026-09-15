@@ -36,6 +36,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CompactionDivider } from '@/components/CompactionDivider';
 import { cn } from '@/lib/utils';
+import { messageSendTime } from '@/lib/conversationTime';
 import { stripAnsi } from '@/lib/stripAnsi';
 import { writeTextToClipboard, copyImageFromUrlToClipboard } from '@/lib/clipboard';
 import { parseArtifactsWithCleanText } from '@/lib/artifactParser';
@@ -2779,7 +2780,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     const messageIsStreaming = isLoading && isLastMessage && message.message.role === 'assistant';
     const showHoverToolbar = !messageIsStreaming;
     const isUser = message.message.role === 'user';
-    const { t } = useI18n();
+    const { t, getCurrentLanguage } = useI18n();
     const modelForGeneration = selectedModel || threadModel;
 
     // Lazy-init so the value is computed once per message instance and locked
@@ -3496,6 +3497,24 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         return `${Math.floor(totalSeconds / 60)}m ${totalSeconds % 60}s`;
     })();
 
+    // Send time rides on the hover toolbar next to the actions — showing it
+    // above every bubble read as chrome, not conversation.
+    const sentAt = (() => {
+        const date = messageSendTime(message);
+        if (!date) return null;
+        const locale = getCurrentLanguage();
+        return {
+            iso: date.toISOString(),
+            short: date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }),
+            full: date.toLocaleString(locale, { dateStyle: 'full', timeStyle: 'short' }),
+        };
+    })();
+    const sentAtLabel = sentAt && (
+        <time dateTime={sentAt.iso} title={sentAt.full} className="shrink-0 select-none px-1 text-[11px] tabular-nums">
+            {sentAt.short}
+        </time>
+    );
+
     return (
         <div
             className={`relative flex flex-col min-w-0 ${isUser ? 'justify-end' : 'justify-start'} group/message ${
@@ -3546,6 +3565,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                         memoryPopoverVisible && 'memory-popover-open'
                     )}
                 >
+                    {isUser && sentAtLabel}
                     {hasMemories && (
                         <Button
                             ref={memoryButtonRef}
@@ -3974,6 +3994,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                 document.body
                             )}
                     </div>
+                    {!isUser && sentAtLabel}
                 </div>
             </div>
             {showHoverToolbar && usageDetailPortal}
