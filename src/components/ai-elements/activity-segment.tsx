@@ -801,7 +801,10 @@ export const ActivitySegment = memo(function ActivitySegment({
                                 )}
                             />
                         </button>
-                        {!allThinking && phases.length > 1 && (
+                        {/* The timeline/grouped switch only means something once the
+                            rail is open (a closed segment always opens as the timeline),
+                            so a collapsed row carries no control at its far edge. */}
+                        {!allThinking && phases.length > 1 && railOpen && (
                             <button
                                 type="button"
                                 aria-label={i18n.t('activity.timelineView')}
