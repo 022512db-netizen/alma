@@ -547,7 +547,7 @@ export const Response = memo(
                             <Streamdown
                                 key={`streamdown-${singleDollarTextMath}`}
                                 className={cn(
-                                    'size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
+                                    'alma-prose size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
                                     showStreamingEffects && 'streaming-response',
                                     className
                                 )}

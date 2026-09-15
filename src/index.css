@@ -1562,6 +1562,77 @@
     }
 }
 
+/* ── Message prose rhythm ─────────────────────────────────────────────
+   `.alma-prose` is the Streamdown root inside every rendered message
+   (see Response). Streamdown ships one spacing per element (`space-y-4`
+   container, `mt-6 mb-2` headings, `my-4` code blocks, `my-6` hr, `py-1`
+   list items…) and the sum reads as noise: heading→list 20px, list→code
+   30px, code→heading 40px. These rules are deliberately UNLAYERED so they
+   beat Tailwind's `@layer utilities` classes on the same elements without
+   `!important`, and they express one system:
+
+   - body text at 1.6 line-height (CJK-heavy prose is cramped at the UI
+     density's 1.4),
+   - one block gap (0.75rem) between siblings, whatever they are,
+   - headings get more air ABOVE than below so they attach to what follows,
+   - inline code is plain monospace, no filled pill (see AsyncCode),
+   - rules and code-block borders are dimmer than UI chrome so the boxes
+     stop competing with the tool cards around them. */
+.alma-prose {
+    line-height: 1.6;
+}
+
+.alma-prose > :where(:not(:last-child)) {
+    margin-block-end: 0.75rem;
+}
+
+.alma-prose > :where(:not(:first-child)) {
+    margin-block-start: 0;
+}
+
+.alma-prose :where(h1, h2, h3, h4, h5, h6) {
+    line-height: 1.3;
+    font-weight: 600;
+    margin-block: 1.5rem 0.5rem;
+}
+
+.alma-prose > :where(h1, h2, h3, h4, h5, h6):first-child {
+    margin-block-start: 0;
+}
+
+.alma-prose :where(h1) {
+    font-size: 1.5em;
+}
+
+.alma-prose :where(h2) {
+    font-size: 1.3em;
+}
+
+.alma-prose :where(h3) {
+    font-size: 1.15em;
+}
+
+.alma-prose :where(h4, h5, h6) {
+    font-size: 1em;
+}
+
+.alma-prose :where(strong) {
+    font-weight: 600;
+}
+
+.alma-prose :where(li) {
+    padding-block: 0.125rem;
+}
+
+.alma-prose :where(hr) {
+    margin-block: 1.25rem;
+    border-color: color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.alma-prose > :where([data-streamdown='code-block']) {
+    margin-block: 0.75rem;
+}
+
 /* Fix Streamdown nested lists indentation */
 [data-streamdown='unordered-list'] [data-streamdown='unordered-list'],
 [data-streamdown='ordered-list'] [data-streamdown='unordered-list'],

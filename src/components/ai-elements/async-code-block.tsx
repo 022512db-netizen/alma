@@ -35,7 +35,11 @@ function extractText(node: ReactNode): string {
 // Base pill styling shared by plain inline code and clickable file references.
 // Text color is applied separately so `text-primary` (file ref) doesn't collide
 // with `text-foreground` (plain) under Tailwind's same-specificity rules.
-const INLINE_CODE_BASE = 'rounded bg-muted px-1.5 py-0.5 font-mono text-sm';
+// Plain monospace, no filled pill: a message with a handful of identifiers
+// used to read as a row of grey patches breaking up the sentence. Size is
+// relative (`em`) so it follows whatever text it sits in — body, a heading, a
+// tool card's `text-sm` result — instead of a fixed `text-sm`.
+const INLINE_CODE_BASE = 'font-mono text-[0.9em]';
 
 // Inline code. When its text names a file in the thread workspace it renders as a
 // clickable pill that opens the Artifact Sidebar's Files preview — same open sequence
@@ -81,7 +85,7 @@ const InlineCode = memo(function InlineCode({ className, children, ...props }: {
 
     if (!isFileRef) {
         return (
-            <code className={cn(INLINE_CODE_BASE, 'text-foreground', className)} data-streamdown="inline-code" {...props}>
+            <code className={cn(INLINE_CODE_BASE, 'text-foreground/85', className)} data-streamdown="inline-code" {...props}>
                 {children}
             </code>
         );
@@ -98,7 +102,11 @@ const InlineCode = memo(function InlineCode({ className, children, ...props }: {
                     openInSidebar();
                 }
             }}
-            className={cn(INLINE_CODE_BASE, 'cursor-pointer text-primary underline-offset-2 transition-colors hover:bg-primary/10 hover:underline', className)}
+            className={cn(
+                INLINE_CODE_BASE,
+                '-mx-0.5 cursor-pointer rounded px-0.5 text-primary underline-offset-2 transition-colors hover:bg-primary/10 hover:underline',
+                className
+            )}
             data-streamdown="inline-code"
             data-file-ref={resolvedNow?.relPath ?? text}
             title={t('chat.endResource.reviewInSidebar')}
@@ -500,7 +508,7 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
             // The whole block is ONE surface: the code background is painted on the
             // outer container so the header shares it instead of sitting on top as a
             // grey patch — the only thing separating header from code is a hairline.
-            className={cn('group/code relative my-4 w-full overflow-hidden rounded-xl border border-border', className)}
+            className={cn('group/code relative my-4 w-full overflow-hidden rounded-xl border border-border/60', className)}
             style={plainTextStyle}
             data-language={language}
             data-streamdown="code-block"
@@ -510,7 +518,7 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
                     // Optical symmetry, kept tight: the copy button is a SQUARE (size-6,
                     // icon centered) so its hover pill can't hug the right edge; pr-1
                     // plus the button's internal centering ≈ the pl-2 left icon inset.
-                    className="flex items-center justify-between border-b border-border pl-2 pr-1 py-1 text-muted-foreground text-xs"
+                    className="flex items-center justify-between border-b border-border/60 pl-2 pr-1 py-1 text-muted-foreground text-xs"
                     data-language={language}
                     data-streamdown="code-block-header"
                 >
