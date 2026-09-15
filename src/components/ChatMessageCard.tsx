@@ -61,6 +61,7 @@ import {
     ExternalLink,
     Save,
     Info,
+    Blocks,
     Brain,
     Wrench,
     Wand2,
@@ -2254,14 +2255,10 @@ const ChatMessageContent = memo(function ChatMessageContent({
                             // row while scrolling (starts invisible, fades in = flicker).
                             className={cn('flex h-8 items-center gap-2.5 text-sm text-muted-foreground', isStreaming && 'result-settle-in')}
                         >
+                            {/* One fixed glyph for "what this turn was equipped with" — not
+                                the brain (that is the thinking phase's avatar one row below). */}
                             <span className="flex size-6 shrink-0 items-center justify-center">
-                                {displayMemories && displayMemories.length > 0 ? (
-                                    <Brain className="size-3" />
-                                ) : autoSelectedTools && autoSelectedTools.length > 0 ? (
-                                    <Wrench className="size-3" />
-                                ) : (
-                                    <Wand2 className="size-3" />
-                                )}
+                                <Blocks className="size-3" />
                             </span>
                             <span className="flex min-w-0 items-center gap-2 truncate">
                                 {displayMemories && displayMemories.length > 0 && (
