@@ -48,7 +48,7 @@ export interface ProviderModel {
     capabilities?: ModelCapabilities;
     isManual?: boolean;
     /** Per-model wire protocol for mixed-protocol providers such as OpenCode Go. */
-    apiFormat?: 'openai-chat' | 'anthropic';
+    apiFormat?: 'openai-chat' | 'openai-responses' | 'anthropic';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     providerOptions?: Record<string, any>; // AI SDK provider-specific options
     /** Per-model custom HTTP headers (JSON string) — merged over provider-level customHeaders. */
@@ -66,7 +66,7 @@ export interface ModelWithCapabilities {
     /** Auto-detected capabilities from models.dev (without user overrides) */
     autoDetectedCapabilities?: ModelCapabilities;
     isManual?: boolean;
-    apiFormat?: 'openai-chat' | 'anthropic';
+    apiFormat?: 'openai-chat' | 'openai-responses' | 'anthropic';
 }
 
 /** Model quota information */

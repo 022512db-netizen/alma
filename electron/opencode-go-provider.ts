@@ -1,4 +1,5 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
+import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel } from 'ai';
 import { randomUUID } from 'node:crypto';
@@ -7,7 +8,7 @@ export const OPENCODE_GO_BASE_URL = 'https://opencode.ai/zen/go/v1';
 export const OPENCODE_GO_USER_AGENT = 'Alma-Desktop/1.0';
 const OPENCODE_ZEN_BASE_URL = 'https://opencode.ai/zen/v1';
 
-export type OpenCodeGoApiFormat = 'openai-chat' | 'anthropic';
+export type OpenCodeGoApiFormat = 'openai-chat' | 'openai-responses' | 'anthropic';
 
 export interface OpenCodeGoStoredModel {
     id: string;
@@ -29,6 +30,14 @@ export interface OpenCodeGoCatalogModel {
 type UnknownRecord = Record<string, unknown>;
 
 const ANTHROPIC_MODEL_FAMILIES = [/^minimax-/i, /^qwen/i];
+/**
+ * Families OpenCode Go serves only through the OpenAI Responses API
+ * (`POST /responses`). Mirrors models.dev, where these opencode-go entries
+ * carry `provider.npm: "@ai-sdk/openai"` and opencode itself resolves them
+ * with `createOpenAI(...).languageModel(id)` — Chat Completions answers
+ * "Internal server error" for them.
+ */
+const RESPONSES_MODEL_FAMILIES = [/^muse-spark/i, /^grok-/i, /^gpt-/i];
 
 /**
  * OpenCode Go requires a stable session ID for every conversation. Resolve it
@@ -106,9 +115,12 @@ export function resolveOpenCodeGoApiFormat(modelId: string, metadata?: unknown):
         const hint = transportHint(model);
         if (hint.includes('anthropic') || hint.includes('/messages')) return 'anthropic';
         if (hint.includes('openai-compatible') || hint.includes('chat/completions')) return 'openai-chat';
+        if (hint.includes('@ai-sdk/openai') || hint.includes('/responses')) return 'openai-responses';
     }
 
-    return ANTHROPIC_MODEL_FAMILIES.some(pattern => pattern.test(modelId)) ? 'anthropic' : 'openai-chat';
+    if (ANTHROPIC_MODEL_FAMILIES.some(pattern => pattern.test(modelId))) return 'anthropic';
+    if (RESPONSES_MODEL_FAMILIES.some(pattern => pattern.test(modelId))) return 'openai-responses';
+    return 'openai-chat';
 }
 
 /** Parse both OpenAI-style `{ data: [...] }` and direct catalog arrays. */
@@ -153,7 +165,13 @@ export function parseOpenCodeGoModels(payload: unknown): OpenCodeGoCatalogModel[
 
 export function getOpenCodeGoModelApiFormat(modelId: string, availableModels?: OpenCodeGoStoredModel[]): OpenCodeGoApiFormat {
     const stored = availableModels?.find(model => model.id === modelId)?.apiFormat;
-    return stored === 'anthropic' || stored === 'openai-chat' ? stored : resolveOpenCodeGoApiFormat(modelId);
+    const resolved = resolveOpenCodeGoApiFormat(modelId);
+    // The live catalog carries no transport hints, so a stored 'openai-chat'
+    // is only what an older Alma guessed before it knew about the Responses
+    // families. Let the current heuristic upgrade it instead of making users
+    // re-fetch models; an explicit 'anthropic' or 'openai-responses' stays.
+    if (stored === 'openai-chat' && resolved === 'openai-responses') return resolved;
+    return stored === 'anthropic' || stored === 'openai-chat' || stored === 'openai-responses' ? stored : resolved;
 }
 
 export function createOpenCodeGoLanguageModel(options: {
@@ -175,6 +193,15 @@ export function createOpenCodeGoLanguageModel(options: {
             fetch,
         });
         return anthropic(options.modelId);
+    }
+
+    if (apiFormat === 'openai-responses') {
+        const openai = createOpenAI({
+            apiKey: options.apiKey,
+            baseURL,
+            fetch,
+        });
+        return openai.responses(options.modelId);
     }
 
     const openCodeGo = createOpenAICompatible({

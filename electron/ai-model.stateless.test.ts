@@ -52,6 +52,27 @@ describe('getStatelessResponsesProviderOptions', () => {
         });
     });
 
+    it('uses stateless Responses replay for OpenCode Go Responses-only families, even with a stale openai-chat catalog', async () => {
+        mocks.getProviderByIdFromDatabaseOnly.mockReturnValue({
+            id: 'opencode-go',
+            type: 'opencode-go',
+            enabled: true,
+            availableModels: [
+                { id: 'muse-spark-1.3-contributor', apiFormat: 'openai-chat' },
+                { id: 'kimi-k3', apiFormat: 'openai-chat' },
+            ],
+        });
+
+        await expect(getStatelessResponsesProviderOptions('opencode-go:muse-spark-1.3-contributor')).resolves.toEqual({
+            openai: {
+                store: false,
+                include: ['reasoning.encrypted_content'],
+                reasoningSummary: 'auto',
+            },
+        });
+        await expect(getStatelessResponsesProviderOptions('opencode-go:kimi-k3')).resolves.toBeUndefined();
+    });
+
     it.each(['deepseek-flash', 'deepseek-v4-pro', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'])(
         'uses stateless Responses replay for supported DeepSeek model %s',
         async modelId => {

@@ -518,7 +518,7 @@ interface StoredProviderModel {
     maxOutputTokens?: number;
   };
   isManual?: boolean;
-  apiFormat?: 'openai-chat' | 'anthropic';
+  apiFormat?: 'openai-chat' | 'openai-responses' | 'anthropic';
   providerOptions?: Record<string, any>;
   customHeaders?: string | null;
   extraBody?: string | null;

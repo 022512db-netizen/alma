@@ -19727,11 +19727,26 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 }
 
                 // OpenCode Go's OpenAI-compatible SDK is registered under the
-                // `opencode-go` options key, while its Anthropic models use the
-                // standard Anthropic options assembled above.
-                if (provider?.type === 'opencode-go' && effectiveProviderType === 'custom' && modelSupportsReasoning) {
-                    const compatibleReasoningEffort = getOpenAIReasoningEffort(effectiveReasoningEffort);
-                    if (compatibleReasoningEffort) {
+                // `opencode-go` options key, its Responses-only families
+                // (muse-spark/grok/gpt) go through @ai-sdk/openai and read the
+                // `openai` key, and its Anthropic models use the standard
+                // Anthropic options assembled above.
+                if (provider?.type === 'opencode-go' && effectiveProviderType === 'custom') {
+                    const openCodeGoFormat = getOpenCodeGoModelApiFormat(modelId, provider.availableModels);
+                    const compatibleReasoningEffort = modelSupportsReasoning ? getOpenAIReasoningEffort(effectiveReasoningEffort) : undefined;
+                    if (openCodeGoFormat === 'openai-responses') {
+                        // Mirrors opencode's transform.ts for opencode-* providers on
+                        // @ai-sdk/openai: stateless replay with encrypted reasoning,
+                        // session-keyed prompt cache.
+                        providerOptions.openai = {
+                            ...(providerOptions.openai || {}),
+                            store: false,
+                            include: ['reasoning.encrypted_content'],
+                            reasoningSummary: 'auto',
+                            promptCacheKey: threadId,
+                            ...(compatibleReasoningEffort ? { reasoningEffort: compatibleReasoningEffort } : {}),
+                        };
+                    } else if (compatibleReasoningEffort) {
                         providerOptions['opencode-go'] = {
                             ...(providerOptions['opencode-go'] || {}),
                             reasoningEffort: compatibleReasoningEffort,

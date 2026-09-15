@@ -16,7 +16,7 @@ import { networkFetch, wrapFetchWithProxy, wrapFetchWithOpenAIStreamFix } from '
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { providerRegistry } from './plugins/providerRegistry';
-import { createOpenCodeGoLanguageModel } from './opencode-go-provider';
+import { createOpenCodeGoLanguageModel, getOpenCodeGoModelApiFormat } from './opencode-go-provider';
 import { createAihubmixChatLanguageModel, createAihubmixResponsesLanguageModel } from './aihubmix-language-model';
 import { getAihubmixModelMetadata } from './aihubmix-model-catalog';
 import { createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
@@ -582,6 +582,19 @@ export async function getStatelessResponsesProviderOptions(modelString: string |
         // to the Responses API. Do not key this policy to today's model names:
         // that left gpt-6-* on the SDK's stateful default and broke round two.
         if (provider.type === 'openai') {
+            return {
+                openai: {
+                    store: false,
+                    include: ['reasoning.encrypted_content'],
+                    reasoningSummary: 'auto',
+                },
+            };
+        }
+
+        // OpenCode Go serves its muse-spark/grok/gpt families only through
+        // /responses; like opencode itself, run them stateless with encrypted
+        // reasoning replayed locally.
+        if (provider.type === 'opencode-go' && getOpenCodeGoModelApiFormat(modelId, provider.dbProvider?.availableModels) === 'openai-responses') {
             return {
                 openai: {
                     store: false,

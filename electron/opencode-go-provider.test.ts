@@ -47,6 +47,7 @@ describe('OpenCode Go request identity', () => {
         {
             modelId: 'kimi-k3',
             apiFormat: 'openai-chat' as const,
+            path: '/chat/completions',
             response: {
                 id: 'chatcmpl-test',
                 object: 'chat.completion',
@@ -57,8 +58,25 @@ describe('OpenCode Go request identity', () => {
             },
         },
         {
+            modelId: 'muse-spark-1.3-contributor',
+            apiFormat: 'openai-responses' as const,
+            path: '/responses',
+            response: {
+                id: 'resp_test',
+                object: 'response',
+                created_at: 1,
+                model: 'muse-spark-1.3-contributor',
+                status: 'completed',
+                output: [
+                    { type: 'message', id: 'msg_1', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'ok', annotations: [] }] },
+                ],
+                usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+            },
+        },
+        {
             modelId: 'qwen3.8-flash',
             apiFormat: 'anthropic' as const,
+            path: '/messages',
             response: {
                 id: 'msg_test',
                 type: 'message',
@@ -70,21 +88,25 @@ describe('OpenCode Go request identity', () => {
                 usage: { input_tokens: 1, output_tokens: 1 },
             },
         },
-    ])('sends the required identity through the $apiFormat SDK adapter', async ({ modelId, apiFormat, response }) => {
+    ])('sends the required identity through the $apiFormat SDK adapter', async ({ modelId, apiFormat, path, response }) => {
         let requestHeaders: Headers | undefined;
+        let requestURL = '';
         const model = createOpenCodeGoLanguageModel({
             apiKey: 'test-key',
             modelId,
             availableModels: [{ id: modelId, apiFormat }],
             sessionId: 'thread-sdk-test',
-            fetch: async (_input, init) => {
+            fetch: async (input, init) => {
+                requestURL = String(input);
                 requestHeaders = new Headers(init?.headers);
                 return new Response(JSON.stringify(response), { headers: { 'content-type': 'application/json' } });
             },
         });
 
-        await generateText({ model, prompt: 'Hi', maxOutputTokens: 16 });
+        const result = await generateText({ model, prompt: 'Hi', maxOutputTokens: 16 });
 
+        expect(result.text).toBe('ok');
+        expect(requestURL).toBe(`https://opencode.ai/zen/go/v1${path}`);
         expect(requestHeaders?.get('x-opencode-session')).toBe('thread-sdk-test');
         expect(requestHeaders?.get('user-agent')).toBe(OPENCODE_GO_USER_AGENT);
     });
@@ -108,16 +130,36 @@ describe('resolveOpenCodeGoApiFormat', () => {
         expect(resolveOpenCodeGoApiFormat('future-model', { endpoint: 'https://opencode.ai/zen/go/v1/messages' })).toBe('anthropic');
     });
 
+    it('routes @ai-sdk/openai catalog entries to the Responses API', () => {
+        expect(resolveOpenCodeGoApiFormat('future-model', { provider: { npm: '@ai-sdk/openai' } })).toBe('openai-responses');
+        expect(resolveOpenCodeGoApiFormat('future-model', { endpoint: 'https://opencode.ai/zen/go/v1/responses' })).toBe('openai-responses');
+    });
+
     it('falls back to the documented model families for old catalogs', () => {
         expect(resolveOpenCodeGoApiFormat('minimax-m3')).toBe('anthropic');
         expect(resolveOpenCodeGoApiFormat('qwen3.7-plus')).toBe('anthropic');
         expect(resolveOpenCodeGoApiFormat('kimi-k3')).toBe('openai-chat');
         expect(resolveOpenCodeGoApiFormat('deepseek-v4-pro')).toBe('openai-chat');
+        // Responses-only families (models.dev: provider.npm "@ai-sdk/openai").
+        expect(resolveOpenCodeGoApiFormat('muse-spark-1.3-contributor')).toBe('openai-responses');
+        expect(resolveOpenCodeGoApiFormat('grok-4.6')).toBe('openai-responses');
+        expect(resolveOpenCodeGoApiFormat('gpt-5.6-luna')).toBe('openai-responses');
     });
 
     it('uses persisted per-model transport before family fallback', () => {
         expect(getOpenCodeGoModelApiFormat('custom-qwen', [{ id: 'custom-qwen', apiFormat: 'openai-chat' }])).toBe('openai-chat');
         expect(getOpenCodeGoModelApiFormat('custom-model', [{ id: 'custom-model', apiFormat: 'anthropic' }])).toBe('anthropic');
+        expect(getOpenCodeGoModelApiFormat('custom-model', [{ id: 'custom-model', apiFormat: 'openai-responses' }])).toBe('openai-responses');
+    });
+
+    it('upgrades a stale persisted openai-chat guess for Responses-only families', () => {
+        // Catalogs fetched by older Alma stored muse-spark as openai-chat; the
+        // live catalog has no transport hints, so that value carried no
+        // information and must not pin the model to a broken endpoint.
+        expect(getOpenCodeGoModelApiFormat('muse-spark-1.3-contributor', [{ id: 'muse-spark-1.3-contributor', apiFormat: 'openai-chat' }])).toBe(
+            'openai-responses'
+        );
+        expect(getOpenCodeGoModelApiFormat('grok-4.6', [{ id: 'grok-4.6', apiFormat: 'anthropic' }])).toBe('anthropic');
     });
 });
 
