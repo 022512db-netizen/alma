@@ -3806,6 +3806,8 @@
         },
         "surfaceActions": {
             "viewDateRecords": "日付の記録と予定を見る",
+            "goToThread": "このスレッドへ移動",
+            "goToMessage": "このメッセージへ移動",
             "loginTerminal": "ターミナルでログイン",
             "viewHostSettings": "ホスト設定",
             "openInEditor": "エディタで開く",

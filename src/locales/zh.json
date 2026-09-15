@@ -3939,6 +3939,8 @@
         },
         "surfaceActions": {
             "viewDateRecords": "查看日期记录与安排",
+            "goToThread": "跳转到该对话",
+            "goToMessage": "跳转到该消息",
             "loginTerminal": "在 Terminal 登录",
             "viewHostSettings": "主机设置",
             "openInEditor": "在编辑器打开",

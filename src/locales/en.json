@@ -3947,6 +3947,8 @@
         },
         "surfaceActions": {
             "viewDateRecords": "View date records and schedules",
+            "goToThread": "Go to thread",
+            "goToMessage": "Go to message",
             "loginTerminal": "Log in via Terminal",
             "viewHostSettings": "Host settings",
             "openInEditor": "Open in editor",

@@ -258,6 +258,9 @@ const threadProvider: ReferenceProvider = {
             },
             actions: [`alma thread messages ${thread.id}`, `alma ref resolve ${ref.uri} --full  # full transcript`],
             nav: { route: `/chat/${thread.id}`, threadId: thread.id },
+            // Reading a thread chip opens it in the rail; getting THERE needs its
+            // own gesture, otherwise the only way to jump is the keyboard.
+            surfaceActions: [{ labelKey: 'goToThread', surface: 'route', params: { route: `/chat/${thread.id}` } }],
             updatedAt: Date.parse(thread.updatedAt) || undefined,
         };
     },
@@ -330,6 +333,7 @@ const messageProvider: ReferenceProvider = {
             },
             actions: [`alma ref resolve ${ref.uri} --full  # full text`],
             nav: { route: `/chat/${parts.threadId}#msg-${message.id}`, threadId: parts.threadId, messageId: message.id },
+            surfaceActions: [{ labelKey: 'goToMessage', surface: 'route', params: { route: `/chat/${parts.threadId}#msg-${message.id}` } }],
             updatedAt: Date.parse(message.updatedAt ?? message.createdAt) || undefined,
         };
     },

@@ -249,7 +249,17 @@ export const ReferenceChip = memo(function ReferenceChip({
                     </div>
                 )}
                 <div className="flex items-center gap-1 border-t px-2 py-1.5">
-                    <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" onClick={handleClick}>
+                    {/* Clicking the chip reads the object in the rail; this is the
+                        way to actually GO there (thread, message, file, settings). */}
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1 px-2 text-xs"
+                        onClick={() => {
+                            setHoverOpen(false);
+                            void openReference(resolved ?? uri);
+                        }}
+                    >
                         <ArrowUpRight size={13} />
                         {t('references.chip.open')}
                     </Button>
