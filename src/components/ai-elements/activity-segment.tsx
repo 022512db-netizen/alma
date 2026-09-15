@@ -495,6 +495,13 @@ export const ActivitySegment = memo(function ActivitySegment({
         // the growing rail below can't yank the view to the thread's end.
         window.dispatchEvent(new CustomEvent('alma-activity-toggle'));
     };
+    // Header toggle: expand into the timeline (the whole run in execution
+    // order; avatars drill into a single phase), collapse from anywhere.
+    const toggleRail = () => {
+        anchorBeforeToggle();
+        setTimelineMode(!railOpen);
+        setSelectedPhase(null);
+    };
     useLayoutEffect(() => {
         if (pendingAnchorRef.current === null) return;
         const target = pendingAnchorRef.current;
@@ -773,19 +780,8 @@ export const ActivitySegment = memo(function ActivitySegment({
                             type="button"
                             aria-expanded={railOpen}
                             aria-label={railOpen ? i18n.t('activity.collapse') : i18n.t('activity.expand')}
-                            className="group flex min-w-0 flex-1 items-center gap-1.5 text-left"
-                            onClick={() => {
-                                anchorBeforeToggle();
-                                if (railOpen) {
-                                    setTimelineMode(false);
-                                    setSelectedPhase(null);
-                                } else {
-                                    // Default expansion is the timeline — the whole run in
-                                    // execution order; avatars drill into a single phase.
-                                    setTimelineMode(true);
-                                    setSelectedPhase(null);
-                                }
-                            }}
+                            className="group flex min-w-0 items-center gap-1.5 text-left"
+                            onClick={toggleRail}
                         >
                             {allThinking ? (
                                 // A pure-thinking segment is a pause, not tool use.
@@ -813,8 +809,10 @@ export const ActivitySegment = memo(function ActivitySegment({
                             />
                         </button>
                         {/* The timeline/grouped switch only means something once the
-                            rail is open (a closed segment always opens as the timeline),
-                            so a collapsed row carries no control at its far edge. */}
+                            rail is open (a closed segment always opens as the timeline).
+                            It sits right after the words like the disclosure mark —
+                            nothing lives at the row's far edge; the stretch of row past
+                            it still toggles, so the hover tint keeps its promise. */}
                         {!allThinking && phases.length > 1 && railOpen && (
                             <button
                                 type="button"
@@ -829,16 +827,14 @@ export const ActivitySegment = memo(function ActivitySegment({
                                     setSelectedPhase(next ? null : lastPhaseIndex);
                                 }}
                                 className={cn(
-                                    // Inset so the glyph centers on the same axis as the rows'
-                                    // chevrons below (measured live: the rail rows end short of
-                                    // the header's inner edge, not flush with it).
-                                    'mr-[6px] flex size-6 shrink-0 items-center justify-center rounded transition-colors',
+                                    'flex size-6 shrink-0 items-center justify-center rounded transition-colors',
                                     timelineMode ? 'bg-muted text-foreground' : 'text-muted-foreground/70 hover:text-foreground'
                                 )}
                             >
                                 <ListTreeIcon className="size-3.5" />
                             </button>
                         )}
+                        <button type="button" tabIndex={-1} aria-hidden className="h-full min-w-0 flex-1 cursor-pointer" onClick={toggleRail} />
                     </>
                 )}
             </div>
