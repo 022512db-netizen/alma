@@ -2243,25 +2243,31 @@ const ChatMessageContent = memo(function ChatMessageContent({
                         stays for the message's whole life. */}
                     {showToolsMemoriesIndicator && !messageContentEmpty && (
                         <div
-                            // Quiet metadata line, deliberately NOT in the ActivitySegment
-                            // header's avatar language — a row of round avatars promises a
-                            // tool interaction, and this is only a tally. It does share the
-                            // header's h-8 pitch so the two lines sit on one vertical rhythm,
-                            // and its left edge is the body's left edge.
+                            // Quiet metadata line on the ActivitySegment header's grid: same
+                            // h-8 row, same size-6 icon column, same gap-2.5, same text-sm —
+                            // so the glyph sits on the avatar's glyph and "5 memories" starts
+                            // exactly where "Thought" starts. The icon column is bare (no
+                            // circle): a round avatar promises a tool interaction, this is a
+                            // tally.
                             // `result-settle-in` is for a result ARRIVING live; on a completed
                             // message it would replay every time the virtual list remounts the
                             // row while scrolling (starts invisible, fades in = flicker).
-                            className={cn('flex h-8 items-center text-xs text-muted-foreground/70', isStreaming && 'result-settle-in')}
+                            className={cn('flex h-8 items-center gap-2.5 text-sm text-muted-foreground', isStreaming && 'result-settle-in')}
                         >
+                            <span className="flex size-6 shrink-0 items-center justify-center">
+                                {displayMemories && displayMemories.length > 0 ? (
+                                    <Brain className="size-3" />
+                                ) : autoSelectedTools && autoSelectedTools.length > 0 ? (
+                                    <Wrench className="size-3" />
+                                ) : (
+                                    <Wand2 className="size-3" />
+                                )}
+                            </span>
                             <span className="flex min-w-0 items-center gap-2 truncate">
                                 {displayMemories && displayMemories.length > 0 && (
                                     <Tooltip>
                                         <TooltipTrigger asChild>
-                                            <span
-                                                className="inline-flex items-center gap-1 cursor-help transition-colors hover:text-muted-foreground"
-                                                onClick={e => e.stopPropagation()}
-                                            >
-                                                <Brain className="size-3" />
+                                            <span className="cursor-help transition-colors hover:text-foreground" onClick={e => e.stopPropagation()}>
                                                 {t('chat.memory.retrievedCount', { count: displayMemories.length })}
                                             </span>
                                         </TooltipTrigger>
@@ -2288,11 +2294,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                         {displayMemories && displayMemories.length > 0 && <span className="text-border">·</span>}
                                         <Tooltip>
                                             <TooltipTrigger asChild>
-                                                <span
-                                                    className="inline-flex items-center gap-1 cursor-help transition-colors hover:text-muted-foreground"
-                                                    onClick={e => e.stopPropagation()}
-                                                >
-                                                    <Wrench className="size-3" />
+                                                <span className="cursor-help transition-colors hover:text-foreground" onClick={e => e.stopPropagation()}>
                                                     {t('chat.tools.selectedCount', { count: autoSelectedTools.length })}
                                                 </span>
                                             </TooltipTrigger>
@@ -2316,11 +2318,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                         )}
                                         <Tooltip>
                                             <TooltipTrigger asChild>
-                                                <span
-                                                    className="inline-flex items-center gap-1 cursor-help transition-colors hover:text-muted-foreground"
-                                                    onClick={e => e.stopPropagation()}
-                                                >
-                                                    <Wand2 className="size-3" />
+                                                <span className="cursor-help transition-colors hover:text-foreground" onClick={e => e.stopPropagation()}>
                                                     {t('chat.skills.selectedCount', { count: autoSelectedSkills.length })}
                                                 </span>
                                             </TooltipTrigger>
