@@ -17,10 +17,12 @@ export const ContextInjectIcon = (props: React.SVGProps<SVGSVGElement>) => (
         aria-hidden="true"
         {...props}
     >
-        <path d="M10 5h11" />
-        <path d="M10 12h11" />
-        <path d="M10 19h11" />
-        <path d="M2 12h5" />
-        <path d="m4.5 9.5 2.5 2.5-2.5 2.5" />
+        {/* A paragraph, ragged-right like real text, not a hamburger. */}
+        <path d="M11 6h10" />
+        <path d="M11 12h10" />
+        <path d="M11 18h6" />
+        {/* The arrow lands on the middle line with a one-unit breath before it. */}
+        <path d="M2 12h6" />
+        <path d="m5 9 3 3-3 3" />
     </svg>
 );
