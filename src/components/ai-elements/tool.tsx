@@ -1069,12 +1069,20 @@ interface ScriptResult {
 const isScriptResultOutput = (toolName: string | undefined, output: unknown): output is ScriptResult =>
     toolName === 'run_script' && isPlainObject(output) && ('stdout' in output || 'exitCode' in output || 'toolCalls' in output);
 
+// Fenced blocks inside a tool/subagent card take the card's own radius: the
+// chat-level rounded-xl next to a rounded-md card reads as two different
+// component families (user report).
+export const CARD_CODE_BLOCK_CLASS = '[&_[data-streamdown=code-block]]:rounded-md';
+// Markdown results render flat under their heading; any fenced block inside
+// matches the surrounding tool-output boxes (rounded-md, no outer margin).
+export const RESULT_MARKDOWN_CLASS = `text-sm [&_[data-streamdown=code-block]]:my-0 ${CARD_CODE_BLOCK_CLASS}`;
+
 // Markdown result (Skill) — rendered via the shared Response renderer.
 const SkillResultView = ({ className, markdown, ...props }: ComponentProps<'div'> & { markdown: string }) => (
     <div className={cn('space-y-2 p-4', className)} {...props}>
         <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('toolBlock.result')}</h4>
-        <div className="rounded-md border border-muted bg-muted/40 px-4 py-3 text-sm max-h-[60vh] overflow-auto">
-            <Response className="text-sm">{markdown}</Response>
+        <div className="max-h-[60vh] overflow-auto">
+            <Response className={RESULT_MARKDOWN_CLASS}>{markdown}</Response>
         </div>
     </div>
 );

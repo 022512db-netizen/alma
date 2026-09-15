@@ -12,7 +12,7 @@ import type { ToolUIPart } from 'ai';
 import { CheckCircleIcon, ChevronDownIcon, ClockIcon, WrenchIcon, XCircleIcon, BotIcon, Loader2Icon, RotateCcwIcon } from 'lucide-react';
 import type { SubagentMessage } from '@/types/streaming';
 import { Response } from './response';
-import { Tool, ToolContent, ToolInput, ToolOutput, BashToolContent } from './tool';
+import { Tool, ToolContent, ToolInput, ToolOutput, BashToolContent, CARD_CODE_BLOCK_CLASS, RESULT_MARKDOWN_CLASS } from './tool';
 import { ActivitySegment, type ActivityItem } from './activity-segment';
 import { WorkingDotGrid } from './working-dot-grid';
 
@@ -581,7 +581,11 @@ export const TaskToolBlock = memo(function TaskToolBlock({
         };
     }, [clearHeightAnimation, isOpen, prefersReducedMotion, isStreaming, asyncRunning]);
 
-    const renderParts = (subagentMessage: SubagentMessage) => {
+    // A subagent's final text IS the Task result, so the transcript's last
+    // prose block and the RESULT section below it were the same bytes twice
+    // (user report). The labelled RESULT wins; the transcript drops its copy.
+    const normalizedResult = displayResult?.trim() ?? '';
+    const renderParts = (subagentMessage: SubagentMessage, isLastRun: boolean) => {
         const parts = subagentMessage.message.parts;
         if (!parts || parts.length === 0) {
             return null;
@@ -611,6 +615,11 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                 groups.push({ kind: 'text', text: (p as { text: string }).text, index: idx });
             }
         });
+
+        const tail = groups[groups.length - 1];
+        if (isLastRun && normalizedResult && tail?.kind === 'text' && tail.text.trim() === normalizedResult) {
+            groups.pop();
+        }
 
         return groups.map((group, gi) => {
             if (group.kind === 'text') {
@@ -649,7 +658,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
         // itself at the full radius pulls its fill away from the clip edge and
         // leaves a dark crescent in both top corners (user report, twice).
         // Keep the header's own corners square.
-        <div className="my-3 w-full max-w-xl rounded-md border overflow-clip" data-subagent-task-id={resumeTaskId || undefined}>
+        <div className="my-3 w-full max-w-xl rounded-xl border overflow-clip" data-subagent-task-id={resumeTaskId || undefined}>
             <Collapsible open={isOpen} onOpenChange={handleOpenChange}>
                 {/*
                  * The header pins to the top of the chat scroller while the card
@@ -712,7 +721,11 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                 content effectively unscrollable inside the virtualized list).
                                 No overscroll-behavior override: when the inner scroller hits its
                                 top/bottom, the wheel gesture should chain to the thread scroll. */}
-                            <div ref={scrollAreaRef} onScroll={handleScrollAreaScroll} className="p-4 space-y-2 max-h-[min(60vh,640px)] overflow-y-auto">
+                            <div
+                                ref={scrollAreaRef}
+                                onScroll={handleScrollAreaScroll}
+                                className={cn('p-4 space-y-2 max-h-[min(60vh,640px)] overflow-y-auto', CARD_CODE_BLOCK_CLASS)}
+                            >
                                 {subagentMessages?.map((subagentMessage, index) => (
                                     <div
                                         key={subagentMessage.taskId}
@@ -728,7 +741,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                                 )}
                                             </div>
                                         )}
-                                        {renderParts(subagentMessage)}
+                                        {renderParts(subagentMessage, index === subagentMessages.length - 1)}
                                     </div>
                                 ))}
 
@@ -739,9 +752,11 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                 {displayResult && part.state === 'output-available' && !displayError && !shouldHideResult && (
                                     <div className={cn('space-y-2', hasSubagentContent && 'pt-2 border-t mt-3')}>
                                         <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('taskTool.result')}</h4>
-                                        <div className="rounded-md border border-muted bg-muted/40 p-3 text-sm">
-                                            <Response>{displayResult}</Response>
-                                        </div>
+                                        {/* No box around the markdown: a fenced result already draws
+                                            its own bordered code block, and boxing that again stacked
+                                            a rounded-xl card inside a rounded-md one (user report). The
+                                            code block instead takes the card's own radius. */}
+                                        <Response className={RESULT_MARKDOWN_CLASS}>{displayResult}</Response>
                                     </div>
                                 )}
 
