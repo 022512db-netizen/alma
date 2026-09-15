@@ -497,24 +497,38 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
     return (
         <div
             ref={containerRef}
-            className={cn('my-4 w-full overflow-hidden rounded-xl border border-border', className)}
+            // The whole block is ONE surface: the code background is painted on the
+            // outer container so the header shares it instead of sitting on top as a
+            // grey patch — the only thing separating header from code is a hairline.
+            className={cn('relative my-4 w-full overflow-hidden rounded-xl border border-border', className)}
+            style={plainTextStyle}
             data-language={language}
             data-streamdown="code-block"
         >
-            <div
-                // Optical symmetry, kept tight: the copy button is a SQUARE (size-6,
-                // icon centered) so its hover pill can't hug the right edge; pr-1
-                // plus the button's internal centering ≈ the pl-2 left icon inset.
-                className="flex items-center justify-between bg-muted pl-2 pr-1 py-1 text-muted-foreground text-xs"
-                data-language={language}
-                data-streamdown="code-block-header"
-            >
-                <span className="flex items-center gap-1.5 font-mono lowercase">
-                    <LanguageIcon language={language} size={12} />
-                    {language}
-                </span>
-                {!stickyState?.isSticky && copyButton}
-            </div>
+            {language ? (
+                <div
+                    // Optical symmetry, kept tight: the copy button is a SQUARE (size-6,
+                    // icon centered) so its hover pill can't hug the right edge; pr-1
+                    // plus the button's internal centering ≈ the pl-2 left icon inset.
+                    className="flex items-center justify-between border-b border-border pl-2 pr-1 py-1 text-muted-foreground text-xs"
+                    data-language={language}
+                    data-streamdown="code-block-header"
+                >
+                    <span className="flex items-center gap-1.5 font-mono lowercase">
+                        <LanguageIcon language={language} size={12} />
+                        {language}
+                    </span>
+                    {!stickyState?.isSticky && copyButton}
+                </div>
+            ) : (
+                // No language → nothing to say in a header, so there is none: the copy
+                // button just floats in the corner over the code's top padding.
+                !stickyState?.isSticky && (
+                    <div className="absolute top-1 right-1 text-muted-foreground" data-streamdown="code-block-header">
+                        {copyButton}
+                    </div>
+                )
+            )}
             {stickyState?.isSticky &&
                 createPortal(
                     <button
