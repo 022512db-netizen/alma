@@ -4,6 +4,7 @@ import { readImageDimensionsFromDataUrl, recallImageDimensions, rememberImageDim
 import { ToolResultImage } from '@/components/ai-elements/tool-result-image';
 import i18n from '@/lib/i18n';
 import { useSettings } from '@/hooks/useSettings';
+import { useOpenHttpLink } from '@/hooks/useOpenHttpLink';
 import isEqual from 'react-fast-compare';
 import { SkillExtractionCard } from '@/components/SkillExtractionCard';
 import { AskUserQuestionResultCard } from '@/components/AskUserQuestionCard';
@@ -1602,6 +1603,31 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
         [singleDollarTextMath]
     );
     const userRehypePlugins = useMemo(() => [rehypeKatex] as ComponentProps<typeof ReactMarkdown>['rehypePlugins'], []);
+    // Links the user pasted open the same way the assistant's do: in the
+    // dock's built-in browser (Cmd/Ctrl+click or chat.openLinksInApp for the
+    // system browser) — one click rule for the whole thread.
+    const openHttpLink = useOpenHttpLink();
+    const userLinkComponents = useMemo(
+        () => ({
+            a: ({ href, children }: { href?: string; children?: React.ReactNode }) => (
+                <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary underline hover:no-underline"
+                    onClick={e => {
+                        if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
+                            e.preventDefault();
+                            openHttpLink(href, e);
+                        }
+                    }}
+                >
+                    {children}
+                </a>
+            ),
+        }),
+        [openHttpLink]
+    );
     if (isUser) {
         // Parse quote from user message
         const { quote, remainingText: afterQuote } = parseQuoteFromText(text);
@@ -1634,11 +1660,7 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
                             strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
                             em: ({ children }) => <em>{children}</em>,
                             code: ({ children }) => <code className="rounded bg-muted text-foreground px-1.5 py-0.5 font-mono text-sm">{children}</code>,
-                            a: ({ href, children }) => (
-                                <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline hover:no-underline">
-                                    {children}
-                                </a>
-                            ),
+                            ...userLinkComponents,
                         }}
                     >
                         {content}
@@ -1675,11 +1697,7 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
                             strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
                             em: ({ children }) => <em>{children}</em>,
                             code: ({ children }) => <code className="rounded bg-muted text-foreground px-1.5 py-0.5 font-mono text-sm">{children}</code>,
-                            a: ({ href, children }) => (
-                                <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline hover:no-underline">
-                                    {children}
-                                </a>
-                            ),
+                            ...userLinkComponents,
                         }}
                     >
                         {segment.content}
