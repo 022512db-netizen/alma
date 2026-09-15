@@ -701,13 +701,13 @@ export const TaskToolBlock = memo(function TaskToolBlock({
         // the message alone drops the reader at the same spot no matter which
         // run they clicked — indistinguishable from nothing happening.
         // overflow-clip (NOT hidden — hidden would create a scrollport and kill
-        // the sticky header) is what rounds the header's bg-secondary fill, and
+        // the sticky header) is what rounds the header's opaque fill, and
         // it is the ONLY thing allowed to: this box clips its children at its
         // INNER curve (radius − border-width), so a child that also rounds
         // itself at the full radius pulls its fill away from the clip edge and
         // leaves a dark crescent in both top corners (user report, twice).
         // Keep the header's own corners square.
-        <div className="my-3 w-full max-w-xl rounded-xl border overflow-clip" data-subagent-task-id={resumeTaskId || undefined}>
+        <div className="my-3 w-full rounded-xl border overflow-clip" data-subagent-task-id={resumeTaskId || undefined}>
             <Collapsible open={isOpen} onOpenChange={handleOpenChange}>
                 {/*
                  * The header pins to the top of the chat scroller while the card
@@ -716,17 +716,21 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                  * subagent is working scrolls away and the reader is left staring
                  * at unattributed tool calls.
                  *
-                 * `bg-secondary` is not decoration: a sticky header is drawn over
-                 * the content sliding beneath it, so it needs an opaque fill, and
-                 * secondary is exactly the assistant bubble's own background — the
-                 * card itself is transparent over it, so pinned and unpinned look
-                 * identical.
+                 * `bg-background` is not decoration: a sticky header is drawn over
+                 * the content sliding beneath it, so it needs an opaque fill. The
+                 * page colour (not secondary) keeps the header reading as part of
+                 * the outlined card instead of a grey patch stuck on it, and it is
+                 * the same colour the card's transparent body shows, so a
+                 * sub-pixel header height can never leave a contrasting seam
+                 * between the fill and the card's bottom border (user report).
+                 * The separator lives on the header (`border-b`, open only) so it
+                 * stays put while pinned; closed, the card's own border is enough.
                  *
                  * Requires the message bubble to use `overflow-clip` rather than
                  * `overflow-hidden` (see MessageContent); `hidden` would make the
                  * bubble a scrollport and this would never move.
                  */}
-                <CollapsibleTrigger className="sticky top-0 z-10 flex w-full items-start justify-between gap-4 bg-secondary p-3">
+                <CollapsibleTrigger className={cn('sticky top-0 z-10 flex w-full items-start justify-between gap-4 bg-background p-3', isOpen && 'border-b')}>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
                         <div className="flex items-center gap-2 min-w-0">
                             <BotIcon className="size-4 shrink-0 text-muted-foreground" />
@@ -765,7 +769,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                 </CollapsibleTrigger>
 
                 <div ref={heightWrapperRef}>
-                    <CollapsibleContent className="border-t">
+                    <CollapsibleContent>
                         <div ref={measuredContentRef}>
                             {/* Viewport-capped internal scroll: long subagent transcripts scroll
                                 within the card instead of growing it unbounded (which made the

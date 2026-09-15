@@ -603,7 +603,7 @@ export const ActivitySegment = memo(function ActivitySegment({
     return (
         <div
             ref={rootRef}
-            className="min-w-[300px] max-w-xl text-sm"
+            className="min-w-[300px] text-sm"
             data-segment-key={segmentKey}
             data-selected-phase={String(selectedPhase)}
             data-open-rows={openRowSet.size}

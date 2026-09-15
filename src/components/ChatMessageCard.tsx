@@ -906,7 +906,7 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
             <div className={cn(showCollapsedCursor && 'with-streaming-cursor')}>
                 <button
                     type="button"
-                    className="group flex w-full min-w-[300px] max-w-xl items-center gap-2 rounded-lg -ml-2.5 px-2.5 py-2 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted/50"
+                    className="group flex w-full min-w-[300px] items-center gap-2 rounded-lg -ml-2.5 px-2.5 py-2 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted/50"
                     onClick={handleToggle}
                 >
                     <Wrench className="size-4 shrink-0 text-muted-foreground" />
@@ -927,7 +927,7 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
     }
 
     return (
-        <div className="min-w-[300px] max-w-xl space-y-2">
+        <div className="min-w-[300px] space-y-2">
             {showHeader && (
                 <button
                     type="button"
@@ -1130,7 +1130,7 @@ const ToolCallBlock = memo(function ToolCallBlock({
     const inlineImages = suppressInlineImages ? null : rawInlineImages;
 
     return (
-        <div className="space-y-2 min-w-[300px] max-w-xl">
+        <div className="space-y-2 min-w-[300px]">
             {isAskUserQuestion ? (
                 <AskUserQuestionResultCard
                     toolCallId={part.toolCallId}
