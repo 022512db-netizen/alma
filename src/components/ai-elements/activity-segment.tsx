@@ -818,7 +818,11 @@ export const ActivitySegment = memo(function ActivitySegment({
                                     setSelectedPhase(next ? null : lastPhaseIndex);
                                 }}
                                 className={cn(
-                                    'flex size-6 shrink-0 items-center justify-center rounded transition-colors',
+                                    // The 24px hit box overhangs the header's inner edge by
+                                    // 5px so its 14px glyph centers on the same axis as the
+                                    // rows' chevrons below (14px, flush with the content edge
+                                    // minus their 6px overhang).
+                                    'flex size-6 shrink-0 items-center justify-center rounded transition-colors -mr-[5px]',
                                     timelineMode ? 'bg-muted text-foreground' : 'text-muted-foreground/70 hover:text-foreground'
                                 )}
                             >
