@@ -79,11 +79,17 @@ events.on('chat.message.willSend', handler, { priority: -100 }); // Runs last
 
 Triggered before sending a user message. Can modify content or cancel.
 
+**Timing:** the user message has already been persisted when this fires, so
+`chat.getMessages(input.threadId)` returns the full history *including* the
+message being sent (also for the first message of a new thread). The assistant
+reply does not exist yet — use `chat.message.didReceive` for that.
+
 **Input:**
 ```typescript
 interface ChatMessageWillSendInput {
     threadId: string;
-    content: string;
+    content: string;          // Text parts joined with "\n"
+    parts: UIMessage['parts']; // Full structured parts (text, files, images…)
     model: string;
     providerId: string;
 }
@@ -121,15 +127,25 @@ events.on('chat.message.willSend', (input, output) => {
 
 Triggered after receiving an AI response. Provides token usage and pricing.
 
+**Timing:** fires after the assistant message has been persisted, so
+`chat.getMessages(input.threadId)` includes both the user turn and the reply;
+`input.message` is that same stored assistant message. It only fires for
+top-level turns that report token usage (sub-agent turns use
+`chat.subagent.didComplete`).
+
 **Input:**
 ```typescript
 interface ChatMessageDidReceiveInput {
     threadId: string;
+    message: UIMessage;       // The stored assistant message (parts, metadata)
     model: string;
     providerId: string;
     response: {
         content: string;
         usage?: TokenUsage;
+        finishReason?: string;            // Raw provider finish reason, if exposed
+        finishReasonNormalized?: string;  // AI SDK normalized finish reason
+        providerResponseId?: string;
     };
     pricing?: ModelPricing;
 }
@@ -346,7 +362,8 @@ events.on('tool.onError', (input, output) => {
 
 ### app.ready
 
-Triggered when Alma finishes loading.
+Triggered once at startup, after every enabled plugin has been activated.
+A plugin enabled later in the session does not receive it.
 
 **Input:**
 ```typescript
@@ -367,7 +384,11 @@ events.once('app.ready', (input) => {
 
 ### app.willQuit
 
-Triggered before Alma closes. Can cancel quitting.
+Triggered before Alma closes (Cmd+Q, window close on Windows/Linux, update
+install). Can cancel quitting. Handlers may be async — Alma waits for them
+(up to 3 seconds in total) before quitting, so this is the place to flush
+pending writes. `dispose()` is *not* called on quit; it runs when the plugin
+is disabled, reloaded, updated or uninstalled.
 
 **Input:**
 ```typescript

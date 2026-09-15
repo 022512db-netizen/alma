@@ -12041,6 +12041,7 @@ export class APIServer {
             if (!thread) {
                 return res.status(404).json({ error: 'Thread not found' });
             }
+            pluginManager.setActiveThreadId(id);
 
             // Calculate total token usage from all messages in this thread.
             // Only metadata is needed — the lightweight query skips the large
@@ -13984,6 +13985,17 @@ export class APIServer {
         // Filter out channel-mapped threads from thread_created/thread_updated broadcasts to UI
         if ((type === 'thread_created' || type === 'thread_updated') && data?.id) {
             if (this.getChannelThreadIds().has(data.id)) return;
+        }
+        // Every thread create/delete path (routes, tools, prompt apps, worktree
+        // cleanup) funnels through this broadcast, so it is the one place the
+        // plugin lifecycle hooks can observe them all.
+        if (type === 'thread_created' && data?.id) {
+            pluginHooks
+                .trigger('thread.created', { threadId: data.id, title: data.title ?? '', model: data.model ?? undefined })
+                .catch(err => console.error('[Plugins] Error in thread.created hook:', err));
+        } else if (type === 'thread_deleted' && data?.id) {
+            if (pluginManager.getActiveThreadId() === data.id) pluginManager.setActiveThreadId(null);
+            pluginHooks.trigger('thread.deleted', { threadId: data.id }).catch(err => console.error('[Plugins] Error in thread.deleted hook:', err));
         }
         const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
         const target = options?.target;
@@ -24292,6 +24304,11 @@ Never:
                     content: m.message,
                     createdAt: m.createdAt,
                 }));
+            },
+            async (id: string) => {
+                const t = databaseService.getThreadById(id);
+                if (!t) return undefined;
+                return { id: t.id, title: t.title ?? undefined, model: t.model ?? undefined, createdAt: t.createdAt, updatedAt: t.updatedAt };
             }
         );
 
@@ -24307,6 +24324,7 @@ Never:
         pluginManager
             .loadPlugins()
             .then(() => pluginManager.activateEnabledPlugins())
+            .then(() => pluginHooks.trigger('app.ready', { version: app.getVersion() }))
             .catch(error => {
                 console.error('[Plugins] Background initialization failed:', error);
             });

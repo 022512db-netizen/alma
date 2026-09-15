@@ -286,7 +286,13 @@ export interface Disposable {
 }
 
 export interface PluginActivation {
-    dispose(): void;
+    /**
+     * Called when the plugin is disabled, reloaded, updated or uninstalled.
+     * May return a Promise: Alma awaits it (bounded by a short timeout) before
+     * tearing down the plugin's hooks and removing its files, so pending
+     * writes can be flushed here.
+     */
+    dispose(): void | Promise<void>;
 }
 
 // ============================================================================

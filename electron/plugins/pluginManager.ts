@@ -25,6 +25,13 @@ import { networkFetch } from '../network';
 
 const execFileAsync = promisify(execFile);
 
+/**
+ * How long `PluginActivation.dispose()` may take before deactivation moves on
+ * without it. Long enough to flush pending writes, short enough that a hung
+ * plugin can't wedge disable/reload/update.
+ */
+const PLUGIN_DISPOSE_TIMEOUT_MS = 5000;
+
 // ============================================================================
 // Helper: Transform manifest colors to full PluginThemeColors
 // ============================================================================
@@ -195,6 +202,9 @@ class PluginManager {
     // Chat callbacks
     private listThreadsCallback: (() => Promise<Thread[]>) | null = null;
     private getMessagesCallback: ((threadId: string) => Promise<Message[]>) | null = null;
+    private getThreadCallback: ((id: string) => Promise<Thread | undefined>) | null = null;
+    /** Last thread the renderer opened (POST /api/threads/:id/activate); backs chat.getActiveThread(). */
+    private activeThreadId: string | null = null;
 
     constructor() {
         // Local plugins: .alma/plugins/ in workspace
@@ -225,9 +235,23 @@ class PluginManager {
     /**
      * Set chat callbacks for plugin context
      */
-    setChatCallbacks(listThreads: () => Promise<Thread[]>, getMessages: (threadId: string) => Promise<Message[]>): void {
+    setChatCallbacks(
+        listThreads: () => Promise<Thread[]>,
+        getMessages: (threadId: string) => Promise<Message[]>,
+        getThread?: (id: string) => Promise<Thread | undefined>
+    ): void {
         this.listThreadsCallback = listThreads;
         this.getMessagesCallback = getMessages;
+        this.getThreadCallback = getThread ?? null;
+    }
+
+    /** Record the thread the user is currently viewing (null when none / it was deleted). */
+    setActiveThreadId(id: string | null): void {
+        this.activeThreadId = id;
+    }
+
+    getActiveThreadId(): string | null {
+        return this.activeThreadId;
     }
 
     /**
@@ -605,6 +629,8 @@ export default _default;
                 // Chat callbacks
                 listThreads: this.listThreadsCallback ?? undefined,
                 getMessages: this.getMessagesCallback ?? undefined,
+                getThread: this.getThreadCallback ?? undefined,
+                getActiveThread: async () => (this.activeThreadId && this.getThreadCallback ? this.getThreadCallback(this.activeThreadId) : undefined),
             });
 
             this.pluginContexts.set(id, context);
@@ -702,9 +728,11 @@ export default _default;
         try {
             console.log(`[Plugins] Deactivating plugin: ${plugin.name} (${id})`);
 
-            // Call dispose
+            // Call dispose. A returned Promise is awaited (bounded) so plugins can
+            // flush pending writes before their hooks are torn down and, on
+            // update/uninstall, before their files are removed.
             if (activation.dispose) {
-                activation.dispose();
+                await this.awaitPluginDispose(plugin.name, () => activation.dispose());
             }
 
             // Clean up hooks
@@ -730,6 +758,33 @@ export default _default;
         } catch (error) {
             console.error(`[Plugins] Failed to deactivate plugin ${id}:`, error);
             return false;
+        }
+    }
+
+    private async awaitPluginDispose(pluginName: string, dispose: () => void | Promise<void>): Promise<void> {
+        let timer: NodeJS.Timeout | undefined;
+        try {
+            const result = dispose();
+            if (!result || typeof (result as Promise<void>).then !== 'function') return;
+            const timedOut = new Promise<'timeout'>(resolve => {
+                timer = setTimeout(() => resolve('timeout'), PLUGIN_DISPOSE_TIMEOUT_MS);
+            });
+            // Late rejections (after the timeout) must not surface as unhandled.
+            const settled = result.then(
+                () => 'done' as const,
+                error => {
+                    console.error(`[Plugins] dispose() of ${pluginName} failed:`, error);
+                    return 'done' as const;
+                }
+            );
+            const outcome = await Promise.race([settled, timedOut]);
+            if (outcome === 'timeout') {
+                console.warn(`[Plugins] dispose() of ${pluginName} did not settle within ${PLUGIN_DISPOSE_TIMEOUT_MS}ms; continuing deactivation`);
+            }
+        } catch (error) {
+            console.error(`[Plugins] dispose() of ${pluginName} failed:`, error);
+        } finally {
+            if (timer) clearTimeout(timer);
         }
     }
 

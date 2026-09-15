@@ -60,6 +60,7 @@ import { mcpOAuthManager, setOAuthServerPort } from './mcp-oauth-service';
 import { whisperService } from './whisper-service';
 import { acpSessionManager } from './acp-session-manager';
 import { applyProxyToSession, TOOL_BROWSER_PARTITION } from './network';
+import { pluginHooks } from './plugins/hooks';
 import { getSnapshotService, type SnapshotMeta, type Snapshot, type SnapshotDiff, type RollbackResult } from './snapshotService';
 import { initNotificationsManager } from './notifications-manager';
 import { setMainWindow } from './main-window-ref';
@@ -5672,8 +5673,49 @@ app.on('child-process-gone', (_event, details) => {
     }
 });
 
+// `app.willQuit` plugin/shell hooks run once per quit attempt. Electron's
+// before-quit is synchronous, so the first pass defers the quit, awaits the
+// hooks (bounded — a hung plugin must not wedge Cmd+Q or an update install),
+// and re-issues app.quit(); the second pass falls through to the cleanup below.
+const APP_WILL_QUIT_HOOK_TIMEOUT_MS = 3000;
+let willQuitHooksSettled = false;
+async function runAppWillQuitHooks(): Promise<{ cancel?: boolean }> {
+    const output: { cancel?: boolean } = {};
+    let timer: NodeJS.Timeout | undefined;
+    try {
+        await Promise.race([
+            pluginHooks.trigger('app.willQuit', {}, output),
+            new Promise<void>(resolve => {
+                timer = setTimeout(() => {
+                    console.warn(`[Plugins] app.willQuit hooks did not settle within ${APP_WILL_QUIT_HOOK_TIMEOUT_MS}ms; quitting anyway`);
+                    resolve();
+                }, APP_WILL_QUIT_HOOK_TIMEOUT_MS);
+            }),
+        ]);
+    } catch (error) {
+        console.error('[Plugins] app.willQuit hook error:', error);
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+    return output;
+}
+
 // Clean up on app quit
-app.on('before-quit', () => {
+app.on('before-quit', event => {
+    if (!willQuitHooksSettled && pluginHooks.getHooks('app.willQuit').length > 0) {
+        event.preventDefault();
+        isIntentionalQuit = true;
+        void runAppWillQuitHooks().then(({ cancel }) => {
+            if (cancel) {
+                console.log('[Plugins] Quit cancelled by an app.willQuit hook');
+                isIntentionalQuit = false;
+                return;
+            }
+            willQuitHooksSettled = true;
+            app.quit();
+        });
+        return;
+    }
     isIntentionalQuit = true;
     // Unregister all global shortcuts
     globalShortcut.unregisterAll();

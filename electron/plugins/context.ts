@@ -927,6 +927,7 @@ interface PluginContextOptions {
     showNotification?: (message: string, options?: NotificationOptions) => void;
     listThreads?: () => Promise<Thread[]>;
     getThread?: (id: string) => Promise<Thread | undefined>;
+    getActiveThread?: () => Promise<Thread | undefined>;
     getMessages?: (threadId: string) => Promise<Message[]>;
     createThread?: (options?: { title?: string; model?: string }) => Promise<Thread>;
     getProviders?: () => Promise<Provider[]>;
@@ -1606,8 +1607,10 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                 return options.getThread?.(id);
             },
             async getActiveThread(): Promise<Thread | undefined> {
-                // TODO: Implement
-                return undefined;
+                if (!checkPermission('chat:read')) {
+                    throw new Error('Missing chat:read permission');
+                }
+                return options.getActiveThread?.();
             },
             async createThread(threadOptions?: { title?: string; model?: string }): Promise<Thread> {
                 if (!checkPermission('chat:write')) {

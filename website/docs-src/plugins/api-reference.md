@@ -277,11 +277,15 @@ interface Thread {
 
 interface Message {
     id: string;
+    threadId: string;
     role: 'user' | 'assistant' | 'system';
-    content: string;
+    content: UIMessage; // The stored message object ({ id, role, parts, metadata })
     createdAt: string;
 }
 ```
+
+`getActiveThread()` returns the thread the user currently has open (the last
+one the app activated), or `undefined` before any thread has been opened.
 
 ### Usage
 
@@ -573,6 +577,23 @@ interface Disposable {
     dispose(): void;
 }
 ```
+
+### Plugin `dispose()`
+
+The `dispose()` returned from `activate()` runs when the plugin is disabled,
+reloaded, updated or uninstalled. It may return a Promise: Alma awaits it (up
+to 5 seconds) before unregistering the plugin's hooks and, on update or
+uninstall, before removing its files — so pending writes can be flushed here.
+A rejected or timed-out `dispose()` is logged and deactivation continues.
+
+```typescript
+interface PluginActivation {
+    dispose(): void | Promise<void>;
+}
+```
+
+For flushing on app exit use the `app.willQuit` hook instead — `dispose()` is
+not called when Alma quits.
 
 ### Best Practice
 
