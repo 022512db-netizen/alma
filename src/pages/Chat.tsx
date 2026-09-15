@@ -10,7 +10,7 @@ import { setVisibleMessageId, useVisibleMessageId } from '@/lib/visibleMessageSt
 import { markPendingReplacement, clearPendingReplacement } from '@/lib/threadStateLedger';
 import { isTurnCompletionTransition } from '@/lib/threadEventGates';
 import { referencedMessageTarget } from '@/lib/references/messageNavigation';
-import { VirtualizedMessageList, VirtualizedMessageListHandle } from '@/components/VirtualizedMessageList';
+import { ACTIVITY_TOGGLE_SETTLE_MS, VirtualizedMessageList, VirtualizedMessageListHandle } from '@/components/VirtualizedMessageList';
 import { apiClient, chatApiClient } from '@/services';
 import { BroadcastMessage } from '@/services';
 import type {
@@ -557,10 +557,23 @@ export function Chat({
     // Expanding an activity segment is a reading gesture — release follow-bottom
     // so the inserted rail can't yank the view to the thread's end (the segment
     // anchors its own header position; this stops the auto-stick from fighting it).
+    // Once the rail settles, a view still at the end (or a thread too short to
+    // scroll at all) has nothing to protect — take follow back, or the
+    // scroll-to-bottom button appears over a thread with no bottom to go to.
     useEffect(() => {
-        const onActivityToggle = () => updateFollowBottom(false);
+        let settle = 0;
+        const onActivityToggle = () => {
+            updateFollowBottom(false);
+            window.clearTimeout(settle);
+            settle = window.setTimeout(() => {
+                if (virtualizedListRef.current?.isScrolledToEnd()) updateFollowBottom(true);
+            }, ACTIVITY_TOGGLE_SETTLE_MS);
+        };
         window.addEventListener('alma-activity-toggle', onActivityToggle);
-        return () => window.removeEventListener('alma-activity-toggle', onActivityToggle);
+        return () => {
+            window.clearTimeout(settle);
+            window.removeEventListener('alma-activity-toggle', onActivityToggle);
+        };
     }, [updateFollowBottom]);
 
     // Conversation Timeline state. The current-visible-message highlight lives in

@@ -608,7 +608,7 @@ export const ActivitySegment = memo(function ActivitySegment({
             data-selected-phase={String(selectedPhase)}
             data-open-rows={openRowSet.size}
         >
-            {/* Header: avatar stack + label (+ chevron in history) */}
+            {/* Header: avatar stack + label (+ inline disclosure mark in history) */}
             <div
                 className={cn(
                     'group/ahdr flex h-8 items-center gap-2.5',
@@ -760,7 +760,9 @@ export const ActivitySegment = memo(function ActivitySegment({
                             phase-specific label lives at the top of the rail instead. */}
                         <button
                             type="button"
-                            className="group flex min-w-0 flex-1 items-center gap-2 text-left"
+                            aria-expanded={railOpen}
+                            aria-label={railOpen ? i18n.t('activity.collapse') : i18n.t('activity.expand')}
+                            className="group flex min-w-0 flex-1 items-center gap-1.5 text-left"
                             onClick={() => {
                                 anchorBeforeToggle();
                                 if (railOpen) {
@@ -786,6 +788,18 @@ export const ActivitySegment = memo(function ActivitySegment({
                             ) : (
                                 <span className="truncate font-medium text-foreground">{summaryTitle ?? i18n.t('activity.toolsUsed', { count: units })}</span>
                             )}
+                            {/* The disclosure mark sits with the words, not at the far
+                                edge of the row: a lone chevron over there reads as its
+                                own control. Hidden at rest — the hover tint already
+                                says the row is a button — and it stays put while open
+                                so the way back is visible. */}
+                            <ChevronDownIcon
+                                aria-hidden
+                                className={cn(
+                                    'size-3.5 shrink-0 text-muted-foreground/60 transition-[opacity,transform] duration-150',
+                                    railOpen ? 'rotate-180 opacity-100' : 'opacity-0 group-hover/ahdr:opacity-100'
+                                )}
+                            />
                         </button>
                         {!allThinking && phases.length > 1 && (
                             <button
@@ -808,23 +822,6 @@ export const ActivitySegment = memo(function ActivitySegment({
                                 <ListTreeIcon className="size-3.5" />
                             </button>
                         )}
-                        <button
-                            type="button"
-                            aria-label={railOpen ? i18n.t('activity.collapse') : i18n.t('activity.expand')}
-                            onClick={() => {
-                                anchorBeforeToggle();
-                                if (railOpen) {
-                                    setTimelineMode(false);
-                                    setSelectedPhase(null);
-                                } else {
-                                    setTimelineMode(true);
-                                    setSelectedPhase(null);
-                                }
-                            }}
-                            className="flex size-6 shrink-0 items-center justify-center text-muted-foreground/70 transition-colors hover:text-foreground"
-                        >
-                            <ChevronDownIcon className={cn('size-4 transition-transform', railOpen && 'rotate-180')} />
-                        </button>
                     </>
                 )}
             </div>

@@ -64,11 +64,19 @@ export interface VirtualizedMessageListHandle {
     scrollToOffset: (offset: number) => void;
     /** Get whether the list is currently scrolled near the bottom */
     isAtBottom: () => boolean;
+    /**
+     * Measured, not debounced: true when the scroller has nothing below the
+     * fold — content that doesn't overflow counts, since there is no bottom
+     * to scroll to. For after-the-fact checks (rail expand/collapse settled).
+     */
+    isScrolledToEnd: () => boolean;
 }
 
 // Distance from the bottom (px) still considered "at bottom" — drives both
 // follow-to-bottom re-engagement and the scroll-to-bottom button in Chat.
 const AT_BOTTOM_THRESHOLD_PX = 120;
+/** How long an activity rail's expand/collapse takes to finish growing (CollapseRegion + anchor window). */
+export const ACTIVITY_TOGGLE_SETTLE_MS = 700;
 /** Cadence of the belt-and-suspenders bottom-pin check while streaming (see the effect that uses it). */
 const PIN_CORRECTOR_INTERVAL_MS = 250;
 // Throttle interval for notifying the timeline which message is centered.
@@ -402,12 +410,26 @@ export const VirtualizedMessageList = memo(
             // Expanding an activity segment is a reading gesture: treat it like an
             // upward wheel tick and disengage pinning, or the content observer
             // snaps the view to the bottom the moment the rail grows.
+            // Once the rail has settled, a scroller that still sits at the end
+            // (or never overflowed at all) has nothing to protect — re-engage,
+            // or a short thread that fits the viewport stays unpinned forever
+            // (no scroll event will ever come to re-arm it).
             useEffect(() => {
+                let settle = 0;
                 const onActivityToggle = () => {
                     pinDisengagedRef.current = true;
+                    window.clearTimeout(settle);
+                    settle = window.setTimeout(() => {
+                        const scroller = scrollerElRef.current;
+                        if (!scroller || scroller instanceof Window) return;
+                        if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 4) pinDisengagedRef.current = false;
+                    }, ACTIVITY_TOGGLE_SETTLE_MS);
                 };
                 window.addEventListener('alma-activity-toggle', onActivityToggle);
-                return () => window.removeEventListener('alma-activity-toggle', onActivityToggle);
+                return () => {
+                    window.clearTimeout(settle);
+                    window.removeEventListener('alma-activity-toggle', onActivityToggle);
+                };
             }, []);
             // Timestamp of the user's last downward gesture (wheel down / scrollbar
             // drag) — reaching the bottom only re-engages pinning within a short
@@ -660,6 +682,11 @@ export const VirtualizedMessageList = memo(
                         virtuosoRef.current?.scrollTo({ top: offset });
                     },
                     isAtBottom: () => isAtBottomRef.current,
+                    isScrolledToEnd: () => {
+                        const scroller = scrollerElRef.current;
+                        if (!scroller || scroller instanceof Window) return true;
+                        return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 4;
+                    },
                 }),
                 [messageIndexMap, messages.length, onVisibleMessageChange]
             );
