@@ -384,13 +384,6 @@ export const TaskToolBlock = memo(function TaskToolBlock({
         }
     }, [isStreaming]);
 
-    const handleOpenChange = useCallback((open: boolean) => {
-        if (!open) {
-            userCollapsedRef.current = true;
-        }
-        setIsOpen(open);
-    }, []);
-
     const description = useMemo(() => descriptionOverride || getTaskDescription(part.input), [descriptionOverride, part.input]);
     const agentName = useMemo(() => getTaskAgentName(part.input), [part.input]);
     const result = useMemo(() => getTaskResult(part.output), [part.output]);
@@ -505,6 +498,73 @@ export const TaskToolBlock = memo(function TaskToolBlock({
         heightWrapper.style.overflow = '';
     }, []);
 
+    const runHeightTransition = useCallback(
+        (fromHeight: number, toHeight: number, onDone?: () => void) => {
+            const heightWrapper = heightWrapperRef.current;
+            if (!heightWrapper) {
+                onDone?.();
+                return;
+            }
+            if (cleanupTimerRef.current !== null) {
+                window.clearTimeout(cleanupTimerRef.current);
+                cleanupTimerRef.current = null;
+            }
+            if (animationFrameRef.current !== null) {
+                window.cancelAnimationFrame(animationFrameRef.current);
+                animationFrameRef.current = null;
+            }
+
+            heightWrapper.style.transition = 'none';
+            heightWrapper.style.height = `${fromHeight}px`;
+            heightWrapper.style.overflow = 'hidden';
+            heightWrapper.getBoundingClientRect();
+
+            animationFrameRef.current = window.requestAnimationFrame(() => {
+                heightWrapper.style.transition = 'height 260ms cubic-bezier(0.22, 1, 0.36, 1)';
+                heightWrapper.style.height = `${toHeight}px`;
+                animationFrameRef.current = null;
+            });
+
+            cleanupTimerRef.current = window.setTimeout(() => {
+                cleanupTimerRef.current = null;
+                if (onDone) onDone();
+                else clearHeightAnimation();
+            }, 300);
+        },
+        [clearHeightAnimation]
+    );
+
+    // User toggles glide (height 0 ⇄ content); programmatic open/close (auto
+    // expand on stream start, auto collapse on finish) stays instant so it
+    // never fights the list's scroll follow. `closing` keeps the content
+    // mounted through the collapse while the chevron already points closed.
+    const [closing, setClosing] = useState(false);
+    const openAnimationPendingRef = useRef(false);
+    const handleOpenChange = useCallback(
+        (open: boolean) => {
+            if (open) {
+                openAnimationPendingRef.current = !prefersReducedMotion;
+                setClosing(false);
+                setIsOpen(true);
+                return;
+            }
+            userCollapsedRef.current = true;
+            const heightWrapper = heightWrapperRef.current;
+            if (prefersReducedMotion || !heightWrapper) {
+                setIsOpen(false);
+                return;
+            }
+            setClosing(true);
+            runHeightTransition(Math.round(heightWrapper.getBoundingClientRect().height), 0, () => {
+                // Styles are cleared by the height effect once the content has
+                // unmounted — clearing them here first would flash the full card.
+                setIsOpen(false);
+                setClosing(false);
+            });
+        },
+        [prefersReducedMotion, runHeightTransition]
+    );
+
     useLayoutEffect(() => {
         const heightWrapper = heightWrapperRef.current;
         const measuredContent = measuredContentRef.current;
@@ -548,29 +608,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                 return;
             }
 
-            if (cleanupTimerRef.current !== null) {
-                window.clearTimeout(cleanupTimerRef.current);
-                cleanupTimerRef.current = null;
-            }
-            if (animationFrameRef.current !== null) {
-                window.cancelAnimationFrame(animationFrameRef.current);
-                animationFrameRef.current = null;
-            }
-
-            heightWrapper.style.transition = 'none';
-            heightWrapper.style.height = `${fromHeight}px`;
-            heightWrapper.style.overflow = 'hidden';
-            heightWrapper.getBoundingClientRect();
-
-            animationFrameRef.current = window.requestAnimationFrame(() => {
-                heightWrapper.style.transition = 'height 260ms cubic-bezier(0.22, 1, 0.36, 1)';
-                heightWrapper.style.height = `${nextHeight}px`;
-                animationFrameRef.current = null;
-            });
-
-            cleanupTimerRef.current = window.setTimeout(() => {
-                clearHeightAnimation();
-            }, 300);
+            runHeightTransition(fromHeight, nextHeight);
         });
 
         observer.observe(measuredContent);
@@ -579,7 +617,18 @@ export const TaskToolBlock = memo(function TaskToolBlock({
             observer.disconnect();
             clearHeightAnimation();
         };
-    }, [clearHeightAnimation, isOpen, prefersReducedMotion, isStreaming, asyncRunning]);
+    }, [clearHeightAnimation, runHeightTransition, isOpen, prefersReducedMotion, isStreaming, asyncRunning]);
+
+    // Expand: the content has just mounted at full height; glide the wrapper
+    // from 0 up to it. One synchronous measure of one card on a user click —
+    // not the per-mount read the observer above avoids.
+    useLayoutEffect(() => {
+        if (!isOpen || !openAnimationPendingRef.current) return;
+        openAnimationPendingRef.current = false;
+        const measuredContent = measuredContentRef.current;
+        if (!measuredContent) return;
+        runHeightTransition(0, Math.round(measuredContent.getBoundingClientRect().height));
+    }, [isOpen, runHeightTransition]);
 
     // A subagent's final text IS the Task result, so the transcript's last
     // prose block and the RESULT section below it were the same bytes twice
@@ -710,7 +759,9 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                         one particular height: measured 11.4px above and 15.4px
                         below on a single-line header, and 11.4 / 28.6 once the
                         title wrapped. Centering is symmetric at any height. */}
-                    <ChevronDownIcon className={cn('size-4 shrink-0 self-center text-muted-foreground transition-transform', isOpen && 'rotate-180')} />
+                    <ChevronDownIcon
+                        className={cn('size-4 shrink-0 self-center text-muted-foreground transition-transform', isOpen && !closing && 'rotate-180')}
+                    />
                 </CollapsibleTrigger>
 
                 <div ref={heightWrapperRef}>

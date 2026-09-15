@@ -1534,55 +1534,68 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                     {pinnedThreads.length}/3
                                 </span>
                             </button>
-                            {!pinnedSectionCollapsed && (
-                                <div className="mt-1 space-y-1">
-                                    {pinnedThreads.length === 0 && (
-                                        <p className="px-2 py-1 text-[10.5px] leading-snug text-muted-foreground/55">{t('sidebar.pinned.empty')}</p>
-                                    )}
-                                    {pinnedThreads.map(thread => {
-                                        const workspace = thread.workspaceId ? (workspaceById.get(thread.workspaceId) ?? null) : null;
-                                        const isActive = location.pathname === `/chat/${thread.id}`;
-                                        return (
-                                            <ContextMenu key={thread.id} modal={false}>
-                                                <ContextMenuTrigger asChild>
-                                                    <div className="group/pinned relative">
-                                                        <Button
-                                                            variant="ghost"
-                                                            data-active={isActive || undefined}
-                                                            className={cn(
-                                                                'h-auto w-full justify-start rounded-lg border border-transparent px-2.5 py-1.5 text-left',
-                                                                thread.isGenerating && '!pr-8',
-                                                                isActive ? 'bg-muted/60 text-foreground' : 'text-sidebar-foreground/80'
-                                                            )}
-                                                            onClick={() => navigate(`/chat/${thread.id}`)}
+                            {/* Content stays mounted and glides via the 0fr→1fr grid track;
+                                the wrapper owns the top gap so a collapsed section is exactly 0. */}
+                            <div
+                                className={cn(
+                                    'grid transition-[grid-template-rows] duration-200 ease-out',
+                                    pinnedSectionCollapsed ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]'
+                                )}
+                                // React 18 types predate the `inert` attribute; the string form is
+                                // what the DOM needs to drop focus/hit-testing while collapsed.
+                                {...({ inert: pinnedSectionCollapsed ? '' : undefined } as Record<string, unknown>)}
+                                aria-hidden={pinnedSectionCollapsed || undefined}
+                            >
+                                <div className="min-h-0 overflow-hidden">
+                                    <div className="pt-1 space-y-1">
+                                        {pinnedThreads.length === 0 && (
+                                            <p className="px-2 py-1 text-[10.5px] leading-snug text-muted-foreground/55">{t('sidebar.pinned.empty')}</p>
+                                        )}
+                                        {pinnedThreads.map(thread => {
+                                            const workspace = thread.workspaceId ? (workspaceById.get(thread.workspaceId) ?? null) : null;
+                                            const isActive = location.pathname === `/chat/${thread.id}`;
+                                            return (
+                                                <ContextMenu key={thread.id} modal={false}>
+                                                    <ContextMenuTrigger asChild>
+                                                        <div className="group/pinned relative">
+                                                            <Button
+                                                                variant="ghost"
+                                                                data-active={isActive || undefined}
+                                                                className={cn(
+                                                                    'h-auto w-full justify-start rounded-lg border border-transparent px-2.5 py-1.5 text-left',
+                                                                    thread.isGenerating && '!pr-8',
+                                                                    isActive ? 'bg-muted/60 text-foreground' : 'text-sidebar-foreground/80'
+                                                                )}
+                                                                onClick={() => navigate(`/chat/${thread.id}`)}
+                                                            >
+                                                                <div className="min-w-0 flex-1">
+                                                                    <div data-capture-redact="" className="truncate text-[12.5px] font-medium leading-snug">
+                                                                        {thread.title === 'New Chat' ? t('chat.newChat') : thread.title}
+                                                                    </div>
+                                                                    <div data-capture-redact="" className="mt-px truncate text-[10px] text-muted-foreground/60">
+                                                                        {getWorkspaceDisplayName(workspace)}
+                                                                    </div>
+                                                                </div>
+                                                            </Button>
+                                                            {thread.isGenerating && <WorkingIndicator className="absolute right-2 top-1/2 -translate-y-1/2" />}
+                                                        </div>
+                                                    </ContextMenuTrigger>
+                                                    <ContextMenuContent className="w-48">
+                                                        <ContextMenuItem
+                                                            disabled={pinUpdatingThreadIds.has(thread.id)}
+                                                            onClick={() => void updateSidebarPin(thread, null)}
+                                                            className="gap-2"
                                                         >
-                                                            <div className="min-w-0 flex-1">
-                                                                <div data-capture-redact="" className="truncate text-[12.5px] font-medium leading-snug">
-                                                                    {thread.title === 'New Chat' ? t('chat.newChat') : thread.title}
-                                                                </div>
-                                                                <div data-capture-redact="" className="mt-px truncate text-[10px] text-muted-foreground/60">
-                                                                    {getWorkspaceDisplayName(workspace)}
-                                                                </div>
-                                                            </div>
-                                                        </Button>
-                                                        {thread.isGenerating && <WorkingIndicator className="absolute right-2 top-1/2 -translate-y-1/2" />}
-                                                    </div>
-                                                </ContextMenuTrigger>
-                                                <ContextMenuContent className="w-48">
-                                                    <ContextMenuItem
-                                                        disabled={pinUpdatingThreadIds.has(thread.id)}
-                                                        onClick={() => void updateSidebarPin(thread, null)}
-                                                        className="gap-2"
-                                                    >
-                                                        <Pin size={14} className="fill-current text-primary" />
-                                                        {t('sidebar.pinned.unpin')}
-                                                    </ContextMenuItem>
-                                                </ContextMenuContent>
-                                            </ContextMenu>
-                                        );
-                                    })}
+                                                            <Pin size={14} className="fill-current text-primary" />
+                                                            {t('sidebar.pinned.unpin')}
+                                                        </ContextMenuItem>
+                                                    </ContextMenuContent>
+                                                </ContextMenu>
+                                            );
+                                        })}
+                                    </div>
                                 </div>
-                            )}
+                            </div>
                         </div>
                     )}
 

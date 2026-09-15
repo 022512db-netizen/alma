@@ -233,7 +233,7 @@ function CrewMissionCard({
     }
 
     return (
-        <section className="border-border/50 pt-4 first:pt-0 [&:not(:first-child)]:border-t">
+        <section className="border-border/50 py-4 first:pt-0 last:pb-0 [&:not(:first-child)]:border-t">
             <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                     {/* No "Mission" kicker: the panel is titled Crew and every
