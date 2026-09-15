@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
+import {
+    createDeepSeekLanguageModel,
+    supportsDeepSeekResponsesApi,
+    translateDeepSeekResponsesBody,
+    translateDeepSeekResponsesChunk,
+} from './deepseek-language-model';
 
 const provider = {
     id: 'deepseek',
@@ -132,4 +137,194 @@ describe('createDeepSeekLanguageModel', () => {
             expect(supportsDeepSeekResponsesApi(modelId)).toBe(false);
         }
     );
+
+    describe('reasoning wire translation', () => {
+        // Captured from api.deepseek.com/responses (deepseek-flash, store=false).
+        const reasoningId = '84c2a47e-5b9f-4542-ab77-8b87252b9a2b';
+        const messageId = 'd8a2ddda-5a4d-489e-8ddf-df87bfb66556';
+        const sseEvents = [
+            {
+                type: 'response.created',
+                response: { id: 'resp-1', created_at: 1789479000, model: 'deepseek-flash', object: 'response', output: [], status: 'in_progress' },
+            },
+            {
+                type: 'response.output_item.added',
+                item: { type: 'reasoning', id: reasoningId, status: 'in_progress', content: [], summary: [], encrypted_content: 'enc-0' },
+                output_index: 0,
+                sequence_number: 2,
+            },
+            {
+                type: 'response.content_part.added',
+                content_index: 0,
+                item_id: reasoningId,
+                output_index: 0,
+                part: { type: 'reasoning_text', text: '' },
+                sequence_number: 3,
+            },
+            { type: 'response.reasoning_text.delta', content_index: 0, delta: 'We need', item_id: reasoningId, output_index: 0, sequence_number: 4 },
+            { type: 'response.reasoning_text.delta', content_index: 0, delta: ' answer briefly.', item_id: reasoningId, output_index: 0, sequence_number: 5 },
+            {
+                type: 'response.reasoning_text.done',
+                content_index: 0,
+                item_id: reasoningId,
+                output_index: 0,
+                sequence_number: 6,
+                text: 'We need answer briefly.',
+            },
+            {
+                type: 'response.output_item.done',
+                item: {
+                    type: 'reasoning',
+                    id: reasoningId,
+                    status: 'completed',
+                    content: [{ type: 'reasoning_text', text: 'We need answer briefly.' }],
+                    summary: [],
+                    encrypted_content: 'enc-0',
+                },
+                output_index: 0,
+                sequence_number: 7,
+            },
+            {
+                type: 'response.output_item.added',
+                item: { type: 'message', id: messageId, status: 'in_progress', content: [], role: 'assistant' },
+                output_index: 1,
+                sequence_number: 8,
+            },
+            { type: 'response.output_text.delta', content_index: 0, delta: '2', item_id: messageId, output_index: 1, sequence_number: 9 },
+            {
+                type: 'response.output_item.done',
+                item: {
+                    type: 'message',
+                    id: messageId,
+                    status: 'completed',
+                    content: [{ type: 'output_text', annotations: [], text: '2' }],
+                    role: 'assistant',
+                },
+                output_index: 1,
+                sequence_number: 10,
+            },
+            {
+                type: 'response.completed',
+                response: {
+                    id: 'resp-1',
+                    created_at: 1789479000,
+                    model: 'deepseek-flash',
+                    object: 'response',
+                    status: 'completed',
+                    output: [],
+                    usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+                },
+                sequence_number: 11,
+            },
+        ];
+
+        function sseResponse(events: unknown[]): Response {
+            const encoder = new TextEncoder();
+            const body = new ReadableStream<Uint8Array>({
+                start(controller) {
+                    for (const event of events) {
+                        const type = (event as { type: string }).type;
+                        controller.enqueue(encoder.encode(`event: ${type}\ndata: ${JSON.stringify(event)}\n\n`));
+                    }
+                    controller.close();
+                },
+            });
+            return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+        }
+
+        it('streams DeepSeek reasoning_text deltas as reasoning parts', async () => {
+            const model = createDeepSeekLanguageModel({
+                provider,
+                modelId: 'deepseek-flash',
+                fetch: async () => sseResponse(sseEvents),
+            });
+
+            const { stream } = await model.doStream({
+                prompt: [{ role: 'user', content: [{ type: 'text', text: '1+1=?' }] }],
+            });
+            const parts: Array<Record<string, unknown>> = [];
+            const reader = stream.getReader();
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                parts.push(value as Record<string, unknown>);
+            }
+
+            const reasoningText = parts
+                .filter(part => part.type === 'reasoning-delta')
+                .map(part => part.delta)
+                .join('');
+            expect(reasoningText).toBe('We need answer briefly.');
+            expect(parts.some(part => part.type === 'reasoning-start' && part.id === `${reasoningId}:0`)).toBe(true);
+            expect(parts.some(part => part.type === 'reasoning-end' && part.id === `${reasoningId}:0`)).toBe(true);
+            expect(
+                parts
+                    .filter(part => part.type === 'text-delta')
+                    .map(part => part.delta)
+                    .join('')
+            ).toBe('2');
+            expect(parts.some(part => part.type === 'error')).toBe(false);
+        });
+
+        it('returns non-streaming DeepSeek reasoning_text content as reasoning', async () => {
+            const model = createDeepSeekLanguageModel({
+                provider,
+                modelId: 'deepseek-flash',
+                fetch: async () =>
+                    new Response(
+                        JSON.stringify({
+                            id: 'resp-1',
+                            object: 'response',
+                            created_at: 1789479000,
+                            model: 'deepseek-flash',
+                            status: 'completed',
+                            output: [
+                                {
+                                    type: 'reasoning',
+                                    id: reasoningId,
+                                    status: 'completed',
+                                    content: [{ type: 'reasoning_text', text: 'We need answer briefly.' }],
+                                    summary: [],
+                                    encrypted_content: 'enc-0',
+                                },
+                                {
+                                    type: 'message',
+                                    id: messageId,
+                                    status: 'completed',
+                                    content: [{ type: 'output_text', annotations: [], text: '2' }],
+                                    role: 'assistant',
+                                },
+                            ],
+                            usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+                        }),
+                        { status: 200, headers: { 'content-type': 'application/json' } }
+                    ),
+            });
+
+            const result = await model.doGenerate({
+                prompt: [{ role: 'user', content: [{ type: 'text', text: '1+1=?' }] }],
+            });
+
+            expect(result.content).toContainEqual(expect.objectContaining({ type: 'reasoning', text: 'We need answer briefly.' }));
+            expect(result.content).toContainEqual(expect.objectContaining({ type: 'text', text: '2' }));
+        });
+
+        it('leaves OpenAI-shaped chunks and error bodies untouched', () => {
+            const openaiChunk = { type: 'response.reasoning_summary_text.delta', item_id: 'r1', summary_index: 0, delta: 'x' };
+            expect(translateDeepSeekResponsesChunk(openaiChunk)).toBe(openaiChunk);
+            const errorBody = { error: { message: 'nope' } };
+            expect(translateDeepSeekResponsesBody(errorBody)).toBe(errorBody);
+            expect(
+                translateDeepSeekResponsesBody({
+                    output: [
+                        { type: 'reasoning', id: 'r1', content: [{ type: 'reasoning_text', text: 't' }], summary: [{ type: 'summary_text', text: 'already' }] },
+                    ],
+                })
+            ).toEqual({
+                output: [
+                    { type: 'reasoning', id: 'r1', content: [{ type: 'reasoning_text', text: 't' }], summary: [{ type: 'summary_text', text: 'already' }] },
+                ],
+            });
+        });
+    });
 });
