@@ -5,8 +5,7 @@ import { ArrowUpRight, CalendarClock, CheckCheck, ChevronDown, ChevronLeft, Chev
 import { useI18n } from '@/hooks';
 import { chatApiClient, referencesApiClient } from '@/services';
 import { dateRangeId, naturalDateRange, parseDateRangeId } from '@/lib/references/dateRange';
-import { groupTimeClues, shiftCalendarDate, timeClueCoversDay, timeClueExcerpt } from '@/lib/references/timeCluePresentation';
-import { validMessageTimeZone } from '@/lib/conversationTime';
+import { groupTimeClues, shiftCalendarDate, timeClueCoversDay, timeClueExcerptParts } from '@/lib/references/timeCluePresentation';
 import { cn } from '@/lib/utils';
 import type { TimeClueResult } from '@/services/referencesApiClient';
 import { useOpenReference } from './useOpenReference';
@@ -35,57 +34,49 @@ function TimeClueRow({
     span: string | null;
     onOpen: () => void;
 }) {
-    const { t, getCurrentLanguage } = useI18n();
-    const zone = validMessageTimeZone(clue.originalTimeZone);
-    const sentAt = new Date(clue.originalSentAt);
-    const sourceTime =
-        zone && Number.isFinite(sentAt.getTime())
-            ? new Intl.DateTimeFormat(getCurrentLanguage(), { dateStyle: 'medium', timeStyle: 'short', timeZone: zone }).format(sentAt)
-            : clue.originalSentAt;
+    const { t } = useI18n();
+    const excerpt = timeClueExcerptParts(clue);
+    const when = span ?? clue.time;
+    // One row, one gesture: the whole clue is the link back to its source.
+    // The excerpt is the clue; the matched expression is marked in place so
+    // the eye lands on the date without a second label; the source line
+    // underneath names the conversation and the clock/span the clue resolved
+    // to. Unread sits in the left gutter like an inbox, never on the far edge.
     return (
-        <div className="group min-w-0 py-2 text-left">
+        <li className="relative">
+            {unread && <span className="absolute left-0 top-[19px] size-1.5 rounded-full bg-red-500" aria-label={t('timeClues.unreadOne')} />}
             <button
                 type="button"
                 onClick={onOpen}
-                className="flex w-full items-start gap-3 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="group -mx-3 flex w-[calc(100%+1.5rem)] items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
             >
-                <span className="min-w-0 flex-1 break-words text-left text-sm leading-6">{timeClueExcerpt(clue)}</span>
-                <span className="flex h-6 w-4 shrink-0 items-center justify-center">
-                    {unread ? (
-                        <span className="size-1.5 rounded-full bg-red-500" aria-label={t('timeClues.unreadOne')} />
-                    ) : (
-                        <ArrowUpRight
-                            size={14}
-                            className="text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none"
-                        />
-                    )}
-                </span>
-            </button>
-            <div className="mt-1 flex items-start justify-between gap-4 text-xs leading-5 text-muted-foreground">
-                <details className="min-w-0 flex-1">
-                    <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0 flex-1">
+                    <span className="block break-words text-left text-sm leading-6 text-foreground">
+                        {excerpt.before}
+                        {excerpt.expression && (
+                            <mark className="rounded-[3px] bg-foreground/[0.08] px-1 py-px font-medium text-foreground">{excerpt.expression}</mark>
+                        )}
+                        {excerpt.after}
+                    </span>
+                    <span className="mt-1 flex items-center gap-1.5 text-xs leading-5 text-muted-foreground">
                         <MessageSquare size={11} className="shrink-0" />
                         <span className="min-w-0 truncate">{currentThread ? t('timeClues.currentThread') : clue.threadTitle || t('chat.newChat')}</span>
-                        <ChevronDown size={11} className="shrink-0" />
-                    </summary>
-                    <div className="mt-2 border-l border-border pl-3">
-                        <p className="mb-2 break-words">{clue.threadTitle || t('chat.newChat')}</p>
-                        <p className="whitespace-pre-wrap break-words leading-relaxed">{clue.quote}</p>
-                        <p className="mt-2 break-words text-[11px]">
-                            {sourceTime} · {clue.originalTimeZone}
-                        </p>
-                        <button
-                            type="button"
-                            onClick={onOpen}
-                            className="mt-2 inline-flex items-center gap-1 rounded-sm text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                            {t('timeClues.openSource')} <ArrowUpRight size={12} />
-                        </button>
-                    </div>
-                </details>
-                {span ? <span className="shrink-0 tabular-nums">{span}</span> : clue.time && <time className="shrink-0 tabular-nums">{clue.time}</time>}
-            </div>
-        </div>
+                        {when && (
+                            <>
+                                <span aria-hidden className="text-muted-foreground/50">
+                                    ·
+                                </span>
+                                <span className="shrink-0 tabular-nums">{when}</span>
+                            </>
+                        )}
+                    </span>
+                </span>
+                <ArrowUpRight
+                    size={14}
+                    className="mt-1.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+                />
+            </button>
+        </li>
     );
 }
 
@@ -333,11 +324,11 @@ export function TimeCluesEntry() {
                             </div>
                         )}
                         {groups.map((group, index) => (
-                            <section key={group.date || 'unresolved'} className={cn(index > 0 && 'mt-3')}>
+                            <section key={group.date || 'unresolved'} className={cn(index > 0 && 'mt-5')}>
                                 {ownCluesIncluded && group.date !== today.startDate && (index === 0 || groups[index - 1].date === today.startDate) && (
                                     <p className="mb-3 border-t border-border pt-3 text-xs text-muted-foreground">{t('timeClues.otherInThread')}</p>
                                 )}
-                                <h4 className="flex items-center gap-2 text-xs font-medium leading-5">
+                                <h4 className="flex items-baseline gap-2 text-xs font-medium leading-5 text-foreground/90">
                                     {group.date === today.startDate
                                         ? t('timeClues.ranges.today')
                                         : group.date
@@ -345,7 +336,7 @@ export function TimeCluesEntry() {
                                           : t('timeClues.unresolved')}
                                     {group.date === today.startDate && <span className="font-normal text-muted-foreground">{formatDate(group.date)}</span>}
                                 </h4>
-                                <div className="divide-y divide-border/50">
+                                <ul className="mt-1 divide-y divide-border/50">
                                     {group.clues.map(clue => (
                                         <TimeClueRow
                                             key={clue.id}
@@ -359,7 +350,7 @@ export function TimeCluesEntry() {
                                             }}
                                         />
                                     ))}
-                                </div>
+                                </ul>
                             </section>
                         ))}
                     </div>

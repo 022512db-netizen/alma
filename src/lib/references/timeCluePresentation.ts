@@ -1,14 +1,34 @@
+import { stripInlineReferences } from './core';
 import type { TimeExpressionClue } from './timeClues';
 
-/** Display an exact clause from the source, never a generated task title. */
+/**
+ * Display an exact clause from the source, never a generated task title.
+ * Materialised `@[label](alma://…)` tokens read as their label — the user
+ * typed a chip, not a URI, and the excerpt should look like what they saw.
+ */
 export function timeClueExcerpt(clue: Pick<TimeExpressionClue, 'quote' | 'expression'>): string {
-    const start = clue.quote.indexOf(clue.expression);
-    if (start < 0) return clue.quote.trim();
-    const before = clue.quote.slice(0, start);
-    const after = clue.quote.slice(start);
+    const parts = timeClueExcerptParts(clue);
+    return parts.before + (parts.expression ?? '') + parts.after;
+}
+
+/** The excerpt split around the matched date expression, for highlighting it in place. */
+export function timeClueExcerptParts(clue: Pick<TimeExpressionClue, 'quote' | 'expression'>): {
+    before: string;
+    expression: string | null;
+    after: string;
+} {
+    const quote = stripInlineReferences(clue.quote);
+    const start = quote.indexOf(clue.expression);
+    if (start < 0) return { before: quote.trim(), expression: null, after: '' };
+    const before = quote.slice(0, start);
+    const after = quote.slice(start + clue.expression.length);
     const boundary = Math.max(before.lastIndexOf('；'), before.lastIndexOf(';'), before.lastIndexOf('\n'));
     const end = after.search(/[；;\n]/);
-    return (before.slice(boundary + 1) + (end < 0 ? after : after.slice(0, end))).trim();
+    return {
+        before: before.slice(boundary + 1).trimStart(),
+        expression: clue.expression,
+        after: (end < 0 ? after : after.slice(0, end)).trimEnd(),
+    };
 }
 
 /** Calendar arithmetic for inclusive UI endpoints, independent of host DST. */

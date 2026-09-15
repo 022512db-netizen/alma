@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupTimeClues, shiftCalendarDate, timeClueCoversDay, timeClueExcerpt } from './timeCluePresentation';
+import { groupTimeClues, shiftCalendarDate, timeClueCoversDay, timeClueExcerpt, timeClueExcerptParts } from './timeCluePresentation';
 
 describe('time clue presentation', () => {
     it('uses the relevant original clause instead of repeating the whole source', () => {
@@ -8,6 +8,16 @@ describe('time clue presentation', () => {
         expect(timeClueExcerpt({ quote, expression: '明年' })).toBe('明年规划。');
         expect(timeClueExcerpt({ quote: '明天 09:30 只是候选，不表示已完成。', expression: '明天 09:30' })).toBe('明天 09:30 只是候选，不表示已完成。');
         expect(timeClueExcerpt({ quote: '未找到匹配的原文', expression: '明天' })).toBe('未找到匹配的原文');
+    });
+    it('shows reference chips by their label and splits the excerpt around the expression', () => {
+        const quote = '@[今天 · 2026-09-15 → 2026-09-16 exclusive](alma://date/2026-09-15..2026-09-16~Asia%2FShanghai) 的记录';
+        expect(timeClueExcerpt({ quote, expression: '今天' })).toBe('@今天 · 2026-09-15 → 2026-09-16 exclusive 的记录');
+        expect(timeClueExcerptParts({ quote: '原文：明天下午三点开会；下周五交付', expression: '下周五' })).toEqual({
+            before: '',
+            expression: '下周五',
+            after: '交付',
+        });
+        expect(timeClueExcerptParts({ quote: '未找到匹配的原文', expression: '明天' })).toEqual({ before: '未找到匹配的原文', expression: null, after: '' });
     });
     it('groups by calendar day and sorts clocks without mutating source order', () => {
         const clues = [
