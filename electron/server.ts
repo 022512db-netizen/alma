@@ -13899,10 +13899,13 @@ export class APIServer {
             const pricing = await getModelPricing(modelId, providerType);
 
             if (!hasExpectedTool) {
-                // Model failed to identify the required tool - capability too weak
+                // Either the request/parse failed (report that — it is not a
+                // capability verdict) or the model genuinely picked wrong tools.
                 res.json({
                     success: false,
-                    error: `Model failed to identify "${expectedTool}" tool for test message. Selected tools: ${selectedTools.length > 0 ? selectedTools.join(', ') : 'none'}`,
+                    error:
+                        analysisResult.error ??
+                        `Model failed to identify "${expectedTool}" tool for test message. Selected tools: ${selectedTools.length > 0 ? selectedTools.join(', ') : 'none'}`,
                     selectedTools,
                     testMessage,
                     expectedTool,

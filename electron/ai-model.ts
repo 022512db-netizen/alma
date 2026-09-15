@@ -21,6 +21,7 @@ import { createAihubmixChatLanguageModel, createAihubmixResponsesLanguageModel }
 import { getAihubmixModelMetadata } from './aihubmix-model-catalog';
 import { createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
 import { withUniversalMultimodalInput } from './multimodal-input';
+import { withStreamingFallback } from './streaming-fallback';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 
@@ -333,7 +334,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
  * and background/tool-model tasks, crosses the same multimodal boundary.
  */
 export async function getAIModel(provider: Provider, modelId: string, options?: { sessionId?: string }) {
-    return withUniversalMultimodalInput(await getRawAIModel(provider, modelId, options));
+    return withStreamingFallback(withUniversalMultimodalInput(await getRawAIModel(provider, modelId, options)));
 }
 
 /**
@@ -460,7 +461,7 @@ export async function getAIModelByProviderId(providerId: string, modelId: string
             return null;
         }
         const model = await getAIModelForPluginProvider(providerId, modelId);
-        return withUniversalMultimodalInput(model);
+        return withStreamingFallback(withUniversalMultimodalInput(model));
     } else {
         // Database provider
         const { databaseService } = await import('./database-sqlite');

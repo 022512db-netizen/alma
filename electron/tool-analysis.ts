@@ -91,6 +91,13 @@ export interface ToolAnalysisResult {
     mcpTools: string[]; // MCP tool IDs in format serverName__toolName
     reasoning?: string;
     usage?: ToolAnalysisUsage;
+    /**
+     * Set when the model never produced a usable answer (request failed,
+     * response unparsable). Lets callers tell "the model picked nothing"
+     * apart from "we never got to ask" — the test endpoint shows this
+     * instead of blaming the model's capability.
+     */
+    error?: string;
 }
 
 export interface MCPToolInfo {
@@ -384,8 +391,14 @@ Analyze this message and return the appropriate tools as JSON.`;
         const responseCandidates = getToolAnalysisTextCandidates(result);
         const parsed = parseToolAnalysisPayload(responseCandidates);
         if (!parsed) {
-            console.warn('Failed to parse tool analysis response:', responseCandidates.filter(Boolean).join('\n'));
-            return { tools: [], mcpTools: [], reasoning: 'Failed to parse response' };
+            const raw = responseCandidates.filter(Boolean).join('\n');
+            console.warn('Failed to parse tool analysis response:', raw);
+            return {
+                tools: [],
+                mcpTools: [],
+                reasoning: 'Failed to parse response',
+                error: `Could not parse the model response as tool-selection JSON${raw ? `: ${raw.slice(0, 300)}` : ' (empty response)'}`,
+            };
         }
 
         // Validate and filter tools - separate built-in from MCP tools
@@ -461,6 +474,7 @@ Analyze this message and return the appropriate tools as JSON.`;
         };
     } catch (error) {
         console.error('Tool analysis failed:', error);
-        return { tools: [], mcpTools: [], reasoning: 'Analysis failed' };
+        const message = error instanceof Error ? error.message : String(error);
+        return { tools: [], mcpTools: [], reasoning: 'Analysis failed', error: `Tool model request failed: ${message}` };
     }
 }
