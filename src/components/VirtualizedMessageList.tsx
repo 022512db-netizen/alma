@@ -23,6 +23,7 @@ import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { updateScrollMetrics } from '@/lib/scrollDebugLog';
 import { useStreamPhase } from '@/lib/streamDebugStore';
 import { referenceInitialLocation } from '@/lib/references/messageNavigation';
+import { collectTaskToolAnchors, sliceSubagentMessagesByOwner, type TaskToolAnchors } from '@/lib/subagentMessageUtils';
 
 export interface VirtualizedMessageListProps {
     messages: ChatMessage[];
@@ -179,6 +180,37 @@ export const VirtualizedMessageList = memo(
                 }
                 return map;
             }, [messages]);
+
+            // Per-card subagent slices. The thread-wide map changes identity on
+            // every subagent flush (~25 Hz per streaming subagent); passing it to
+            // every ChatMessageCard re-rendered all visible cards each time. Each
+            // card gets only its own subagents, and a slice whose entries did not
+            // change keeps its identity so memo() bails. Anchor scans are cached
+            // per message object (messages are immutable; only the streaming one
+            // is replaced), so this is O(subagents + messages) per flush.
+            const taskAnchorsCacheRef = useRef(new WeakMap<ChatMessage, TaskToolAnchors | null>());
+            const subagentSlicesRef = useRef<Map<string, Map<string, SubagentMessage>>>(new Map());
+            const subagentMessagesByOwner = useMemo(() => {
+                if (!subagentMessages || subagentMessages.size === 0) {
+                    subagentSlicesRef.current = new Map();
+                    return subagentSlicesRef.current;
+                }
+                const cache = taskAnchorsCacheRef.current;
+                const anchorsOf = (messageId: string): TaskToolAnchors | null => {
+                    const index = messageIndexMap.get(messageId);
+                    const message = index === undefined ? undefined : messages[index];
+                    if (!message) return null;
+                    let anchors = cache.get(message);
+                    if (anchors === undefined) {
+                        anchors = collectTaskToolAnchors(message.message);
+                        cache.set(message, anchors);
+                    }
+                    return anchors;
+                };
+                const next = sliceSubagentMessagesByOwner(subagentMessages, messageIndexMap.keys(), anchorsOf, subagentSlicesRef.current);
+                subagentSlicesRef.current = next;
+                return next;
+            }, [subagentMessages, messages, messageIndexMap]);
 
             // --- visible-message notify (timeline highlight), throttled ---------
             const lastVisibleIdRef = useRef<string | null>(null);
@@ -731,7 +763,7 @@ export const VirtualizedMessageList = memo(
                                         : undefined)
                                 }
                                 onViewExtractedSkill={onViewExtractedSkill}
-                                subagentMessages={subagentMessages}
+                                subagentMessages={subagentMessagesByOwner.get(message.id)}
                                 isDeleting={Boolean(deletingMessageIds?.has(message.id))}
                                 onEditRequest={onEditRequest}
                                 onBranchRequest={onBranchRequest}
@@ -758,7 +790,7 @@ export const VirtualizedMessageList = memo(
                     retrievedMemories,
                     skillExtractionByMessageId,
                     onViewExtractedSkill,
-                    subagentMessages,
+                    subagentMessagesByOwner,
                     deletingMessageIds,
                     onEditRequest,
                     onBranchRequest,

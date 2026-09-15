@@ -209,6 +209,82 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const deltaFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const lastDeltaFlushAtRef = useRef(0);
 
+    // Subagent updates get the same treatment. Each `setSubagentMessages` hands
+    // a fresh Map to every visible ChatMessageCard, so committing per delta
+    // batch — with four subagents streaming, hundreds of times a second — was
+    // the "app freezes while parallel subagents run" report: every commit
+    // re-rendered every card on screen, not just the one whose transcript
+    // moved. Collapse to ≤25 Hz and let React treat it as low priority.
+    const pendingSubagentUpdatesRef = useRef<Map<string, SubagentMessage>>(new Map());
+    const subagentRafIdRef = useRef<number | null>(null);
+    const subagentFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const lastSubagentFlushAtRef = useRef(0);
+
+    const cancelPendingSubagentFlush = useCallback(() => {
+        pendingSubagentUpdatesRef.current.clear();
+        if (subagentRafIdRef.current !== null) {
+            cancelAnimationFrame(subagentRafIdRef.current);
+            subagentRafIdRef.current = null;
+        }
+        if (subagentFlushTimerRef.current !== null) {
+            clearTimeout(subagentFlushTimerRef.current);
+            subagentFlushTimerRef.current = null;
+        }
+    }, []);
+
+    const queueSubagentUpdate = useCallback((subagent: SubagentMessage) => {
+        pendingSubagentUpdatesRef.current.set(subagent.taskId, subagent);
+        if (subagentRafIdRef.current !== null || subagentFlushTimerRef.current !== null) return;
+
+        const scheduleFlush = () => {
+            subagentFlushTimerRef.current = null;
+            subagentRafIdRef.current = requestAnimationFrame(() => {
+                subagentRafIdRef.current = null;
+                lastSubagentFlushAtRef.current = performance.now();
+                const updates = pendingSubagentUpdatesRef.current;
+                if (updates.size === 0) return;
+                pendingSubagentUpdatesRef.current = new Map();
+
+                startTransition(() => {
+                    setSubagentMessages(prev => {
+                        let next: Map<string, SubagentMessage> | null = null;
+                        for (const [taskId, update] of updates) {
+                            if (prev.get(taskId) === update) continue;
+                            next ??= new Map(prev);
+                            next.set(taskId, update);
+                        }
+                        return next ?? prev;
+                    });
+                });
+            });
+        };
+        const sinceLastFlush = performance.now() - lastSubagentFlushAtRef.current;
+        if (sinceLastFlush >= DELTA_FLUSH_MIN_INTERVAL_MS) {
+            scheduleFlush();
+        } else {
+            subagentFlushTimerRef.current = setTimeout(scheduleFlush, DELTA_FLUSH_MIN_INTERVAL_MS - sinceLastFlush);
+        }
+    }, []);
+
+    // The accumulator is the single writer of subagent React state: WS events
+    // (added / delta / completed) and the asynchronous live-snapshot hydration
+    // after a reload all surface through this one callback, so a transcript
+    // that arrives from the server later than its deltas still reaches the card.
+    useEffect(() => {
+        subagentAccumulator.setSnapshotLoader(id => chatApiClient.getLiveSubagentSnapshots(id));
+        subagentAccumulator.setOnChange((_taskId, subagent, subagentThreadId) => {
+            if (subagentThreadId !== threadIdRef.current) return;
+            // Defense against a backend that mislabels threadId: the parent
+            // must be on this thread's active path (or the path is not known yet).
+            if (!isInActivePath(activePathRef.current.set, subagent.parentMessageId)) return;
+            queueSubagentUpdate(subagent);
+        });
+        return () => {
+            subagentAccumulator.setOnChange(undefined);
+            subagentAccumulator.setSnapshotLoader(undefined);
+        };
+    }, [queueSubagentUpdate]);
+
     // Use SWR for thread data fetching (automatic deduplication, caching).
     // keepPreviousData prevents unmount/remount during thread switches by
     // keeping old data until new data arrives.
@@ -429,6 +505,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             clearTimeout(deltaFlushTimerRef.current);
             deltaFlushTimerRef.current = null;
         }
+        cancelPendingSubagentFlush();
 
         const timersRef = deletionTimersRef.current;
         const snapshotsRef = deletionSnapshotsRef.current;
@@ -444,6 +521,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 clearTimeout(deltaFlushTimerRef.current);
                 deltaFlushTimerRef.current = null;
             }
+            cancelPendingSubagentFlush();
         };
         // Note: currentThread?.messages is intentionally not in the dependency array
         // We only want this effect to run when threadId changes, not when messages update
@@ -1186,99 +1264,29 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 return;
             }
 
-            // Handle subagent streaming events
-            // Always update accumulator regardless of current thread (to preserve state when switching back)
-            // Only update React state if the event is for the current thread
+            // Handle subagent streaming events. The accumulator is always fed
+            // regardless of the current thread (state survives switching away and
+            // back); React state is updated through its onChange callback, which
+            // applies the current-thread / active-path guards and coalesces.
             if (message.type === 'subagent_message_added') {
-                const payload = message.data as SubagentMessageAddedPayload;
-
-                // Always initialize accumulator (keeps state when user switches away and back)
-                subagentAccumulator.initMessage(payload);
-
-                // Only update React state for current thread
-                if (payload.context.threadId !== threadId) return;
-
-                // Additional defense: verify parentMessageId exists in current thread
-                // This prevents showing subagents that don't belong to this thread even if
-                // the backend sent incorrect threadId
-                if (!isInActivePath(activePathRef.current.set, payload.context.parentMessageId)) {
-                    console.warn(
-                        '[ChatLayout] Ignoring subagent_message_added with invalid parentMessageId:',
-                        payload.context.taskId,
-                        payload.context.parentMessageId
-                    );
-                    return;
-                }
-
-                // Update state immediately (no startTransition - we want real-time updates)
-                setSubagentMessages(prev => {
-                    const updated = new Map(prev);
-                    updated.set(payload.context.taskId, {
-                        taskId: payload.context.taskId,
-                        message: payload.message,
-                        isStreaming: true,
-                        parentMessageId: payload.context.parentMessageId,
-                        parentToolCallId: payload.context.parentToolCallId,
-                    });
-                    return updated;
-                });
+                subagentAccumulator.initMessage(message.data as SubagentMessageAddedPayload);
                 return;
             }
 
             if (message.type === 'subagent_message_delta') {
-                const payload = message.data as SubagentStreamPayload;
-
-                // Always apply deltas to accumulator (keeps state current when user switches away and back)
-                subagentAccumulator.applyDeltas(payload);
-
-                // Only update React state for current thread
-                if (payload.context.threadId !== threadId) return;
-
-                // Additional defense: verify parentMessageId exists in current thread
-                if (!isInActivePath(activePathRef.current.set, payload.context.parentMessageId)) {
-                    return;
-                }
-
-                // Get updated message from accumulator and update state immediately
-                const updatedSubagent = subagentAccumulator.getSubagent(payload.context.taskId);
-                if (updatedSubagent) {
-                    setSubagentMessages(prev => {
-                        const updated = new Map(prev);
-                        updated.set(payload.context.taskId, updatedSubagent);
-                        return updated;
-                    });
-                }
+                subagentAccumulator.applyDeltas(message.data as SubagentStreamPayload);
                 return;
             }
 
             if (message.type === 'subagent_message_completed') {
+                // Passing finalMessage (the storage-truncated version since
+                // 0.0.969) swaps out the fat live transcript: during a
+                // multi-hour sprint every finished subagent otherwise keeps its
+                // FULL streamed message in renderer memory until the whole turn
+                // ends — the retention the renderer allocation profile named
+                // (processThreadSyncRawMessage stacks).
                 const payload = message.data as SubagentStreamPayload;
-
-                // Always mark as completed in accumulator. Passing finalMessage
-                // (the storage-truncated version since 0.0.969) swaps out the
-                // fat live transcript: during a multi-hour sprint every finished
-                // subagent otherwise keeps its FULL streamed message in renderer
-                // memory until the whole turn ends — the retention the renderer
-                // allocation profile named (processThreadSyncRawMessage stacks).
                 subagentAccumulator.completeSubagent(payload.context, payload.finalMessage);
-
-                // Only update React state for current thread
-                if (payload.context.threadId !== threadId) return;
-
-                // Additional defense: verify parentMessageId exists in current thread
-                if (!isInActivePath(activePathRef.current.set, payload.context.parentMessageId)) {
-                    return;
-                }
-
-                // Update state immediately
-                const completedSubagent = subagentAccumulator.getSubagent(payload.context.taskId);
-                if (completedSubagent) {
-                    setSubagentMessages(prev => {
-                        const updated = new Map(prev);
-                        updated.set(payload.context.taskId, completedSubagent);
-                        return updated;
-                    });
-                }
                 return;
             }
         });

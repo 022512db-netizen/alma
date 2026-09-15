@@ -16,19 +16,52 @@ interface SubagentAccumulatorState {
     lastSeq: number;
     pendingDeltas: MessageDelta[];
     isStreaming: boolean;
+    /**
+     * True while this entry was created from a delta whose base we never saw
+     * (page reload / HMR / second window mid-stream). Deltas are buffered, not
+     * applied: the server's seq numbering is relative to the FULL transcript,
+     * so applying `text_append`/`tool_input_append` at their partIndex onto an
+     * empty parts array silently drops text and mislabels tool parts — the
+     * "card empties on refresh, then re-fills with nameless tools" bug. The
+     * entry becomes live once a server snapshot (message + lastSeq) lands.
+     */
+    hydrating: boolean;
 }
+
+/** One in-flight subagent transcript as served by `GET /threads/:id/subagents/live`. */
+export interface LiveSubagentSnapshot {
+    context: SubagentStreamContext;
+    lastSeq: number;
+    message: UIMessage;
+}
+
+export type LiveSubagentSnapshotLoader = (threadId: string) => Promise<LiveSubagentSnapshot[]>;
+
+const HYDRATION_RETRY_MS = 1000;
 
 class SubagentAccumulatorClass {
     private accumulators = new Map<string, SubagentAccumulatorState>();
 
     // Callback for notifying React of state changes
-    private onChange?: (taskId: string, message: SubagentMessage) => void;
+    private onChange?: (taskId: string, message: SubagentMessage, threadId: string) => void;
+
+    private snapshotLoader?: LiveSubagentSnapshotLoader;
+    private hydrationInFlight = new Map<string, Promise<void>>();
+    private hydrationLastFailedAt = new Map<string, number>();
 
     /**
      * Set the callback for when a subagent message changes
      */
-    setOnChange(callback: (taskId: string, message: SubagentMessage) => void): void {
+    setOnChange(callback: ((taskId: string, message: SubagentMessage, threadId: string) => void) | undefined): void {
         this.onChange = callback;
+    }
+
+    /**
+     * Provide the fetcher for live snapshots (injected so the accumulator
+     * stays free of transport concerns and testable without a server).
+     */
+    setSnapshotLoader(loader: LiveSubagentSnapshotLoader | undefined): void {
+        this.snapshotLoader = loader;
     }
 
     /**
@@ -47,6 +80,7 @@ class SubagentAccumulatorClass {
             lastSeq: 0,
             pendingDeltas: [],
             isStreaming: true,
+            hydrating: false,
         });
 
         this.notifyChange(context.taskId);
@@ -66,9 +100,10 @@ class SubagentAccumulatorClass {
         const { context, deltas } = payload;
         let acc = this.accumulators.get(context.taskId);
 
-        // If accumulator doesn't exist (e.g., after page refresh), create it from context
+        // No base for these deltas (page refresh mid-stream): park them and
+        // ask the server for the transcript they apply to. See `hydrating`.
         if (!acc) {
-            console.log(`[SubagentAccumulator] Task ${context.taskId} not found, creating from delta context`);
+            console.log(`[SubagentAccumulator] Task ${context.taskId} not found, hydrating from live snapshot`);
             const newAcc: SubagentAccumulatorState = {
                 taskId: context.taskId,
                 threadId: context.threadId,
@@ -83,9 +118,16 @@ class SubagentAccumulatorClass {
                 lastSeq: 0,
                 pendingDeltas: [],
                 isStreaming: true,
+                hydrating: true,
             };
             this.accumulators.set(context.taskId, newAcc);
             acc = newAcc;
+        }
+
+        if (acc.hydrating) {
+            acc.pendingDeltas.push(...deltas);
+            this.requestHydration(context.threadId);
+            return;
         }
 
         // Sort deltas by sequence number
@@ -129,12 +171,90 @@ class SubagentAccumulatorClass {
     completeSubagent(context: SubagentStreamContext, finalMessage?: UIMessage): void {
         const acc = this.accumulators.get(context.taskId);
         if (acc) {
-            if (finalMessage && Array.isArray(finalMessage.parts) && finalMessage.parts.length > 0) {
+            const hasFinal = !!finalMessage && Array.isArray(finalMessage.parts) && finalMessage.parts.length > 0;
+            if (hasFinal) {
                 acc.message = { ...finalMessage, id: acc.message.id };
+            } else if (acc.hydrating) {
+                // Parked with no transcript and none coming: publishing empty
+                // parts would blank the persisted card. The DB row is the record.
+                this.accumulators.delete(context.taskId);
+                return;
             }
+            // The final message supersedes any snapshot still in flight.
+            acc.hydrating = false;
+            acc.pendingDeltas = [];
             acc.isStreaming = false;
             this.notifyChange(context.taskId);
         }
+    }
+
+    /**
+     * Fetch the server's live transcripts for a thread and unpark every
+     * hydrating entry they cover. One request per thread at a time; a failed
+     * request is retried on the next delta after HYDRATION_RETRY_MS.
+     */
+    private requestHydration(threadId: string): void {
+        if (!this.snapshotLoader || this.hydrationInFlight.has(threadId)) return;
+        const failedAt = this.hydrationLastFailedAt.get(threadId);
+        if (failedAt !== undefined && Date.now() - failedAt < HYDRATION_RETRY_MS) return;
+
+        const loader = this.snapshotLoader;
+        const run = loader(threadId)
+            .then(snapshots => {
+                this.hydrationLastFailedAt.delete(threadId);
+                for (const snapshot of snapshots) {
+                    this.applyLiveSnapshot(snapshot);
+                }
+            })
+            .catch(error => {
+                console.error('[SubagentAccumulator] Live snapshot fetch failed:', error);
+                this.hydrationLastFailedAt.set(threadId, Date.now());
+            })
+            .finally(() => {
+                this.hydrationInFlight.delete(threadId);
+            });
+        this.hydrationInFlight.set(threadId, run);
+    }
+
+    /**
+     * Seed a hydrating entry with the server's transcript and replay the
+     * deltas parked since, dropping the ones the snapshot already contains.
+     * Exposed for tests; production goes through requestHydration.
+     */
+    applyLiveSnapshot(snapshot: LiveSubagentSnapshot): void {
+        const { context } = snapshot;
+        const acc = this.accumulators.get(context.taskId);
+        // Only a still-parked entry takes a snapshot: a completed subagent
+        // already holds its final message, and a live one would be rewound.
+        if (!acc || !acc.hydrating) return;
+
+        acc.message = this.cloneMessage({ ...snapshot.message, id: acc.subagentMessageId });
+        acc.lastSeq = snapshot.lastSeq;
+        acc.parentMessageId = context.parentMessageId || acc.parentMessageId;
+        acc.parentToolCallId = context.parentToolCallId ?? acc.parentToolCallId;
+        acc.hydrating = false;
+
+        const parked = acc.pendingDeltas.filter(d => d.seq > acc.lastSeq);
+        acc.pendingDeltas = [];
+        parked.sort((a, b) => a.seq - b.seq);
+        for (const delta of parked) {
+            if (delta.seq <= acc.lastSeq) continue;
+            if (delta.seq > acc.lastSeq + 1) {
+                acc.pendingDeltas.push(delta);
+                continue;
+            }
+            this.applyDelta(acc.message, delta);
+            acc.lastSeq = delta.seq;
+            this.processPendingDeltas(acc);
+        }
+
+        acc.message = this.cloneMessage(acc.message);
+        this.notifyChange(context.taskId);
+    }
+
+    /** Whether a tracked subagent is still waiting for its live snapshot. */
+    isHydrating(taskId: string): boolean {
+        return this.accumulators.get(taskId)?.hydrating ?? false;
     }
 
     /**
@@ -143,7 +263,7 @@ class SubagentAccumulatorClass {
     getSubagentsByParent(parentMessageId: string): SubagentMessage[] {
         const results: SubagentMessage[] = [];
         for (const acc of this.accumulators.values()) {
-            if (acc.parentMessageId === parentMessageId) {
+            if (acc.parentMessageId === parentMessageId && !acc.hydrating) {
                 results.push({
                     taskId: acc.taskId,
                     message: acc.message,
@@ -161,7 +281,9 @@ class SubagentAccumulatorClass {
      */
     getSubagent(taskId: string): SubagentMessage | null {
         const acc = this.accumulators.get(taskId);
-        if (!acc) return null;
+        // A hydrating entry has no renderable transcript yet — handing out its
+        // empty parts is exactly what wiped the persisted card on reload.
+        if (!acc || acc.hydrating) return null;
 
         return {
             taskId: acc.taskId,
@@ -179,7 +301,7 @@ class SubagentAccumulatorClass {
     getStreamingSubagentsByThread(threadId: string): SubagentMessage[] {
         const results: SubagentMessage[] = [];
         for (const acc of this.accumulators.values()) {
-            if (acc.threadId === threadId && acc.isStreaming) {
+            if (acc.threadId === threadId && acc.isStreaming && !acc.hydrating) {
                 results.push({
                     taskId: acc.taskId,
                     message: acc.message,
@@ -204,10 +326,13 @@ class SubagentAccumulatorClass {
      */
     cleanupByThread(threadId: string): void {
         for (const [taskId, acc] of this.accumulators.entries()) {
-            if (acc.threadId === threadId && !acc.isStreaming) {
+            // Once the generation is over the server has purged its live
+            // transcripts, so a still-parked entry can never be hydrated.
+            if (acc.threadId === threadId && (!acc.isStreaming || acc.hydrating)) {
                 this.accumulators.delete(taskId);
             }
         }
+        this.hydrationLastFailedAt.delete(threadId);
     }
 
     private cloneMessage(message: UIMessage): UIMessage {
@@ -317,8 +442,9 @@ class SubagentAccumulatorClass {
     private notifyChange(taskId: string): void {
         if (this.onChange) {
             const subagent = this.getSubagent(taskId);
-            if (subagent) {
-                this.onChange(taskId, subagent);
+            const threadId = this.accumulators.get(taskId)?.threadId;
+            if (subagent && threadId) {
+                this.onChange(taskId, subagent, threadId);
             }
         }
     }

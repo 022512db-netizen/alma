@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'vitest';
+import type { UIMessage } from 'ai';
 import type { SubagentMessage } from '@/types/streaming';
-import { collectTaskSubagentMessages, getLatestTaskSubagentMessage, parseTaskIdFromSubagentMessageId } from './subagentMessageUtils';
+import {
+    collectTaskSubagentMessages,
+    collectTaskToolAnchors,
+    getLatestTaskSubagentMessage,
+    parseTaskIdFromSubagentMessageId,
+    sliceSubagentMessagesByOwner,
+    type TaskToolAnchors,
+} from './subagentMessageUtils';
 
 function createSubagentMessage(taskId: string, timestamp: number, parentToolCallId: string): SubagentMessage {
     return {
@@ -58,5 +66,96 @@ describe('collectTaskSubagentMessages', () => {
                 parentToolCallId: 'tool-1',
             })?.taskId
         ).toBe('task-b');
+    });
+});
+
+describe('sliceSubagentMessagesByOwner', () => {
+    const taskPart = (toolCallId: string, taskId?: string) =>
+        ({
+            type: 'tool-Task',
+            toolCallId,
+            state: taskId ? 'output-available' : 'input-available',
+            input: {},
+            output: taskId ? { taskId } : undefined,
+        }) as never;
+    const messageWithParts = (id: string, parts: unknown[]): UIMessage => ({ id, role: 'assistant', parts: parts as UIMessage['parts'] });
+
+    test('collectTaskToolAnchors reads Task toolCallIds and output taskIds, null without Task parts', () => {
+        expect(
+            collectTaskToolAnchors(
+                messageWithParts('m', [
+                    { type: 'text', text: 'hi' },
+                    { type: 'tool-Bash', toolCallId: 'b' },
+                ])
+            )
+        ).toBeNull();
+        expect(collectTaskToolAnchors(messageWithParts('m', [taskPart('call-1'), taskPart('call-2', 'task-2')]))).toEqual({
+            toolCallIds: ['call-1', 'call-2'],
+            taskIds: ['task-2'],
+        });
+        expect(collectTaskToolAnchors(messageWithParts('m', [{ type: 'dynamic-tool', toolName: { id: 'Task' }, toolCallId: 'dyn' }]))).toEqual({
+            toolCallIds: ['dyn'],
+            taskIds: [],
+        });
+    });
+
+    test('routes each subagent to the message owning its Task part, by toolCallId, taskId, or parentMessageId', () => {
+        const anchors = new Map<string, TaskToolAnchors | null>([
+            ['m1', { toolCallIds: ['call-a'], taskIds: [] }],
+            ['m2', { toolCallIds: ['call-b'], taskIds: ['task-b'] }],
+            ['m3', null],
+        ]);
+        const byToolCall = { ...createSubagentMessage('task-a', 1, 'call-a'), parentMessageId: '' };
+        const byTaskId = { ...createSubagentMessage('task-b', 2, 'call-missing'), parentMessageId: '' };
+        const byParent = { ...createSubagentMessage('task-c', 3, 'call-unknown'), parentMessageId: 'm3' };
+        const orphan = { ...createSubagentMessage('task-d', 4, 'call-nowhere'), parentMessageId: 'gone' };
+        const map = new Map([byToolCall, byTaskId, byParent, orphan].map(s => [s.taskId, s] as const));
+
+        const slices = sliceSubagentMessagesByOwner(map, anchors.keys(), id => anchors.get(id) ?? null);
+
+        expect([...slices.keys()].sort()).toEqual(['m1', 'm2', 'm3']);
+        expect(slices.get('m1')?.get('task-a')).toBe(byToolCall);
+        expect(slices.get('m2')?.get('task-b')).toBe(byTaskId);
+        expect(slices.get('m3')?.get('task-c')).toBe(byParent);
+        expect(collectTaskSubagentMessages(slices.get('m1'), { parentToolCallId: 'call-a' })).toEqual([byToolCall]);
+    });
+
+    test('a slice keeps its identity while its entries are unchanged, so untouched cards can bail out of memo()', () => {
+        const anchors = new Map<string, TaskToolAnchors | null>([
+            ['m1', { toolCallIds: ['call-a'], taskIds: [] }],
+            ['m2', { toolCallIds: ['call-b'], taskIds: [] }],
+        ]);
+        const anchorsOf = (id: string) => anchors.get(id) ?? null;
+        const a = createSubagentMessage('task-a', 1, 'call-a');
+        const b1 = createSubagentMessage('task-b', 2, 'call-b');
+        const first = sliceSubagentMessagesByOwner(
+            new Map([
+                [a.taskId, a],
+                [b1.taskId, b1],
+            ]),
+            anchors.keys(),
+            anchorsOf
+        );
+
+        // A delta on task-b produces a new SubagentMessage object for b only.
+        const b2 = { ...b1, message: { ...b1.message } };
+        const second = sliceSubagentMessagesByOwner(
+            new Map([
+                [a.taskId, a],
+                [b2.taskId, b2],
+            ]),
+            anchors.keys(),
+            anchorsOf,
+            first
+        );
+
+        expect(second.get('m1')).toBe(first.get('m1'));
+        expect(second.get('m2')).not.toBe(first.get('m2'));
+        expect(second.get('m2')?.get('task-b')).toBe(b2);
+    });
+
+    test('an empty thread map yields no slices', () => {
+        expect(sliceSubagentMessagesByOwner(undefined, ['m1'], () => null).size).toBe(0);
+        expect(sliceSubagentMessagesByOwner(new Map(), ['m1'], () => null).size).toBe(0);
     });
 });

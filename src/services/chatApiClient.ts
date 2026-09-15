@@ -12,6 +12,7 @@ import {
 import { fetchWithTimeout } from './fetchWithTimeout';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import type { ToolGroupSummaryText } from '@/lib/toolGroupSummary';
+import type { LiveSubagentSnapshot } from '@/lib/subagentAccumulator';
 
 // --- Agent operation tracing (first-class execution snapshots) ---
 export interface AgentOpTrace {
@@ -383,6 +384,14 @@ export class ChatAPIClient {
 
     async getSubagentMessages(threadId: string): Promise<ChatMessage[]> {
         return this.request<ChatMessage[]>(`/api/threads/${threadId}/subagent-messages`);
+    }
+
+    // In-flight subagent transcripts straight from the server's streaming
+    // accumulators (message + lastSeq), so a renderer that joins mid-stream can
+    // apply subsequent deltas to the right base. The DB row is throttled and
+    // carries no seq, so it cannot serve that purpose.
+    async getLiveSubagentSnapshots(threadId: string): Promise<LiveSubagentSnapshot[]> {
+        return this.request<LiveSubagentSnapshot[]>(`/api/threads/${threadId}/subagents/live`);
     }
 
     // Legacy cache-only lookup. Current renderers use deterministic local

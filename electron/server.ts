@@ -121,7 +121,13 @@ import { setCurrentModelContext, clearCurrentModelContext } from './tools/modelR
 import { setSubagentContextForThread, clearSubagentContextForThread, type SubagentRuntimeContext } from './tools/subagentContext';
 import { setBashStreamingContextForThread, clearBashStreamingContextForThread, type BashStreamingContext } from './tools/bashStreamingContext';
 import { killAllForegroundProcesses } from './tools/shellManager';
-import type { SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamEventType, ToolOutputStreamingDelta } from './streaming-delta-types';
+import type {
+    SubagentStreamPayload,
+    SubagentMessageAddedPayload,
+    SubagentStreamEventType,
+    SubagentStreamContext,
+    ToolOutputStreamingDelta,
+} from './streaming-delta-types';
 import { runWithWorkspaceAsync, enterWorkspace, setHashlineEnabled, setWorkspaceHostLookup } from './tools/utils';
 import * as remoteHostService from './remote/remoteHostService';
 import { listSshConfigHosts } from './remote/sshConfig';
@@ -2512,6 +2518,10 @@ export class APIServer {
         string,
         {
             threadId: string;
+            // Routing identity the renderer needs to re-attach a live card after
+            // a reload (served by getLiveSubagentSnapshots).
+            taskId: string;
+            parentMessageId: string;
             message: { id: string; role: 'assistant'; parts: any[] };
             parentToolCallId: string;
             lastSeq: number;
@@ -3549,6 +3559,7 @@ export class APIServer {
         // Chat message routes
         this.app.get('/api/threads/:threadId/messages', this.getMessages.bind(this));
         this.app.get('/api/threads/:threadId/subagent-messages', this.getSubagentMessages.bind(this));
+        this.app.get('/api/threads/:threadId/subagents/live', this.getLiveSubagentSnapshots.bind(this));
         this.app.get('/api/threads/:threadId/agent-crew', this.getThreadAgentCrew.bind(this));
         this.app.get('/api/threads/:threadId/missions/:missionId/harness', this.getMissionHarnessTimeline.bind(this));
         this.app.get('/api/threads/:threadId/context-usage', this.getThreadContextUsage.bind(this));
@@ -12447,6 +12458,41 @@ export class APIServer {
         }
     }
 
+    /**
+     * In-flight subagent transcripts for a thread, straight from the streaming
+     * accumulators, each stamped with the delta seq it is current to. A renderer
+     * that (re)connects mid-stream — page reload, HMR, a second window — has no
+     * base to apply `subagent_message_delta` onto: the DB row lags up to a
+     * second behind and carries no seq, so replaying live deltas on top of it
+     * either drops or duplicates text and mis-indexes tool parts. This endpoint
+     * is that base. Tool outputs are capped the same way the broadcast copies
+     * are (renderer memory, see handleSubagentStreamEvent).
+     */
+    private getLiveSubagentSnapshots(req: express.Request, res: express.Response) {
+        try {
+            const { threadId } = req.params;
+            const snapshots: Array<{ context: SubagentStreamContext; lastSeq: number; message: UIMessage }> = [];
+            for (const acc of this.subagentAccumulators.values()) {
+                if (acc.threadId !== threadId) continue;
+                snapshots.push({
+                    context: {
+                        taskId: acc.taskId,
+                        threadId: acc.threadId,
+                        parentMessageId: acc.parentMessageId,
+                        parentToolCallId: acc.parentToolCallId,
+                        subagentMessageId: acc.message.id,
+                    },
+                    lastSeq: acc.lastSeq,
+                    message: truncateMessageForStorage(acc.message as UIMessage),
+                });
+            }
+            res.json(snapshots);
+        } catch (error) {
+            console.error('Error getting live subagent snapshots:', error);
+            res.status(500).json({ error: `Failed to get live subagent snapshots: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
     private async getThreadAgentCrew(req: express.Request, res: express.Response) {
         try {
             const { threadId } = req.params;
@@ -12926,6 +12972,8 @@ export class APIServer {
                 const accKey = addedPayload.context.subagentMessageId;
                 this.subagentAccumulators.set(accKey, {
                     threadId,
+                    taskId: addedPayload.context.taskId,
+                    parentMessageId: addedPayload.context.parentMessageId,
                     message: {
                         id: addedPayload.context.subagentMessageId,
                         role: 'assistant' as const,
@@ -12970,6 +13018,8 @@ export class APIServer {
             if (!acc) {
                 acc = {
                     threadId,
+                    taskId: deltaPayload.context.taskId,
+                    parentMessageId: deltaPayload.context.parentMessageId,
                     message: {
                         id: deltaPayload.context.subagentMessageId,
                         role: 'assistant' as const,
