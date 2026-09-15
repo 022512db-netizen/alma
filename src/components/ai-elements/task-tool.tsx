@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 // i18n instance directly; TaskToolBlock subscribes via useI18n for re-render.
 import i18n from '@/lib/i18n';
 import type { ToolUIPart } from 'ai';
-import { CheckCircleIcon, ChevronDownIcon, ClockIcon, WrenchIcon, XCircleIcon, BotIcon, Loader2Icon, RotateCcwIcon } from 'lucide-react';
+import { CheckCircleIcon, ChevronDownIcon, ClockIcon, XCircleIcon, BotIcon, Loader2Icon, RotateCcwIcon } from 'lucide-react';
 import type { SubagentMessage } from '@/types/streaming';
 import { Response } from './response';
 import { Tool, ToolContent, ToolInput, ToolOutput, BashToolContent, CARD_CODE_BLOCK_CLASS, RESULT_MARKDOWN_CLASS } from './tool';
@@ -459,14 +459,6 @@ export const TaskToolBlock = memo(function TaskToolBlock({
         [onResumeTask, part.state, part.errorText, resumeTaskId, taskError]
     );
 
-    // Count tool calls for badge
-    const subagentToolCount = useMemo(() => {
-        if (!subagentMessages || subagentMessages.length === 0) return 0;
-        return subagentMessages.reduce((count, subagentMessage) => {
-            return count + subagentMessage.message.parts.filter(p => p.type.startsWith('tool-')).length;
-        }, 0);
-    }, [subagentMessages]);
-
     const handleResumeAsNewRun = useCallback(async () => {
         if (!onResumeTask || !resumeTaskId || isResuming) return;
 
@@ -731,49 +723,44 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                  * bubble a scrollport and this would never move.
                  */}
                 <CollapsibleTrigger
-                    className={cn('sticky top-0 z-10 flex w-full items-start justify-between gap-4 bg-background px-4 py-3', isOpen && 'border-b')}
+                    className={cn(
+                        'group/thdr sticky top-0 z-10 flex w-full items-start gap-2.5 bg-background px-4 py-3 text-left transition-colors duration-150 hover:bg-[var(--activity-hover-bg)]',
+                        isOpen && 'border-b'
+                    )}
                 >
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                            {/* Same horizontal padding as the body (`p-4`) and the icon /
-                                chevron each sit in a `size-6` box: that is exactly the
-                                geometry of the ActivitySegment header row inside, so the
-                                bot icon centres on its avatar circle, the title starts on
-                                its label, and the chevrons share one column. */}
-                            <span className="flex size-6 shrink-0 items-center justify-center">
-                                <BotIcon className="size-4 text-muted-foreground" />
-                            </span>
+                    {/* Same horizontal padding as the body (`p-4`) and the icon sits
+                        in a `size-6` box: that is exactly the geometry of the
+                        ActivitySegment header row inside, so the bot icon centres on
+                        its avatar circle and the title starts on its label. */}
+                    <span className="flex size-6 shrink-0 items-center justify-center">
+                        <BotIcon className="size-4 text-muted-foreground" />
+                    </span>
+                    {/* One voice, one line: the title, then quiet metadata in the
+                        same muted small text (who ran it, how it ended, how long).
+                        No pills — a pill is a third typographic system in a row
+                        that already has a bold title and an icon+text status, and
+                        the tool count it carried is what the segment row right
+                        underneath already says. The disclosure mark sits with the
+                        words like every other activity header: hidden at rest
+                        (the hover tint says the row is a button), rotated and
+                        visible while open so the way back is obvious. Nothing
+                        lives at the far edge of the row. */}
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <span className="flex min-h-6 min-w-0 items-center gap-1.5">
                             <span className="font-medium text-sm break-all">{description}</span>
-                            {agentName && (
-                                <Badge variant="outline" className="rounded-full text-[10px] uppercase tracking-[0.18em]">
-                                    {agentName}
-                                </Badge>
-                            )}
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                            <ChevronDownIcon
+                                aria-hidden
+                                className={cn(
+                                    'size-3.5 shrink-0 text-muted-foreground/60 transition-[opacity,transform] duration-150',
+                                    isOpen && !closing ? 'rotate-180 opacity-100' : 'opacity-0 group-hover/thdr:opacity-100'
+                                )}
+                            />
+                        </span>
+                        <span className="flex min-h-6 items-center gap-2.5 text-xs text-muted-foreground/70">
+                            {agentName && <span className="whitespace-nowrap">{agentName}</span>}
                             {getStatusBadge(part.state, isStreaming, asyncRunning || liveRunning)}
-                            {subagentToolCount > 0 && (
-                                <Badge variant="outline" className="text-xs">
-                                    <WrenchIcon className="size-3 mr-1" />
-                                    {subagentToolCount} tool{subagentToolCount > 1 ? 's' : ''}
-                                </Badge>
-                            )}
-                            {durationLabel && (
-                                <div className="flex items-center gap-1 text-xs text-muted-foreground font-mono">
-                                    <ClockIcon className="size-3.5 shrink-0" />
-                                    <span className="whitespace-nowrap">{durationLabel}</span>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                    {/* `self-center`, not a top margin. The row is `items-start`
-                        so the title block can wrap, and nudging the chevron down
-                        by a fixed 2px only lines it up if the block happens to be
-                        one particular height: measured 11.4px above and 15.4px
-                        below on a single-line header, and 11.4 / 28.6 once the
-                        title wrapped. Centering is symmetric at any height. */}
-                    <span className="flex size-6 shrink-0 items-center justify-center self-center">
-                        <ChevronDownIcon className={cn('size-4 text-muted-foreground transition-transform', isOpen && !closing && 'rotate-180')} />
+                            {durationLabel && <span className="whitespace-nowrap font-mono tabular-nums">{durationLabel}</span>}
+                        </span>
                     </span>
                 </CollapsibleTrigger>
 
@@ -809,13 +796,16 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                     </div>
                                 ))}
 
-                                {/* Final result. The border-t separator only earns its place when
-                                    there is a transcript above to separate from — over an empty
-                                    transcript it draws a floating line under a band of dead padding
-                                    (user report: "seam" between the header and the body). */}
+                                {/* Final result. No rule between transcript and result — the
+                                    card already draws its border and the header its own
+                                    separator, a third line made the body read as stacked
+                                    boxes. The label is the same quiet small text as the
+                                    header's metadata, not a spaced-out uppercase caption
+                                    (a fourth type scale in one card). Spacing alone marks
+                                    the break, and only when there is a transcript above. */}
                                 {displayResult && part.state === 'output-available' && !displayError && !shouldHideResult && (
-                                    <div className={cn('space-y-2', hasSubagentContent && 'pt-2 border-t mt-3')}>
-                                        <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('taskTool.result')}</h4>
+                                    <div className={cn('space-y-1.5', hasSubagentContent && 'mt-4')}>
+                                        <h4 className="text-xs text-muted-foreground/70">{i18n.t('taskTool.result')}</h4>
                                         {/* No box around the markdown: a fenced result already draws
                                             its own bordered code block, and boxing that again stacked
                                             a rounded-xl card inside a rounded-md one (user report). The
@@ -825,8 +815,8 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                 )}
 
                                 {displayError && part.state === 'output-available' && (
-                                    <div className={cn('space-y-2', hasSubagentContent && 'pt-2 border-t mt-3')}>
-                                        <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('taskTool.errorLabel')}</h4>
+                                    <div className={cn('space-y-1.5', hasSubagentContent && 'mt-4')}>
+                                        <h4 className="text-xs text-muted-foreground/70">{i18n.t('taskTool.errorLabel')}</h4>
                                         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
                                             {displayError}
                                         </div>
@@ -848,8 +838,8 @@ export const TaskToolBlock = memo(function TaskToolBlock({
 
                                 {/* Error output */}
                                 {part.state === 'output-error' && part.errorText && (
-                                    <div className={cn('space-y-2', hasSubagentContent && 'pt-2 border-t mt-3')}>
-                                        <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{i18n.t('taskTool.errorLabel')}</h4>
+                                    <div className={cn('space-y-1.5', hasSubagentContent && 'mt-4')}>
+                                        <h4 className="text-xs text-muted-foreground/70">{i18n.t('taskTool.errorLabel')}</h4>
                                         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
                                             {part.errorText}
                                         </div>
