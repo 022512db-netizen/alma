@@ -3506,13 +3506,18 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         return {
             iso: date.toISOString(),
             short: date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }),
-            full: date.toLocaleString(locale, { dateStyle: 'full', timeStyle: 'short' }),
+            full: date.toLocaleString(locale, { dateStyle: 'full', timeStyle: 'medium' }),
         };
     })();
     const sentAtLabel = sentAt && (
-        <time dateTime={sentAt.iso} title={sentAt.full} className="shrink-0 select-none px-1 text-[11px] tabular-nums">
-            {sentAt.short}
-        </time>
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <time dateTime={sentAt.iso} className="shrink-0 cursor-default select-none px-1 text-[11px] tabular-nums">
+                    {sentAt.short}
+                </time>
+            </TooltipTrigger>
+            <TooltipContent>{sentAt.full}</TooltipContent>
+        </Tooltip>
     );
 
     return (
