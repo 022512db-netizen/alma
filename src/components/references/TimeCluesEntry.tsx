@@ -314,7 +314,7 @@ export function TimeCluesEntry() {
                     </div>
                     <div className="min-h-32 overflow-y-auto px-6 py-4" aria-live="polite">
                         {isLoading && (
-                            <div className="flex h-full items-center justify-center">
+                            <div className="flex min-h-24 items-center justify-center">
                                 <Loader2 className="animate-spin motion-reduce:animate-none" size={18} aria-label={t('common.loading')} />
                             </div>
                         )}
@@ -327,7 +327,7 @@ export function TimeCluesEntry() {
                             </div>
                         )}
                         {!isLoading && !error && data?.clues.length === 0 && (
-                            <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+                            <div className="flex min-h-24 flex-col items-center justify-center gap-3 text-center">
                                 <CalendarClock size={24} className="text-muted-foreground/60" />
                                 <p className="text-sm text-muted-foreground">{t('timeClues.empty')}</p>
                             </div>
