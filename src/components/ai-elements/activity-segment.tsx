@@ -836,7 +836,9 @@ export const ActivitySegment = memo(function ActivitySegment({
                 {timelineOpen ? (
                     <div className="ml-3 space-y-2 border-l border-border/70 pl-4 pt-2 pb-1">
                         {phases.map((phase, i) => {
-                            if (phase.kind === 'thinking') {
+                            // A pure-thinking segment's header already reads "Thought for Ns";
+                            // captioning the text again right under it is the same line twice.
+                            if (phase.kind === 'thinking' && !allThinking) {
                                 const label = phaseLabel(phase, false, secondsForThinkingPhase(phase));
                                 return (
                                     <div key={`${segmentKey}-tl-${i}`} className="space-y-1">

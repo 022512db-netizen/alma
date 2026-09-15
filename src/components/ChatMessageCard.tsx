@@ -3266,13 +3266,27 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         };
     }, [usagePopoverPosition, cancelScheduledHideUsageDetail]);
 
+    // The flyout is centered on its menu item; a tall one (a long context
+    // list) would run past the viewport edge and look cropped. Measure after
+    // paint and nudge it back inside.
+    useLayoutEffect(() => {
+        if (typeof window === 'undefined' || !usagePopoverPosition || !usagePopoverRef.current) return;
+        const gap = 12;
+        const rect = usagePopoverRef.current.getBoundingClientRect();
+        let delta = 0;
+        if (rect.top < gap) delta = gap - rect.top;
+        else if (rect.bottom > window.innerHeight - gap) delta = window.innerHeight - gap - rect.bottom;
+        if (Math.abs(delta) < 0.5) return;
+        setUsagePopoverPosition(prev => (prev ? { ...prev, top: prev.top + delta } : prev));
+    }, [usagePopoverPosition]);
+
     const usageDetailPortal =
         usagePopoverPosition && (usagePopoverPosition.kind === 'usage' ? usageRows.length > 0 : hasContext) && typeof document !== 'undefined'
             ? createPortal(
                   <div
                       ref={usagePopoverRef}
                       role="status"
-                      className="fixed z-[2100] w-[240px] max-h-[min(360px,calc(100vh-24px))] overflow-y-auto select-none rounded-xl border bg-popover/95 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-xs text-popover-foreground"
+                      className="fixed z-[2100] w-[240px] max-h-[calc(100vh-24px)] overflow-y-auto select-none rounded-xl border bg-popover/95 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-xs text-popover-foreground"
                       style={{ top: usagePopoverPosition.top, left: usagePopoverPosition.left, transform: 'translateY(-50%)' }}
                       onMouseEnter={handleUsageDetailMouseEnter}
                       onMouseLeave={handleUsageDetailMouseLeave}
