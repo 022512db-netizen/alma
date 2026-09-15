@@ -78,7 +78,7 @@ import { memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
 import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType } from './database-schema';
-import { getShellInfo, configureWindowsShellPreference } from './shellDetector';
+import { getShellInfo, configureWindowsShellPreference, isPwsh } from './shellDetector';
 import { coalesceLatest } from './tools/coalesceStream';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { focusedWindowShowsThread } from './notificationVisibility';
@@ -17902,16 +17902,20 @@ Parse the JSON output for structured data, or omit --json for human-readable out
                           ? (() => {
                                 const sh = getShellInfo();
                                 const viaGitBash = sh.type === 'bash';
+                                const viaPwsh = !viaGitBash && isPwsh(sh.path);
                                 return (
                                     'Windows.\n\n' +
                                     'SHELL - Your Bash tool executes commands through ' +
-                                    (viaGitBash ? 'Git Bash (' + sh.path + ')' : 'PowerShell (' + sh.path + ')') +
+                                    (viaGitBash ? 'Git Bash (' + sh.path + ')' : (viaPwsh ? 'PowerShell 7 (' : 'Windows PowerShell 5.1 (') + sh.path + ')') +
                                     '; the user can change this in Settings > General.\n' +
                                     (viaGitBash
                                         ? '- Use POSIX/bash syntax: forward-slash paths, && for chaining, and `>/dev/null 2>&1` to discard output.\n' +
                                           '- NEVER use cmd.exe-style redirection (`>nul`, `2>nul`): under Git Bash "nul" is NOT the null device — it creates a literal FILE named "nul" in the working directory.\n' +
                                           '- Windows drives appear as /c/Users/... inside Git Bash; most Windows tools also accept C:\\ paths.'
-                                        : '- Use PowerShell syntax: `| Out-Null` or `> $null` to discard output — NEVER `>nul` (that creates a literal FILE named "nul"). Chain with `;` (`&&` needs PowerShell 7+).\n' +
+                                        : '- Use PowerShell syntax: `| Out-Null` or `> $null` to discard output — NEVER `>nul` (that creates a literal FILE named "nul"). ' +
+                                          (viaPwsh
+                                              ? 'Chain with `;`, `&&` or `||` (PowerShell 7 supports all three).\n'
+                                              : 'Chain with `;` ONLY — `&&` / `||` do not exist in Windows PowerShell 5.1.\n') +
                                           '- Prefer PowerShell cmdlets (Get-ChildItem, Remove-Item, Invoke-WebRequest) over cmd.exe builtins.')
                                 );
                             })()

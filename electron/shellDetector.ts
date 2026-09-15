@@ -7,6 +7,11 @@ export interface ShellInfo {
     type: 'bash' | 'powershell' | 'cmd';
 }
 
+/** Basename of the PowerShell 7+ (PowerShell Core) executable. */
+const PWSH_EXE = 'pwsh.exe';
+/** Windows PowerShell 5.1 — always present, always the last resort. */
+const LEGACY_POWERSHELL_EXE = 'powershell.exe';
+
 let cachedShellInfo: ShellInfo | null = null;
 
 export type WindowsShellPreference = 'auto' | 'gitbash' | 'powershell';
@@ -72,6 +77,44 @@ export function getWindowsGitBashPath(): string | null {
 }
 
 /**
+ * Resolve the PowerShell executable on Windows. PowerShell 7 (`pwsh.exe`) is
+ * a separate install that never replaces the built-in Windows PowerShell 5.1
+ * (`powershell.exe`), so spawning `powershell.exe` by name silently ignores a
+ * user's PowerShell 7 even when it is on PATH. Prefer `pwsh.exe` — first as
+ * found on PATH (honours the user's own choice, including the MSIX/Store
+ * alias under WindowsApps), then the MSI/winget default locations — and fall
+ * back to `powershell.exe`, which every supported Windows ships with.
+ *
+ * `env` and `exists` are injectable so the resolution order is testable off
+ * Windows; production callers use the defaults.
+ */
+export function getWindowsPowerShellPath(env: NodeJS.ProcessEnv = process.env, exists: (file: string) => boolean = fs.existsSync): string {
+    for (const directory of (env.PATH || '').split(path.delimiter).filter(Boolean)) {
+        const candidate = path.join(directory, PWSH_EXE);
+        if (exists(candidate)) return candidate;
+    }
+    const commonPaths = [
+        path.join(env.ProgramFiles || 'C:\\Program Files', 'PowerShell', '7', PWSH_EXE),
+        path.join(env.ProgramFiles || 'C:\\Program Files', 'PowerShell', '7-preview', PWSH_EXE),
+        path.join(env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'PowerShell', '7', PWSH_EXE),
+        path.join(env.LOCALAPPDATA || '', 'Microsoft', 'WindowsApps', PWSH_EXE),
+    ];
+    for (const p of commonPaths) {
+        if (p && exists(p)) return p;
+    }
+    return LEGACY_POWERSHELL_EXE;
+}
+
+/**
+ * Whether a resolved shell path is PowerShell 7+ (`pwsh`) rather than the
+ * built-in Windows PowerShell 5.1. Drives the syntax guidance in the system
+ * prompt (`&&` / `||` chaining only exists in 7+).
+ */
+export function isPwsh(shellPath: string): boolean {
+    return path.basename(shellPath).toLowerCase() === PWSH_EXE;
+}
+
+/**
  * Check if Git Bash is available on Windows
  */
 export function isGitBashAvailable(): boolean {
@@ -82,14 +125,15 @@ export function isGitBashAvailable(): boolean {
 /**
  * Get the appropriate shell for the current platform
  * - macOS/Linux: Uses system bash or user's default shell
- * - Windows: Prefers Git Bash, falls back to PowerShell
+ * - Windows: Prefers Git Bash, falls back to PowerShell (pwsh 7+ when
+ *   installed, otherwise Windows PowerShell 5.1)
  */
 export function getShellInfo(): ShellInfo {
     if (cachedShellInfo) return cachedShellInfo;
 
     if (process.platform === 'win32') {
         const powershell: ShellInfo = {
-            path: 'powershell.exe',
+            path: getWindowsPowerShellPath(),
             args: ['-NoProfile', '-Command'],
             type: 'powershell',
         };
@@ -124,12 +168,12 @@ export function getShellInfo(): ShellInfo {
 /**
  * Get the shell path for interactive terminal sessions
  * - macOS/Linux: User's default shell
- * - Windows: Git Bash (preferred) or PowerShell
+ * - Windows: Git Bash (preferred) or PowerShell (pwsh 7+ when installed)
  */
 export function getInteractiveShell(): string {
     if (process.platform === 'win32') {
         const gitBashPath = getWindowsGitBashPath();
-        return gitBashPath || 'powershell.exe';
+        return gitBashPath || getWindowsPowerShellPath();
     }
     return process.env.SHELL || '/bin/bash';
 }
