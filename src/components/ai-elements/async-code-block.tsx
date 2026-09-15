@@ -500,7 +500,7 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
             // The whole block is ONE surface: the code background is painted on the
             // outer container so the header shares it instead of sitting on top as a
             // grey patch — the only thing separating header from code is a hairline.
-            className={cn('relative my-4 w-full overflow-hidden rounded-xl border border-border', className)}
+            className={cn('group/code relative my-4 w-full overflow-hidden rounded-xl border border-border', className)}
             style={plainTextStyle}
             data-language={language}
             data-streamdown="code-block"
@@ -521,10 +521,19 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
                     {!stickyState?.isSticky && copyButton}
                 </div>
             ) : (
-                // No language → nothing to say in a header, so there is none: the copy
-                // button just floats in the corner over the code's top padding.
+                // No language → nothing to say in a header, so there is none. The copy
+                // button lives in the corner but only shows on hover/focus (GitHub-style):
+                // a long line runs right under that corner, and a permanently visible
+                // glyph would sit on top of the code. When shown it is painted on the
+                // code background so the line beneath doesn't bleed through it.
                 !stickyState?.isSticky && (
-                    <div className="absolute top-1 right-1 text-muted-foreground" data-streamdown="code-block-header">
+                    <div
+                        // Padded to the block corner so the backdrop covers the whole
+                        // first text line, not a band through the middle of the glyphs.
+                        className="absolute top-0 right-0 rounded-bl p-2 text-muted-foreground opacity-0 transition-opacity group-hover/code:opacity-100 focus-within:opacity-100"
+                        style={{ backgroundColor: plainTextStyle.backgroundColor }}
+                        data-streamdown="code-block-header"
+                    >
                         {copyButton}
                     </div>
                 )
@@ -544,7 +553,7 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
                     </button>,
                     document.body
                 )}
-            <pre className="p-4 text-sm overflow-x-auto" style={plainTextStyle} data-streamdown="code-block-body">
+            <pre className={cn('p-4 text-sm overflow-x-auto', !language && 'pr-10')} style={plainTextStyle} data-streamdown="code-block-body">
                 {rawLines.map((rawLine, lineIndex) => {
                     const hasHighlight = lineIndex < highlightedLineBudget;
                     return (
