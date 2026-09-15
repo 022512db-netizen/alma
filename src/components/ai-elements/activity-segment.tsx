@@ -240,7 +240,10 @@ const ActivityToolRow = ({
         type="button"
         onClick={onClick}
         disabled={!onClick}
-        className={cn('flex w-full items-baseline gap-1.5 rounded px-1.5 -mx-1.5 py-0.5 text-left text-sm transition-colors', onClick && 'hover:bg-muted/60')}
+        className={cn(
+            'group/arow flex w-full items-baseline gap-1.5 rounded px-1.5 -mx-1.5 py-0.5 text-left text-sm transition-colors',
+            onClick && 'hover:bg-muted/60'
+        )}
     >
         {row.running && <span className="size-1.5 self-center shrink-0 rounded-full bg-amber-500/80 animate-pulse" />}
         {row.error && <XCircleIcon className="size-3 self-center shrink-0 text-red-500/80" />}
@@ -252,8 +255,16 @@ const ActivityToolRow = ({
                 {row.minus !== undefined && row.minus > 0 && <span className="ml-1 text-red-600 dark:text-red-400">-{row.minus}</span>}
             </span>
         )}
+        {/* Same rule as the segment header: no column of chevrons down the right
+            edge at rest. The hover tint says the row opens; the mark appears with
+            it and stays put, rotated, while the detail is open. */}
         {showChevron && (
-            <ChevronDownIcon className={cn('size-3.5 shrink-0 self-center text-muted-foreground/50 transition-transform', detailOpen && 'rotate-180')} />
+            <ChevronDownIcon
+                className={cn(
+                    'size-3.5 shrink-0 self-center text-muted-foreground/50 transition-[opacity,transform] duration-150',
+                    detailOpen ? 'rotate-180 opacity-100' : 'opacity-0 group-hover/arow:opacity-100'
+                )}
+            />
         )}
     </button>
 );
