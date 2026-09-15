@@ -61,8 +61,8 @@ import {
     ExternalLink,
     Save,
     Info,
-    Blocks,
     Brain,
+    SlidersHorizontal,
     Wrench,
     Wand2,
     SquareDashedMousePointer,
@@ -2255,10 +2255,12 @@ const ChatMessageContent = memo(function ChatMessageContent({
                             // row while scrolling (starts invisible, fades in = flicker).
                             className={cn('flex h-8 items-center gap-2.5 text-sm text-muted-foreground', isStreaming && 'result-settle-in')}
                         >
-                            {/* One fixed glyph for "what this turn was equipped with" — not
-                                the brain (that is the thinking phase's avatar one row below). */}
+                            {/* Same glyph as the composer's Capabilities action: this line is
+                                the auto-selected counterpart of what that popover lets the
+                                user pick by hand. Not the brain — that is the thinking
+                                phase's avatar one row below. */}
                             <span className="flex size-6 shrink-0 items-center justify-center">
-                                <Blocks className="size-3" />
+                                <SlidersHorizontal className="size-3" />
                             </span>
                             <span className="flex min-w-0 items-center gap-2 truncate">
                                 {displayMemories && displayMemories.length > 0 && (
