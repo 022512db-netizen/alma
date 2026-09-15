@@ -2243,94 +2243,101 @@ const ChatMessageContent = memo(function ChatMessageContent({
                         stays for the message's whole life. */}
                     {showToolsMemoriesIndicator && !messageContentEmpty && (
                         <div
+                            // Quiet metadata line, deliberately NOT in the ActivitySegment
+                            // header's avatar language — a row of round avatars promises a
+                            // tool interaction, and this is only a tally. It does share the
+                            // header's h-8 pitch so the two lines sit on one vertical rhythm,
+                            // and its left edge is the body's left edge.
                             // `result-settle-in` is for a result ARRIVING live; on a completed
                             // message it would replay every time the virtual list remounts the
                             // row while scrolling (starts invisible, fades in = flicker).
-                            className={cn('flex items-center gap-2 text-xs text-muted-foreground/70 mb-2', isStreaming && 'result-settle-in')}
+                            className={cn('flex h-8 items-center text-xs text-muted-foreground/70', isStreaming && 'result-settle-in')}
                         >
-                            {displayMemories && displayMemories.length > 0 && (
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <span
-                                            className="inline-flex items-center gap-1 cursor-help transition-colors hover:text-muted-foreground"
-                                            onClick={e => e.stopPropagation()}
+                            <span className="flex min-w-0 items-center gap-2 truncate">
+                                {displayMemories && displayMemories.length > 0 && (
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <span
+                                                className="inline-flex items-center gap-1 cursor-help transition-colors hover:text-muted-foreground"
+                                                onClick={e => e.stopPropagation()}
+                                            >
+                                                <Brain className="size-3" />
+                                                {t('chat.memory.retrievedCount', { count: displayMemories.length })}
+                                            </span>
+                                        </TooltipTrigger>
+                                        <TooltipContent
+                                            side="top"
+                                            className="max-w-sm"
+                                            collisionPadding={{ left: sidebarCollapsed ? 10 : sidebarWidth + 20, right: 10, top: 10, bottom: 10 }}
                                         >
-                                            <Brain className="size-3" />
-                                            {t('chat.memory.retrievedCount', { count: displayMemories.length })}
-                                        </span>
-                                    </TooltipTrigger>
-                                    <TooltipContent
-                                        side="top"
-                                        className="max-w-sm"
-                                        collisionPadding={{ left: sidebarCollapsed ? 10 : sidebarWidth + 20, right: 10, top: 10, bottom: 10 }}
-                                    >
-                                        <div className="text-xs">
-                                            <p className="font-medium mb-1">{t('chat.memory.retrievedMemories')}</p>
-                                            <ul className="space-y-1.5">
-                                                {displayMemories.map(memory => (
-                                                    <li key={memory.id} className="text-muted-foreground line-clamp-2">
-                                                        {memory.content}
-                                                    </li>
-                                                ))}
-                                            </ul>
-                                        </div>
-                                    </TooltipContent>
-                                </Tooltip>
-                            )}
-                            {autoSelectedTools && autoSelectedTools.length > 0 && (
-                                <>
-                                    {displayMemories && displayMemories.length > 0 && <span className="text-border">·</span>}
-                                    <Tooltip>
-                                        <TooltipTrigger asChild>
-                                            <span
-                                                className="inline-flex items-center gap-1 cursor-help transition-colors hover:text-muted-foreground"
-                                                onClick={e => e.stopPropagation()}
-                                            >
-                                                <Wrench className="size-3" />
-                                                {t('chat.tools.selectedCount', { count: autoSelectedTools.length })}
-                                            </span>
-                                        </TooltipTrigger>
-                                        <TooltipContent side="top" className="max-w-xs">
                                             <div className="text-xs">
-                                                <p className="font-medium mb-1">{t('chat.tools.autoSelectedTools')}</p>
-                                                <ul className="list-disc list-inside space-y-0.5 max-h-60 overflow-y-auto">
-                                                    {autoSelectedTools.map(tool => (
-                                                        <li key={tool}>{t(`chat.tools.items.${tool}.label`, tool)}</li>
+                                                <p className="font-medium mb-1">{t('chat.memory.retrievedMemories')}</p>
+                                                <ul className="space-y-1.5">
+                                                    {displayMemories.map(memory => (
+                                                        <li key={memory.id} className="text-muted-foreground line-clamp-2">
+                                                            {memory.content}
+                                                        </li>
                                                     ))}
                                                 </ul>
                                             </div>
                                         </TooltipContent>
                                     </Tooltip>
-                                </>
-                            )}
-                            {autoSelectedSkills && autoSelectedSkills.length > 0 && (
-                                <>
-                                    {((displayMemories && displayMemories.length > 0) || (autoSelectedTools && autoSelectedTools.length > 0)) && (
-                                        <span className="text-border">·</span>
-                                    )}
-                                    <Tooltip>
-                                        <TooltipTrigger asChild>
-                                            <span
-                                                className="inline-flex items-center gap-1 cursor-help transition-colors hover:text-muted-foreground"
-                                                onClick={e => e.stopPropagation()}
-                                            >
-                                                <Wand2 className="size-3" />
-                                                {t('chat.skills.selectedCount', { count: autoSelectedSkills.length })}
-                                            </span>
-                                        </TooltipTrigger>
-                                        <TooltipContent side="top" className="max-w-xs">
-                                            <div className="text-xs">
-                                                <p className="font-medium mb-1">{t('chat.skills.autoSelectedSkills')}</p>
-                                                <ul className="list-disc list-inside space-y-0.5">
-                                                    {selectedSkillNames.map(name => (
-                                                        <li key={name}>{name}</li>
-                                                    ))}
-                                                </ul>
-                                            </div>
-                                        </TooltipContent>
-                                    </Tooltip>
-                                </>
-                            )}
+                                )}
+                                {autoSelectedTools && autoSelectedTools.length > 0 && (
+                                    <>
+                                        {displayMemories && displayMemories.length > 0 && <span className="text-border">·</span>}
+                                        <Tooltip>
+                                            <TooltipTrigger asChild>
+                                                <span
+                                                    className="inline-flex items-center gap-1 cursor-help transition-colors hover:text-muted-foreground"
+                                                    onClick={e => e.stopPropagation()}
+                                                >
+                                                    <Wrench className="size-3" />
+                                                    {t('chat.tools.selectedCount', { count: autoSelectedTools.length })}
+                                                </span>
+                                            </TooltipTrigger>
+                                            <TooltipContent side="top" className="max-w-xs">
+                                                <div className="text-xs">
+                                                    <p className="font-medium mb-1">{t('chat.tools.autoSelectedTools')}</p>
+                                                    <ul className="list-disc list-inside space-y-0.5 max-h-60 overflow-y-auto">
+                                                        {autoSelectedTools.map(tool => (
+                                                            <li key={tool}>{t(`chat.tools.items.${tool}.label`, tool)}</li>
+                                                        ))}
+                                                    </ul>
+                                                </div>
+                                            </TooltipContent>
+                                        </Tooltip>
+                                    </>
+                                )}
+                                {autoSelectedSkills && autoSelectedSkills.length > 0 && (
+                                    <>
+                                        {((displayMemories && displayMemories.length > 0) || (autoSelectedTools && autoSelectedTools.length > 0)) && (
+                                            <span className="text-border">·</span>
+                                        )}
+                                        <Tooltip>
+                                            <TooltipTrigger asChild>
+                                                <span
+                                                    className="inline-flex items-center gap-1 cursor-help transition-colors hover:text-muted-foreground"
+                                                    onClick={e => e.stopPropagation()}
+                                                >
+                                                    <Wand2 className="size-3" />
+                                                    {t('chat.skills.selectedCount', { count: autoSelectedSkills.length })}
+                                                </span>
+                                            </TooltipTrigger>
+                                            <TooltipContent side="top" className="max-w-xs">
+                                                <div className="text-xs">
+                                                    <p className="font-medium mb-1">{t('chat.skills.autoSelectedSkills')}</p>
+                                                    <ul className="list-disc list-inside space-y-0.5">
+                                                        {selectedSkillNames.map(name => (
+                                                            <li key={name}>{name}</li>
+                                                        ))}
+                                                    </ul>
+                                                </div>
+                                            </TooltipContent>
+                                        </Tooltip>
+                                    </>
+                                )}
+                            </span>
                         </div>
                     )}
                     {showSketchingOrb && <ActivityOrb label="Sketching things out" />}
