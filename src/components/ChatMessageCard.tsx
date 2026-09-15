@@ -98,7 +98,6 @@ import rehypeKatex from 'rehype-katex';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
 import { useI18n, usePendingToolApprovalsByThread, useResolvedToolApprovalsByThread, useSkills } from '@/hooks';
 import type { PendingToolApproval, ResolvedToolApproval } from '@/hooks/usePendingToolApprovals';
-import { useSidebarContext } from '@/contexts/useSidebarContext';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import { AUTO_TOOL_SELECTION } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
@@ -750,6 +749,7 @@ type MenuPosition = {
 
 const hiddenMenuPosition: MenuPosition = { top: -9999, left: -9999 };
 
+type MenuDetailKind = 'usage' | 'context';
 type MenuDirection = 'up' | 'down';
 
 type ImageContextMenuState = {
@@ -1863,7 +1863,6 @@ const ChatMessageContent = memo(function ChatMessageContent({
     const isStreaming = isLoading && message.message.role === 'assistant';
 
     const { t } = useI18n();
-    const { collapsed: sidebarCollapsed, width: sidebarWidth } = useSidebarContext();
     const { addArtifacts } = useArtifactPanelContext();
     const pendingToolApprovalsByThread = usePendingToolApprovalsByThread();
     const resolvedToolApprovalsByThread = useResolvedToolApprovalsByThread();
@@ -1906,8 +1905,6 @@ const ChatMessageContent = memo(function ChatMessageContent({
     const usedMemories = message.metadata.usedMemories;
     // retrievedMemories from WebSocket (during streaming), fall back to persisted usedMemories
     const displayMemories = streamingRetrievedMemories?.length ? streamingRetrievedMemories : usedMemories;
-    // Get enabled skills to resolve skill names from IDs
-    const { enabledSkills } = useSkills();
     const [imageMenuState, setImageMenuState] = useState<ImageContextMenuState | null>(null);
     const imageMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -2178,16 +2175,6 @@ const ChatMessageContent = memo(function ChatMessageContent({
         return groupPartsForRendering(originalParts);
     }, [message.message.parts, cleanedTextParts]);
 
-    // Tools/memories/skills indicator for assistant messages. Stable for the
-    // whole message life — it used to hide once reasoning streamed in (the old
-    // Reasoning header took over), which read as a flash now that reasoning
-    // lives inside ActivitySegment.
-    const showToolsMemoriesIndicator =
-        message.message.role === 'assistant' &&
-        ((autoSelectedTools && autoSelectedTools.length > 0) ||
-            (autoSelectedSkills && autoSelectedSkills.length > 0) ||
-            (displayMemories && displayMemories.length > 0));
-
     // While a subagent card is the live thing, the activity orb yields (never
     // two "in progress" cues stacked on top of each other).
     const hasRunningSubagentTask = useMemo(() => {
@@ -2215,15 +2202,6 @@ const ChatMessageContent = memo(function ChatMessageContent({
     // the one visibly-alive thing.
     const showSketchingOrb = message.message.role === 'assistant' && isStreaming && messageContentEmpty;
 
-    // Resolve skill names from IDs
-    const selectedSkillNames = useMemo(() => {
-        if (!autoSelectedSkills || autoSelectedSkills.length === 0) return [];
-        return autoSelectedSkills.map(id => {
-            const skill = enabledSkills.find(s => s.id === id);
-            return skill?.name || id;
-        });
-    }, [autoSelectedSkills, enabledSkills]);
-
     return (
         <>
             <Message from={message.message.role}>
@@ -2236,106 +2214,6 @@ const ChatMessageContent = memo(function ChatMessageContent({
                         backgroundColor: message.message.role === 'assistant' ? 'transparent' : undefined,
                     }}
                 >
-                    {/* Tools/Memories indicator for messages without reasoning */}
-                    {/* Hidden while the message is still an empty streaming shell —
-                        rendering stats above nothing (with the typing indicator
-                        still mounted below) is exactly the two-row flash. It
-                        appears together with the first real content and then
-                        stays for the message's whole life. */}
-                    {showToolsMemoriesIndicator && !messageContentEmpty && (
-                        <div
-                            // Quiet metadata line on the ActivitySegment header's grid: same
-                            // h-8 row, same size-6 icon column, same gap-2.5, same text-sm —
-                            // so the glyph sits on the avatar's glyph and "5 memories" starts
-                            // exactly where "Thought" starts. The icon column is bare (no
-                            // circle): a round avatar promises a tool interaction, this is a
-                            // tally.
-                            // `result-settle-in` is for a result ARRIVING live; on a completed
-                            // message it would replay every time the virtual list remounts the
-                            // row while scrolling (starts invisible, fades in = flicker).
-                            className={cn('flex h-8 items-center gap-2.5 text-sm text-muted-foreground', isStreaming && 'result-settle-in')}
-                        >
-                            {/* These were injected into the context before the request went
-                                out. Not the brain — that is the thinking phase's avatar one
-                                row below. */}
-                            <span className="flex size-6 shrink-0 items-center justify-center">
-                                <ContextInjectIcon className="size-3" />
-                            </span>
-                            <span className="flex min-w-0 items-center gap-2 truncate">
-                                {displayMemories && displayMemories.length > 0 && (
-                                    <Tooltip>
-                                        <TooltipTrigger asChild>
-                                            <span className="cursor-help transition-colors hover:text-foreground" onClick={e => e.stopPropagation()}>
-                                                {t('chat.memory.retrievedCount', { count: displayMemories.length })}
-                                            </span>
-                                        </TooltipTrigger>
-                                        <TooltipContent
-                                            side="top"
-                                            className="max-w-sm"
-                                            collisionPadding={{ left: sidebarCollapsed ? 10 : sidebarWidth + 20, right: 10, top: 10, bottom: 10 }}
-                                        >
-                                            <div className="text-xs">
-                                                <p className="font-medium mb-1">{t('chat.memory.retrievedMemories')}</p>
-                                                <ul className="space-y-1.5">
-                                                    {displayMemories.map(memory => (
-                                                        <li key={memory.id} className="text-muted-foreground line-clamp-2">
-                                                            {memory.content}
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            </div>
-                                        </TooltipContent>
-                                    </Tooltip>
-                                )}
-                                {autoSelectedTools && autoSelectedTools.length > 0 && (
-                                    <>
-                                        {displayMemories && displayMemories.length > 0 && <span className="text-border">·</span>}
-                                        <Tooltip>
-                                            <TooltipTrigger asChild>
-                                                <span className="cursor-help transition-colors hover:text-foreground" onClick={e => e.stopPropagation()}>
-                                                    {t('chat.tools.selectedCount', { count: autoSelectedTools.length })}
-                                                </span>
-                                            </TooltipTrigger>
-                                            <TooltipContent side="top" className="max-w-xs">
-                                                <div className="text-xs">
-                                                    <p className="font-medium mb-1">{t('chat.tools.autoSelectedTools')}</p>
-                                                    <ul className="list-disc list-inside space-y-0.5 max-h-60 overflow-y-auto">
-                                                        {autoSelectedTools.map(tool => (
-                                                            <li key={tool}>{t(`chat.tools.items.${tool}.label`, tool)}</li>
-                                                        ))}
-                                                    </ul>
-                                                </div>
-                                            </TooltipContent>
-                                        </Tooltip>
-                                    </>
-                                )}
-                                {autoSelectedSkills && autoSelectedSkills.length > 0 && (
-                                    <>
-                                        {((displayMemories && displayMemories.length > 0) || (autoSelectedTools && autoSelectedTools.length > 0)) && (
-                                            <span className="text-border">·</span>
-                                        )}
-                                        <Tooltip>
-                                            <TooltipTrigger asChild>
-                                                <span className="cursor-help transition-colors hover:text-foreground" onClick={e => e.stopPropagation()}>
-                                                    {t('chat.skills.selectedCount', { count: autoSelectedSkills.length })}
-                                                </span>
-                                            </TooltipTrigger>
-                                            <TooltipContent side="top" className="max-w-xs">
-                                                <div className="text-xs">
-                                                    <p className="font-medium mb-1">{t('chat.skills.autoSelectedSkills')}</p>
-                                                    <ul className="list-disc list-inside space-y-0.5">
-                                                        {selectedSkillNames.map(name => (
-                                                            <li key={name}>{name}</li>
-                                                        ))}
-                                                    </ul>
-                                                </div>
-                                            </TooltipContent>
-                                        </Tooltip>
-                                    </>
-                                )}
-                            </span>
-                        </div>
-                    )}
                     {showSketchingOrb && <ActivityOrb label="Sketching things out" />}
                     {groupedParts && (
                         <div className="space-y-2">
@@ -2929,10 +2807,13 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     // Rollback button now shows on USER messages (not assistant messages)
     // "Rollback to this message" = restore state BEFORE the assistant responded to this user message
     const hasSnapshotId = isUser && !!message.metadata?.snapshotId;
+    // Hover flyouts off the more-menu: "Usage" (token rows) and "Context"
+    // (what was injected before the request went out). One flyout at a time.
     const usageButtonRef = useRef<HTMLButtonElement | null>(null);
+    const contextButtonRef = useRef<HTMLButtonElement | null>(null);
     const usagePopoverRef = useRef<HTMLDivElement | null>(null);
     const usageHoverTimeoutRef = useRef<number | null>(null);
-    const [usagePopoverPosition, setUsagePopoverPosition] = useState<{ top: number; left: number } | null>(null);
+    const [usagePopoverPosition, setUsagePopoverPosition] = useState<{ kind: MenuDetailKind; top: number; left: number } | null>(null);
 
     // Memory popover state
     const memoryButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -3126,6 +3007,21 @@ export const ChatMessageCard = memo(function ChatMessageCard({
 
     const turnEndReason = !isUser ? message.metadata?.turnEndReason : undefined;
 
+    // Injected context: streaming values while generating, persisted metadata after.
+    const { enabledSkills } = useSkills();
+    const contextMemories = retrievedMemories?.length ? retrievedMemories : usedMemories;
+    const contextTools = autoSelectedTools?.length ? autoSelectedTools : message.metadata?.autoSelectedTools || [];
+    const contextSkills = useMemo(() => {
+        const ids = autoSelectedSkills?.length ? autoSelectedSkills : message.metadata?.autoSelectedSkills || [];
+        return ids.map(id => enabledSkills.find(s => s.id === id)?.name || id);
+    }, [autoSelectedSkills, message.metadata?.autoSelectedSkills, enabledSkills]);
+    const hasContext = !isUser && (contextMemories.length > 0 || contextTools.length > 0 || contextSkills.length > 0);
+    const contextCounts = [
+        contextMemories.length > 0 && t('chat.memory.retrievedCount', { count: contextMemories.length }),
+        contextTools.length > 0 && t('chat.tools.selectedCount', { count: contextTools.length }),
+        contextSkills.length > 0 && t('chat.skills.selectedCount', { count: contextSkills.length }),
+    ].filter((label): label is string => typeof label === 'string');
+
     const usageRows = usageStats
         ? [
               { key: 'inputTokens', label: t('chat.messageMenu.inputTokens'), value: formatTokenValue(usageStats.inputTokens) },
@@ -3284,56 +3180,64 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         }, 80);
     }, [cancelScheduledHideUsageDetail]);
 
-    const computeUsagePopoverPosition = useCallback(() => {
-        if (typeof window === 'undefined' || !usageButtonRef.current) {
-            return;
-        }
-        const rect = usageButtonRef.current.getBoundingClientRect();
-        const gap = 10;
-        const width = 240;
-        const preferRight = !isUser;
-        const canPlaceRight = rect.right + gap + width <= window.innerWidth - gap;
-        const canPlaceLeft = rect.left - gap - width >= gap;
-        let placeRight = preferRight;
-        if (preferRight) {
-            if (!canPlaceRight && canPlaceLeft) {
+    const computeUsagePopoverPosition = useCallback(
+        (kind: MenuDetailKind) => {
+            const button = kind === 'usage' ? usageButtonRef.current : contextButtonRef.current;
+            if (typeof window === 'undefined' || !button) {
+                return;
+            }
+            const rect = button.getBoundingClientRect();
+            const gap = 10;
+            const width = 240;
+            const preferRight = !isUser;
+            const canPlaceRight = rect.right + gap + width <= window.innerWidth - gap;
+            const canPlaceLeft = rect.left - gap - width >= gap;
+            let placeRight = preferRight;
+            if (preferRight) {
+                if (!canPlaceRight && canPlaceLeft) {
+                    placeRight = false;
+                }
+            } else if (!canPlaceLeft && canPlaceRight) {
+                placeRight = true;
+            } else if (canPlaceLeft) {
                 placeRight = false;
             }
-        } else if (!canPlaceLeft && canPlaceRight) {
-            placeRight = true;
-        } else if (canPlaceLeft) {
-            placeRight = false;
-        }
-        if (!canPlaceRight && !canPlaceLeft) {
-            placeRight = true;
-        }
+            if (!canPlaceRight && !canPlaceLeft) {
+                placeRight = true;
+            }
 
-        let left = placeRight ? rect.right + gap : rect.left - gap - width;
-        const maxLeft = Math.max(gap, window.innerWidth - width - gap);
-        left = Math.min(Math.max(left, gap), maxLeft);
-        const top = Math.min(Math.max(rect.top + rect.height / 2, gap), window.innerHeight - gap);
-        setUsagePopoverPosition({ top, left });
-    }, [isUser]);
+            let left = placeRight ? rect.right + gap : rect.left - gap - width;
+            const maxLeft = Math.max(gap, window.innerWidth - width - gap);
+            left = Math.min(Math.max(left, gap), maxLeft);
+            const top = Math.min(Math.max(rect.top + rect.height / 2, gap), window.innerHeight - gap);
+            setUsagePopoverPosition({ kind, top, left });
+        },
+        [isUser]
+    );
 
     const handleUsageMouseEnter = useCallback(() => {
         if (!usageRows.length) return;
         cancelScheduledHideUsageDetail();
-        computeUsagePopoverPosition();
+        computeUsagePopoverPosition('usage');
     }, [usageRows.length, cancelScheduledHideUsageDetail, computeUsagePopoverPosition]);
 
+    const handleContextMouseEnter = useCallback(() => {
+        if (!hasContext) return;
+        cancelScheduledHideUsageDetail();
+        computeUsagePopoverPosition('context');
+    }, [hasContext, cancelScheduledHideUsageDetail, computeUsagePopoverPosition]);
+
     const handleUsageMouseLeave = useCallback(() => {
-        if (!usageRows.length) return;
         scheduleHideUsageDetail();
-    }, [usageRows.length, scheduleHideUsageDetail]);
+    }, [scheduleHideUsageDetail]);
 
     const handleUsageDetailMouseEnter = useCallback(() => {
         cancelScheduledHideUsageDetail();
     }, [cancelScheduledHideUsageDetail]);
 
     const handleUsageDetailMouseLeave = useCallback(() => {
-        if (!usageRows.length) return;
         scheduleHideUsageDetail();
-    }, [usageRows.length, scheduleHideUsageDetail]);
+    }, [scheduleHideUsageDetail]);
 
     useEffect(() => {
         if (!menuOpen) {
@@ -3363,27 +3267,70 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     }, [usagePopoverPosition, cancelScheduledHideUsageDetail]);
 
     const usageDetailPortal =
-        usagePopoverPosition && usageRows.length > 0 && typeof document !== 'undefined'
+        usagePopoverPosition && (usagePopoverPosition.kind === 'usage' ? usageRows.length > 0 : hasContext) && typeof document !== 'undefined'
             ? createPortal(
                   <div
                       ref={usagePopoverRef}
                       role="status"
-                      className="fixed z-[2100] w-[240px] select-none rounded-xl border bg-popover/95 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-xs text-popover-foreground"
+                      className="fixed z-[2100] w-[240px] max-h-[min(360px,calc(100vh-24px))] overflow-y-auto select-none rounded-xl border bg-popover/95 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-xs text-popover-foreground"
                       style={{ top: usagePopoverPosition.top, left: usagePopoverPosition.left, transform: 'translateY(-50%)' }}
                       onMouseEnter={handleUsageDetailMouseEnter}
                       onMouseLeave={handleUsageDetailMouseLeave}
                   >
-                      <div className="px-4 py-3">
-                          <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('chat.messageMenu.usage')}</div>
-                          <div className="mt-2 flex flex-col gap-2 text-sm">
-                              {usageRows.map(row => (
-                                  <div key={row.key} className="flex items-center justify-between gap-3">
-                                      <span className="text-muted-foreground">{row.label}</span>
-                                      <span className="font-mono text-foreground">{row.value}</span>
-                                  </div>
-                              ))}
+                      {usagePopoverPosition.kind === 'usage' ? (
+                          <div className="px-4 py-3">
+                              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('chat.messageMenu.usage')}</div>
+                              <div className="mt-2 flex flex-col gap-2 text-sm">
+                                  {usageRows.map(row => (
+                                      <div key={row.key} className="flex items-center justify-between gap-3">
+                                          <span className="text-muted-foreground">{row.label}</span>
+                                          <span className="font-mono text-foreground">{row.value}</span>
+                                      </div>
+                                  ))}
+                              </div>
                           </div>
-                      </div>
+                      ) : (
+                          <div className="divide-y divide-border/70">
+                              {contextMemories.length > 0 && (
+                                  <section className="px-4 py-3">
+                                      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                          {t('chat.memory.retrievedCount', { count: contextMemories.length })}
+                                      </div>
+                                      <ul className="mt-2 space-y-1.5">
+                                          {contextMemories.map((memory, index) => (
+                                              <li key={memory.id || index} className="line-clamp-2 leading-[1.5] text-foreground/75">
+                                                  {memory.content}
+                                              </li>
+                                          ))}
+                                      </ul>
+                                  </section>
+                              )}
+                              {contextTools.length > 0 && (
+                                  <section className="px-4 py-3">
+                                      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                          {t('chat.tools.selectedCount', { count: contextTools.length })}
+                                      </div>
+                                      <ul className="mt-2 space-y-1 text-foreground/75">
+                                          {contextTools.map(tool => (
+                                              <li key={tool}>{t(`chat.tools.items.${tool}.label`, tool)}</li>
+                                          ))}
+                                      </ul>
+                                  </section>
+                              )}
+                              {contextSkills.length > 0 && (
+                                  <section className="px-4 py-3">
+                                      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                          {t('chat.skills.selectedCount', { count: contextSkills.length })}
+                                      </div>
+                                      <ul className="mt-2 space-y-1 text-foreground/75">
+                                          {contextSkills.map(name => (
+                                              <li key={name}>{name}</li>
+                                          ))}
+                                      </ul>
+                                  </section>
+                              )}
+                          </div>
+                      )}
                   </div>,
                   document.body
               )
@@ -3793,8 +3740,28 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                     }`}
                                     onClick={e => e.stopPropagation()}
                                 >
-                                    {(usageRows.length > 0 || turnEndReason) && (
+                                    {(usageRows.length > 0 || hasContext || turnEndReason) && (
                                         <>
+                                            {hasContext && (
+                                                <button
+                                                    ref={contextButtonRef}
+                                                    role="menuitem"
+                                                    type="button"
+                                                    className="w-full text-left px-3 h-8 leading-8 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2 text-muted-foreground"
+                                                    onMouseEnter={handleContextMouseEnter}
+                                                    onMouseLeave={handleUsageMouseLeave}
+                                                    onFocus={handleContextMouseEnter}
+                                                    onBlur={handleUsageMouseLeave}
+                                                    onClick={e => {
+                                                        e.preventDefault();
+                                                        e.stopPropagation();
+                                                    }}
+                                                >
+                                                    <ContextInjectIcon className="w-3.5 h-3.5 flex-shrink-0" />
+                                                    <span className="flex-1 text-left">{t('chat.messageMenu.context')}</span>
+                                                    <span className="text-[10px] tabular-nums text-muted-foreground/70">{contextCounts.join(' · ')}</span>
+                                                </button>
+                                            )}
                                             {usageRows.length > 0 && (
                                                 <button
                                                     ref={usageButtonRef}

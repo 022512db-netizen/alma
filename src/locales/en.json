@@ -279,6 +279,7 @@
             "regenerateDisabled": "Regenerate (disabled)",
             "more": "More",
             "usage": "Usage",
+            "context": "Context",
             "inputTokens": "Input tokens",
             "outputTokens": "Output tokens",
             "cacheRead": "Cache read",
