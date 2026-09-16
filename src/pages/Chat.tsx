@@ -3104,8 +3104,8 @@ export function Chat({
                     // Collapsed sidebar: 51px clears the floating artifact bar (fixed
                     // right-3, ~36px wide) — the overlay scrollbar pill lands 8px left
                     // of the bar. Docked sidebar: the floating bar is hidden, so only
-                    // the rows' own gutter remains (pr-[27px] in VirtualizedMessageList,
-                    // mirroring the left edge's pl-3 + pl-3).
+                    // the rows' own gutter remains (pr-[39px] in VirtualizedMessageList,
+                    // mirroring the left edge's pl-3 + pl-6).
                     // Exception: when the conversation timeline ruler is shown it docks
                     // 12px left of the sidebar (w-8, so it needs ~44px of clearance), so
                     // keep the 51px in that case to stop right-aligned bubbles sliding
