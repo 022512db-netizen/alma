@@ -1,10 +1,11 @@
 import { useEffect, useState, useCallback } from 'react';
-import { HashRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { HashRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import '@/App.css';
 import { Main } from '@/pages/Main';
 import { Chat } from '@/pages/Chat';
 import { DateReferencePage } from '@/pages/DateReferencePage';
+import { TeamPage } from '@/pages/TeamPage';
 import { SettingsWindow } from '@/pages/SettingsWindow';
 import { QuickChat } from '@/pages/QuickChat';
 import { PermissionOverlay } from '@/pages/PermissionOverlay';
@@ -79,6 +80,14 @@ function MainLayoutWithSidebar() {
                                 element={
                                     <Layout>
                                         <DateReferencePage />
+                                    </Layout>
+                                }
+                            />
+                            <Route
+                                path="/team"
+                                element={
+                                    <Layout>
+                                        <TeamPage />
                                     </Layout>
                                 }
                             />
@@ -364,6 +373,7 @@ function AppContent() {
 
                 {/* Global modals - must be inside HashRouter for navigation to work */}
                 <PromptAppsModals />
+                {!isSubWindow && <TeamNavHost />}
             </HashRouter>
 
             {!isSubWindow && isOnboardingVisible && <OnboardingOverlay onBeginReveal={handleRevealMain} onComplete={handleOnboardingComplete} />}
@@ -381,6 +391,18 @@ function AppContent() {
             {!isSubWindow && <WindowCaptureHost />}
         </div>
     );
+}
+
+/** More-menu "Team" → the team channel page (main window only). */
+function TeamNavHost() {
+    const navigate = useNavigate();
+    useEffect(() => {
+        if (!window.moreMenu?.onAction) return;
+        return window.moreMenu.onAction(({ action }) => {
+            if (action === 'open-team') navigate('/team');
+        });
+    }, [navigate]);
+    return null;
 }
 
 function AppWithProviders() {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { Bomb, Camera, Cog, ImageIcon, MessageSquare, Music } from 'lucide-react';
+import { Bomb, Camera, Cog, ImageIcon, MessageSquare, Music, Users } from 'lucide-react';
 import { useI18n } from '@/hooks';
 import { SidebarModeSwitcher } from '@/components/SidebarModeSwitcher';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
@@ -90,6 +90,18 @@ export function MoreMenuContent({
                     >
                         <Camera size={14} />
                         <span className="text-sm">{t('capture.title')}</span>
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="justify-start gap-2 px-2"
+                        onClick={() => {
+                            onClose();
+                            window.moreMenu.emit('open-team');
+                        }}
+                    >
+                        <Users size={14} />
+                        <span className="text-sm">Team</span>
                     </Button>
                 </>
             )}

@@ -183,6 +183,13 @@ const defaultSettings: AppSettings = {
         connectCode: '',
         e2eEncryption: true,
     },
+    team: {
+        host: {
+            enabled: false,
+            port: 23111,
+            name: '',
+        },
+    },
     webSearch: {
         engine: 'google',
     },

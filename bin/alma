@@ -4015,6 +4015,180 @@ Environment:
         process.exit(1);
     }
 
+    // ── 团队主机 (Team host / member) ─────────────
+    if (cmd === 'team') {
+        const subcmd = args[1] || 'status';
+        const wantsJson = args.includes('--json');
+        const flagValue = name => {
+            const idx = args.indexOf(name);
+            return idx !== -1 ? args[idx + 1] : undefined;
+        };
+        // Outward side effects (inviting, joining, revoking, posting to a
+        // shared channel) are the USER's call. A model shell (ALMA_TOOL_CALL_ID)
+        // may read the team freely but never change membership or post —
+        // same gate as `alma mail send`.
+        const userOnly = what => {
+            if (process.env.ALMA_TOOL_CALL_ID) {
+                console.error(`Refused: ${what} requires the user — ask them to do it from the Team page (or \`alma team ${subcmd}\` in their own terminal).`);
+                process.exit(1);
+            }
+        };
+        const textOf = m =>
+            (m.parts || [])
+                .filter(p => p && p.type === 'text' && typeof p.text === 'string')
+                .map(p => p.text)
+                .join('\n')
+                .trim();
+
+        if (subcmd === 'status') {
+            const st = await api('GET', '/api/team/status');
+            if (wantsJson) return console.log(JSON.stringify(st, null, 2));
+            if (st.mode === 'host') {
+                console.log(`hosting "${st.host.name}" on port ${st.host.port} — ${st.host.members} member(s), ${st.host.connectedMembers.length} online, ${st.host.channels} channel(s)`);
+                if (st.host.lanAddresses.length) console.log(`  reachable at ${st.host.lanAddresses.map(ip => `http://${ip}:${st.host.port}`).join(', ')}`);
+            } else if (st.mode === 'member') {
+                console.log(`member "${st.client.name}" of "${st.client.teamName}" at ${st.client.hostUrl} — ${st.client.state}${st.client.lastError ? ` (${st.client.lastError})` : ''}`);
+            } else {
+                console.log('not in a team (alma team host | alma team join <hostUrl> <code>)');
+            }
+            return;
+        }
+
+        if (subcmd === 'host') {
+            userOnly('hosting a team');
+            const port = flagValue('--port');
+            const name = flagValue('--name');
+            const body = {};
+            if (port) body.port = Number(port);
+            if (name) body.name = name;
+            const h = await api('POST', '/api/team/host/enable', body);
+            console.log(`✅ hosting on port ${h.port}${h.lanAddresses.length ? ` — ${h.lanAddresses.map(ip => `http://${ip}:${h.port}`).join(', ')}` : ''}`);
+            return;
+        }
+
+        if (subcmd === 'unhost') {
+            userOnly('stopping the team host');
+            await api('POST', '/api/team/host/disable');
+            console.log('✅ host stopped');
+            return;
+        }
+
+        if (subcmd === 'invite') {
+            userOnly('inviting a member');
+            const r = await api('POST', '/api/team/host/invites', { name: flagValue('--name') });
+            if (wantsJson) return console.log(JSON.stringify(r, null, 2));
+            console.log(`code: ${r.code}   (single use, expires ${r.expiresAt})`);
+            for (const u of r.hostUrls) console.log(`host: ${u}`);
+            console.log(`join with: alma team join ${r.hostUrls[0] || '<hostUrl>'} ${r.code} --name <you>`);
+            return;
+        }
+
+        if (subcmd === 'members') {
+            const r = await api('GET', '/api/team/members');
+            if (wantsJson) return console.log(JSON.stringify(r, null, 2));
+            console.log(`${r.organizer.id}  ${r.organizer.name}  organizer`);
+            for (const m of r.members) console.log(`${m.id}  ${m.name}  ${m.status === 'revoked' ? 'revoked' : m.online ? 'online' : 'offline'}`);
+            return;
+        }
+
+        if (subcmd === 'revoke') {
+            userOnly('revoking a member');
+            const id = args[2];
+            if (!id) {
+                console.error('Usage: alma team revoke <memberId>');
+                process.exit(1);
+            }
+            const r = await api('POST', `/api/team/host/members/${encodeURIComponent(id)}/revoke`);
+            console.log(`✅ ${r.member.name} (${r.member.id}) revoked`);
+            return;
+        }
+
+        if (subcmd === 'channels') {
+            const r = await api('GET', '/api/team/channels');
+            if (wantsJson) return console.log(JSON.stringify(r, null, 2));
+            for (const c of r.channels) console.log(`${c.threadId}  #${c.name}  ${c.messageCount} msg${c.generating ? '  (generating)' : ''}`);
+            return;
+        }
+
+        if (subcmd === 'channel') {
+            if (args[2] !== 'create' || !args[3]) {
+                console.error('Usage: alma team channel create <name> [--workspace <id>]');
+                process.exit(1);
+            }
+            userOnly('creating a channel');
+            const r = await api('POST', '/api/team/host/channels', { name: args[3], workspaceId: flagValue('--workspace') });
+            console.log(`✅ #${r.channel.name}  ${r.channel.threadId}`);
+            return;
+        }
+
+        if (subcmd === 'join') {
+            userOnly('joining a team');
+            const hostUrl = args[2];
+            const code = args[3];
+            if (!hostUrl || !code) {
+                console.error('Usage: alma team join <hostUrl> <code> [--name <you>]');
+                process.exit(1);
+            }
+            const r = await api('POST', '/api/team/join', { hostUrl, code, name: flagValue('--name') });
+            console.log(`✅ joined "${r.teamName}" as ${r.name} (${r.memberId}) — ${r.state}`);
+            return;
+        }
+
+        if (subcmd === 'leave') {
+            userOnly('leaving the team');
+            await api('POST', '/api/team/leave');
+            console.log('✅ left');
+            return;
+        }
+
+        if (subcmd === 'messages') {
+            const id = args[2];
+            if (!id) {
+                console.error('Usage: alma team messages <threadId> [-n 50]');
+                process.exit(1);
+            }
+            const r = await api('GET', `/api/team/channels/${encodeURIComponent(id)}/messages`);
+            if (wantsJson) return console.log(JSON.stringify(r, null, 2));
+            const n = Number(flagValue('-n') || flagValue('--limit') || 50);
+            for (const m of r.messages.slice(-n)) {
+                const who = m.role === 'assistant' ? 'Alma' : (m.metadata && m.metadata.teamAuthor && m.metadata.teamAuthor.name) || m.role;
+                const slot = (m.metadata && m.metadata.slotId) || m.id;
+                console.log(`[${m.timestamp}] ${who} (${slot})${m.metadata && m.metadata.replyToSlotId ? ` ↩ ${m.metadata.replyToSlotId}` : ''}`);
+                const t = textOf(m);
+                if (t) console.log(t.replace(/^/gm, '  '));
+            }
+            return;
+        }
+
+        if (subcmd === 'submit') {
+            userOnly('posting to a team channel');
+            const id = args[2];
+            const text = args.slice(3).filter((a, i, arr) => !['--reply', '--ask'].includes(a) && arr[i - 1] !== '--reply').join(' ');
+            if (!id || !text) {
+                console.error('Usage: alma team submit <threadId> <text…> [--reply <slotId>] [--ask]');
+                process.exit(1);
+            }
+            const r = await api('POST', `/api/team/channels/${encodeURIComponent(id)}/submit`, {
+                text,
+                replyToSlotId: flagValue('--reply') || null,
+                askTeamAlma: args.includes('--ask'),
+            });
+            console.log(r.asked ? (r.steered ? '✅ posted, folded into the running answer' : '✅ posted, team Alma is answering') : '✅ posted');
+            return;
+        }
+
+        console.error('Usage: alma team <status|host|unhost|invite|members|revoke|channels|channel create|join|leave|messages|submit> [--json]');
+        console.error('  status                              host / member / none');
+        console.error('  host [--port 23111] [--name me]     start hosting from this Alma');
+        console.error('  invite [--name who]                 one-shot invite code + host URLs');
+        console.error('  members | revoke <id>               who is in, kick someone out');
+        console.error('  channels | channel create <name>    shared threads');
+        console.error('  join <hostUrl> <code> [--name me]   become a member');
+        console.error('  messages <threadId> [-n 50]         read a channel');
+        console.error('  submit <threadId> <text> [--reply <slotId>] [--ask]   post (@alma or --ask to get an answer)');
+        process.exit(1);
+    }
+
     // ── 倒后镜 (Rearview system-waypoint ledger) ─────────────
     if (cmd === 'rearview' || cmd === 'rv' || cmd === '倒后镜') {
         const subcmd = args[1] || 'show';

@@ -41,6 +41,7 @@ import { AppshotsSettings } from '@/components/settings/AppshotsSettings';
 import { PermissionsSettings } from '@/components/settings/PermissionsSettings';
 import { IOSConnectionSettings } from '@/components/settings/IOSConnectionSettings';
 import { MobileRelaySettings } from '@/components/settings/MobileRelaySettings';
+import { TeamSettings } from '@/components/settings/TeamSettings';
 import {
     Bot,
     Cog,
@@ -314,6 +315,12 @@ export function SettingsWindow() {
             component: MobileRelaySettings as unknown as SettingsTab['component'],
         },
         {
+            id: 'team',
+            name: 'Team',
+            icon: <Users size={18} strokeWidth={1.6} />,
+            component: TeamSettings as unknown as SettingsTab['component'],
+        },
+        {
             id: 'ui',
             name: t('settings.ui.title'),
             icon: <Palette size={18} strokeWidth={1.6} />,
@@ -379,7 +386,7 @@ export function SettingsWindow() {
     //   iOS Settings → Alma, so the tab would be confusing/wrong.
     // - 'mobileRelay': pairs a phone with this desktop; on the phone itself
     //   the equivalent surface is the Connection tab.
-    const iosHiddenTabs: ReadonlySet<string> = new Set(['permissions', 'mobileRelay']);
+    const iosHiddenTabs: ReadonlySet<string> = new Set(['permissions', 'mobileRelay', 'team']);
     const settingsTabs: SettingsTab[] = isIOS ? allSettingsTabs.filter(tab => !iosHiddenTabs.has(tab.id)) : allSettingsTabs;
     const visibleSettingsTabs = settingsTabs.filter(matchesSettingsSearch);
 

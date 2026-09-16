@@ -1,0 +1,162 @@
+import type { APIServerInfo } from '@/types';
+import type { UIMessage } from 'ai';
+import { fetchWithTimeout } from './fetchWithTimeout';
+
+/**
+ * API client for the team host (团队主机). Mirrors the loopback `/api/team/*`
+ * routes; the same routes serve a hosting instance (organizer) and a joined
+ * instance (member) — the renderer never talks to the host machine directly.
+ * `alma team` uses the same routes.
+ */
+
+export interface TeamStatus {
+    mode: 'host' | 'member' | 'none';
+    host: {
+        enabled: boolean;
+        port: number;
+        name: string;
+        running: boolean;
+        connectedMembers: string[];
+        channels: number;
+        members: number;
+        lanAddresses: string[];
+    };
+    client: {
+        joined: boolean;
+        hostUrl: string | null;
+        memberId: string | null;
+        name: string | null;
+        teamName: string | null;
+        state: 'idle' | 'connecting' | 'connected' | 'error';
+        lastError: string | null;
+    };
+    me: { id: string; name: string } | null;
+}
+
+export interface TeamChannel {
+    threadId: string;
+    name: string;
+    createdAt: string;
+    generating: boolean;
+    messageCount: number;
+    lastMessageAt: string | null;
+}
+
+export interface TeamAuthor {
+    memberId: string;
+    name: string;
+}
+
+export interface TeamMessage {
+    id: string;
+    threadId: string;
+    role: UIMessage['role'];
+    parts: UIMessage['parts'];
+    timestamp: string;
+    metadata: {
+        teamAuthor?: TeamAuthor;
+        slotId?: string;
+        depth?: number;
+        replyToSlotId?: string;
+        source?: string;
+        [key: string]: unknown;
+    };
+}
+
+export interface TeamMemberInfo {
+    id: string;
+    name: string;
+    status: 'active' | 'revoked';
+    online: boolean;
+}
+
+export interface TeamInvite {
+    code: string;
+    expiresAt: string;
+    hostUrls: string[];
+}
+
+class TeamAPIClient {
+    private baseURL: string | null = null;
+
+    async initialize(): Promise<void> {
+        if (typeof window !== 'undefined' && window.apiServer) {
+            const info: APIServerInfo = await window.apiServer.getInfo();
+            this.baseURL = info.baseURL;
+        }
+    }
+
+    async getWebSocketURL(): Promise<string | null> {
+        if (!this.baseURL) await this.initialize();
+        return this.baseURL ? this.baseURL.replace(/^http/, 'ws') + '/ws/team' : null;
+    }
+
+    private async request<T>(endpoint: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
+        if (!this.baseURL) await this.initialize();
+        if (!this.baseURL) throw new Error('API server not available');
+        const response = await fetchWithTimeout(
+            `${this.baseURL}${endpoint}`,
+            { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } },
+            timeoutMs
+        );
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({ error: 'Network error' }));
+            throw new Error(error.error || `HTTP ${response.status}`);
+        }
+        return response.json();
+    }
+
+    getStatus(): Promise<TeamStatus> {
+        return this.request('/api/team/status');
+    }
+
+    async getChannels(): Promise<TeamChannel[]> {
+        const r = await this.request<{ channels: TeamChannel[] }>('/api/team/channels');
+        return r.channels;
+    }
+
+    async getMessages(threadId: string): Promise<TeamMessage[]> {
+        const r = await this.request<{ messages: TeamMessage[] }>(`/api/team/channels/${encodeURIComponent(threadId)}/messages`);
+        return r.messages;
+    }
+
+    submit(threadId: string, input: { text: string; replyToSlotId?: string | null; askTeamAlma?: boolean }): Promise<{ asked: boolean; steered: boolean }> {
+        return this.request(`/api/team/channels/${encodeURIComponent(threadId)}/submit`, { method: 'POST', body: JSON.stringify(input) });
+    }
+
+    getMembers(): Promise<{ organizer: { id: string; name: string }; members: TeamMemberInfo[] }> {
+        return this.request('/api/team/members');
+    }
+
+    join(hostUrl: string, code: string, name: string): Promise<TeamStatus['client']> {
+        return this.request('/api/team/join', { method: 'POST', body: JSON.stringify({ hostUrl, code, name }) }, 30_000);
+    }
+
+    leave(): Promise<TeamStatus['client']> {
+        return this.request('/api/team/leave', { method: 'POST' });
+    }
+
+    // organizer
+
+    enableHost(input: { port?: number; name?: string }): Promise<TeamStatus['host']> {
+        return this.request('/api/team/host/enable', { method: 'POST', body: JSON.stringify(input) });
+    }
+
+    disableHost(): Promise<TeamStatus['host']> {
+        return this.request('/api/team/host/disable', { method: 'POST' });
+    }
+
+    createInvite(name?: string): Promise<TeamInvite> {
+        return this.request('/api/team/host/invites', { method: 'POST', body: JSON.stringify({ name }) });
+    }
+
+    revokeMember(id: string): Promise<{ member: TeamMemberInfo }> {
+        return this.request(`/api/team/host/members/${encodeURIComponent(id)}/revoke`, { method: 'POST' });
+    }
+
+    createChannel(name: string, workspaceId?: string): Promise<{ channel: TeamChannel }> {
+        return this.request('/api/team/host/channels', { method: 'POST', body: JSON.stringify({ name, workspaceId }) });
+    }
+}
+
+export const teamApiClient = new TeamAPIClient();

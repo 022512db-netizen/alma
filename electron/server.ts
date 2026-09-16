@@ -110,6 +110,9 @@ import { resolveAutoCompactSettings } from '../src/lib/autoCompactDefaults';
 import base46Themes from '../src/themes/base46/themes.json';
 import { scheduleRecipeEvaluation } from './references/recipes';
 import { registerCrystalRoutes } from './crystal/api';
+import { TeamCore } from './team/core';
+import { TeamClient } from './team/client';
+import { registerTeamRoutes, DEFAULT_TEAM_PORT, type TeamHostSettings } from './team/api';
 import { initCrystalExtractor, scheduleCrystalExtraction } from './crystal/extractor';
 import { registerThreadBriefRoutes } from './threadBrief/api';
 import { initProjectAffinityHook, initThreadBriefClerk, scheduleThreadBrief } from './threadBrief/service';
@@ -2759,6 +2762,12 @@ export class APIServer {
     };
 
     private mobileRelay: MobileRelayClient | null = null;
+    // 团队主机: see docs/team-workspace-design.md. Core owns the ledger + the
+    // member listener; client is this instance as a member of someone else's.
+    private teamCore: TeamCore | null = null;
+    private teamClient: TeamClient | null = null;
+    private teamHostAppliedConfig: string | null = null;
+    private teamSubscribers = new Set<WebSocket>();
     private mobileRelayOAuth = new MobileRelayOAuthFlow(ALMA_COMMUNITY_URL);
 
     constructor(port: number = 23001) {
@@ -6335,6 +6344,11 @@ export class APIServer {
                 generateSmallText: crystalSmallText,
             });
         }
+
+        // 团队主机 (team host): another person's Alma can join this one. The
+        // member listener is a separate socket (0.0.0.0:<team.port>) that only
+        // ever sees threads registered as team channels.
+        this.initializeTeam();
 
         // 线索摘要 → 待办 / 项目草稿: the bridge from "I have chatted about a
         // lot here" to "these discussions are a project". Reuses the same
@@ -13827,6 +13841,10 @@ export class APIServer {
                 this.syncMobileRelayFromSettings();
             }
 
+            if (mergedSettings.team) {
+                this.syncTeamHostFromSettings();
+            }
+
             res.json({ ...result, needsEmbeddingRebuild });
         } catch (error) {
             console.error('Error updating settings:', error);
@@ -14046,6 +14064,16 @@ export class APIServer {
         } else if (type === 'thread_deleted' && data?.id) {
             if (pluginManager.getActiveThreadId() === data.id) pluginManager.setActiveThreadId(null);
             pluginHooks.trigger('thread.deleted', { threadId: data.id }).catch(err => console.error('[Plugins] Error in thread.deleted hook:', err));
+        }
+        // Team channels: the same event goes to connected members. TeamCore
+        // drops everything that is not a registered channel, so private
+        // threads never leave this process.
+        if (this.teamCore) {
+            try {
+                this.teamCore.onThreadEvent(type, data);
+            } catch (err) {
+                console.warn('[Team] event forward failed:', err);
+            }
         }
         const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
         const target = options?.target;
@@ -14409,6 +14437,19 @@ export class APIServer {
                     this.threadSyncClients.delete(ws);
                     console.log('Thread sync client disconnected');
                 });
+            } else if (path === '/ws/team') {
+                // Team channel events (host: forwarded from thread sync;
+                // member: relayed from the host). Same envelope as /ws/threads
+                // plus `team: true`.
+                this.teamSubscribers.add(ws);
+                ws.on('close', () => this.teamSubscribers.delete(ws));
+                if (this.teamClient) {
+                    try {
+                        ws.send(JSON.stringify({ type: 'team_status', data: this.teamClient.status(), timestamp: new Date().toISOString(), team: true }));
+                    } catch {
+                        /* closing */
+                    }
+                }
             } else if (path === '/ws/settings') {
                 // Settings sync WebSocket
                 this.settingsSyncClients.add(ws);
@@ -24491,6 +24532,17 @@ Never:
                     // Start mobile relay client if enabled
                     this.syncMobileRelayFromSettings();
 
+                    // Team host / membership, if configured. Routes are
+                    // registered in the constructor (before the DB opens), so
+                    // the ledger tables are created here.
+                    try {
+                        this.teamCore?.ensureTables();
+                        this.syncTeamHostFromSettings();
+                        this.teamClient?.sync();
+                    } catch (err) {
+                        console.error('[Team] startup failed:', err);
+                    }
+
                     // Start heartbeat agent service
                     try {
                         this.initializeHeartbeatService();
@@ -24664,6 +24716,7 @@ Never:
     // removed getWsClients - unused
 
     async stop(): Promise<void> {
+        await this.teamCore?.stopHost().catch(() => undefined);
         // Stop all active generations
         for (const [threadId, abortController] of this.activeGenerations) {
             abortController.abort();
@@ -29843,6 +29896,125 @@ ${result.logs}
             console.log('[MobileRelay] Client started for', cfg.serverUrl);
         } catch (error) {
             console.error('[MobileRelay] Failed to sync from settings:', error);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 团队主机 (team host) — docs/team-workspace-design.md
+    // ------------------------------------------------------------------
+
+    private initializeTeam(): void {
+        try {
+            const emitLocal = (raw: string) => {
+                for (const ws of this.teamSubscribers) {
+                    if (ws.readyState !== WebSocket.OPEN) continue;
+                    try {
+                        ws.send(raw);
+                    } catch {
+                        /* closing */
+                    }
+                }
+            };
+            this.teamClient = new TeamClient(emitLocal);
+            const core = new TeamCore({
+                appendMessage: (threadId, uiMessage, metadata) => {
+                    const thread = databaseService.getThreadById(threadId);
+                    const meta = (thread?.metadata || {}) as Record<string, unknown>;
+                    const activePath: string[] = Array.isArray(meta.activePath) ? (meta.activePath as string[]) : [];
+                    const [saved] = databaseService.addMessage(threadId, uiMessage, {
+                        parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
+                        slotId: null,
+                        depth: activePath.length,
+                        appendToActivePath: true,
+                        metadata: messageOriginMetadata(metadata, 'team') as any,
+                    });
+                    this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
+                    return saved;
+                },
+                generate: async (threadId, message, metadata) => {
+                    let model = databaseService.getThreadById(threadId)?.model;
+                    if (!model) {
+                        const settingsRow = databaseService.getSettings();
+                        const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+                        model = settings?.chat?.defaultModel;
+                    }
+                    if (model && !model.includes(':')) model = this.resolveUnprefixedModel(model) || model;
+                    if (!model) throw new Error('No model configured for the team channel');
+                    const author = metadata.teamAuthor as { name?: string } | undefined;
+                    const ephemeralContext = [
+                        '<team_channel>',
+                        "You are this team's shared Alma in a team channel hosted on the organizer's machine.",
+                        'Several people post here; each message names its author. Answer the message that addressed you (@alma).',
+                        `The current message is from: ${author?.name ?? 'a member'}.`,
+                        '</team_channel>',
+                    ].join('\n');
+                    await this.generateChatResponse(threadId, model, message, { source: 'team', userMessageMetadata: metadata, ephemeralContext });
+                },
+                steer: (threadId, message, metadata) => this.steerActiveGeneration(threadId, message, metadata),
+                isGenerating: threadId => this.activeGenerations.has(threadId),
+                enrich: m => this.enrichMessageForBroadcast(m),
+                hostName: () => this.readTeamHostSettings().name,
+                broadcastLocal: (type, data) => this.broadcastThreadSync(type, data),
+                emitLocal,
+            });
+            this.teamCore = core;
+            registerTeamRoutes(this.app, {
+                core,
+                client: this.teamClient,
+                readHostSettings: () => this.readTeamHostSettings(),
+                writeHostSettings: patch => this.writeTeamHostSettings(patch),
+            });
+        } catch (err) {
+            console.error('[Team] init failed:', err);
+        }
+    }
+
+    private readTeamHostSettings(): TeamHostSettings {
+        try {
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow?.settingsData ? JSON.parse(settingsRow.settingsData) : {};
+            const host = settings?.team?.host || {};
+            const port = Number(host.port);
+            return {
+                enabled: host.enabled === true,
+                port: Number.isInteger(port) && port > 0 && port < 65536 ? port : DEFAULT_TEAM_PORT,
+                name: typeof host.name === 'string' && host.name.trim() ? host.name.trim() : os.userInfo().username,
+            };
+        } catch {
+            return { enabled: false, port: DEFAULT_TEAM_PORT, name: os.userInfo().username };
+        }
+    }
+
+    private async writeTeamHostSettings(patch: Partial<TeamHostSettings>): Promise<TeamHostSettings> {
+        const releaseLock = await this.acquireSettingsLock();
+        try {
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow?.settingsData ? JSON.parse(settingsRow.settingsData) : {};
+            settings.team = { ...(settings.team || {}), host: { ...this.readTeamHostSettings(), ...(settings.team?.host || {}), ...patch } };
+            const saved = databaseService.saveSettings(JSON.stringify(settings));
+            this.broadcastSettingsSync('settings_updated', JSON.parse(saved.settingsData));
+        } finally {
+            releaseLock();
+        }
+        await this.syncTeamHostFromSettings();
+        return this.readTeamHostSettings();
+    }
+
+    private async syncTeamHostFromSettings(): Promise<void> {
+        if (!this.teamCore) return;
+        try {
+            const cfg = this.readTeamHostSettings();
+            const key = cfg.enabled ? String(cfg.port) : null;
+            if (key === this.teamHostAppliedConfig) return;
+            this.teamHostAppliedConfig = key;
+            if (!cfg.enabled) {
+                await this.teamCore.stopHost();
+                return;
+            }
+            await this.teamCore.startHost(cfg.port);
+        } catch (err) {
+            this.teamHostAppliedConfig = null;
+            console.error('[Team] failed to apply host settings:', err);
         }
     }
 

@@ -265,6 +265,16 @@ export interface AppSettings {
         e2eEncryption?: boolean;
     };
 
+    // Team host (团队主机) — this desktop hosts channels other Almas can join
+    // over the LAN. Members hold their own membership row outside settings.
+    team?: {
+        host?: {
+            enabled: boolean;
+            port: number;
+            name: string;
+        };
+    };
+
     // Discord settings
     discord?: {
         enabled: boolean;
