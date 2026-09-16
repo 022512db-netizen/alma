@@ -736,10 +736,13 @@ export const VirtualizedMessageList = memo(
                     // cursor + smooth-stream); pass false to the rest so memo() bails.
                     const messageIsLoading = isLastAssistant ? isLoading : false;
 
-                    // pr-[15px] keeps right-aligned user cards clear of the scrollbar,
-                    // matching the previous inset; the inset lives on each row.
+                    // Row gutter: 12px on the left past the column's own pl-3, and
+                    // 27px on the right (15px keeps right-aligned user cards clear of
+                    // the scrollbar, plus the same 12px) — the reading column needs
+                    // breathing room from the sidebar divider and the rail. The
+                    // inset lives on each row so the scrollbar stays at the edge.
                     return (
-                        <div data-message-id={message.id} className="pb-2 pr-[15px]">
+                        <div data-message-id={message.id} className="pb-2 pl-3 pr-[27px]">
                             <MessageTimeBoundary message={message} previous={messages[index - 1]} />
                             <ChatMessageCard
                                 threadId={threadId}
@@ -818,7 +821,7 @@ export const VirtualizedMessageList = memo(
                 [isFollowingGeneratedContent]
             );
 
-            const Footer = useCallback(() => (footerContent ? <div className="pb-2 pr-[15px]">{footerContent}</div> : null), [footerContent]);
+            const Footer = useCallback(() => (footerContent ? <div className="pb-2 pl-3 pr-[27px]">{footerContent}</div> : null), [footerContent]);
 
             if (messages.length === 0) {
                 return footerContent ? <div className={className}>{footerContent}</div> : null;

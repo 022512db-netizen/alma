@@ -3103,10 +3103,9 @@ export function Chat({
                     visibility: isThreadContentVisible ? 'visible' : 'hidden',
                     // Collapsed sidebar: 51px clears the floating artifact bar (fixed
                     // right-3, ~36px wide) — the overlay scrollbar pill lands 8px left
-                    // of the bar, matching the 8px between user cards and the pill
-                    // (pr-[15px] rows in VirtualizedMessageList). Docked sidebar: the
-                    // floating bar is hidden, so only the rows' own 15px remains and
-                    // cards sit close to the divider, mirroring the left edge (pl-3).
+                    // of the bar. Docked sidebar: the floating bar is hidden, so only
+                    // the rows' own gutter remains (pr-[27px] in VirtualizedMessageList,
+                    // mirroring the left edge's pl-3 + pl-3).
                     // Exception: when the conversation timeline ruler is shown it docks
                     // 12px left of the sidebar (w-8, so it needs ~44px of clearance), so
                     // keep the 51px in that case to stop right-aligned bubbles sliding
