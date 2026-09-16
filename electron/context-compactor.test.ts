@@ -8,6 +8,7 @@ import {
     compactModelMessages,
     estimateModelMessagesTokens,
     findWithinTurnPartSplit,
+    compactionTargetTokenLimit,
     getBudgetAwareKeepIndex,
     getKeepIndexByTurns,
 } from './context-compactor';
@@ -100,6 +101,22 @@ describe('getKeepIndexByTurns', () => {
 
         // All 8 messages are a single turn — keeping 1 turn keeps everything
         expect(getKeepIndexByTurns(messages, 1)).toBe(0);
+    });
+});
+
+describe('compactionTargetTokenLimit', () => {
+    it('is 60% of the window when there is no fixed overhead', () => {
+        expect(compactionTargetTokenLimit(200_000)).toBe(120_000);
+    });
+
+    it('leaves room for the system prompt and tool definitions', () => {
+        expect(compactionTargetTokenLimit(200_000, 20_000)).toBe(100_000);
+    });
+
+    it('never drops the message budget below 15% of the window', () => {
+        // 32k window with ~21k of fixed overhead (live-tested: kept re-summarizing every step)
+        expect(compactionTargetTokenLimit(32_000, 21_000)).toBe(4_800);
+        expect(compactionTargetTokenLimit(32_000, -5)).toBe(19_200);
     });
 });
 

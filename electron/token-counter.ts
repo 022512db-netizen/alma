@@ -87,8 +87,11 @@ function extractTextFromPart(part: UIMessage['parts'][number]): string {
     if (part.type.startsWith('tool-') || part.type === 'dynamic-tool') {
         const toolCallId = partAny.toolCallId || partAny.toolInvocationId || '';
         const toolName = partAny.toolName || '';
-        const args = partAny.args ?? partAny.input;
-        const result = partAny.result ?? partAny.output;
+        // A call whose input failed validation only has rawInput, and a failed
+        // call carries errorText instead of output — both still go on the wire
+        // as the tool call / tool result, so both must be counted.
+        const args = partAny.args ?? partAny.input ?? partAny.rawInput;
+        const result = partAny.result ?? partAny.output ?? partAny.errorText;
 
         const argsText = args === undefined || args === null ? '' : typeof args === 'string' ? args : JSON.stringify(args);
         const resultText = result === undefined || result === null ? '' : typeof result === 'string' ? result : stringifyWithBinaryPlaceholders(result);

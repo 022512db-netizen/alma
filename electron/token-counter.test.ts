@@ -54,3 +54,24 @@ describe('estimateMessageTokens binary payloads', () => {
         expect(est).toBeGreaterThan(estimateTokensFromText(prose) * 0.8);
     });
 });
+
+describe('estimateMessageTokens failed tool calls', () => {
+    it('counts rawInput and errorText of an output-error part', () => {
+        // Regression: a 130-step turn whose every Bash call failed input
+        // validation persisted as output-error parts with only rawInput +
+        // errorText. Those still go on the wire (420k tokens measured), but
+        // the estimate saw ~1k tokens, so pre-send auto-compaction never ran.
+        const command = 'echo ' + 'T'.repeat(6_000);
+        const errorText = 'AI_InvalidToolInputError: Invalid input for tool Bash: ' + 'T'.repeat(6_000);
+        const msg: UIMessage = {
+            id: 'm4',
+            role: 'assistant',
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            parts: [{ type: 'tool-Bash', state: 'output-error', toolCallId: 't4', rawInput: { command }, errorText } as any],
+        };
+        const est = estimateMessageTokens(msg);
+        const direct = estimateTokensFromText(command) + estimateTokensFromText(errorText);
+        expect(est).toBeGreaterThan(direct * 0.8);
+        expect(est).toBeLessThan(direct * 1.5);
+    });
+});

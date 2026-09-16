@@ -327,6 +327,8 @@ import {
     estimateModelMessagesTokens,
     getKeepIndexByTurns,
     getBudgetAwareKeepIndex,
+    findWithinTurnPartSplit,
+    compactionTargetTokenLimit,
     type CompactionResult,
 } from './context-compactor';
 import { getModelPricing, getModelPricingSync } from './model-capabilities';
@@ -19200,6 +19202,9 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                             toolDefinitionTokens = estimateTokensFromText(JSON.stringify(activeSubset));
                         }
                         const estimatedCurrentCount = estimateTotalContextTokens(systemPrompt, messagesWithMemory) + toolDefinitionTokens;
+                        // What the kept messages will be sent alongside; the compaction
+                        // budget must leave room for it (see compactionTargetTokenLimit).
+                        const fixedOverheadTokens = estimateTokensFromText(systemPrompt) + toolDefinitionTokens;
 
                         // Avoid repeating the previous usage-based compaction immediately after a summary,
                         // but still honor the current request estimate. A large new user message or injected
@@ -19278,12 +19283,12 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         // Re-running compaction then just flashes a new "Context Compacted"
                         // result at the user on every send without freeing any tokens.
                         if (shouldDoCompact) {
-                            const prospectiveKeepIndex = getBudgetAwareKeepIndex(
-                                messagesWithMemory,
-                                configuredKeepRecentMessages,
-                                Math.floor(contextWindow * 0.6)
-                            );
-                            if (prospectiveKeepIndex <= 0) {
+                            const prospectiveTarget = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens);
+                            const prospectiveKeepIndex = getBudgetAwareKeepIndex(messagesWithMemory, configuredKeepRecentMessages, prospectiveTarget);
+                            // A thread whose very first turn is one giant agentic assistant row
+                            // has keepIndex 0 but IS compactable inside that row (PM-248); only
+                            // skip when compactContext itself would have nothing to fold.
+                            if (prospectiveKeepIndex <= 0 && !findWithinTurnPartSplit(messagesWithMemory, prospectiveKeepIndex, prospectiveTarget)) {
                                 shouldDoCompact = false;
                                 console.log('[AutoCompact] Skipping: nothing compactable before the keep boundary');
                             }
@@ -19303,7 +19308,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                     messageCount: messagesWithMemory.length,
                                 });
 
-                                const targetTokenLimit = Math.floor(contextWindow * 0.6);
+                                const targetTokenLimit = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens);
                                 const keepRecentMessages = Math.min(configuredKeepRecentMessages, Math.max(messagesWithMemory.length - 1, 1));
 
                                 try {
@@ -20278,6 +20283,11 @@ Never:
                 let lastPrepareStepCompactionStep = -Infinity;
                 const MIN_STEPS_BETWEEN_COMPACTIONS = 2;
                 let allowOneExtraStepAfterCompaction = false;
+                // The messages the most recent step was actually sent with — i.e. the
+                // compacted set when prepareStep compacted mid-turn. Auto-continue must
+                // resume from THIS, not from the full uncompacted history, or a >100-step
+                // agent loop re-sends every tool result the compaction had just folded.
+                let latestStepInputMessages: ModelMessage[] | undefined;
 
                 // === ATTEMPT COMPLETION RETRY LOOP FOR GEMINI ===
                 // Wrap streamText and stream processing in a loop to support retrying
@@ -20339,6 +20349,12 @@ Never:
                     // Outer retries append the previous response to this array.
                     // Sanitize again so they cannot reintroduce unpersisted IDs.
                     currentModelMessages = sanitizeStatelessResponseMessages(currentModelMessages);
+                    // Step numbers restart at 0 for every streamText call. Left at the
+                    // previous call's last step, the spacing gate below compared 0 - 100
+                    // and silently disabled mid-turn compaction for the whole continuation.
+                    lastPrepareStepCompactionStep = -Infinity;
+                    allowOneExtraStepAfterCompaction = false;
+                    latestStepInputMessages = undefined;
                     const stopOnAutonomousStepLimit = ({ steps }: { steps: StepResult<ToolSet>[] }) => {
                         const effectiveLimit = MAX_AUTONOMOUS_TOOL_STEPS + (allowOneExtraStepAfterCompaction ? 1 : 0);
                         return steps.length >= effectiveLimit;
@@ -20366,6 +20382,286 @@ Never:
                         initialActiveTools = buildInitialActiveTools([], new Set(Object.keys(selectedTools ?? {})), this.isPtcEnabled());
                     }
 
+                    const prepareStepBody = async ({
+                        steps,
+                        stepNumber,
+                        messages,
+                    }: {
+                        steps: StepResult<ToolSet>[];
+                        stepNumber: number;
+                        messages: ModelMessage[];
+                    }): Promise<{ messages?: ModelMessage[]; activeTools?: string[] }> => {
+                        // Reset inactivity timer — prepareStep runs between steps,
+                        // after tool execution completes. Without this, the 60s timer
+                        // fires during the yield gap caused by tool execution + model thinking.
+                        inactivityTimerResetRef.current?.();
+
+                        const sanitizedStepMessages = sanitizeStatelessResponseMessages(messages);
+                        const result: { messages?: ModelMessage[]; activeTools?: string[] } =
+                            sanitizedStepMessages === messages ? {} : { messages: sanitizedStepMessages };
+
+                        // === TOOL SEARCH DYNAMIC ACTIVATION ===
+                        // Check if the last step called ToolSearch and discovered new tools
+                        if (stepNumber > 0 && initialActiveTools && selectedTools) {
+                            const lastStep = steps[steps.length - 1];
+                            if (lastStep?.toolCalls) {
+                                for (const toolCall of lastStep.toolCalls) {
+                                    if (toolCall.toolName === 'ToolSearch' && lastStep.toolResults) {
+                                        // Find the corresponding tool result
+                                        const toolResult = lastStep.toolResults.find(r => r.toolCallId === toolCall.toolCallId);
+                                        if (toolResult?.output?.tools && Array.isArray(toolResult.output.tools)) {
+                                            // Extract discovered tool IDs
+                                            for (const discoveredTool of toolResult.output.tools) {
+                                                if (discoveredTool.id && selectedTools[discoveredTool.id]) {
+                                                    dynamicallyActivatedTools.add(discoveredTool.id);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // If new tools were discovered, expand activeTools
+                            if (dynamicallyActivatedTools.size > 0) {
+                                const expandedActiveTools = new Set(initialActiveTools);
+                                for (const toolId of dynamicallyActivatedTools) {
+                                    expandedActiveTools.add(toolId);
+                                }
+                                result.activeTools = expandActiveToolCompanions(expandedActiveTools, new Set(Object.keys(selectedTools)));
+                                console.log('[ToolSearch:prepareStep] Dynamically activated tools:', Array.from(dynamicallyActivatedTools));
+                            }
+                        }
+
+                        // Skip auto-compact for step 0 (already checked before streamText call)
+                        if (stepNumber === 0) {
+                            return result;
+                        }
+
+                        // === ATTEMPT COMPLETION REMINDER FOR GEMINI ===
+                        // Only inject reminder if: 1) called other tools (in this or previous iterations), 2) didn't call AttemptCompletion
+                        if (isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools) {
+                            // Update session-level tracking if other tools were called in current steps
+                            const calledOtherToolsInCurrentSteps = steps.some((step: any) =>
+                                step.toolCalls?.some((tc: any) => tc.toolName !== 'AttemptCompletion')
+                            );
+                            if (calledOtherToolsInCurrentSteps) {
+                                hasCalledOtherToolsInSession = true;
+                            }
+                            const calledAttemptCompletion = steps.some((step: any) => step.toolCalls?.some((tc: any) => tc.toolName === 'AttemptCompletion'));
+
+                            if (hasCalledOtherToolsInSession && !calledAttemptCompletion && completionRecovery.takeStepReminder()) {
+                                console.log('[AttemptCompletion:prepareStep] Reminding Gemini to finish the tool loop');
+
+                                // Inject a user message to remind the model to call AttemptCompletion
+                                const reminderMessage: ModelMessage = {
+                                    role: 'user',
+                                    content: [
+                                        {
+                                            type: 'text',
+                                            text: '<system-reminder>You should use tool calls to answer the question. If the task is complete, use the AttemptCompletion tool to present your result.</system-reminder>',
+                                        },
+                                    ],
+                                };
+                                result.messages = sanitizeStatelessResponseMessages([...messages, reminderMessage]);
+                            }
+                        }
+
+                        // Provider-native context management runs inside the
+                        // model request and continues the same tool loop. Do
+                        // not pre-empt it with Alma's client-side summarizer.
+                        if (usesNativeContextManagement) {
+                            return result;
+                        }
+
+                        // Check if auto compact is enabled and we have required context
+                        if (!autoCompactSettings?.enabled || !contextWindow || !summaryAiModel) {
+                            return result;
+                        }
+                        if (stepNumber - lastPrepareStepCompactionStep < MIN_STEPS_BETWEEN_COMPACTIONS) {
+                            return result;
+                        }
+
+                        // The previous step's usage describes the request
+                        // BEFORE its newly produced tool result. Price the
+                        // CURRENT messages too, otherwise a batch of inline
+                        // Read images can overflow the very next step before
+                        // usage is reported again.
+                        const lastStepForUsage = steps[steps.length - 1];
+                        const stepUsage = lastStepForUsage?.usage;
+                        const tokenUsage: TokenUsage | undefined = stepUsage?.inputTokens
+                            ? {
+                                  inputTokens: stepUsage.inputTokens,
+                                  outputTokens: stepUsage.outputTokens || 0,
+                                  cacheReadTokens: stepUsage.inputTokenDetails.cacheReadTokens || 0,
+                              }
+                            : undefined;
+
+                        // Get model's output limit for proper overflow calculation
+                        // (resolveModelCapabilities honors the user's Max Output Tokens override).
+                        const modelCaps = await resolveModelCapabilities(providerId, modelId);
+                        const outputLimit = modelCaps.maxOutputTokens;
+
+                        const messagesForCompaction = result.messages ?? sanitizedStepMessages;
+                        const activeToolNames = result.activeTools ?? initialActiveTools;
+                        const activeToolDefinitions = selectedTools
+                            ? activeToolNames
+                                ? Object.fromEntries(Object.entries(selectedTools).filter(([name]) => activeToolNames.includes(name)))
+                                : selectedTools
+                            : undefined;
+                        const toolDefinitionTokens = activeToolDefinitions ? estimateTokensFromText(JSON.stringify(activeToolDefinitions)) : 0;
+                        const estimatedCurrentTokens =
+                            estimateModelMessagesTokens(messagesForCompaction, useWireSafeBinaryCompactionEstimate) +
+                            estimateTokensFromText(systemPrompt) +
+                            toolDefinitionTokens +
+                            50;
+                        const actualPreviousTokens = tokenUsage
+                            ? computeTotalContextTokens(tokenUsage.inputTokens, tokenUsage.outputTokens, tokenUsage.cacheReadTokens)
+                            : 0;
+                        const outputReserve = Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
+                        const thresholdTokens = Math.floor(
+                            Math.max(
+                                1,
+                                Math.min(contextWindow * (Math.max(1, Math.min(autoCompactSettings.threshold || 80, 95)) / 100), contextWindow - outputReserve)
+                            )
+                        );
+                        const shouldCompactCurrentMessages = estimatedCurrentTokens >= thresholdTokens;
+                        const previousRequestOverflowed = tokenUsage ? isOverflow(tokenUsage, contextWindow, outputLimit, true) : false;
+                        if (!shouldCompactCurrentMessages && !previousRequestOverflowed) {
+                            return result;
+                        }
+
+                        const totalTokens = Math.max(actualPreviousTokens, estimatedCurrentTokens);
+                        console.log(
+                            `[AutoCompact:prepareStep] Step ${stepNumber}: current=${estimatedCurrentTokens}, previous=${actualPreviousTokens}, ` +
+                                `trigger=${thresholdTokens}, contextWindow=${contextWindow}, outputReserve=${outputReserve}; initiating compaction...`
+                        );
+
+                        // Broadcast compaction start via websocket
+                        broadcastThreadSync('context_compaction_started', {
+                            threadId,
+                            messageCount: messagesForCompaction.length,
+                            duringMultiTurn: true,
+                        });
+
+                        // Compaction is a NON-streaming generateText call, so it
+                        // emits nothing the inactivity watchdog can see — and the
+                        // parent turn is in normal mode here, which means a flat
+                        // 60s budget. Summarising a full context window with the
+                        // conversation's own model routinely takes longer than
+                        // that, so the turn was being killed and restarted (twice
+                        // silently, since the banner only appears on the third
+                        // strike) in the middle of real work. Hold the watchdog
+                        // open for as long as the summary actually takes.
+                        const compactionHeartbeat = setInterval(() => inactivityTimerResetRef.current?.(), 5_000);
+                        try {
+                            const keepRecentMessages = Math.max(autoCompactSettings.keepRecentMessages || 4, 2);
+
+                            // Use compactModelMessages to directly handle ModelMessage[]
+                            const stepTargetTokenLimit = compactionTargetTokenLimit(contextWindow, estimateTokensFromText(systemPrompt) + toolDefinitionTokens);
+                            const compactionResult = await compactModelMessages(messagesForCompaction, systemPrompt, {
+                                targetTokenLimit: stepTargetTokenLimit,
+                                keepRecentMessages,
+                                wireSafeBinary: useWireSafeBinaryCompactionEstimate,
+                                model: summaryAiModel,
+                                onProgress: (stage, msg) => console.log(`[AutoCompact:prepareStep] ${stage}: ${msg}`),
+                            });
+
+                            if (compactionResult) {
+                                console.log(`[AutoCompact:prepareStep] Compacted ${compactionResult.compactedCount} messages`);
+                                lastPrepareStepCompactionStep = stepNumber;
+                                allowOneExtraStepAfterCompaction = true;
+
+                                // Real measurements from the compactor. The API's own count for the
+                                // pre-compaction context (totalTokens) outranks the estimate when
+                                // it's larger; the post-compaction count is an estimate until the
+                                // next response reports actual usage.
+                                const originalTokens = Math.max(totalTokens, compactionResult.originalTokenCount);
+                                const compactedTokens = compactionResult.compactedTokenCount;
+
+                                broadcastThreadSync('context_compacted', {
+                                    threadId,
+                                    compactedMessageCount: compactionResult.compactedCount,
+                                    originalTokens,
+                                    compactedTokens,
+                                    success: true,
+                                    duringMultiTurn: true,
+                                });
+
+                                // Broadcast updated context usage after compaction. The next
+                                // response will refine this with actual API usage.
+                                const newUsagePercent = contextWindow > 0 ? (compactedTokens / contextWindow) * 100 : 0;
+                                broadcastThreadSync('context_usage_update', {
+                                    threadId,
+                                    usagePercent: Math.round(newUsagePercent * 10) / 10,
+                                    totalTokens: compactedTokens,
+                                    contextWindow,
+                                });
+
+                                // Persist compaction to DB so subsequent turns retain context
+                                try {
+                                    // A single DB assistant row can contain
+                                    // the whole live tool loop. There is no
+                                    // truthful subset of UI message IDs to
+                                    // mark when compaction split that active
+                                    // turn; persist it on the next normal
+                                    // turn, while using the compacted model
+                                    // messages immediately now.
+                                    if (compactionResult.splitWithinTurn) {
+                                        console.log('[AutoCompact:prepareStep] Active-turn compaction is live-only; skipping UI-row persistence');
+                                        result.messages = sanitizeStatelessResponseMessages(compactionResult.messages);
+                                        return result;
+                                    }
+                                    // Compute which UIMessages were compacted with the SAME
+                                    // budget-aware algorithm the live compaction used — the
+                                    // turn-based split marked a different set of rows than what
+                                    // was actually summarized.
+                                    const keepStartIndex = getBudgetAwareKeepIndex(uiMessagesForCompaction, keepRecentMessages, stepTargetTokenLimit);
+                                    const compactedUiMessages = uiMessagesForCompaction.slice(0, keepStartIndex);
+                                    const compactedMessageIds = compactedUiMessages.map(m => m.id);
+
+                                    // Re-fetch dbMessages to include any messages added during multi-turn
+                                    const currentDbMessages = databaseService.getMessagesByThreadId(threadId);
+
+                                    const compatResult: CompactionResult = {
+                                        success: true,
+                                        summary: compactionResult.summary,
+                                        compactedMessageCount: compactedUiMessages.length,
+                                        compactedMessageIds,
+                                        originalTokenCount: originalTokens,
+                                        compactedTokenCount: compactedTokens,
+                                        compactedMessages: [], // Not needed for persistence
+                                    };
+
+                                    persistCompactionResult(threadId, compatResult, currentDbMessages);
+                                    console.log(`[AutoCompact:prepareStep] Persisted compaction: ${compactedUiMessages.length} messages marked`);
+                                } catch (persistError) {
+                                    console.error('[AutoCompact:prepareStep] Failed to persist compaction:', persistError);
+                                    // Non-fatal: the current turn still uses compacted messages
+                                }
+
+                                result.messages = sanitizeStatelessResponseMessages(compactionResult.messages);
+                                return result;
+                            }
+                        } catch (error) {
+                            console.error('[AutoCompact:prepareStep] Compaction failed:', error);
+
+                            // Fallback: simple truncation (keep recent turns)
+                            const fallbackKeepTurns = Math.max(autoCompactSettings.keepRecentMessages || 4, 1);
+                            const fallbackKeepIndex = getKeepIndexByTurns(messagesForCompaction, fallbackKeepTurns);
+                            if (fallbackKeepIndex > 0) {
+                                const truncatedMessages = messagesForCompaction.slice(fallbackKeepIndex);
+                                console.log(`[AutoCompact:prepareStep] Fallback: truncated to ${truncatedMessages.length} messages`);
+                                lastPrepareStepCompactionStep = stepNumber;
+                                allowOneExtraStepAfterCompaction = true;
+                                result.messages = sanitizeStatelessResponseMessages(truncatedMessages);
+                                return result;
+                            }
+                        } finally {
+                            clearInterval(compactionHeartbeat);
+                        }
+
+                        return result;
+                    };
                     const streamTextOptions = {
                         model: aiModel,
                         instructions: systemWithCache,
@@ -20446,293 +20742,10 @@ Never:
                             });
                         },
                         // prepareStep hook for multi-turn auto compaction and ToolSearch dynamic activation
-                        prepareStep: async ({
-                            steps,
-                            stepNumber,
-                            messages,
-                        }: {
-                            steps: StepResult<ToolSet>[];
-                            stepNumber: number;
-                            messages: ModelMessage[];
-                        }) => {
-                            // Reset inactivity timer — prepareStep runs between steps,
-                            // after tool execution completes. Without this, the 60s timer
-                            // fires during the yield gap caused by tool execution + model thinking.
-                            inactivityTimerResetRef.current?.();
-
-                            const sanitizedStepMessages = sanitizeStatelessResponseMessages(messages);
-                            const result: { messages?: ModelMessage[]; activeTools?: string[] } =
-                                sanitizedStepMessages === messages ? {} : { messages: sanitizedStepMessages };
-
-                            // === TOOL SEARCH DYNAMIC ACTIVATION ===
-                            // Check if the last step called ToolSearch and discovered new tools
-                            if (stepNumber > 0 && initialActiveTools && selectedTools) {
-                                const lastStep = steps[steps.length - 1];
-                                if (lastStep?.toolCalls) {
-                                    for (const toolCall of lastStep.toolCalls) {
-                                        if (toolCall.toolName === 'ToolSearch' && lastStep.toolResults) {
-                                            // Find the corresponding tool result
-                                            const toolResult = lastStep.toolResults.find(r => r.toolCallId === toolCall.toolCallId);
-                                            if (toolResult?.output?.tools && Array.isArray(toolResult.output.tools)) {
-                                                // Extract discovered tool IDs
-                                                for (const discoveredTool of toolResult.output.tools) {
-                                                    if (discoveredTool.id && selectedTools[discoveredTool.id]) {
-                                                        dynamicallyActivatedTools.add(discoveredTool.id);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // If new tools were discovered, expand activeTools
-                                if (dynamicallyActivatedTools.size > 0) {
-                                    const expandedActiveTools = new Set(initialActiveTools);
-                                    for (const toolId of dynamicallyActivatedTools) {
-                                        expandedActiveTools.add(toolId);
-                                    }
-                                    result.activeTools = expandActiveToolCompanions(expandedActiveTools, new Set(Object.keys(selectedTools)));
-                                    console.log('[ToolSearch:prepareStep] Dynamically activated tools:', Array.from(dynamicallyActivatedTools));
-                                }
-                            }
-
-                            // Skip auto-compact for step 0 (already checked before streamText call)
-                            if (stepNumber === 0) {
-                                return result;
-                            }
-
-                            // === ATTEMPT COMPLETION REMINDER FOR GEMINI ===
-                            // Only inject reminder if: 1) called other tools (in this or previous iterations), 2) didn't call AttemptCompletion
-                            if (isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools) {
-                                // Update session-level tracking if other tools were called in current steps
-                                const calledOtherToolsInCurrentSteps = steps.some((step: any) =>
-                                    step.toolCalls?.some((tc: any) => tc.toolName !== 'AttemptCompletion')
-                                );
-                                if (calledOtherToolsInCurrentSteps) {
-                                    hasCalledOtherToolsInSession = true;
-                                }
-                                const calledAttemptCompletion = steps.some((step: any) =>
-                                    step.toolCalls?.some((tc: any) => tc.toolName === 'AttemptCompletion')
-                                );
-
-                                if (hasCalledOtherToolsInSession && !calledAttemptCompletion && completionRecovery.takeStepReminder()) {
-                                    console.log('[AttemptCompletion:prepareStep] Reminding Gemini to finish the tool loop');
-
-                                    // Inject a user message to remind the model to call AttemptCompletion
-                                    const reminderMessage: ModelMessage = {
-                                        role: 'user',
-                                        content: [
-                                            {
-                                                type: 'text',
-                                                text: '<system-reminder>You should use tool calls to answer the question. If the task is complete, use the AttemptCompletion tool to present your result.</system-reminder>',
-                                            },
-                                        ],
-                                    };
-                                    result.messages = sanitizeStatelessResponseMessages([...messages, reminderMessage]);
-                                }
-                            }
-
-                            // Provider-native context management runs inside the
-                            // model request and continues the same tool loop. Do
-                            // not pre-empt it with Alma's client-side summarizer.
-                            if (usesNativeContextManagement) {
-                                return result;
-                            }
-
-                            // Check if auto compact is enabled and we have required context
-                            if (!autoCompactSettings?.enabled || !contextWindow || !summaryAiModel) {
-                                return result;
-                            }
-                            if (stepNumber - lastPrepareStepCompactionStep < MIN_STEPS_BETWEEN_COMPACTIONS) {
-                                return result;
-                            }
-
-                            // The previous step's usage describes the request
-                            // BEFORE its newly produced tool result. Price the
-                            // CURRENT messages too, otherwise a batch of inline
-                            // Read images can overflow the very next step before
-                            // usage is reported again.
-                            const lastStepForUsage = steps[steps.length - 1];
-                            const stepUsage = lastStepForUsage?.usage;
-                            const tokenUsage: TokenUsage | undefined = stepUsage?.inputTokens
-                                ? {
-                                      inputTokens: stepUsage.inputTokens,
-                                      outputTokens: stepUsage.outputTokens || 0,
-                                      cacheReadTokens: stepUsage.inputTokenDetails.cacheReadTokens || 0,
-                                  }
-                                : undefined;
-
-                            // Get model's output limit for proper overflow calculation
-                            // (resolveModelCapabilities honors the user's Max Output Tokens override).
-                            const modelCaps = await resolveModelCapabilities(providerId, modelId);
-                            const outputLimit = modelCaps.maxOutputTokens;
-
-                            const messagesForCompaction = result.messages ?? sanitizedStepMessages;
-                            const activeToolNames = result.activeTools ?? initialActiveTools;
-                            const activeToolDefinitions = selectedTools
-                                ? activeToolNames
-                                    ? Object.fromEntries(Object.entries(selectedTools).filter(([name]) => activeToolNames.includes(name)))
-                                    : selectedTools
-                                : undefined;
-                            const toolDefinitionTokens = activeToolDefinitions ? estimateTokensFromText(JSON.stringify(activeToolDefinitions)) : 0;
-                            const estimatedCurrentTokens =
-                                estimateModelMessagesTokens(messagesForCompaction, useWireSafeBinaryCompactionEstimate) +
-                                estimateTokensFromText(systemPrompt) +
-                                toolDefinitionTokens +
-                                50;
-                            const actualPreviousTokens = tokenUsage
-                                ? computeTotalContextTokens(tokenUsage.inputTokens, tokenUsage.outputTokens, tokenUsage.cacheReadTokens)
-                                : 0;
-                            const outputReserve = Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
-                            const thresholdTokens = Math.floor(
-                                Math.max(
-                                    1,
-                                    Math.min(
-                                        contextWindow * (Math.max(1, Math.min(autoCompactSettings.threshold || 80, 95)) / 100),
-                                        contextWindow - outputReserve
-                                    )
-                                )
-                            );
-                            const shouldCompactCurrentMessages = estimatedCurrentTokens >= thresholdTokens;
-                            const previousRequestOverflowed = tokenUsage ? isOverflow(tokenUsage, contextWindow, outputLimit, true) : false;
-                            if (!shouldCompactCurrentMessages && !previousRequestOverflowed) {
-                                return result;
-                            }
-
-                            const totalTokens = Math.max(actualPreviousTokens, estimatedCurrentTokens);
-                            console.log(
-                                `[AutoCompact:prepareStep] Step ${stepNumber}: current=${estimatedCurrentTokens}, previous=${actualPreviousTokens}, ` +
-                                    `trigger=${thresholdTokens}, contextWindow=${contextWindow}, outputReserve=${outputReserve}; initiating compaction...`
-                            );
-
-                            // Broadcast compaction start via websocket
-                            broadcastThreadSync('context_compaction_started', {
-                                threadId,
-                                messageCount: messagesForCompaction.length,
-                                duringMultiTurn: true,
-                            });
-
-                            // Compaction is a NON-streaming generateText call, so it
-                            // emits nothing the inactivity watchdog can see — and the
-                            // parent turn is in normal mode here, which means a flat
-                            // 60s budget. Summarising a full context window with the
-                            // conversation's own model routinely takes longer than
-                            // that, so the turn was being killed and restarted (twice
-                            // silently, since the banner only appears on the third
-                            // strike) in the middle of real work. Hold the watchdog
-                            // open for as long as the summary actually takes.
-                            const compactionHeartbeat = setInterval(() => inactivityTimerResetRef.current?.(), 5_000);
-                            try {
-                                const keepRecentMessages = Math.max(autoCompactSettings.keepRecentMessages || 4, 2);
-
-                                // Use compactModelMessages to directly handle ModelMessage[]
-                                const compactionResult = await compactModelMessages(messagesForCompaction, systemPrompt, {
-                                    targetTokenLimit: Math.floor(contextWindow * 0.6),
-                                    keepRecentMessages,
-                                    wireSafeBinary: useWireSafeBinaryCompactionEstimate,
-                                    model: summaryAiModel,
-                                    onProgress: (stage, msg) => console.log(`[AutoCompact:prepareStep] ${stage}: ${msg}`),
-                                });
-
-                                if (compactionResult) {
-                                    console.log(`[AutoCompact:prepareStep] Compacted ${compactionResult.compactedCount} messages`);
-                                    lastPrepareStepCompactionStep = stepNumber;
-                                    allowOneExtraStepAfterCompaction = true;
-
-                                    // Real measurements from the compactor. The API's own count for the
-                                    // pre-compaction context (totalTokens) outranks the estimate when
-                                    // it's larger; the post-compaction count is an estimate until the
-                                    // next response reports actual usage.
-                                    const originalTokens = Math.max(totalTokens, compactionResult.originalTokenCount);
-                                    const compactedTokens = compactionResult.compactedTokenCount;
-
-                                    broadcastThreadSync('context_compacted', {
-                                        threadId,
-                                        compactedMessageCount: compactionResult.compactedCount,
-                                        originalTokens,
-                                        compactedTokens,
-                                        success: true,
-                                        duringMultiTurn: true,
-                                    });
-
-                                    // Broadcast updated context usage after compaction. The next
-                                    // response will refine this with actual API usage.
-                                    const newUsagePercent = contextWindow > 0 ? (compactedTokens / contextWindow) * 100 : 0;
-                                    broadcastThreadSync('context_usage_update', {
-                                        threadId,
-                                        usagePercent: Math.round(newUsagePercent * 10) / 10,
-                                        totalTokens: compactedTokens,
-                                        contextWindow,
-                                    });
-
-                                    // Persist compaction to DB so subsequent turns retain context
-                                    try {
-                                        // A single DB assistant row can contain
-                                        // the whole live tool loop. There is no
-                                        // truthful subset of UI message IDs to
-                                        // mark when compaction split that active
-                                        // turn; persist it on the next normal
-                                        // turn, while using the compacted model
-                                        // messages immediately now.
-                                        if (compactionResult.splitWithinTurn) {
-                                            console.log('[AutoCompact:prepareStep] Active-turn compaction is live-only; skipping UI-row persistence');
-                                            result.messages = sanitizeStatelessResponseMessages(compactionResult.messages);
-                                            return result;
-                                        }
-                                        // Compute which UIMessages were compacted with the SAME
-                                        // budget-aware algorithm the live compaction used — the
-                                        // turn-based split marked a different set of rows than what
-                                        // was actually summarized.
-                                        const keepStartIndex = getBudgetAwareKeepIndex(
-                                            uiMessagesForCompaction,
-                                            keepRecentMessages,
-                                            Math.floor(contextWindow * 0.6)
-                                        );
-                                        const compactedUiMessages = uiMessagesForCompaction.slice(0, keepStartIndex);
-                                        const compactedMessageIds = compactedUiMessages.map(m => m.id);
-
-                                        // Re-fetch dbMessages to include any messages added during multi-turn
-                                        const currentDbMessages = databaseService.getMessagesByThreadId(threadId);
-
-                                        const compatResult: CompactionResult = {
-                                            success: true,
-                                            summary: compactionResult.summary,
-                                            compactedMessageCount: compactedUiMessages.length,
-                                            compactedMessageIds,
-                                            originalTokenCount: originalTokens,
-                                            compactedTokenCount: compactedTokens,
-                                            compactedMessages: [], // Not needed for persistence
-                                        };
-
-                                        persistCompactionResult(threadId, compatResult, currentDbMessages);
-                                        console.log(`[AutoCompact:prepareStep] Persisted compaction: ${compactedUiMessages.length} messages marked`);
-                                    } catch (persistError) {
-                                        console.error('[AutoCompact:prepareStep] Failed to persist compaction:', persistError);
-                                        // Non-fatal: the current turn still uses compacted messages
-                                    }
-
-                                    result.messages = sanitizeStatelessResponseMessages(compactionResult.messages);
-                                    return result;
-                                }
-                            } catch (error) {
-                                console.error('[AutoCompact:prepareStep] Compaction failed:', error);
-
-                                // Fallback: simple truncation (keep recent turns)
-                                const fallbackKeepTurns = Math.max(autoCompactSettings.keepRecentMessages || 4, 1);
-                                const fallbackKeepIndex = getKeepIndexByTurns(messagesForCompaction, fallbackKeepTurns);
-                                if (fallbackKeepIndex > 0) {
-                                    const truncatedMessages = messagesForCompaction.slice(fallbackKeepIndex);
-                                    console.log(`[AutoCompact:prepareStep] Fallback: truncated to ${truncatedMessages.length} messages`);
-                                    lastPrepareStepCompactionStep = stepNumber;
-                                    allowOneExtraStepAfterCompaction = true;
-                                    result.messages = sanitizeStatelessResponseMessages(truncatedMessages);
-                                    return result;
-                                }
-                            } finally {
-                                clearInterval(compactionHeartbeat);
-                            }
-
-                            return result;
+                        prepareStep: async (stepArgs: { steps: StepResult<ToolSet>[]; stepNumber: number; messages: ModelMessage[] }) => {
+                            const stepResult = await prepareStepBody(stepArgs);
+                            latestStepInputMessages = stepResult.messages ?? stepArgs.messages;
+                            return stepResult;
                         },
                     };
                     console.log(
@@ -21711,9 +21724,16 @@ Never:
                                     const nudge = truncated
                                         ? 'Your previous message reached the output length limit and was cut off. Continue from exactly where you left off; do not repeat any text you already wrote.'
                                         : 'Your turn ended before the task was finished. Continue working from where you left off until it is fully complete.';
+                                    // Resume from what the last step was actually sent (the
+                                    // mid-turn-compacted set, when compaction ran) plus that
+                                    // step's own output — not from the full uncompacted history.
+                                    const lastStepResponseMessages = lastStep?.response?.messages;
+                                    const continuationBase =
+                                        latestStepInputMessages && lastStepResponseMessages
+                                            ? [...latestStepInputMessages, ...lastStepResponseMessages]
+                                            : [...currentModelMessages, ...responseMessages.messages];
                                     currentModelMessages = [
-                                        ...currentModelMessages,
-                                        ...responseMessages.messages,
+                                        ...continuationBase,
                                         { role: 'user', content: [{ type: 'text', text: `<system-reminder>${nudge}</system-reminder>` }] },
                                     ];
                                     capturedStreamError = null;

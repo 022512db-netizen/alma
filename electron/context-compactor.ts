@@ -259,6 +259,22 @@ function budgetAwareKeepIndex<T extends { role: string }>(
 }
 
 /**
+ * Token budget for the messages a compaction keeps. The classic "60% of the
+ * window" target ignores the fixed overhead every request carries alongside
+ * those messages (system prompt + active tool definitions). On a small-window
+ * model that overhead alone can be half the window, so a compaction that kept
+ * 60% of it in messages came out still over the auto-compaction threshold and
+ * re-summarized on every step. Subtract the overhead, but never shrink the
+ * message budget below 15% of the window — a compaction still has to keep a
+ * usable recent tail.
+ */
+export function compactionTargetTokenLimit(contextWindow: number, fixedOverheadTokens = 0): number {
+    const target = Math.floor(contextWindow * 0.6);
+    const floor = Math.floor(contextWindow * 0.15);
+    return Math.max(floor, target - Math.max(0, Math.floor(fixedOverheadTokens)));
+}
+
+/**
  * Budget-aware keep boundary for UIMessages (see budgetAwareKeepIndex)
  */
 export function getBudgetAwareKeepIndex(messages: UIMessage[], keepTurns: number, targetTokenLimit?: number): number {
