@@ -660,8 +660,12 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                 </button>
             </div>
 
-            {/* Browser Chrome - Control Bar */}
-            <div className="flex items-center gap-2 px-2 h-9 border-b border-border bg-muted/30">
+            {/* Browser Chrome - Control Bar. Below ~30rem the address bar (with
+                the two page actions that belong beside it) drops onto its own
+                line: in a narrow dock the fixed-width controls used to push
+                it right out of the panel (user report). Wide docks keep the
+                single browser-like row. */}
+            <div className="@container flex flex-wrap items-center gap-x-2 gap-y-1.5 px-2 py-1.5 border-b border-border bg-muted/30">
                 {/* Server Controls */}
                 <div className="flex items-center gap-1">
                     {!isRunning && !isStarting && !isInstalling ? (
@@ -814,63 +818,65 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                 </div>
 
                 {/* Address Bar */}
-                <form onSubmit={handleAddressSubmit} className="flex-1 flex items-center">
-                    <div className="relative flex-1 flex items-center">
-                        <div className="absolute left-2 flex items-center pointer-events-none">
-                            {currentUrl ? (
-                                isSecure ? (
-                                    <Lock className="size-3 text-green-500" />
+                <div className="flex min-w-0 flex-1 items-center gap-1 @max-[30rem]:basis-full">
+                    <form onSubmit={handleAddressSubmit} className="flex min-w-0 flex-1 items-center">
+                        <div className="relative flex min-w-0 flex-1 items-center">
+                            <div className="absolute left-2 flex items-center pointer-events-none">
+                                {currentUrl ? (
+                                    isSecure ? (
+                                        <Lock className="size-3 text-green-500" />
+                                    ) : (
+                                        <Globe className="size-3 text-muted-foreground" />
+                                    )
                                 ) : (
                                     <Globe className="size-3 text-muted-foreground" />
-                                )
-                            ) : (
-                                <Globe className="size-3 text-muted-foreground" />
-                            )}
+                                )}
+                            </div>
+                            <input
+                                ref={addressInputRef}
+                                type="text"
+                                value={addressBarValue}
+                                onChange={e => setAddressBarValue(e.target.value)}
+                                placeholder={i18n.t('artifactsUi.addressPlaceholder')}
+                                className={cn(
+                                    'w-full min-w-0 h-6 pl-7 pr-2 text-xs rounded-md',
+                                    'bg-muted/50 border border-transparent',
+                                    'focus:outline-none focus:bg-background focus:border-border',
+                                    'placeholder:text-muted-foreground/50',
+                                    'transition-colors'
+                                )}
+                            />
                         </div>
-                        <input
-                            ref={addressInputRef}
-                            type="text"
-                            value={addressBarValue}
-                            onChange={e => setAddressBarValue(e.target.value)}
-                            placeholder={i18n.t('artifactsUi.addressPlaceholder')}
-                            className={cn(
-                                'w-full h-6 pl-7 pr-2 text-xs rounded-md',
-                                'bg-muted/50 border border-transparent',
-                                'focus:outline-none focus:bg-background focus:border-border',
-                                'placeholder:text-muted-foreground/50',
-                                'transition-colors'
-                            )}
-                        />
-                    </div>
-                </form>
+                    </form>
 
-                {/* Focus mode: a side panel forces responsive layouts to their
+                    {/* Focus mode: a side panel forces responsive layouts to their
                     narrow breakpoints, which hides exactly what you opened the
                     preview to look at. This hands the page the whole content
                     area and floats the composer over it. */}
-                {panel && (
+                    {panel && (
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-6"
+                            onClick={() => panel.setFocusMode(!panel.isFocusMode)}
+                            title={i18n.t(panel.isFocusMode ? 'artifactsUi.exitFocusMode' : 'artifactsUi.focusMode')}
+                        >
+                            {panel.isFocusMode ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+                        </Button>
+                    )}
+
+                    {/* External Link */}
                     <Button
                         variant="ghost"
                         size="icon"
                         className="size-6"
-                        onClick={() => panel.setFocusMode(!panel.isFocusMode)}
-                        title={i18n.t(panel.isFocusMode ? 'artifactsUi.exitFocusMode' : 'artifactsUi.focusMode')}
+                        onClick={handleOpenExternal}
+                        title={i18n.t('artifactsUi.openInBrowser')}
+                        disabled={!currentUrl}
                     >
-                        {panel.isFocusMode ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+                        <ExternalLink className="size-3.5" />
                     </Button>
-                )}
-
-                {/* External Link */}
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-6"
-                    onClick={handleOpenExternal}
-                    title={i18n.t('artifactsUi.openInBrowser')}
-                    disabled={!currentUrl}
-                >
-                    <ExternalLink className="size-3.5" />
-                </Button>
+                </div>
             </div>
 
             {/* Browser Content Area */}
