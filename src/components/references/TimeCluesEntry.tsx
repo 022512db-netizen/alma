@@ -44,10 +44,10 @@ function TimeClueRow({
     // to. Unread sits in the left gutter like an inbox, never on the far edge.
     return (
         <li className="relative">
-            {/* Centred in the 12px strip between the dialog's padding edge and the
-                row's hover bleed (`-mx-3`): a dot at `left-0` sat on the excerpt's
-                first character (user report). */}
-            {unread && <span className="absolute -left-[21px] top-[19px] size-1.5 rounded-full bg-red-500" aria-label={t('timeClues.unreadOne')} />}
+            {/* Centred in the strip between the scroll box's `px-6` edge and the
+                row's hover bleed (`-mx-3`); in rem because UI density scales both,
+                and a px offset overshot the padding and got clipped by overflow. */}
+            {unread && <span className="absolute -left-[1.3125rem] top-[1.1875rem] size-1.5 rounded-full bg-red-500" aria-label={t('timeClues.unreadOne')} />}
             <button
                 type="button"
                 onClick={onOpen}
@@ -345,7 +345,7 @@ export function TimeCluesEntry() {
                                         required
                                         value={draftStart}
                                         onChange={event => setDraftStart(event.target.value)}
-                                        className="min-w-0 rounded-md border border-border bg-background px-2 py-1.5 text-foreground [color-scheme:light] dark:[color-scheme:dark]"
+                                        className="h-7 min-w-0 rounded-md border border-border bg-background px-2 text-foreground [color-scheme:light] dark:[color-scheme:dark]"
                                     />
                                 </label>
                                 <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground">
@@ -355,7 +355,7 @@ export function TimeCluesEntry() {
                                         required
                                         value={draftEnd}
                                         onChange={event => setDraftEnd(event.target.value)}
-                                        className="min-w-0 rounded-md border border-border bg-background px-2 py-1.5 text-foreground [color-scheme:light] dark:[color-scheme:dark]"
+                                        className="h-7 min-w-0 rounded-md border border-border bg-background px-2 text-foreground [color-scheme:light] dark:[color-scheme:dark]"
                                     />
                                 </label>
                                 {/* Same type size and height as the two date inputs it
@@ -363,7 +363,7 @@ export function TimeCluesEntry() {
                                     and in a bigger face than the fields (user report). */}
                                 <button
                                     type="submit"
-                                    className="rounded-md border border-border bg-muted/60 px-3 py-1.5 text-xs font-medium text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                                    className="h-7 rounded-md border border-border bg-muted/60 px-3 text-xs font-medium text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
                                 >
                                     {t('timeClues.apply')}
                                 </button>
