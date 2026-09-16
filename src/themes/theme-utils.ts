@@ -14,6 +14,7 @@ import type { Base46Theme } from './base46/types';
 import { generateShikiTheme, getSyntaxCSSVariables } from './base46/shiki-theme';
 import { registerTheme, setDarkTheme, setLightTheme, resetThemes } from '@/lib/shikiHighlighter';
 import type { CustomTheme } from '@/services/customThemesApiClient';
+import { ensureRetroThemeCSS, isRetroTheme, primeRetroThemeCSS } from './retro-css';
 
 // Custom theme prefix
 export const CUSTOM_THEME_PREFIX = 'custom:';
@@ -157,6 +158,9 @@ export function applyBase46Theme(themeName: string | null): boolean {
 function setActiveThemeAttribute(themeName: string | null): void {
     const root = document.documentElement;
     if (themeName) {
+        // The retro sheets are not part of index.css; pull them in the first
+        // time one of those themes goes active (no-op afterwards).
+        if (isRetroTheme(themeName)) void ensureRetroThemeCSS();
         root.setAttribute('data-base46-theme', themeName);
     } else {
         root.removeAttribute('data-base46-theme');
@@ -237,3 +241,7 @@ export function clearPluginThemeCSSVariables(): void {
     clearSyntaxCSSVariables();
     setActiveThemeAttribute(null);
 }
+
+// Kick off the retro stylesheets for a cached retro theme as early as this
+// module is evaluated (every window's ThemeProvider imports it).
+primeRetroThemeCSS();

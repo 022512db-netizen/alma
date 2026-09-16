@@ -1,9 +1,9 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
-@import './themes/win98.css';
-@import './themes/winxp.css';
-@import './themes/longhorn.css';
-@import './themes/longhorn-dark.css';
+/* The retro-Windows theme sheets (src/themes/win98.css, winxp.css, longhorn*.css)
+   are deliberately NOT imported here — src/themes/retro-css.ts injects them on
+   demand, because their generic-rightmost selectors tax every style recalc
+   even while inert. */
 
 ::selection {
     background-color: oklch(from var(--primary) calc(l + 0.08) calc(c * 0.82) h / 0.48);

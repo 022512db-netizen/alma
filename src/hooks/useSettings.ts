@@ -15,6 +15,10 @@ export function useSettings() {
     } = useSWR('/api/settings', async () => await settingsApiService.loadSettings(), {
         revalidateOnFocus: false,
         revalidateOnReconnect: true,
+        // Dozens of instances mount while a thread scrolls (every markdown
+        // block reads settings); don't let each fresh mount refetch — updates
+        // arrive over the settings WebSocket anyway.
+        dedupingInterval: 10000,
     });
 
     useEffect(() => {

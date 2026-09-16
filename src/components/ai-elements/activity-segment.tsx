@@ -33,7 +33,13 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DynamicToolUIPart, ReasoningUIPart, ToolUIPart, UIMessage } from 'ai';
-import { BrainIcon, SearchIcon, PencilIcon, TerminalSquareIcon, WrenchIcon, ChevronDownIcon, XCircleIcon, ListTreeIcon } from 'lucide-react';
+import { ChevronDownIcon, XCircleIcon, ListTreeIcon } from 'lucide-react';
+import type { IconNode } from 'lucide-react';
+import { __iconNode as brainIconNode } from 'lucide-react/dist/esm/icons/brain.js';
+import { __iconNode as searchIconNode } from 'lucide-react/dist/esm/icons/search.js';
+import { __iconNode as pencilIconNode } from 'lucide-react/dist/esm/icons/pencil.js';
+import { __iconNode as terminalSquareIconNode } from 'lucide-react/dist/esm/icons/square-terminal.js';
+import { __iconNode as wrenchIconNode } from 'lucide-react/dist/esm/icons/wrench.js';
 import { cn } from '@/lib/utils';
 import { Response } from '@/components/ai-elements/response';
 import { useI18n } from '@/hooks/useI18n';
@@ -136,13 +142,63 @@ function phaseThinkingSeconds(phase: ActivityPhase): number | undefined {
     return found ? Math.max(1, Math.round(ms / 1000)) : undefined;
 }
 
-const PHASE_ICONS: Record<ActivityPhaseKind, typeof WrenchIcon> = {
-    thinking: BrainIcon,
-    exploring: SearchIcon,
-    making: PencilIcon,
-    running: TerminalSquareIcon,
-    generic: WrenchIcon,
+// Phase avatars (brain / search / pencil / square-terminal / wrench glyphs from
+// lucide). The stacks draw the same five glyphs hundreds of times per thread
+// (eight avatars per segment, dozens of segments per subagent card). A full
+// lucide component is an <svg> plus one <path> per stroke — nine DOM nodes for
+// the brain — which made avatar icons ~40% of a big thread's DOM. Each glyph
+// is instead defined once as a <symbol> in a body-level sprite and every
+// avatar is a two-node <svg><use/></svg>; stroke styling stays on the outer
+// svg so `currentColor` and the size classes behave exactly like before.
+const PHASE_ICON_SPRITE_ID = 'alma-phase-icon-sprite';
+const PHASE_ICON_NODES: Record<ActivityPhaseKind, IconNode> = {
+    thinking: brainIconNode,
+    exploring: searchIconNode,
+    making: pencilIconNode,
+    running: terminalSquareIconNode,
+    generic: wrenchIconNode,
 };
+const phaseSymbolId = (kind: ActivityPhaseKind) => `alma-phase-icon-${kind}`;
+
+function ensurePhaseIconSprite(): void {
+    if (typeof document === 'undefined' || document.getElementById(PHASE_ICON_SPRITE_ID)) return;
+    const NS = 'http://www.w3.org/2000/svg';
+    const sprite = document.createElementNS(NS, 'svg');
+    sprite.id = PHASE_ICON_SPRITE_ID;
+    sprite.setAttribute('aria-hidden', 'true');
+    sprite.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+    for (const kind of Object.keys(PHASE_ICON_NODES) as ActivityPhaseKind[]) {
+        const symbol = document.createElementNS(NS, 'symbol');
+        symbol.id = phaseSymbolId(kind);
+        symbol.setAttribute('viewBox', '0 0 24 24');
+        for (const [tag, attrs] of PHASE_ICON_NODES[kind]) {
+            const el = document.createElementNS(NS, tag);
+            for (const [name, value] of Object.entries(attrs)) {
+                if (name !== 'key') el.setAttribute(name, String(value));
+            }
+            symbol.appendChild(el);
+        }
+        sprite.appendChild(symbol);
+    }
+    document.body.appendChild(sprite);
+}
+
+function PhaseAvatarIcon({ kind, className }: { kind: ActivityPhaseKind; className?: string }) {
+    return (
+        <svg
+            className={cn('lucide', className)}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+        >
+            <use href={`#${phaseSymbolId(kind)}`} />
+        </svg>
+    );
+}
 
 interface ActivityRow {
     verb: string;
@@ -350,6 +406,10 @@ export function activityPulse(parts: readonly UIPart[], isLive: boolean): { curr
 }
 
 /** True when every item in the phase has reached a terminal state. */
+// Long runs collapse their tail: only the newest few avatars stack, everything
+// older folds into a "+N" capsule.
+const MAX_VISIBLE_PHASES = 8;
+
 function phaseSettled(phase: ActivityPhase): boolean {
     return phase.items.every(({ part }) => {
         if (isReasoning(part)) return (part as ReasoningUIPart).state !== 'streaming';
@@ -513,6 +573,29 @@ export const ActivitySegment = memo(function ActivitySegment({
     const [hoverPhase, setHoverPhase] = useState<number | null>(null);
     // The "+N" capsule splits into its droplets on hover (and merges back).
     const [overflowExpanded, setOverflowExpanded] = useState(false);
+    // The droplets stay unmounted until the capsule is first hovered: a long
+    // run hides dozens of phases, and each droplet is a button + svg. Mounting
+    // them all in every history segment was ~a quarter of a big thread's DOM
+    // and the main reason rows were expensive to bring on screen while
+    // scrolling. First hover mounts them merged, the next frame splits them
+    // so the drop animation still plays; after that they stay mounted.
+    const [dropletsMounted, setDropletsMounted] = useState(false);
+    useLayoutEffect(ensurePhaseIconSprite, []);
+    const overflowHoverRef = useRef(false);
+    // A selection inside the hidden range (from the timeline) opens the split
+    // without a hover; keep the droplets mounted afterwards so they merge
+    // back instead of vanishing.
+    const selectionInHidden = selectedPhase !== null && selectedPhase < Math.max(0, phases.length - MAX_VISIBLE_PHASES);
+    useEffect(() => {
+        if (selectionInHidden) setDropletsMounted(true);
+    }, [selectionInHidden]);
+    useEffect(() => {
+        if (!dropletsMounted || !overflowHoverRef.current) return;
+        const id = requestAnimationFrame(() => {
+            if (overflowHoverRef.current) setOverflowExpanded(true);
+        });
+        return () => cancelAnimationFrame(id);
+    }, [dropletsMounted]);
 
     // Scroll anchoring: expanding/collapsing inserts big blocks into the
     // thread — without compensation the scroller (or its follow-bottom
@@ -670,7 +753,6 @@ export const ActivitySegment = memo(function ActivitySegment({
                         timeline shows the whole run). Keeps the header one line
                         no matter how many tools the turn burned. */}
                     {(() => {
-                        const MAX_VISIBLE_PHASES = 8;
                         const hiddenCount = Math.max(0, phases.length - MAX_VISIBLE_PHASES);
                         const stacked = phases.length > 1;
                         const nodes: ReactNode[] = [];
@@ -685,8 +767,16 @@ export const ActivitySegment = memo(function ActivitySegment({
                                 <span
                                     key={`${segmentKey}-avatar-overflow`}
                                     className="relative z-0 flex items-center"
-                                    onMouseEnter={() => !isLive && setOverflowExpanded(true)}
-                                    onMouseLeave={() => setOverflowExpanded(false)}
+                                    onMouseEnter={() => {
+                                        if (isLive) return;
+                                        overflowHoverRef.current = true;
+                                        if (dropletsMounted) setOverflowExpanded(true);
+                                        else setDropletsMounted(true);
+                                    }}
+                                    onMouseLeave={() => {
+                                        overflowHoverRef.current = false;
+                                        setOverflowExpanded(false);
+                                    }}
                                 >
                                     {/* The capsule: holds the count; melts away as its droplets split out. */}
                                     <button
@@ -714,8 +804,7 @@ export const ActivitySegment = memo(function ActivitySegment({
                                     </button>
                                     {/* The droplets: tucked fully beneath their neighbour when merged,
                                         sliding apart on hover — a drop splitting, then re-merging. */}
-                                    {phases.slice(0, hiddenCount).map((phase, hi) => {
-                                        const Icon = PHASE_ICONS[phase.kind];
+                                    {(dropletsMounted || expanded ? phases.slice(0, hiddenCount) : []).map((phase, hi) => {
                                         const isOpen = openPhaseIndex === hi;
                                         return (
                                             <button
@@ -752,7 +841,7 @@ export const ActivitySegment = memo(function ActivitySegment({
                                                             ' hover:border-muted-foreground/60 hover:text-foreground'
                                                 )}
                                             >
-                                                <Icon className="size-3" />
+                                                <PhaseAvatarIcon kind={phase.kind} className="size-3" />
                                             </button>
                                         );
                                     })}
@@ -761,7 +850,6 @@ export const ActivitySegment = memo(function ActivitySegment({
                         }
                         phases.slice(hiddenCount).forEach((phase, vi) => {
                             const i = hiddenCount + vi;
-                            const Icon = PHASE_ICONS[phase.kind];
                             const isOpen = openPhaseIndex === i;
                             const isAlive = isLive && i === lastPhaseIndex && livePhaseActive;
                             // Poker-stack (per the reference): a light overlap with the
@@ -792,7 +880,7 @@ export const ActivitySegment = memo(function ActivitySegment({
                                         isAlive && 'activity-avatar-alive'
                                     )}
                                 >
-                                    <Icon className="size-3" />
+                                    <PhaseAvatarIcon kind={phase.kind} className="size-3" />
                                 </button>
                             );
                         });

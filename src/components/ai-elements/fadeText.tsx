@@ -1,4 +1,5 @@
 import { Children, cloneElement, Fragment, isValidElement, type ReactNode, type FC } from 'react';
+import { useStreamingContext } from './streaming-context';
 
 // Word-level fade-in via Streamdown `components` overrides. Walks the React
 // children tree and wraps each word in a <span class="alma-fade-word">. CSS
@@ -125,7 +126,14 @@ const makeFader = (Tag: FadeTag): FC<any> => {
     const Component: FC<any> = ({ children, ...rest }) => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const TagAny = Tag as any;
-        return <TagAny {...rest}>{fadeWalk(children)}</TagAny>;
+        // Only a message that is still showing its streaming effects gets the
+        // per-word spans (the CSS animates them under .streaming-response and
+        // nowhere else). Completed history used to carry them inert — a long
+        // reply is ~3k extra spans, a quarter of a big thread's DOM, paid on
+        // every row mount while scrolling. The provider flips this flag at the
+        // same moment it drops .streaming-response, so the swap is invisible.
+        const streaming = useStreamingContext();
+        return <TagAny {...rest}>{streaming ? fadeWalk(children) : children}</TagAny>;
     };
     Component.displayName = `Fade(${Tag})`;
     return Component;

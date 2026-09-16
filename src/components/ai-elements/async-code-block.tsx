@@ -4,7 +4,8 @@ import { cn } from '@/lib/utils';
 import { memo, useState, useEffect, useMemo, useCallback, useContext, useRef, type ReactNode, isValidElement } from 'react';
 import { createPortal } from 'react-dom';
 import { highlightCode } from '@/lib/shikiHighlighter';
-import { useTheme, useI18n } from '@/hooks';
+import { useTheme } from '@/hooks';
+import i18n from '@/lib/i18n';
 import { InfographicBlock } from './infographic-block';
 import { StrudelBlock } from './strudel-block';
 import { MermaidBlock } from './mermaid-block';
@@ -51,7 +52,10 @@ const INLINE_CODE_BASE = 'font-mono text-[0.9em]';
 // message won't re-resolve afterwards. The real lookup happens at click time against the
 // live published tree, so a path-shaped string that isn't actually a file just no-ops.
 const InlineCode = memo(function InlineCode({ className, children, ...props }: { className?: string; children?: ReactNode }) {
-    const { t } = useI18n();
+    // No useI18n() here: a long reply mounts hundreds of inline-code spans and
+    // each react-i18next subscription was the single most expensive app frame
+    // while bringing a row on screen. The only string needed is the pill's
+    // tooltip, read straight from i18next in that branch.
     const workspaceCtx = useContext(ArtifactWorkspaceContext);
     const hasWorkspace = !!workspaceCtx;
     const text = useMemo(() => extractText(children), [children]);
@@ -109,7 +113,7 @@ const InlineCode = memo(function InlineCode({ className, children, ...props }: {
             )}
             data-streamdown="inline-code"
             data-file-ref={resolvedNow?.relPath ?? text}
-            title={t('chat.endResource.reviewInSidebar')}
+            title={i18n.t('chat.endResource.reviewInSidebar')}
             {...props}
         >
             {children}

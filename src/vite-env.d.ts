@@ -457,3 +457,9 @@ interface Window {
         cleanup: (workspaceRoot: string, keepCount?: number) => Promise<number>;
     };
 }
+
+// lucide-react ships each icon's stroke data next to its component; the phase
+// avatar sprite (activity-segment.tsx) reads it to define <symbol>s once.
+declare module 'lucide-react/dist/esm/icons/*' {
+    export const __iconNode: import('lucide-react').IconNode;
+}
