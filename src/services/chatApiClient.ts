@@ -10,6 +10,9 @@ import {
     UIMessage,
 } from '@/types';
 import { fetchWithTimeout } from './fetchWithTimeout';
+
+/** Manual compaction is a long-running LLM call; see compactThread(). */
+const COMPACT_REQUEST_TIMEOUT_MS = 10 * 60_000;
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import type { ToolGroupSummaryText } from '@/lib/toolGroupSummary';
 import type { LiveSubagentSnapshot } from '@/lib/subagentAccumulator';
@@ -99,7 +102,7 @@ export class ChatAPIClient {
         return this.initializePromise;
     }
 
-    private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+    private async request<T>(endpoint: string, options: RequestInit = {}, timeoutMs?: number): Promise<T> {
         if (!this.baseURL) {
             await this.initialize();
         }
@@ -109,13 +112,17 @@ export class ChatAPIClient {
         }
 
         const url = `${this.baseURL}${endpoint}`;
-        const response = await fetchWithTimeout(url, {
-            headers: {
-                'Content-Type': 'application/json',
-                ...options.headers,
+        const response = await fetchWithTimeout(
+            url,
+            {
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...options.headers,
+                },
+                ...options,
             },
-            ...options,
-        });
+            timeoutMs
+        );
 
         if (!response.ok) {
             const error = await response.json().catch(() => ({ error: 'Network error' }));
@@ -346,9 +353,11 @@ export class ChatAPIClient {
         savedTokens?: number;
         error?: string;
     }> {
-        return this.request(`/api/threads/${threadId}/compact`, {
-            method: 'POST',
-        });
+        // Summarizing a full context window with the conversation model routinely
+        // takes minutes; the default 30s header timeout aborted the request while
+        // the server carried on, so the gauge showed "timed out" next to a
+        // finished compaction.
+        return this.request(`/api/threads/${threadId}/compact`, { method: 'POST' }, COMPACT_REQUEST_TIMEOUT_MS);
     }
 
     async searchThreads(query: string, options?: { limit?: number; signal?: AbortSignal }): Promise<ThreadSearchResult[]> {

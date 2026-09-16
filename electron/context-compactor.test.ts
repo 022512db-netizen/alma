@@ -1,18 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { generateText } from 'ai';
+import { streamText } from 'ai';
 import type { ModelMessage, UIMessage } from 'ai';
 
-import { compactModelMessages, estimateModelMessagesTokens, getBudgetAwareKeepIndex, getKeepIndexByTurns } from './context-compactor';
+import {
+    capSummaryInput,
+    compactContext,
+    compactModelMessages,
+    estimateModelMessagesTokens,
+    findWithinTurnPartSplit,
+    getBudgetAwareKeepIndex,
+    getKeepIndexByTurns,
+} from './context-compactor';
 
 vi.mock('ai', async importOriginal => {
     const actual = await importOriginal<typeof import('ai')>();
     return {
         ...actual,
-        generateText: vi.fn(),
+        streamText: vi.fn(),
     };
 });
 
-const generateTextMock = vi.mocked(generateText);
+const streamTextMock = vi.mocked(streamText);
+
+// The summarizer streams (so header-scoped network timeouts can't abort a long summary)
+// and awaits `result.text` after draining the stream via `consumeStream()`.
+const mockSummary = (text: string) => ({ text: Promise.resolve(text), consumeStream: async () => {} }) as unknown as ReturnType<typeof streamText>;
+const mockSummaryFailure = (error: Error) => ({ text: Promise.reject(error), consumeStream: async () => {} }) as unknown as ReturnType<typeof streamText>;
 
 const asModelMessage = (message: unknown): ModelMessage => message as ModelMessage;
 
@@ -139,10 +152,8 @@ describe('getBudgetAwareKeepIndex', () => {
 
 describe('compactModelMessages', () => {
     beforeEach(() => {
-        generateTextMock.mockReset();
-        generateTextMock.mockResolvedValue({
-            text: '## Conversation Summary\n\n### Objective\nContinue the active task.',
-        } as Awaited<ReturnType<typeof generateText>>);
+        streamTextMock.mockReset();
+        streamTextMock.mockImplementation(() => mockSummary('## Conversation Summary\n\n### Objective\nContinue the active task.'));
     });
 
     it('keeps complete turns and injects continuation reminder for in-progress tasks', async () => {
@@ -244,7 +255,7 @@ describe('compactModelMessages', () => {
         });
 
         expect(result).toBeNull();
-        expect(generateTextMock).not.toHaveBeenCalled();
+        expect(streamTextMock).not.toHaveBeenCalled();
     });
 
     it('shrinks the kept tail when recent turns alone exceed the token budget', async () => {
@@ -426,7 +437,7 @@ describe('compactModelMessages', () => {
     });
 
     it('uses a deterministic reduced-context fallback when the summary model fails', async () => {
-        generateTextMock.mockRejectedValueOnce(new Error('summary provider unavailable'));
+        streamTextMock.mockImplementationOnce(() => mockSummaryFailure(new Error('summary provider unavailable')));
         const messages: ModelMessage[] = [
             asModelMessage({ role: 'user', content: `Old objective ${'x'.repeat(20_000)}` }),
             asModelMessage({ role: 'assistant', content: `Old result ${'y'.repeat(20_000)}` }),
@@ -445,5 +456,114 @@ describe('compactModelMessages', () => {
         expect(result?.summary).toContain('summarization failed');
         expect(result!.messages.some(message => JSON.stringify(message).includes('Continue the current build.'))).toBe(true);
         expect(result!.compactedTokenCount).toBeLessThan(result!.originalTokenCount);
+    });
+});
+
+// --- Giant single agentic turn (513% incident) -------------------------------------------
+
+const asUIMessage = (message: unknown): UIMessage => message as UIMessage;
+const toolStep = (n: number, size = 400) => [
+    { type: 'step-start' },
+    { type: 'tool-bash', toolCallId: `call-${n}`, state: 'output-available', input: { cmd: `cmd ${n}` }, output: `result ${n} ${'r'.repeat(size)}` },
+];
+const giantAssistant = (id: string, steps: number, size = 400) =>
+    asUIMessage({
+        id,
+        role: 'assistant',
+        parts: [...Array.from({ length: steps }, (_, n) => toolStep(n, size)).flat(), { type: 'text', text: 'final answer' }],
+    });
+const userMsg = (id: string, text: string) => asUIMessage({ id, role: 'user', parts: [{ type: 'text', text }] });
+
+describe('findWithinTurnPartSplit', () => {
+    it('returns null when the kept tail already fits', () => {
+        const messages = [userMsg('u1', 'hi'), giantAssistant('a1', 2)];
+        expect(findWithinTurnPartSplit(messages, 0, 100_000)).toBeNull();
+    });
+
+    it('splits one oversized turn at a step boundary so the tail fits 80% of the target', () => {
+        const messages = [
+            userMsg('u0', 'earlier'),
+            asUIMessage({ id: 'a0', role: 'assistant', parts: [{ type: 'text', text: 'ok' }] }),
+            userMsg('u1', 'go'),
+            giantAssistant('a1', 40),
+        ];
+        const target = 1_500;
+        const split = findWithinTurnPartSplit(messages, 2, target);
+        expect(split).not.toBeNull();
+        expect(split!.messageIndex).toBe(3);
+        expect(split!.turnStartIndex).toBe(2);
+        expect(messages[3].parts[split!.partIndex].type).toBe('step-start');
+        expect(split!.partIndex).toBeGreaterThan(0);
+    });
+});
+
+describe('compactContext — giant single turn', () => {
+    beforeEach(() => {
+        streamTextMock.mockReset();
+        streamTextMock.mockImplementation(() => mockSummary('## Conversation Summary\n\n### 1. Primary Request and Intent\nInspect the repo.'));
+    });
+
+    it('splits the final turn per step, persists the offset and keeps the summarizer input within budget', async () => {
+        const messages = [
+            userMsg('u0', 'earlier question'),
+            asUIMessage({ id: 'a0', role: 'assistant', parts: [{ type: 'text', text: 'earlier answer' }] }),
+            userMsg('u1', 'inspect the repo'),
+            giantAssistant('a1', 300),
+        ];
+        const targetTokenLimit = 19_200; // 60% of a 32k window, as compactThread computes
+        const result = await compactContext(messages, 'system', { targetTokenLimit, keepRecentMessages: 1, model: {} as never });
+
+        expect(result.success).toBe(true);
+        expect(result.partialCompactions).toEqual([{ messageId: 'a1', keepFromPart: expect.any(Number) }]);
+        expect(result.compactedMessageIds).toEqual(['u0', 'a0']);
+        // Kept tail: summary + ack + turn user + sliced assistant.
+        const kept = result.compactedMessages;
+        expect(kept.map(m => m.id).slice(-2)).toEqual(['u1', 'a1']);
+        const keptA1 = kept[kept.length - 1];
+        expect(keptA1.parts[0].type).toBe('step-start');
+        expect(keptA1.parts.length).toBeLessThan(messages[3].parts.length);
+        expect(result.compactedTokenCount).toBeLessThan(targetTokenLimit);
+
+        // The summarizer saw per-step entries, dropped the oldest ones to fit the window,
+        // and its prompt is bounded by the target instead of the 1.2M-char ceiling.
+        const call = streamTextMock.mock.calls[0][0] as { prompt: string; headers: Record<string, string> };
+        expect(call.prompt).toContain('ASSISTANT (continued):');
+        expect(call.prompt).toContain('omitted to fit the summarizer');
+        expect(call.prompt.length).toBeLessThan(targetTokenLimit * 4 + 2_000);
+        expect(call.headers['x-alma-timeout-ms']).toBe('300000');
+        expect(call.headers['x-alma-retry-attempts']).toBe('0');
+    });
+
+    it('accumulates the offset when a previously split row is split again', async () => {
+        const already = asUIMessage({ ...giantAssistant('a1', 200), metadata: { compactedPartsBefore: 100 } });
+        const messages = [userMsg('u1', 'inspect the repo'), already];
+        const result = await compactContext(messages, 'system', { targetTokenLimit: 19_200, keepRecentMessages: 1, model: {} as never });
+        expect(result.success).toBe(true);
+        expect(result.partialCompactions?.[0].messageId).toBe('a1');
+        expect(result.partialCompactions?.[0].keepFromPart).toBeGreaterThan(100);
+    });
+});
+
+describe('capSummaryInput', () => {
+    it('drops the oldest entries beyond the token budget', () => {
+        const entries = Array.from({ length: 10 }, (_, i) => `USER:\nentry ${i} ${'x'.repeat(4_000)}`); // ~1k tokens each
+        const out = capSummaryInput(entries, 3_500);
+        expect(out).toContain('entry 9');
+        expect(out).toContain('entry 7');
+        expect(out).not.toContain('entry 5');
+        expect(out).toMatch(/\[\.\.\.\d+ earlier message\(s\)\/step\(s\) omitted/);
+    });
+
+    it('clips the BEGINNING of a single oversized newest entry instead of sending it whole', () => {
+        const entry = `ASSISTANT:\n${'a'.repeat(40_000)}END-OF-ENTRY`;
+        const out = capSummaryInput(['USER:\nold', entry], 2_000);
+        expect(out.length).toBeLessThan(9_000);
+        expect(out).toContain('END-OF-ENTRY');
+        expect(out).toContain('from the beginning of this message omitted');
+        expect(out).not.toContain('USER:\nold');
+    });
+
+    it('is a no-op under budget', () => {
+        expect(capSummaryInput(['USER:\nhi', 'ASSISTANT:\nhello'], 10_000)).toBe('USER:\nhi\n\n---\n\nASSISTANT:\nhello');
     });
 });

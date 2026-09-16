@@ -1,18 +1,37 @@
-import { describe, expect, it, vi } from 'vitest';
-import { generateText, stepCountIs, streamText, tool, zodSchema } from 'ai';
+import { describe, expect, it } from 'vitest';
+import { stepCountIs, streamText, tool, zodSchema } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 import { z } from 'zod';
 
 import { compactModelMessages, estimateModelMessagesTokens } from './context-compactor';
 
-vi.mock('ai', async importOriginal => {
-    const actual = await importOriginal<typeof import('ai')>();
-    return { ...actual, generateText: vi.fn() };
+// The summarizer streams its response through the real streamText, so it gets a real
+// (mock) model instead of a mocked `ai` export.
+const SUMMARY_TEXT = 'The deck is built; continue visual QA.';
+const summaryModel = new MockLanguageModelV3({
+    doStream: async () => ({
+        stream: new ReadableStream({
+            start(controller) {
+                controller.enqueue({ type: 'stream-start', warnings: [] });
+                controller.enqueue({ type: 'text-start', id: 's' });
+                controller.enqueue({ type: 'text-delta', id: 's', delta: SUMMARY_TEXT });
+                controller.enqueue({ type: 'text-end', id: 's' });
+                controller.enqueue({
+                    type: 'finish',
+                    finishReason: { unified: 'stop', raw: 'stop' },
+                    usage: {
+                        inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
+                        outputTokens: { total: 5, text: 5, reasoning: undefined },
+                    },
+                });
+                controller.close();
+            },
+        }),
+    }),
 });
 
 describe('mid-turn auto-compaction integration', () => {
     it('compacts a huge tool image before streamText makes the next provider request', async () => {
-        vi.mocked(generateText).mockResolvedValue({ text: 'The deck is built; continue visual QA.' } as Awaited<ReturnType<typeof generateText>>);
         const hugeBase64 = 'A'.repeat(1_253_200);
         const providerPrompts: unknown[] = [];
         let call = 0;
@@ -83,7 +102,7 @@ describe('mid-turn auto-compaction integration', () => {
                     targetTokenLimit: Math.floor(1_048_576 * 0.6),
                     keepRecentMessages: 1,
                     wireSafeBinary: true,
-                    model: {} as never,
+                    model: summaryModel,
                 });
                 return compacted ? { messages: compacted.messages } : {};
             },
@@ -94,5 +113,8 @@ describe('mid-turn auto-compaction integration', () => {
         expect(JSON.stringify(providerPrompts[0])).not.toContain(hugeBase64);
         expect(JSON.stringify(providerPrompts[1])).not.toContain(hugeBase64);
         expect(JSON.stringify(providerPrompts[1])).toContain('Inline image omitted by automatic context compaction');
+        // The summary came from the (streamed) summarizer, not the deterministic fallback.
+        expect(JSON.stringify(providerPrompts[1])).toContain(SUMMARY_TEXT);
+        expect(JSON.stringify(providerPrompts[1])).not.toContain('summarization failed');
     });
 });

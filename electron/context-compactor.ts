@@ -7,8 +7,9 @@
  */
 
 import type { UIMessage, LanguageModel, ModelMessage } from 'ai';
-import { generateText } from 'ai';
+import { streamText } from 'ai';
 import { estimateTokensFromText, estimateMessagesTokens, estimateMessageTokens, stringifyWithBinaryPlaceholders } from './token-counter';
+import { ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
 
 /**
  * System prompt for generating conversation summaries
@@ -459,6 +460,11 @@ function fitToolResultImagesToBudget(
     return { messages: fitted, omittedImages };
 }
 
+export interface PartialCompaction {
+    messageId: string;
+    keepFromPart: number;
+}
+
 /**
  * Result of a compaction operation
  */
@@ -475,6 +481,12 @@ export interface CompactionResult {
     compactedMessageCount: number;
     /** IDs of messages that were compacted (for database deletion) */
     compactedMessageIds: string[];
+    /**
+     * Messages whose LEADING parts were folded into the summary while their tail
+     * stays live (one agentic turn too large to keep intact). `keepFromPart` is
+     * the absolute part offset on the stored row.
+     */
+    partialCompactions?: PartialCompaction[];
     /** The summary message that was created */
     summaryMessage?: UIMessage;
     /** Whether compaction was successful */
@@ -518,21 +530,34 @@ function stringifyToolPayload(value: unknown): string {
     }
 }
 
-function formatMessagesForSummary(messages: UIMessage[]): string {
+function formatMessagesForSummary(messages: UIMessage[], maxInputTokens?: number): string {
     const formatted: string[] = [];
 
     for (const msg of messages) {
         const role = msg.role.toUpperCase();
-        const parts: string[] = [];
+        let parts: string[] = [];
         const sentAt = (msg.metadata as { sentAt?: string } | undefined)?.sentAt;
         if (sentAt) parts.push(`[Message sent-at: ${sentAt}]`);
+        // One giant agentic assistant row (hundreds of tool steps) must not become ONE
+        // summarizer entry: capSummaryInput drops whole entries oldest-first, so an
+        // unsplittable entry bigger than the summarizer's window overflowed it (513% incident).
+        // Flush an entry at every step boundary instead; the cap can then trim old steps.
+        let chunks = 0;
+        const flush = () => {
+            if (parts.length === 0) return;
+            formatted.push(`${role}${chunks > 0 ? ' (continued)' : ''}:\n${parts.join('\n')}`);
+            parts = [];
+            chunks++;
+        };
 
         for (const part of msg.parts || []) {
             // Use any casting for complex union types
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const partAny = part as any;
 
-            if (part.type === 'text') {
+            if (part.type === 'step-start') {
+                flush();
+            } else if (part.type === 'text') {
                 const text = normalizeTextForCompaction(partAny.text || '');
                 if (text) {
                     parts.push(text);
@@ -557,12 +582,10 @@ function formatMessagesForSummary(messages: UIMessage[]): string {
             }
         }
 
-        if (parts.length > 0) {
-            formatted.push(`${role}:\n${parts.join('\n')}`);
-        }
+        flush();
     }
 
-    return capSummaryInput(formatted);
+    return capSummaryInput(formatted, maxInputTokens);
 }
 
 // Total-input safety net: if the full history is enormous, drop the OLDEST entries (never the
@@ -570,20 +593,73 @@ function formatMessagesForSummary(messages: UIMessage[]): string {
 // far better than the old approach of mutilating EVERY message down to a few hundred chars.
 // Shared by BOTH the UIMessage and ModelMessage paths (the latter previously had no cap at all,
 // so a mid-run summarization call could itself overflow).
-function capSummaryInput(formatted: string[]): string {
+//
+// Besides the absolute character ceiling, callers pass the token budget the summarizer can
+// actually take (derived from its context window): a 1.2M-char cap is meaningless for a 32k
+// or 128k summarizer. If even the single newest entry exceeds the budget, its BEGINNING is
+// clipped (the end of the newest activity is what the continuation needs most).
+export function capSummaryInput(formatted: string[], maxInputTokens?: number): string {
     const SEP = '\n\n---\n\n';
-    let total = 0;
+    const tokenBudget = maxInputTokens && maxInputTokens > 0 ? Math.floor(maxInputTokens) : Infinity;
+    const sepTokens = estimateTokensFromText(SEP);
+    let totalChars = 0;
+    let totalTokens = 0;
     const kept: string[] = [];
     for (let i = formatted.length - 1; i >= 0; i--) {
-        total += formatted[i].length + SEP.length;
-        if (total > MAX_SUMMARY_INPUT_TOTAL_CHARS && kept.length > 0) {
-            kept.unshift(`[...${i + 1} earlier message(s) omitted to fit the summarizer's context...]`);
+        const entry = formatted[i];
+        const entryTokens = estimateTokensFromText(entry) + sepTokens;
+        totalChars += entry.length + SEP.length;
+        totalTokens += entryTokens;
+        if (totalChars > MAX_SUMMARY_INPUT_TOTAL_CHARS || totalTokens > tokenBudget) {
+            if (kept.length > 0) {
+                kept.unshift(`[...${i + 1} earlier message(s)/step(s) omitted to fit the summarizer's context...]`);
+                break;
+            }
+            // The newest entry alone overflows: keep its tail.
+            const charBudget = Math.min(MAX_SUMMARY_INPUT_TOTAL_CHARS, Math.floor(entry.length * (tokenBudget / Math.max(entryTokens, 1))));
+            const keepChars = Math.max(0, Math.min(entry.length, charBudget) - 120);
+            kept.unshift(
+                `[...${entry.length - keepChars} chars from the beginning of this message omitted to fit the summarizer's context...]\n${entry.slice(entry.length - keepChars)}`
+            );
+            if (i > 0) kept.unshift(`[...${i} earlier message(s)/step(s) omitted to fit the summarizer's context...]`);
             break;
         }
-        kept.unshift(formatted[i]);
+        kept.unshift(entry);
     }
 
     return kept.join(SEP);
+}
+
+// Token budget for the summarizer's INPUT transcript. targetTokenLimit is ~60% of the
+// summarizer model's context window (compactThread) — leave the rest for the instructions,
+// a previous summary being merged, and the summary output itself.
+function summaryInputTokenBudget(targetTokenLimit: number, previousSummary: string | null): number {
+    const reserved = previousSummary ? estimateTokensFromText(previousSummary) : 0;
+    return Math.max(4_000, Math.floor(targetTokenLimit) - reserved);
+}
+
+// streamText instead of generateText for the summarizer: the outbound fetch timeout
+// (networkFetch, 30s default) is HEADER-scoped, so a non-streaming call whose body takes
+// longer than that to produce is aborted and retried with the same huge prompt — the loop
+// that stuck the 513%-incident manual compaction forever. Streaming sends headers at once.
+// The x-alma-* hint headers additionally lift the header timeout for this one call (some
+// gateways hold headers until the first token, which for a huge prompt can exceed 30s) and
+// disable transport retries: re-sending a 100k-token prompt three times is never wanted.
+const SUMMARY_REQUEST_TIMEOUT_MS = 5 * 60_000;
+
+async function generateSummaryText(model: LanguageModel, request: { instructions: string; prompt: string }): Promise<string> {
+    const result = streamText({
+        model,
+        instructions: request.instructions,
+        prompt: request.prompt,
+        headers: {
+            [ALMA_TIMEOUT_HEADER]: String(SUMMARY_REQUEST_TIMEOUT_MS),
+            [ALMA_RETRY_ATTEMPTS_HEADER]: '0',
+        },
+    });
+    // Drain the stream so back-pressure cannot stall it; errors reject `result.text`.
+    void result.consumeStream();
+    return await result.text;
 }
 
 /**
@@ -683,6 +759,73 @@ function createSummaryAckMessage(): UIMessage {
     };
 }
 
+interface WithinTurnPartSplit {
+    /** Index of the assistant message whose parts get split. */
+    messageIndex: number;
+    /** First part (of the EFFECTIVE message) that stays live. */
+    partIndex: number;
+    /** Index of the turn's user message (kept live). */
+    turnStartIndex: number;
+}
+
+/** Part offset already folded away by an earlier partial compaction of this row. */
+function partialCompactionBaseOffset(message: UIMessage): number {
+    const raw = (message.metadata as { compactedPartsBefore?: unknown } | undefined)?.compactedPartsBefore;
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+}
+
+/**
+ * A part the live tail may start at: a step boundary, or a finished tool step
+ * (its part carries both the call and the result, so no orphaned tool result
+ * can be produced on conversion).
+ */
+function isPartStepBoundary(part: UIMessage['parts'][number]): boolean {
+    if (!part) return false;
+    if (part.type === 'step-start') return true;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const partAny = part as any;
+    if (part.type.startsWith('tool-') || part.type === 'dynamic-tool') {
+        return partAny.state === 'output-available' || partAny.state === 'output-error' || partAny.output !== undefined;
+    }
+    return false;
+}
+
+/**
+ * When the kept tail still blows the budget after the turn-level split, find a
+ * part boundary inside the final turn's assistant rows such that everything
+ * from there on fits (or, failing that, the last boundary — at least one step
+ * is always kept live). Mirrors compactModelMessages' splitWithinTurn on the
+ * stored UIMessage side. Returns null when no split is possible or needed.
+ */
+export function findWithinTurnPartSplit(messages: UIMessage[], keepStartIndex: number, targetTokenLimit: number | undefined): WithinTurnPartSplit | null {
+    if (!targetTokenLimit || targetTokenLimit <= 0) return null;
+    const keptBudget = Math.max(Math.floor(targetTokenLimit * 0.8), 1);
+    let keptTokens = 0;
+    for (let i = keepStartIndex; i < messages.length; i++) keptTokens += estimateMessageTokens(messages[i]);
+    if (keptTokens <= keptBudget) return null;
+
+    const turnStartIndex = getKeepIndexByTurns(messages, 1);
+    if (!isTurnStart(messages[turnStartIndex])) return null;
+
+    // Tokens of everything after message i (constant while scanning parts of i).
+    const suffixTokens: number[] = new Array(messages.length + 1).fill(0);
+    for (let i = messages.length - 1; i >= 0; i--) suffixTokens[i] = suffixTokens[i + 1] + estimateMessageTokens(messages[i]);
+    const userTokens = estimateMessageTokens(messages[turnStartIndex]);
+
+    let best: WithinTurnPartSplit | null = null;
+    for (let i = turnStartIndex + 1; i < messages.length; i++) {
+        const message = messages[i];
+        if (message.role !== 'assistant' || !Array.isArray(message.parts)) continue;
+        for (let p = 1; p < message.parts.length; p++) {
+            if (!isPartStepBoundary(message.parts[p])) continue;
+            const tailTokens = userTokens + estimateMessageTokens({ ...message, parts: message.parts.slice(p) }) + suffixTokens[i + 1];
+            best = { messageIndex: i, partIndex: p, turnStartIndex };
+            if (tailTokens <= keptBudget) return best;
+        }
+    }
+    return best;
+}
+
 /**
  * Compact context by generating a summary of older messages
  */
@@ -696,8 +839,18 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
     // then shrink the kept tail until it fits the token budget
     const keepStartIndex = getBudgetAwareKeepIndex(messages, keepRecentMessages, targetTokenLimit);
 
+    // The final turn is kept intact by the turn-level split — but one agentic turn
+    // (a user ask followed by hundreds of tool steps in a single assistant row) can
+    // by itself dwarf the window. Live generation already summarizes completed
+    // steps inside such a turn (compactModelMessages, splitWithinTurn) but never
+    // persists that boundary, so the stored row stays whole and every manual or
+    // pre-send compaction "succeeds" while the effective context is still 5x the
+    // window (513% after a manual compact, measured on a user's thread). Fold the
+    // leading part-steps of that turn into the summary and persist the boundary.
+    const split = findWithinTurnPartSplit(messages, keepStartIndex, targetTokenLimit);
+
     // If nothing to compact, return as-is
-    if (keepStartIndex === 0) {
+    if (keepStartIndex === 0 && !split) {
         return {
             summary: '',
             compactedMessages: messages,
@@ -712,11 +865,34 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
     onProgress?.('preparing', 'Preparing messages for summarization...');
 
     // Split messages: messages to compact vs messages to keep
-    const messagesToKeep = messages.slice(keepStartIndex);
-    const messagesToCompact = messages.slice(0, keepStartIndex);
-
-    // Collect IDs of messages to be compacted
-    const compactedMessageIds = messagesToCompact.map(m => m.id);
+    let messagesToKeep: UIMessage[];
+    let messagesToCompact: UIMessage[];
+    let compactedMessageIds: string[];
+    let partialCompactions: PartialCompaction[] | undefined;
+    let compactedMessageCount: number;
+    if (split) {
+        const { messageIndex, partIndex, turnStartIndex } = split;
+        const target = messages[messageIndex];
+        const head: UIMessage = { ...target, parts: target.parts.slice(0, partIndex) };
+        const tail: UIMessage = { ...target, parts: target.parts.slice(partIndex) };
+        // The turn's own user message stays live so the model keeps the exact ask
+        // (it is also fed to the summarizer for context — harmless duplication).
+        const turnUser = messages[turnStartIndex];
+        messagesToCompact = [...messages.slice(0, messageIndex), head];
+        messagesToKeep = [turnUser, tail, ...messages.slice(messageIndex + 1)];
+        compactedMessageIds = messages
+            .slice(0, messageIndex)
+            .filter(m => m.id !== turnUser.id)
+            .map(m => m.id);
+        const baseOffset = partialCompactionBaseOffset(target);
+        partialCompactions = [{ messageId: target.id, keepFromPart: baseOffset + partIndex }];
+        compactedMessageCount = compactedMessageIds.length + 1;
+    } else {
+        messagesToKeep = messages.slice(keepStartIndex);
+        messagesToCompact = messages.slice(0, keepStartIndex);
+        compactedMessageIds = messagesToCompact.map(m => m.id);
+        compactedMessageCount = messagesToCompact.length;
+    }
 
     onProgress?.('summarizing', `Summarizing ${messagesToCompact.length} messages...`);
 
@@ -725,7 +901,7 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
         // compaction summary, merge it with only the NEW activity instead of re-summarizing
         // the summary (which loses a generation of detail every round).
         const { previousSummary, rest } = extractPreviousSummary(messagesToCompact, firstTextOfUIMessage);
-        const formattedMessages = formatMessagesForSummary(rest);
+        const formattedMessages = formatMessagesForSummary(rest, summaryInputTokenBudget(targetTokenLimit, previousSummary));
 
         let summary: string;
         if (previousSummary && !formattedMessages.trim()) {
@@ -733,12 +909,7 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
             summary = previousSummary;
         } else {
             const request = buildSummarizationRequest(formattedMessages, previousSummary);
-            const result = await generateText({
-                model,
-                instructions: request.instructions,
-                prompt: request.prompt,
-            });
-            summary = result.text;
+            summary = await generateSummaryText(model, request);
         }
 
         if (!summary || summary.trim().length === 0) {
@@ -762,8 +933,9 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
             compactedMessages,
             originalTokenCount,
             compactedTokenCount,
-            compactedMessageCount: messagesToCompact.length,
+            compactedMessageCount,
             compactedMessageIds,
+            partialCompactions,
             summaryMessage,
             success: true,
         };
@@ -871,7 +1043,7 @@ export interface ModelMessageCompactionResult {
  * through the shared total-input cap so the summarization call itself cannot
  * overflow.
  */
-function formatModelMessagesForSummary(messages: ModelMessage[]): string {
+function formatModelMessagesForSummary(messages: ModelMessage[], maxInputTokens?: number): string {
     const formatted: string[] = [];
 
     for (const msg of messages) {
@@ -882,7 +1054,7 @@ function formatModelMessagesForSummary(messages: ModelMessage[]): string {
         }
     }
 
-    return capSummaryInput(formatted);
+    return capSummaryInput(formatted, maxInputTokens);
 }
 
 /**
@@ -964,19 +1136,14 @@ export async function compactModelMessages(
     try {
         // Iterative update: merge a leading previous summary with only the NEW activity.
         const { previousSummary, rest } = extractPreviousSummary(messagesToCompact, firstTextOfModelMessage);
-        const formattedMessages = formatModelMessagesForSummary(rest);
+        const formattedMessages = formatModelMessagesForSummary(rest, summaryInputTokenBudget(targetTokenLimit, previousSummary));
 
         let summary: string;
         if (previousSummary && !formattedMessages.trim()) {
             summary = previousSummary;
         } else {
             const request = buildSummarizationRequest(formattedMessages, previousSummary);
-            const result = await generateText({
-                model,
-                instructions: request.instructions,
-                prompt: request.prompt,
-            });
-            summary = result.text;
+            summary = await generateSummaryText(model, request);
         }
 
         if (!summary || summary.trim().length === 0) {

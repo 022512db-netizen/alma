@@ -64,3 +64,41 @@ describe('buildEffectiveMessages', () => {
         expect(out.map(m => m.id)).toEqual(['u2']);
     });
 });
+
+describe('buildEffectiveMessages — partially compacted rows (compactedPartsBefore)', () => {
+    const toolPart = (n: number) => ({ type: 'tool-bash', toolCallId: `c${n}`, state: 'output-available', input: { cmd: `ls ${n}` }, output: `out ${n}` });
+    const giant = (): UIMessage =>
+        ({
+            id: 'a1',
+            role: 'assistant',
+            parts: [
+                { type: 'step-start' },
+                toolPart(0),
+                { type: 'step-start' },
+                toolPart(1),
+                { type: 'step-start' },
+                toolPart(2),
+                { type: 'text', text: 'done' },
+            ],
+        }) as unknown as UIMessage;
+
+    it('slices off the compacted head and carries the offset in message metadata', () => {
+        const out = buildEffectiveMessages([{ id: 't--a1', message: giant(), metadata: { compactedPartsBefore: 4 } }]);
+        expect(out).toHaveLength(1);
+        expect(out[0].parts.map(p => p.type)).toEqual(['step-start', 'tool-bash', 'text']);
+        expect((out[0].parts[1] as { toolCallId: string }).toolCallId).toBe('c2');
+        expect((out[0].metadata as { compactedPartsBefore?: number }).compactedPartsBefore).toBe(4);
+    });
+
+    it('drops the row entirely when the boundary is at or past the end', () => {
+        expect(buildEffectiveMessages([{ id: 't--a1', message: giant(), metadata: { compactedPartsBefore: 7 } }])).toHaveLength(0);
+        expect(buildEffectiveMessages([{ id: 't--a1', message: giant(), metadata: { compactedPartsBefore: 99 } }])).toHaveLength(0);
+    });
+
+    it('ignores non-positive or malformed offsets', () => {
+        for (const bad of [0, -3, 'x', null]) {
+            const out = buildEffectiveMessages([{ id: 't--a1', message: giant(), metadata: { compactedPartsBefore: bad } }]);
+            expect(out[0].parts).toHaveLength(7);
+        }
+    });
+});

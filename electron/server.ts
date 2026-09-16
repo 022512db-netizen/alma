@@ -12210,6 +12210,17 @@ export class APIServer {
             }
         }
 
+        // A partially compacted row keeps its tail live; only the part boundary
+        // moves (buildEffectiveMessages slices from it).
+        const partialIds = new Set(compactionResult.partialCompactions?.map(p => p.messageId) ?? []);
+        for (const dbMsg of dbMessages) {
+            const uiMsgId = dbMsg.id.replace(`${threadId}--`, '');
+            if (!partialIds.has(uiMsgId)) continue;
+            const partial = compactionResult.partialCompactions!.find(p => p.messageId === uiMsgId)!;
+            compactedDbIds.push(dbMsg.id);
+            databaseService.updateMessageMetadata(dbMsg.id, { compactedPartsBefore: partial.keepFromPart });
+        }
+
         // Broadcast metadata updates so frontend knows these messages are compacted
         for (const dbId of compactedDbIds) {
             const updatedMsg = databaseService.getMessageById(dbId);

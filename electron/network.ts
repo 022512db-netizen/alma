@@ -7,6 +7,8 @@ import * as https from 'node:https';
 import type * as tlsTypes from 'node:tls';
 import { resolveCaCertPath, loadCaBundle } from './services/customCa';
 import { buildProxyUrl, createProxyNodeAgent } from './nodeProxyAgent';
+import { ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
+export { ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
 
 /**
  * The session partition shared by every web-facing surface: the artifact
@@ -490,6 +492,28 @@ function isLoopbackTarget(input: RequestInfo | URL): boolean {
     return isLoopbackHost(host);
 }
 
+// Per-request timeout/retry hints (see network-hints.ts): consumed and STRIPPED here,
+// never sent upstream. Callers that construct their own RequestInit can set
+// `almaTimeoutMs` / `almaRetryAttempts` directly instead.
+type FetchOverrides = { almaTimeoutMs?: number; almaRetryAttempts?: number };
+
+function takeFetchHintHeaders(headers: Headers, init: FetchOverrides): FetchOverrides {
+    const overrides: FetchOverrides = { ...init };
+    const timeout = headers.get(ALMA_TIMEOUT_HEADER);
+    if (timeout !== null) {
+        headers.delete(ALMA_TIMEOUT_HEADER);
+        const parsed = Number(timeout);
+        if (Number.isFinite(parsed) && overrides.almaTimeoutMs === undefined) overrides.almaTimeoutMs = parsed;
+    }
+    const retries = headers.get(ALMA_RETRY_ATTEMPTS_HEADER);
+    if (retries !== null) {
+        headers.delete(ALMA_RETRY_ATTEMPTS_HEADER);
+        const parsed = Number(retries);
+        if (Number.isFinite(parsed) && overrides.almaRetryAttempts === undefined) overrides.almaRetryAttempts = parsed;
+    }
+    return overrides;
+}
+
 export const networkFetch: typeof fetch = async (input, init = {}) => {
     if (input instanceof Request) {
         console.warn('networkFetch received a Request object; falling back to native fetch without overrides.');
@@ -504,9 +528,10 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
     }
 
     const dispatcher = loopback ? undefined : getDispatcher(settings);
-    // Allow callers (e.g. long-running image generation) to override the global
-    // network timeout / retry count via non-standard fields on RequestInit.
-    const overrides = init as { almaTimeoutMs?: number; almaRetryAttempts?: number };
+    // Allow callers (e.g. long-running image generation, the compaction summarizer)
+    // to override the global network timeout / retry count via non-standard fields
+    // on RequestInit or the x-alma-* hint headers (stripped above).
+    const overrides = takeFetchHintHeaders(headers, init as FetchOverrides);
     const retryOverride = overrides.almaRetryAttempts;
     const retries = clamp(typeof retryOverride === 'number' ? retryOverride : settings.retryAttempts, 0, 10);
     const timeoutOverride = overrides.almaTimeoutMs;
@@ -574,12 +599,16 @@ export function wrapFetchWithProxy(customFetch?: typeof fetch): typeof fetch {
         if (settings.userAgent && !loopback) {
             headers.set('User-Agent', settings.userAgent);
         }
+        // Never leak the x-alma-* hint headers upstream; forward them as RequestInit
+        // fields so a custom fetch that delegates to networkFetch still honors them.
+        const overrides = takeFetchHintHeaders(headers, (init ?? {}) as FetchOverrides);
 
         // Call the custom fetch with the dispatcher (proxy or IPv4 agent).
         // For loopback (plugin local proxies like cursor-auth/codex-auth) we must
         // not tunnel through the user's HTTP/SOCKS proxy or IPv4 agent.
         return customFetch(input, {
             ...init,
+            ...overrides,
             headers,
             dispatcher,
         } as InternalRequestInit);
