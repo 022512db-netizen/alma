@@ -5,6 +5,7 @@ import { ToolResultImage } from '@/components/ai-elements/tool-result-image';
 import i18n from '@/lib/i18n';
 import { useSettings } from '@/hooks/useSettings';
 import { useOpenHttpLink } from '@/hooks/useOpenHttpLink';
+import { useLiveHeightFloor } from '@/hooks/useLiveHeightFloor';
 import isEqual from 'react-fast-compare';
 import { SkillExtractionCard } from '@/components/SkillExtractionCard';
 import { AskUserQuestionResultCard } from '@/components/AskUserQuestionCard';
@@ -2202,10 +2203,17 @@ const ChatMessageContent = memo(function ChatMessageContent({
     // the one visibly-alive thing.
     const showSketchingOrb = message.message.role === 'assistant' && isStreaming && messageContentEmpty;
 
+    // The live message may only grow: a bottom-anchored thread bounces on every
+    // shrink of the block above the bottom (rail phase swaps, segment fold-back,
+    // the sketching orb giving way to the first part). See useLiveHeightFloor.
+    const liveBodyRef = useRef<HTMLDivElement>(null);
+    useLiveHeightFloor(liveBodyRef, isStreaming);
+
     return (
         <>
             <Message from={message.message.role}>
                 <MessageContent
+                    bodyRef={liveBodyRef}
                     className={
                         animateUserEntry === 'full' ? 'message-user-entry' : animateUserEntry === 'sheen-only' ? 'message-user-sheen-continue' : undefined
                     }

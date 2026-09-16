@@ -2,7 +2,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import twemoji from 'twemoji';
 import type { UIMessage } from 'ai';
-import { type ComponentProps, type HTMLAttributes, type RefObject, useEffect, useRef } from 'react';
+import { type ComponentProps, type HTMLAttributes, type Ref, type RefObject, useEffect, useRef } from 'react';
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
     from: UIMessage['role'];
@@ -22,6 +22,8 @@ export const Message = ({ className, from, ...props }: MessageProps) => (
 
 export type MessageContentProps = HTMLAttributes<HTMLDivElement> & {
     isStreaming?: boolean;
+    /** The bubble element itself (the box whose height the thread lays out). */
+    bodyRef?: Ref<HTMLDivElement>;
 };
 
 const TWEMOJI_OPTIONS = {
@@ -104,12 +106,13 @@ const useTwemojiRenderer = (containerRef: RefObject<HTMLElement>, isStreaming: b
     }, [containerRef, isStreaming]);
 };
 
-export const MessageContent = ({ children, className, isStreaming = false, ...props }: MessageContentProps) => {
+export const MessageContent = ({ children, className, isStreaming = false, bodyRef, ...props }: MessageContentProps) => {
     const contentRef = useRef<HTMLDivElement>(null);
     useTwemojiRenderer(contentRef, isStreaming);
 
     return (
         <div
+            ref={bodyRef}
             className={cn(
                 // `overflow-clip`, not `overflow-hidden`: both clip the same way,
                 // but `hidden` makes this a scroll container, which becomes the

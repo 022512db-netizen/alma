@@ -32,6 +32,7 @@ import { chatApiClient } from '@/services';
 import { formatManagedAgentName } from '@/lib/managedAgents';
 import { isTaskInterruptedByAppRestart } from './task-tool-utils';
 import { useI18n } from '@/hooks';
+import { useLiveHeightFloor } from '@/hooks/useLiveHeightFloor';
 import { toast } from 'sonner';
 
 interface TaskToolBlockProps {
@@ -350,6 +351,12 @@ export const TaskToolBlock = memo(function TaskToolBlock({
     // streams we keep it pinned to the bottom unless the user scrolled up to read.
     const scrollAreaRef = useRef<HTMLDivElement>(null);
     const stickToBottomRef = useRef(true);
+    // The subagent's own activity rail shrinks on every phase swap; hold the
+    // scroll area at its high-water mark while the agent works so the card (and
+    // the thread pinned under it) only ever grows. Released instantly when the
+    // run ends: the wrapper's own height animation below owns any easing here,
+    // and the parent message's floor still holds the thread steady at that point.
+    useLiveHeightFloor(scrollAreaRef, isOpen && (isStreaming || asyncRunning), { release: 'instant' });
 
     const handleScrollAreaScroll = useCallback(() => {
         const el = scrollAreaRef.current;
