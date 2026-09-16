@@ -351,12 +351,13 @@ export const TaskToolBlock = memo(function TaskToolBlock({
     // streams we keep it pinned to the bottom unless the user scrolled up to read.
     const scrollAreaRef = useRef<HTMLDivElement>(null);
     const stickToBottomRef = useRef(true);
+    const scrollContentRef = useRef<HTMLDivElement>(null);
     // The subagent's own activity rail shrinks on every phase swap; hold the
     // scroll area at its high-water mark while the agent works so the card (and
     // the thread pinned under it) only ever grows. Released instantly when the
     // run ends: the wrapper's own height animation below owns any easing here,
     // and the parent message's floor still holds the thread steady at that point.
-    useLiveHeightFloor(scrollAreaRef, isOpen && (isStreaming || asyncRunning), { release: 'instant' });
+    useLiveHeightFloor(scrollAreaRef, scrollContentRef, isOpen && (isStreaming || asyncRunning), { release: 'instant' });
 
     const handleScrollAreaScroll = useCallback(() => {
         const el = scrollAreaRef.current;
@@ -685,6 +686,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                     messageId={subagentMessage.message.id}
                     items={group.items}
                     isLive={subagentMessage.isStreaming && gi === groups.length - 1}
+                    holdOpen={subagentMessage.isStreaming || messageStreaming === true}
                     // The card badge is the alive cue in here — never two.
                     suppressOrb
                     summariesEnabled={false}
@@ -782,95 +784,99 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                             <div
                                 ref={scrollAreaRef}
                                 onScroll={handleScrollAreaScroll}
-                                className={cn('p-4 space-y-2 max-h-[min(60vh,640px)] overflow-y-auto', CARD_CODE_BLOCK_CLASS)}
+                                className={cn('p-4 max-h-[min(60vh,640px)] overflow-y-auto', CARD_CODE_BLOCK_CLASS)}
                             >
-                                {subagentMessages?.map((subagentMessage, index) => (
-                                    <div
-                                        key={subagentMessage.taskId}
-                                        className={cn('space-y-2', subagentMessages.length > 1 && 'rounded-md border border-border/60 bg-muted/20 p-3')}
-                                    >
-                                        {subagentMessages.length > 1 && (
-                                            <div className="flex items-center gap-2">
-                                                <Badge variant="secondary" className="text-[10px] uppercase tracking-[0.18em]">
-                                                    {t('chat.taskResume.runLabel', { index: index + 1 })}
-                                                </Badge>
-                                                {subagentMessage.isStreaming && (
-                                                    <span className="text-xs text-muted-foreground">{t('chat.taskResume.resuming')}</span>
-                                                )}
-                                            </div>
-                                        )}
-                                        {renderParts(subagentMessage, index === subagentMessages.length - 1)}
-                                    </div>
-                                ))}
+                                {/* One wrapper exactly as tall as the transcript: the scroll area
+                                    itself may be held taller by the live height floor. */}
+                                <div ref={scrollContentRef} className="space-y-2">
+                                    {subagentMessages?.map((subagentMessage, index) => (
+                                        <div
+                                            key={subagentMessage.taskId}
+                                            className={cn('space-y-2', subagentMessages.length > 1 && 'rounded-md border border-border/60 bg-muted/20 p-3')}
+                                        >
+                                            {subagentMessages.length > 1 && (
+                                                <div className="flex items-center gap-2">
+                                                    <Badge variant="secondary" className="text-[10px] uppercase tracking-[0.18em]">
+                                                        {t('chat.taskResume.runLabel', { index: index + 1 })}
+                                                    </Badge>
+                                                    {subagentMessage.isStreaming && (
+                                                        <span className="text-xs text-muted-foreground">{t('chat.taskResume.resuming')}</span>
+                                                    )}
+                                                </div>
+                                            )}
+                                            {renderParts(subagentMessage, index === subagentMessages.length - 1)}
+                                        </div>
+                                    ))}
 
-                                {/* Final result. No rule between transcript and result — the
+                                    {/* Final result. No rule between transcript and result — the
                                     card already draws its border and the header its own
                                     separator, a third line made the body read as stacked
                                     boxes. The label is the same quiet small text as the
                                     header's metadata, not a spaced-out uppercase caption
                                     (a fourth type scale in one card). Spacing alone marks
                                     the break, and only when there is a transcript above. */}
-                                {displayResult && part.state === 'output-available' && !displayError && !shouldHideResult && (
-                                    <div className={cn('space-y-1.5', hasSubagentContent && 'mt-4')}>
-                                        <h4 className="text-xs text-muted-foreground/70">{i18n.t('taskTool.result')}</h4>
-                                        {/* No box around the markdown: a fenced result already draws
+                                    {displayResult && part.state === 'output-available' && !displayError && !shouldHideResult && (
+                                        <div className={cn('space-y-1.5', hasSubagentContent && 'mt-4')}>
+                                            <h4 className="text-xs text-muted-foreground/70">{i18n.t('taskTool.result')}</h4>
+                                            {/* No box around the markdown: a fenced result already draws
                                             its own bordered code block, and boxing that again stacked
                                             a rounded-xl card inside a rounded-md one (user report). The
                                             code block instead takes the card's own radius. */}
-                                        <Response className={RESULT_MARKDOWN_CLASS}>{displayResult}</Response>
-                                    </div>
-                                )}
-
-                                {displayError && part.state === 'output-available' && (
-                                    <div className={cn('space-y-1.5', hasSubagentContent && 'mt-4')}>
-                                        <h4 className="text-xs text-muted-foreground/70">{i18n.t('taskTool.errorLabel')}</h4>
-                                        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-                                            {displayError}
+                                            <Response className={RESULT_MARKDOWN_CLASS}>{displayResult}</Response>
                                         </div>
-                                    </div>
-                                )}
+                                    )}
 
-                                {/* No textual output to show — surface the task's status metadata
+                                    {displayError && part.state === 'output-available' && (
+                                        <div className={cn('space-y-1.5', hasSubagentContent && 'mt-4')}>
+                                            <h4 className="text-xs text-muted-foreground/70">{i18n.t('taskTool.errorLabel')}</h4>
+                                            <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                                                {displayError}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* No textual output to show — surface the task's status metadata
                                     (completed / failed / not found / still running, plus finish time) so
                                     the card isn't rendered as an unexplained empty "Completed" shell.
                                     While the task is genuinely still running this line live-updates via
                                     the poll above and resolves to its final state. */}
-                                {part.state === 'output-available' &&
-                                    !displayResult &&
-                                    !displayError &&
-                                    !shouldHideResult &&
-                                    !hasSubagentContent &&
-                                    !isStreaming &&
-                                    !asyncRunning && <div className="text-sm text-muted-foreground/70 italic">{emptyOutputLabel}</div>}
+                                    {part.state === 'output-available' &&
+                                        !displayResult &&
+                                        !displayError &&
+                                        !shouldHideResult &&
+                                        !hasSubagentContent &&
+                                        !isStreaming &&
+                                        !asyncRunning && <div className="text-sm text-muted-foreground/70 italic">{emptyOutputLabel}</div>}
 
-                                {/* Error output */}
-                                {part.state === 'output-error' && part.errorText && (
-                                    <div className={cn('space-y-1.5', hasSubagentContent && 'mt-4')}>
-                                        <h4 className="text-xs text-muted-foreground/70">{i18n.t('taskTool.errorLabel')}</h4>
-                                        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-                                            {part.errorText}
-                                        </div>
-                                        {canResumeAsNewRun && (
-                                            <div className="flex flex-col items-start gap-2">
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={() => void handleResumeAsNewRun()}
-                                                    disabled={isResuming}
-                                                >
-                                                    {isResuming ? (
-                                                        <Loader2Icon className="mr-2 size-4 animate-spin" />
-                                                    ) : (
-                                                        <RotateCcwIcon className="mr-2 size-4" />
-                                                    )}
-                                                    {isResuming ? t('chat.taskResume.resuming') : t('chat.taskResume.resumeAsNewRun')}
-                                                </Button>
-                                                <p className="text-xs text-muted-foreground">{t('chat.taskResume.resumeHint')}</p>
+                                    {/* Error output */}
+                                    {part.state === 'output-error' && part.errorText && (
+                                        <div className={cn('space-y-1.5', hasSubagentContent && 'mt-4')}>
+                                            <h4 className="text-xs text-muted-foreground/70">{i18n.t('taskTool.errorLabel')}</h4>
+                                            <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                                                {part.errorText}
                                             </div>
-                                        )}
-                                    </div>
-                                )}
+                                            {canResumeAsNewRun && (
+                                                <div className="flex flex-col items-start gap-2">
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() => void handleResumeAsNewRun()}
+                                                        disabled={isResuming}
+                                                    >
+                                                        {isResuming ? (
+                                                            <Loader2Icon className="mr-2 size-4 animate-spin" />
+                                                        ) : (
+                                                            <RotateCcwIcon className="mr-2 size-4" />
+                                                        )}
+                                                        {isResuming ? t('chat.taskResume.resuming') : t('chat.taskResume.resumeAsNewRun')}
+                                                    </Button>
+                                                    <p className="text-xs text-muted-foreground">{t('chat.taskResume.resumeHint')}</p>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
                             </div>
                         </div>
                     </CollapsibleContent>

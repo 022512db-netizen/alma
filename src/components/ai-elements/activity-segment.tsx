@@ -10,10 +10,17 @@
  *  - Phases are chronological occurrences, never deduped by type: an
  *    explore → edit → explore run is three phases, and the avatar stack
  *    IS the execution order.
- *  - Loud while live: the rail follows the live phase with no chevron —
- *    you never click to see what it's doing right now.
- *  - Quiet in history: on completion the whole segment folds into one
+ *  - Loud while live: the rail is open on the whole run so far, in
+ *    execution order, with the live phase at its end and no chevron —
+ *    you never click to see what it's doing right now. It only ever
+ *    grows while the turn runs: the thread is bottom-anchored, so a rail
+ *    that swapped a long thought for a one-line tool row yanked the whole
+ *    thread to the previous message (or, held at its old height, showed a
+ *    blank screen). Nothing above the live edge shrinks mid-turn.
+ *  - Quiet in history: when the turn ends the whole segment folds into one
  *    32px row ("N tools used"), and the reply becomes the dominant thing.
+ *    That fold is the turn's single settle, and it happens under a reply
+ *    the reader is already looking at, pinned to the bottom.
  *  - Selection and expansion are one state: clicking an avatar highlights
  *    it and opens its rail in the same gesture; re-selecting collapses.
  *  - The counting rule: a thinking phase counts as ONE unit no matter how
@@ -373,6 +380,13 @@ export interface ActivitySegmentProps {
     messageId: string;
     items: ActivityItem[];
     isLive: boolean;
+    /**
+     * The message that owns this segment is still streaming. A segment that has
+     * stopped being live (the reply text started under it) stays laid out until
+     * the turn ends, so the fold — the one shrink of the turn — lands after
+     * the reader's eye is on the reply, not while they are still reading it.
+     */
+    holdOpen?: boolean;
     /** Reasoning duration for the whole message (used when the segment has a single thinking phase). */
     thinkingSeconds?: number;
     /** Suppress the gap orb (e.g. while a sibling subagent card is the live thing — never two). */
@@ -396,6 +410,7 @@ export const ActivitySegment = memo(function ActivitySegment({
     messageId,
     items,
     isLive,
+    holdOpen = false,
     thinkingSeconds,
     suppressOrb,
     summariesEnabled = true,
@@ -420,13 +435,28 @@ export const ActivitySegment = memo(function ActivitySegment({
         });
     };
 
-    // Live → the rail follows the live phase; on completion fold back to the single row.
-    const wasLiveRef = useRef(isLive);
+    // The reader may still fold a held segment by hand; the hold re-arms for
+    // the next turn.
+    const [holdDismissed, setHoldDismissed] = useState(false);
     useEffect(() => {
-        if (wasLiveRef.current && !isLive) setSelectedPhase(null);
-        wasLiveRef.current = isLive;
+        if (!holdOpen) setHoldDismissed(false);
+    }, [holdOpen]);
+    // Held = laid out and growing: live, or waiting for the owning turn to end.
+    const held = isLive || (holdOpen && !holdDismissed);
+
+    // Turn over → fold back to the single row. A hold the reader ended by hand
+    // keeps whatever they picked instead.
+    const wasHeldRef = useRef(held);
+    useEffect(() => {
+        if (wasHeldRef.current && !held && !holdDismissed) setSelectedPhase(null);
+        wasHeldRef.current = held;
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isLive]);
+    }, [held]);
+    // Any manual view change on a held (finished, turn still running) segment
+    // ends the hold: from then on it behaves like history.
+    const leaveHold = () => {
+        if (held && !isLive) setHoldDismissed(true);
+    };
 
     const lastPhaseIndex = phases.length - 1;
     const livePhaseActive = isLive && phases.length > 0 && !phaseSettled(phases[lastPhaseIndex]);
@@ -499,7 +529,8 @@ export const ActivitySegment = memo(function ActivitySegment({
     // order; avatars drill into a single phase), collapse from anywhere.
     const toggleRail = () => {
         anchorBeforeToggle();
-        setTimelineMode(!railOpen);
+        leaveHold();
+        setTimelineMode(held ? false : !railOpen);
         setSelectedPhase(null);
     };
     useLayoutEffect(() => {
@@ -581,7 +612,7 @@ export const ActivitySegment = memo(function ActivitySegment({
         ? phaseLabel(openPhase, isLive && openPhaseIndex === lastPhaseIndex, openPhase.kind === 'thinking' ? secondsForThinkingPhase(openPhase) : undefined)
         : null;
 
-    const timelineOpen = timelineMode && !isLive;
+    const timelineOpen = held || timelineMode;
     const railOpen = timelineOpen || !!openPhase;
 
     /** Rows (or thinking text) for one phase — shared by grouped and timeline views. */
@@ -694,6 +725,7 @@ export const ActivitySegment = memo(function ActivitySegment({
                                                 aria-label={`${phase.kind} phase`}
                                                 onClick={() => {
                                                     anchorBeforeToggle();
+                                                    leaveHold();
                                                     setTimelineMode(false);
                                                     setSelectedPhase(prev => (prev === hi ? null : hi));
                                                 }}
@@ -742,6 +774,7 @@ export const ActivitySegment = memo(function ActivitySegment({
                                     disabled={isLive}
                                     aria-label={`${phase.kind} phase`}
                                     onClick={() => {
+                                        leaveHold();
                                         setTimelineMode(false);
                                         setSelectedPhase(prev => (prev === i ? null : i));
                                     }}
@@ -813,7 +846,7 @@ export const ActivitySegment = memo(function ActivitySegment({
                             It sits right after the words like the disclosure mark —
                             nothing lives at the row's far edge; the stretch of row past
                             it still toggles, so the hover tint keeps its promise. */}
-                        {!allThinking && phases.length > 1 && railOpen && (
+                        {!allThinking && phases.length > 1 && railOpen && !held && (
                             <button
                                 type="button"
                                 aria-label={i18n.t('activity.timelineView')}
@@ -848,7 +881,8 @@ export const ActivitySegment = memo(function ActivitySegment({
                         {phases.map((phase, i) => {
                             // A pure-thinking segment's header already reads "Thought for Ns";
                             // captioning the text again right under it is the same line twice.
-                            if (phase.kind === 'thinking' && !allThinking) {
+                            // Likewise the live phase: the header is its (shimmering) label.
+                            if (phase.kind === 'thinking' && !allThinking && !(isLive && i === lastPhaseIndex)) {
                                 const label = phaseLabel(phase, false, secondsForThinkingPhase(phase));
                                 return (
                                     <div key={`${segmentKey}-tl-${i}`} className="space-y-1">

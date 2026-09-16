@@ -1,61 +1,100 @@
 import { useLayoutEffect, type RefObject } from 'react';
 
 /**
- * Holds a live-streaming block at its high-water-mark height.
+ * Holds a live-streaming block at (close to) its high-water-mark height.
  *
  * The thread is bottom-anchored, so while the newest assistant message streams,
  * every height DECREASE of that message shoves everything above it downwards and
- * the next growth shoves it back up. Live tool activity shrinks all the time —
- * the rail swaps from "8 files read" to a one-line "Thinking", a segment folds
- * back to its one-row header, a tool card collapses its output — and each of
- * those bounced the whole thread.
+ * the next growth shoves it back up. The big shrinks are designed out at the
+ * source (ActivitySegment keeps the whole run laid out until the turn ends);
+ * this is the net under everything else that can still get shorter mid-turn —
+ * a tool row collapsing its output, a card swapping a tall state for a short
+ * one, a streaming block re-wrapping.
  *
- * Fix: while `live`, a ResizeObserver raises `min-height` to the tallest size
- * seen so far and never lowers it. The block can only grow (one direction, the
- * one a bottom-anchored list handles without pushing content around). When
- * `live` ends the floor eases out over one short transition, so a turn settles
- * at most once, at its end, instead of on every tool gap. (Per-delta height
- * animation while streaming would fight virtua's follow loop; a single ease at
- * the end runs after the follow loop has gone quiet.)
+ * While `live`, a ResizeObserver on the content raises the box's
+ * `min-height` to the tallest content seen so far. The box can then only grow
+ * (the one direction a bottom-anchored list handles without pushing content
+ * around) and small shrinks are absorbed as a little slack under the content.
  *
- * The floor is written straight to `el.style`, never through React state:
+ * The slack is capped (`SLACK_OF_VIEWPORT` of the scroller's height). A floor
+ * held at ANY height turned a long thought into a blank screen: the thought
+ * had scrolled the segment header above the viewport, the next tool call swapped
+ * the rail down to one row at the top of a viewport-tall box, and the visible
+ * part of that box was all slack. When the content drops by more than the cap
+ * the floor comes down to `content + cap` — a bounded slide instead of a
+ * blank screen — and the header stays on screen.
+ *
+ * When `live` ends the floor is released so a turn settles at most once, at
+ * its end: eased by default (per-delta height animation while streaming would
+ * fight virtua's follow loop; a single ease at the end runs after the follow
+ * loop has gone quiet), or instantly for a box whose parent animates for it.
+ *
+ * The floor is written straight to `box.style`, never through React state:
  * observers fire per delta and a re-render per delta is exactly the cost the
  * memoised message cards exist to avoid.
  */
 const RELEASE_MS = 240;
+const SLACK_OF_VIEWPORT = 0.4;
 
-export function useLiveHeightFloor(ref: RefObject<HTMLElement | null>, live: boolean, options: { release?: 'ease' | 'instant' } = {}): void {
+/** Nearest scrolling ancestor (the thread scroller for a message) — the height the slack is measured against. */
+function findScroller(el: HTMLElement): HTMLElement | null {
+    for (let node = el.parentElement; node; node = node.parentElement) {
+        const overflowY = getComputedStyle(node).overflowY;
+        if ((overflowY === 'auto' || overflowY === 'scroll') && node.clientHeight > 0) return node;
+    }
+    return null;
+}
+
+export function useLiveHeightFloor(
+    boxRef: RefObject<HTMLElement | null>,
+    contentRef: RefObject<HTMLElement | null>,
+    live: boolean,
+    options: { release?: 'ease' | 'instant' } = {}
+): void {
     const release = options.release ?? 'ease';
     useLayoutEffect(() => {
-        const el = ref.current;
-        if (!el || !live) return;
+        const box = boxRef.current;
+        const content = contentRef.current;
+        if (!box || !content || !live) return;
+        // The box's padding is part of its border box; the floor is set on the
+        // box, so it must carry the padding on top of the content height.
+        const boxStyle = getComputedStyle(box);
+        const padding =
+            parseFloat(boxStyle.paddingTop) + parseFloat(boxStyle.paddingBottom) + parseFloat(boxStyle.borderTopWidth) + parseFloat(boxStyle.borderBottomWidth);
+        let scroller: HTMLElement | null | undefined;
         let floor = 0;
         const observer = new ResizeObserver(entries => {
             const entry = entries[entries.length - 1];
             if (!entry) return;
-            // border-box: the floor must include padding, or a padded block would
-            // be clamped smaller than it already is and still shrink by the padding.
-            const size = entry.borderBoxSize?.[0]?.blockSize ?? el.getBoundingClientRect().height;
-            if (size <= floor) return;
-            floor = size;
-            el.style.minHeight = `${floor}px`;
+            const size = (entry.borderBoxSize?.[0]?.blockSize ?? content.getBoundingClientRect().height) + padding;
+            if (size > floor) {
+                floor = size;
+                box.style.minHeight = `${floor}px`;
+                return;
+            }
+            if (scroller === undefined) scroller = findScroller(box);
+            const slack = SLACK_OF_VIEWPORT * (scroller?.clientHeight || window.innerHeight);
+            if (floor - size > slack) {
+                floor = size + slack;
+                box.style.minHeight = `${floor}px`;
+            }
         });
-        observer.observe(el);
+        observer.observe(content);
         return () => {
             observer.disconnect();
-            if (release === 'instant' || floor === 0 || !el.isConnected || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                el.style.minHeight = '';
+            if (release === 'instant' || floor === 0 || !box.isConnected || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                box.style.minHeight = '';
                 return;
             }
             // Ease the floor down to 0: the box shrinks smoothly until its content
             // holds it up, then stops. Both properties are set before the next
             // style recalc, so the transition applies to this change.
-            el.style.transition = `min-height ${RELEASE_MS}ms ease-out`;
-            el.style.minHeight = '0px';
+            box.style.transition = `min-height ${RELEASE_MS}ms ease-out`;
+            box.style.minHeight = '0px';
             window.setTimeout(() => {
-                el.style.transition = '';
-                el.style.minHeight = '';
+                box.style.transition = '';
+                box.style.minHeight = '';
             }, RELEASE_MS + 50);
         };
-    }, [ref, live, release]);
+    }, [boxRef, contentRef, live, release]);
 }

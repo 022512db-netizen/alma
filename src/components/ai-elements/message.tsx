@@ -24,6 +24,8 @@ export type MessageContentProps = HTMLAttributes<HTMLDivElement> & {
     isStreaming?: boolean;
     /** The bubble element itself (the box whose height the thread lays out). */
     bodyRef?: Ref<HTMLDivElement>;
+    /** The inner wrapper that is exactly as tall as the children (the bubble may be held taller). */
+    contentRef?: RefObject<HTMLDivElement>;
 };
 
 const TWEMOJI_OPTIONS = {
@@ -106,8 +108,9 @@ const useTwemojiRenderer = (containerRef: RefObject<HTMLElement>, isStreaming: b
     }, [containerRef, isStreaming]);
 };
 
-export const MessageContent = ({ children, className, isStreaming = false, bodyRef, ...props }: MessageContentProps) => {
-    const contentRef = useRef<HTMLDivElement>(null);
+export const MessageContent = ({ children, className, isStreaming = false, bodyRef, contentRef: externalContentRef, ...props }: MessageContentProps) => {
+    const ownContentRef = useRef<HTMLDivElement>(null);
+    const contentRef = externalContentRef ?? ownContentRef;
     useTwemojiRenderer(contentRef, isStreaming);
 
     return (

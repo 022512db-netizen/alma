@@ -2207,13 +2207,15 @@ const ChatMessageContent = memo(function ChatMessageContent({
     // shrink of the block above the bottom (rail phase swaps, segment fold-back,
     // the sketching orb giving way to the first part). See useLiveHeightFloor.
     const liveBodyRef = useRef<HTMLDivElement>(null);
-    useLiveHeightFloor(liveBodyRef, isStreaming);
+    const liveContentRef = useRef<HTMLDivElement>(null);
+    useLiveHeightFloor(liveBodyRef, liveContentRef, isStreaming);
 
     return (
         <>
             <Message from={message.message.role}>
                 <MessageContent
                     bodyRef={liveBodyRef}
+                    contentRef={liveContentRef}
                     className={
                         animateUserEntry === 'full' ? 'message-user-entry' : animateUserEntry === 'sheen-only' ? 'message-user-sheen-continue' : undefined
                     }
@@ -2343,6 +2345,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                                 messageId={message.id}
                                                 items={group.items}
                                                 isLive={segLive}
+                                                holdOpen={isStreaming && message.message.role === 'assistant'}
                                                 thinkingSeconds={
                                                     typeof message.metadata.reasoningDuration === 'number'
                                                         ? Math.max(1, Math.round(message.metadata.reasoningDuration))
