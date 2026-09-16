@@ -44,7 +44,10 @@ function TimeClueRow({
     // to. Unread sits in the left gutter like an inbox, never on the far edge.
     return (
         <li className="relative">
-            {unread && <span className="absolute left-0 top-[19px] size-1.5 rounded-full bg-red-500" aria-label={t('timeClues.unreadOne')} />}
+            {/* Centred in the 12px strip between the dialog's padding edge and the
+                row's hover bleed (`-mx-3`): a dot at `left-0` sat on the excerpt's
+                first character (user report). */}
+            {unread && <span className="absolute -left-[21px] top-[19px] size-1.5 rounded-full bg-red-500" aria-label={t('timeClues.unreadOne')} />}
             <button
                 type="button"
                 onClick={onOpen}
@@ -296,9 +299,15 @@ export function TimeCluesEntry() {
                                         className="min-w-0 rounded-md border border-border bg-background px-2 py-1.5 text-foreground [color-scheme:light] dark:[color-scheme:dark]"
                                     />
                                 </label>
-                                <Button variant="secondary" size="sm" type="submit">
+                                {/* Same type size and height as the two date inputs it
+                                    sits beside; a density-managed Button renders taller
+                                    and in a bigger face than the fields (user report). */}
+                                <button
+                                    type="submit"
+                                    className="rounded-md border border-border bg-muted/60 px-3 py-1.5 text-xs font-medium text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                                >
                                     {t('timeClues.apply')}
-                                </Button>
+                                </button>
                                 {dateError && <p className="w-full text-xs text-destructive">{t('timeClues.invalidRange')}</p>}
                             </form>
                         )}
