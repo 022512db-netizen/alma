@@ -124,6 +124,12 @@ export class TeamHostListener {
             res.json({ channels: this.core.channelsView() });
         });
 
+        // Read-only for members: their composer shows the mode and offers the
+        // topics as @ candidates. Changing it is a loopback-only organizer route.
+        app.get('/api/team/policy', auth, (_req, res) => {
+            res.json({ policy: this.core.policy() });
+        });
+
         app.get('/api/team/channels/:id/messages', auth, (req, res) => {
             try {
                 res.json({ messages: this.core.messagesView(req.params.id) });

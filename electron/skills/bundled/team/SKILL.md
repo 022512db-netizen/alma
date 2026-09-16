@@ -19,6 +19,7 @@ alma team status                       # host / member / none, connection state
 alma team channels                     # threadId · name · message count · answering?
 alma team messages <threadId> [-n 50]  # newest last; each line: [time] author (slotId)
 alma team members                      # organizer + members, online/offline
+alma team policy                       # when the team's Alma answers: mode, topics, rate
 ```
 
 `messages` prints the author for every message (`Alma` is the team's shared Alma, not
@@ -39,7 +40,11 @@ Say what you drafted and stop; do not describe it as posted. Without `--draft`,
 run it from their terminal or the Team page.
 
 To have the team's Alma answer, start the text with `@alma` (the user can also tick
-"ask team Alma" on the composer). Anyone in the channel sees the answer.
+"ask team Alma" on the composer). Anyone in the channel sees the answer. Whether it
+actually answers is the organizer's policy (`alma team policy`): `silent` never answers
+members, `on_mention` needs the `@alma`, `topics` also answers when the text mentions one
+of the listed topics; the rate is answers per member / per channel per hour. Read it
+before promising an answer; `alma team policy set …` belongs to the organizer.
 
 ## Boundaries
 

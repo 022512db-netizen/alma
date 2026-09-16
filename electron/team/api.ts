@@ -129,6 +129,40 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
         res.json({ draft: null });
     });
 
+    app.get('/api/team/policy', async (_req, res) => {
+        try {
+            if (core.isHosting) return res.json({ policy: core.policy() });
+            res.json(await client.request('GET', '/api/team/policy'));
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    app.put('/api/team/policy', (req, res) => {
+        try {
+            if (!core.isHosting) throw Object.assign(new Error('Only the organizer sets the policy'), { status: 409 });
+            const { mode, topics, rate } = (req.body ?? {}) as { mode?: unknown; topics?: unknown; rate?: unknown };
+            const patch: Partial<Pick<svc.TeamPolicy, 'mode' | 'topics' | 'rate'>> = {};
+            if (mode !== undefined) {
+                if (!svc.TEAM_ALMA_MODES.includes(mode as svc.TeamAlmaMode)) {
+                    throw Object.assign(new Error(`mode must be one of ${svc.TEAM_ALMA_MODES.join(', ')}`), { status: 400 });
+                }
+                patch.mode = mode as svc.TeamAlmaMode;
+            }
+            if (topics !== undefined) {
+                if (!Array.isArray(topics)) throw Object.assign(new Error('topics must be an array of strings'), { status: 400 });
+                patch.topics = topics.filter((t): t is string => typeof t === 'string');
+            }
+            if (rate !== undefined) {
+                if (!rate || typeof rate !== 'object') throw Object.assign(new Error('rate must be an object'), { status: 400 });
+                patch.rate = rate as svc.TeamPolicy['rate'];
+            }
+            res.json({ policy: core.setPolicy(patch) });
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
     app.get('/api/team/members', async (_req, res) => {
         try {
             if (core.isHosting) {

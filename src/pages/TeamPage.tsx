@@ -3,7 +3,7 @@ import useSWR from 'swr';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Response } from '@/components/ai-elements/response';
-import { teamApiClient, type TeamChannel, type TeamDraft, type TeamMessage, type TeamStatus } from '@/services/teamApiClient';
+import { teamApiClient, type TeamChannel, type TeamDraft, type TeamMessage, type TeamPolicy, type TeamStatus } from '@/services/teamApiClient';
 import { useSettings } from '@/hooks/useSettings';
 import { cn } from '@/lib/utils';
 
@@ -24,7 +24,16 @@ const VISIBLE_EVENTS = new Set([
     'team_channels_changed',
     'team_status',
     'team_draft',
+    'team_policy',
 ]);
+
+/** The `@…` token the caret is in, if any — what the candidate row completes. */
+function mentionAtCaret(text: string, caret: number): { start: number; query: string } | null {
+    const before = text.slice(0, caret);
+    const m = /(^|\s)@([^\s@]*)$/.exec(before);
+    if (!m) return null;
+    return { start: before.length - m[2].length - 1, query: m[2] };
+}
 
 function textOf(m: TeamMessage): string {
     return (m.parts || [])
@@ -106,6 +115,40 @@ export function TeamPage() {
     const [askTeamAlma, setAskTeamAlma] = useState<boolean | null>(null);
     const ask = askTeamAlma ?? (settings ? !hasOwnModel : false);
 
+    // The organizer's policy: mode decides whether asking is even possible for
+    // a member; topics become @ candidates. Updated live over /ws/team.
+    const { data: policy, mutate: mutatePolicy } = useSWR<TeamPolicy>(inTeam ? 'team-policy' : null, () => teamApiClient.getPolicy(), {
+        revalidateOnFocus: false,
+        dedupingInterval: 2000,
+    });
+    const isOrganizer = status?.mode === 'host';
+    const almaSilenced = !isOrganizer && policy?.mode === 'silent';
+    // Why the last post got no answer although it asked for one (rate limit, silence).
+    const [quiet, setQuiet] = useState<string | null>(null);
+    const [caret, setCaret] = useState(0);
+    const mention = useMemo(() => mentionAtCaret(draft, caret), [draft, caret]);
+    const candidates = useMemo(() => {
+        if (!mention) return [];
+        const q = mention.query.toLowerCase();
+        const all = [...(almaSilenced ? [] : ['alma']), ...(policy?.topics ?? [])];
+        return all.filter(c => c.toLowerCase().includes(q)).slice(0, 8);
+    }, [mention, policy, almaSilenced]);
+    const complete = (candidate: string) => {
+        if (!mention) return;
+        // `@alma` / `@keyword` read as an address; an alma:// ref goes in bare (the host matches it verbatim).
+        const insert = candidate.startsWith('alma://') ? candidate : `@${candidate}`;
+        const next = `${draft.slice(0, mention.start)}${insert} ${draft.slice(caret)}`;
+        setDraft(next);
+        const pos = mention.start + insert.length + 1;
+        requestAnimationFrame(() => {
+            const el = textareaRef.current;
+            if (!el) return;
+            el.focus();
+            el.setSelectionRange(pos, pos);
+            setCaret(pos);
+        });
+    };
+
     // A draft proposed by this machine's Alma (`alma team submit --draft`)
     // lands here: channel selected, text and reply-to prefilled, cursor in the
     // composer. Nothing is posted until the person presses Enter.
@@ -180,6 +223,10 @@ export function TeamPage() {
                     takeDraft(d as TeamDraft);
                     return;
                 }
+                if (payload.type === 'team_policy') {
+                    void mutatePolicy(d as TeamPolicy, { revalidate: false });
+                    return;
+                }
                 const threadId = d?.threadId ?? d?.id;
                 if (threadId !== channelIdRef.current) return;
                 if (payload.type === 'thread_generating') {
@@ -211,7 +258,7 @@ export function TeamPage() {
             if (retry) clearTimeout(retry);
             ws?.close();
         };
-    }, [mutateStatus, mutateChannels, takeDraft]);
+    }, [mutateStatus, mutateChannels, mutatePolicy, takeDraft]);
 
     // Stay pinned to the bottom while new rows arrive, unless the reader scrolled up.
     const listRef = useRef<HTMLDivElement>(null);
@@ -233,7 +280,20 @@ export function TeamPage() {
         setSending(true);
         setSendError(null);
         try {
-            await teamApiClient.submit(channelId, { text, replyToSlotId: replyTo ? (replyTo.metadata.slotId ?? replyTo.id) : null, askTeamAlma: ask });
+            const r = await teamApiClient.submit(channelId, {
+                text,
+                replyToSlotId: replyTo ? (replyTo.metadata.slotId ?? replyTo.id) : null,
+                askTeamAlma: ask && !almaSilenced,
+            });
+            setQuiet(
+                r.reason === 'rate_member'
+                    ? 'team Alma didn’t answer — your hourly limit is reached'
+                    : r.reason === 'rate_channel'
+                      ? 'team Alma didn’t answer — this channel’s hourly limit is reached'
+                      : r.reason === 'silent'
+                        ? 'team Alma is silent for members'
+                        : null
+            );
             setDraft('');
             setReplyTo(null);
             if (proposed) {
@@ -387,31 +447,65 @@ export function TeamPage() {
                     <textarea
                         ref={textareaRef}
                         value={draft}
-                        onChange={e => setDraft(e.target.value)}
+                        onChange={e => {
+                            setDraft(e.target.value);
+                            setCaret(e.target.selectionStart ?? e.target.value.length);
+                            if (quiet) setQuiet(null);
+                        }}
+                        onSelect={e => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
                         onKeyDown={e => {
-                            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                            if (e.nativeEvent.isComposing) return;
+                            if (e.key === 'Tab' && candidates.length > 0) {
+                                e.preventDefault();
+                                complete(candidates[0]);
+                                return;
+                            }
+                            if (e.key === 'Enter' && !e.shiftKey) {
                                 e.preventDefault();
                                 void send();
                             }
                         }}
-                        placeholder={channel ? `Post to #${channel.name} — @alma to ask the team's Alma` : ''}
+                        placeholder={channel ? (almaSilenced ? `Post to #${channel.name}` : `Post to #${channel.name} — @alma to ask the team's Alma`) : ''}
                         disabled={!channelId || sending}
                         rows={2}
                         className="w-full resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
                     />
+                    {candidates.length > 0 && (
+                        <div className="mb-1 flex flex-wrap items-baseline gap-3 text-xs text-muted-foreground" role="listbox" aria-label="Mention candidates">
+                            {candidates.map((c, i) => (
+                                <button
+                                    key={c}
+                                    type="button"
+                                    role="option"
+                                    aria-selected={i === 0}
+                                    className={cn('font-mono transition-colors hover:text-foreground', i === 0 && 'text-foreground')}
+                                    onMouseDown={e => e.preventDefault()}
+                                    onClick={() => complete(c)}
+                                >
+                                    {c.startsWith('alma://') ? c : `@${c}`}
+                                </button>
+                            ))}
+                            <span>Tab to complete</span>
+                        </div>
+                    )}
                     <div className="flex items-baseline gap-3 text-xs text-muted-foreground">
                         <span>Enter to post · Shift+Enter for a new line</span>
-                        <button
-                            type="button"
-                            aria-pressed={ask}
-                            title={ask ? "The team's Alma will answer this post" : 'Only people will see this post unless it says @alma'}
-                            className={cn('transition-colors hover:text-foreground', ask && 'text-foreground')}
-                            onClick={() => setAskTeamAlma(!ask)}
-                        >
-                            {ask ? '✓ ask team Alma' : 'ask team Alma'}
-                        </button>
+                        {almaSilenced ? (
+                            <span title="The organizer set the team's Alma to silent">team Alma is silent here</span>
+                        ) : (
+                            <button
+                                type="button"
+                                aria-pressed={ask}
+                                title={ask ? "The team's Alma will answer this post" : 'Only people will see this post unless it says @alma'}
+                                className={cn('transition-colors hover:text-foreground', ask && 'text-foreground')}
+                                onClick={() => setAskTeamAlma(!ask)}
+                            >
+                                {ask ? '✓ ask team Alma' : 'ask team Alma'}
+                            </button>
+                        )}
                         {sending && <span>posting…</span>}
                         {sendError && <span className="text-destructive">{sendError}</span>}
+                        {!sending && !sendError && quiet && <span>{quiet}</span>}
                     </div>
                 </div>
             </section>

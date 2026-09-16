@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Users, Loader2, Copy, Check } from 'lucide-react';
 import type { AppSettings } from '@/types';
-import { teamApiClient, type TeamInvite, type TeamMemberInfo, type TeamStatus } from '@/services/teamApiClient';
+import { teamApiClient, type TeamAlmaMode, type TeamInvite, type TeamMemberInfo, type TeamPolicy, type TeamStatus } from '@/services/teamApiClient';
+import { cn } from '@/lib/utils';
 
 interface TeamSettingsProps {
     settings: AppSettings;
@@ -207,6 +208,8 @@ export function TeamSettings(_props: TeamSettingsProps) {
                                     )}
                                 </div>
 
+                                <TeamPolicyPanel onError={setError} />
+
                                 <div className="space-y-2 rounded-md border border-border p-3">
                                     <div className="text-left text-sm font-medium">Channels</div>
                                     <div className="text-xs text-muted-foreground">
@@ -277,6 +280,104 @@ export function TeamSettings(_props: TeamSettingsProps) {
                     </div>
                 )}
             </Card>
+        </div>
+    );
+}
+
+const MODE_HELP: Record<TeamAlmaMode, string> = {
+    silent: 'Never answers members — not even @alma. You can still call it from here.',
+    on_mention: 'Answers when a post says @alma or the member ticks “ask team Alma”.',
+    topics: 'As on_mention, plus any post that names one of the topics below.',
+};
+
+/**
+ * 团队 Alma 参与策略 — the organizer decides when the shared model speaks and
+ * how much of it members may use. Members see the result live in their composer.
+ */
+function TeamPolicyPanel({ onError }: { onError: (msg: string | null) => void }) {
+    const { data: policy, mutate } = useSWR<TeamPolicy>('team-policy', () => teamApiClient.getPolicy(), { revalidateOnFocus: false });
+    const [topicsText, setTopicsText] = useState('');
+    const [perMember, setPerMember] = useState('');
+    const [perChannel, setPerChannel] = useState('');
+    useEffect(() => {
+        if (!policy) return;
+        setTopicsText(policy.topics.join('\n'));
+        setPerMember(policy.rate.perMember === null ? '' : String(policy.rate.perMember));
+        setPerChannel(policy.rate.perChannel === null ? '' : String(policy.rate.perChannel));
+    }, [policy]);
+
+    const save = async (patch: Partial<Pick<TeamPolicy, 'mode' | 'topics' | 'rate'>>) => {
+        onError(null);
+        try {
+            const next = await teamApiClient.setPolicy(patch);
+            await mutate(next, { revalidate: false });
+        } catch (err) {
+            onError(err instanceof Error ? err.message : String(err));
+        }
+    };
+    const rateOf = (v: string) => (v.trim() === '' ? null : Number(v));
+    const topicsOf = (v: string) =>
+        v
+            .split('\n')
+            .map(t => t.trim())
+            .filter(Boolean);
+
+    if (!policy) return null;
+    return (
+        <div className="space-y-3 rounded-md border border-border p-3">
+            <div className="text-left text-sm font-medium">Team Alma</div>
+            <div className="flex items-baseline gap-3 text-xs">
+                {(['silent', 'on_mention', 'topics'] as TeamAlmaMode[]).map(m => (
+                    <button
+                        key={m}
+                        type="button"
+                        aria-pressed={policy.mode === m}
+                        className={cn('transition-colors hover:text-foreground', policy.mode === m ? 'text-foreground' : 'text-muted-foreground')}
+                        onClick={() => policy.mode !== m && save({ mode: m })}
+                    >
+                        {policy.mode === m ? `✓ ${m}` : m}
+                    </button>
+                ))}
+            </div>
+            <p className="text-left text-xs text-muted-foreground">{MODE_HELP[policy.mode]}</p>
+            <label className="block space-y-1">
+                <div className="text-xs text-muted-foreground">Topics — one per line, an alma:// reference or a keyword; members get them as @ candidates</div>
+                <textarea
+                    value={topicsText}
+                    onChange={e => setTopicsText(e.target.value)}
+                    onBlur={() => {
+                        const next = topicsOf(topicsText);
+                        if (next.join('\n') !== policy.topics.join('\n')) void save({ topics: next });
+                    }}
+                    rows={3}
+                    spellCheck={false}
+                    placeholder={'alma://project/…\nonboarding'}
+                    className="w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs outline-none placeholder:text-muted-foreground/70"
+                />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+                <label className="space-y-1">
+                    <div className="text-xs text-muted-foreground">Answers per member / hour</div>
+                    <Input
+                        value={perMember}
+                        inputMode="numeric"
+                        placeholder="unlimited"
+                        onChange={e => setPerMember(e.target.value.replace(/\D/g, ''))}
+                        onBlur={() => rateOf(perMember) !== policy.rate.perMember && save({ rate: { ...policy.rate, perMember: rateOf(perMember) } })}
+                    />
+                </label>
+                <label className="space-y-1">
+                    <div className="text-xs text-muted-foreground">Answers per channel / hour</div>
+                    <Input
+                        value={perChannel}
+                        inputMode="numeric"
+                        placeholder="unlimited"
+                        onChange={e => setPerChannel(e.target.value.replace(/\D/g, ''))}
+                        onBlur={() => rateOf(perChannel) !== policy.rate.perChannel && save({ rate: { ...policy.rate, perChannel: rateOf(perChannel) } })}
+                    />
+                </label>
+            </div>
+            <p className="text-left text-xs text-muted-foreground">Limits apply to members; you are never limited on your own machine.</p>
         </div>
     );
 }

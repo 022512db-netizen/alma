@@ -8,7 +8,8 @@
  *   - Every message a member submits is stored as a normal user message with
  *     `metadata.teamAuthor` — the author travels with the row, so the same
  *     message looks the same to every client (host UI, members, CLI).
- *   - The team's Alma only speaks when addressed (`on_mention`, P0 policy).
+ *   - Whether the team's Alma speaks is the organizer's policy (service.decideTeamAlma),
+ *     applied here for members and organizer alike.
  *   - Nothing here reaches into a member's machine. Ever.
  */
 import type { UIMessage } from 'ai';
@@ -177,13 +178,14 @@ export class TeamCore {
     /**
      * A member (or the organizer) posts to a channel. Plain text only in P0.
      * The message is durable the moment this returns; whether the team's Alma
-     * answers is decided here and only here (policy: on_mention).
+     * answers is decided here and only here, from the organizer's policy.
+     * `reason` tells the submitter why it did or didn't (e.g. rate-limited).
      */
     async submit(
         threadId: string,
         author: svc.TeamAuthor,
         input: { text: string; replyToSlotId?: string | null; askTeamAlma?: boolean }
-    ): Promise<{ asked: boolean; steered: boolean }> {
+    ): Promise<{ asked: boolean; steered: boolean; reason: svc.TeamAlmaVerdict['reason'] }> {
         this.assertChannel(threadId);
         const text = (input.text ?? '').trim();
         if (!text) throw Object.assign(new Error('Empty submission'), { status: 400 });
@@ -196,23 +198,39 @@ export class TeamCore {
         };
         if (input.replyToSlotId) metadata.replyToSlotId = input.replyToSlotId;
 
-        const ask = input.askTeamAlma === true || svc.mentionsTeamAlma(text);
-        svc.audit(author.memberId, 'channel.submit', { threadId, chars: text.length, ask });
+        const verdict = svc.decideTeamAlma({ text, askTeamAlma: input.askTeamAlma === true, author, threadId });
+        svc.audit(author.memberId, 'channel.submit', { threadId, chars: text.length, ask: verdict.answer, reason: verdict.reason });
 
         const uiMessage = { role: 'user' as const, parts: [{ type: 'text' as const, text }] };
-        if (!ask) {
+        if (!verdict.answer) {
             this.deps.appendMessage(threadId, { id: databaseService.generateId(), ...uiMessage }, metadata);
-            return { asked: false, steered: false };
+            return { asked: false, steered: false, reason: verdict.reason };
         }
+        // The rate limit counts these rows — record before the answer starts so
+        // a burst can't slip through while the first one is still streaming.
+        svc.audit(author.memberId, 'alma.answer', { threadId, memberId: author.memberId, reason: verdict.reason });
         if (this.deps.isGenerating(threadId) && this.deps.steer(threadId, uiMessage, metadata)) {
-            return { asked: true, steered: true };
+            return { asked: true, steered: true, reason: verdict.reason };
         }
         // Fire-and-forget: the submitter gets its receipt now; the answer streams
         // to everyone over the WS like any other turn.
         this.deps.generate(threadId, uiMessage, metadata).catch(err => {
             console.error(`[Team] generation failed for channel ${threadId}:`, err instanceof Error ? err.message : err);
         });
-        return { asked: true, steered: false };
+        return { asked: true, steered: false, reason: verdict.reason };
+    }
+
+    // ------------------------------------------------------------ policy
+
+    policy(): svc.TeamPolicy {
+        return svc.getPolicy();
+    }
+
+    /** Organizer only (the loopback route enforces it). Members see the change live. */
+    setPolicy(patch: Partial<Pick<svc.TeamPolicy, 'mode' | 'topics' | 'rate'>>): svc.TeamPolicy {
+        const policy = svc.setPolicy(patch);
+        this.fanOut('team_policy', policy);
+        return policy;
     }
 
     // ------------------------------------------------------------ drafts

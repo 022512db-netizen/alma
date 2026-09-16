@@ -78,6 +78,18 @@ export interface TeamDraft {
     createdAt: string;
 }
 
+export type TeamAlmaMode = 'silent' | 'on_mention' | 'topics';
+
+/** When the team's Alma answers — set by the organizer, read by everyone. */
+export interface TeamPolicy {
+    mode: TeamAlmaMode;
+    topics: string[];
+    rate: { perMember: number | null; perChannel: number | null };
+    updatedAt: string | null;
+}
+
+export type TeamSubmitReason = 'asked' | 'mention' | 'topic' | 'not_addressed' | 'silent' | 'rate_member' | 'rate_channel';
+
 export interface TeamInvite {
     code: string;
     expiresAt: string;
@@ -128,7 +140,10 @@ class TeamAPIClient {
         return r.messages;
     }
 
-    submit(threadId: string, input: { text: string; replyToSlotId?: string | null; askTeamAlma?: boolean }): Promise<{ asked: boolean; steered: boolean }> {
+    submit(
+        threadId: string,
+        input: { text: string; replyToSlotId?: string | null; askTeamAlma?: boolean }
+    ): Promise<{ asked: boolean; steered: boolean; reason: TeamSubmitReason }> {
         return this.request(`/api/team/channels/${encodeURIComponent(threadId)}/submit`, { method: 'POST', body: JSON.stringify(input) });
     }
 
@@ -139,6 +154,11 @@ class TeamAPIClient {
 
     clearDraft(): Promise<{ draft: null }> {
         return this.request('/api/team/drafts', { method: 'DELETE' });
+    }
+
+    async getPolicy(): Promise<TeamPolicy> {
+        const r = await this.request<{ policy: TeamPolicy }>('/api/team/policy');
+        return r.policy;
     }
 
     getMembers(): Promise<{ organizer: { id: string; name: string }; members: TeamMemberInfo[] }> {
@@ -169,6 +189,11 @@ class TeamAPIClient {
 
     revokeMember(id: string): Promise<{ member: TeamMemberInfo }> {
         return this.request(`/api/team/host/members/${encodeURIComponent(id)}/revoke`, { method: 'POST' });
+    }
+
+    async setPolicy(patch: Partial<Pick<TeamPolicy, 'mode' | 'topics' | 'rate'>>): Promise<TeamPolicy> {
+        const r = await this.request<{ policy: TeamPolicy }>('/api/team/policy', { method: 'PUT', body: JSON.stringify(patch) });
+        return r.policy;
     }
 
     createChannel(name: string, workspaceId?: string): Promise<{ channel: TeamChannel }> {

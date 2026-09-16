@@ -4110,6 +4110,38 @@ Environment:
             return;
         }
 
+        if (subcmd === 'policy') {
+            // `alma team policy` reads (anyone); `alma team policy set …` is the organizer's.
+            const printPolicy = policy => {
+                if (wantsJson) return console.log(JSON.stringify({ policy }, null, 2));
+                const rate = [
+                    policy.rate.perMember === null ? null : `${policy.rate.perMember}/member/hour`,
+                    policy.rate.perChannel === null ? null : `${policy.rate.perChannel}/channel/hour`,
+                ].filter(Boolean);
+                console.log(`mode    ${policy.mode}`);
+                console.log(`topics  ${policy.topics.length ? policy.topics.join(', ') : '(none)'}`);
+                console.log(`rate    ${rate.length ? rate.join(', ') : 'unlimited'}`);
+            };
+            if (args[2] !== 'set') {
+                const r = await api('GET', '/api/team/policy');
+                return printPolicy(r.policy);
+            }
+            userOnly("changing the team Alma's policy");
+            const body = {};
+            if (flagValue('--mode') !== undefined) body.mode = flagValue('--mode');
+            if (flagValue('--topics') !== undefined) body.topics = flagValue('--topics').split(',').map(t => t.trim()).filter(Boolean);
+            const rate = {};
+            if (flagValue('--rate-member') !== undefined) rate.perMember = flagValue('--rate-member') === 'off' ? null : Number(flagValue('--rate-member'));
+            if (flagValue('--rate-channel') !== undefined) rate.perChannel = flagValue('--rate-channel') === 'off' ? null : Number(flagValue('--rate-channel'));
+            if (Object.keys(rate).length) body.rate = rate;
+            if (!Object.keys(body).length) {
+                console.error('Usage: alma team policy set [--mode silent|on_mention|topics] [--topics a,b,alma://…] [--rate-member N|off] [--rate-channel N|off]');
+                process.exit(1);
+            }
+            const r = await api('PUT', '/api/team/policy', body);
+            return printPolicy(r.policy);
+        }
+
         if (subcmd === 'channel') {
             if (args[2] !== 'create' || !args[3]) {
                 console.error('Usage: alma team channel create <name> [--workspace <id>]');
@@ -4188,16 +4220,18 @@ Environment:
                 replyToSlotId: flagValue('--reply') || null,
                 askTeamAlma: args.includes('--ask'),
             });
-            console.log(r.asked ? (r.steered ? '✅ posted, folded into the running answer' : '✅ posted, team Alma is answering') : '✅ posted');
+            const why = { silent: "team Alma is silent for members (organizer's policy)", rate_member: 'your hourly limit for team Alma is reached', rate_channel: "this channel's hourly limit for team Alma is reached" }[r.reason];
+            console.log(r.asked ? (r.steered ? '✅ posted, folded into the running answer' : '✅ posted, team Alma is answering') : why ? `✅ posted — ${why}` : '✅ posted');
             return;
         }
 
-        console.error('Usage: alma team <status|host|unhost|invite|members|revoke|channels|channel create|join|leave|messages|submit> [--json]');
+        console.error('Usage: alma team <status|host|unhost|invite|members|revoke|channels|channel create|policy|join|leave|messages|submit> [--json]');
         console.error('  status                              host / member / none');
         console.error('  host [--port 23111] [--name me]     start hosting from this Alma');
         console.error('  invite [--name who]                 one-shot invite code + host URLs');
         console.error('  members | revoke <id>               who is in, kick someone out');
         console.error('  channels | channel create <name>    shared threads');
+        console.error("  policy [set --mode … --topics … --rate-member N --rate-channel N]   when the team's Alma answers (organizer sets)");
         console.error('  join <hostUrl> <code> [--name me]   become a member');
         console.error('  messages <threadId> [-n 50]         read a channel');
         console.error('  submit <threadId> <text> [--reply <slotId>] [--ask]   post (@alma or --ask to get an answer)');

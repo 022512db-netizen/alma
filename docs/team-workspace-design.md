@@ -195,7 +195,7 @@ resume + 最近提交列表，让团队模型只做书记员式整理，回答�
   读出来时视为组织者。
 - **Renderer 是独立 `/team` 页**（读 + 提交 + reply + "ask team Alma" 开关），不是
   ApiScope 双后端；侧栏挂团队线程等 P1 三栏一起做。
-- **`team_policy` 表未建**，`on_mention` 写死；组织者策略面板归 P1。
+- **`team_policy` 表未建**，`on_mention` 写死；组织者策略面板归 P1（已在 P1 落地记录里补上）。
 - **成员的 Alma 只能起草**：`alma team submit … --draft` 在 `ALMA_TOOL_CALL_ID`
   下允许，落到成员自己实例的 `POST /api/team/drafts` → `/ws/team` `team_draft`
   → Team 页 composer 预填（频道、正文、回复对象），真提交仍是人按 Enter；
@@ -213,6 +213,33 @@ resume + 最近提交列表，让团队模型只做书记员式整理，回答�
 - 版本+署名 UI（"v1 我提交 → v2 成员C修改"）、`edit_others` 策略。
 - 策略面板（组织者）：mode/topics/rate。
 - 三栏布局。
+
+**P1 落地记录 · 策略面板 + `@` 候选（2026-09-17）**
+
+做了"策略面板（组织者）：mode/topics/rate"和"`@` 候选里出主机对象与 topics"两条；
+其余 P1 条目（记录束/引用物化/版本署名/`edit_others`/三栏）未动。
+
+- **`team_policy` 表**：一行 JSON（`id=1, data, updated_at`），`mode / topics / rate`
+  三项；`auto_respond`、`edit_others` 仍未建（归 P2 / 未做）。写入只走组织者自己
+  loopback 的 `PUT /api/team/policy`（成员实例 409）；`GET` 成员经 `TeamClient`
+  代转主机 `GET /api/team/policy`；改动经 `team_policy` WS 事件扇出，成员 Team 页
+  实时切换。CLI：`alma team policy [set --mode … --topics a,b --rate-member N|off
+  --rate-channel N|off]`，`set` 在工具调用下拒绝。
+- **判定在提交入口一处**（`decideTeamAlma`）：`asked`（勾 ask_team_alma）或 `mention`
+  （`@alma`）视为点名；`topics` 模式再加"正文命中任一 topic"（大小写无关子串，
+  `alma://` 引用按原文匹配）。回执 `reason` 随 submit 返回，composer 用它解释
+  "为什么这条没答"（silent / rate_member / rate_channel）。
+- **与草案的偏差——`silent` 对成员是真沉默**：草案写"可被 @ 或 ask_team_alma 叫起"，
+  落地改成成员 @ 也不答（否则 silent 与 on_mention 无差别）；组织者在自己机器上
+  不受任何模式/限频约束，仍可 @alma。成员侧 composer 在 silent 下隐藏 "ask team
+  Alma" 开关、`@` 候选去掉 `alma`，占位符改写，避免"看起来能问其实不答"。
+- **限频从审计表数**：`team_audit` 里 `action='alma.answer'`（detail 带 threadId /
+  memberId / reason）在提交入口、开始生成之前就落一行，按滚动一小时用
+  `json_extract` 计数——连发也压不过阈值；perChannel 不计组织者自己的回答。
+  没有另起计数表，审计面板（P2）直接用同一批行。
+- **`@` 候选**：成员 composer 里 `@` 后出候选行（`alma` + 当前 topics，前缀过滤，
+  Tab 补全第一个），`alma://` 引用补全为裸引用而非 `@alma://`。只是文本补全——
+  引用仍不物化，主机对象列表也还是 topics 而非真正的对象目录。
 
 **P2 团队资源**
 - 共享文件（主机 workspace 目录只读暴露，置顶引用范围内）、共享 MCP（主机代跑，
