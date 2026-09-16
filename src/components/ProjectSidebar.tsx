@@ -1376,8 +1376,12 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     </span>
                     {workspace?.remoteHostId && <Server size={10} className="flex-shrink-0 text-muted-foreground/60" />}
                     {showGroupUnreadDot && <span className="w-1.5 h-1.5 rounded-full bg-sky-400/70 flex-shrink-0" title={t('sidebar.unreadCompletion')} />}
-                    <span className="inline-flex items-center rounded-[4px] bg-foreground/[0.045] px-1.5 py-0 text-[10px] font-medium text-muted-foreground/70 tabular-nums">
-                        {groupThreadCount}
+                    {/* Fixed-width slot (fits 3 digits) so the count badge's width never
+                        pushes the unread dot sideways — dots line up in one column. */}
+                    <span className="inline-flex min-w-[30px] shrink-0 justify-end">
+                        <span className="inline-flex items-center rounded-[4px] bg-foreground/[0.045] px-1.5 py-0 text-[10px] font-medium text-muted-foreground/70 tabular-nums">
+                            {groupThreadCount}
+                        </span>
                     </span>
                 </div>
                 {/* Project card: the stable entry (what it is / current focus / resume).
