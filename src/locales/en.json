@@ -3672,6 +3672,7 @@
         "tabTerminal": "Terminal",
         "tabBrowser": "Browser",
         "tabTools": "Tools",
+        "moreTabs": "More tabs",
         "preparingWorkspace": "Preparing workspace…",
         "selectFileToPreview": "Select a file to preview",
         "writing": "Writing...",

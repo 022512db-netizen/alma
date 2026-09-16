@@ -6,11 +6,12 @@ import { motion } from 'framer-motion';
 import { atom, useAtomValue, useSetAtom } from 'jotai';
 import { MentionInspector } from './MentionInspector';
 import { mentionPageVisibleAtom } from '@/atoms/references';
-import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff, Wrench, PanelLeftOpen, Loader2, AtSign } from 'lucide-react';
+import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff, Wrench, PanelLeftOpen, Loader2, AtSign, Ellipsis } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { windowChromeRightPadding } from '@/lib/windowChrome';
 import { browserTabsAtom, makeBlankTab } from '@/atoms/browserTabs';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 import { dockManualMaxWidth, resolveDockWidth } from './dockGeometry';
@@ -45,6 +46,10 @@ const allTabs = [
     // Only present while the composer has something attached — see mentionPageVisibleAtom.
     { id: 'mentions' as const, labelKey: 'mentions.tab', icon: AtSign },
 ];
+
+// One geometry for the real tab buttons and both measuring probes: the fold
+// count is only right if what is measured is what is drawn.
+const TAB_BUTTON_CLASS = 'relative flex items-center gap-1.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap';
 
 const ANIMATION_DURATION = 300; // ms
 const CONTENT_RENDER_DELAY = 50; // ms - delay before rendering content to let animation start smoothly
@@ -132,6 +137,32 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const uncommittedCount = (gitStatus?.staged?.length ?? 0) + (gitStatus?.unstaged?.length ?? 0);
     // Count files written by AI in this thread
     const fileWritesCount = fileWritesData?.fileWrites?.length ?? 0;
+
+    // Icon, label and count badge of one tab. Shared by the strip, the probes
+    // and the fold menu so all three agree on width. Compact mode moves the
+    // label into a tooltip and grows the icon a step so the target stays
+    // legible.
+    const renderTabBody = (tab: (typeof allTabs)[number], compact: boolean) => {
+        const Icon = tab.icon;
+        const hasUncommittedChanges = tab.id === 'commit' && uncommittedCount > 0;
+        const hasFileWrites = tab.id === 'diff' && fileWritesCount > 0;
+        return (
+            <>
+                <Icon className={compact ? 'size-4' : 'size-3.5'} />
+                {!compact && i18n.t(tab.labelKey)}
+                {hasUncommittedChanges && (
+                    <span className="min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] leading-none font-medium">
+                        {uncommittedCount > 99 ? '99+' : uncommittedCount}
+                    </span>
+                )}
+                {hasFileWrites && (
+                    <span className="min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-muted-foreground/80 text-background text-[10px] leading-none font-medium">
+                        {fileWritesCount > 99 ? '99+' : fileWritesCount}
+                    </span>
+                )}
+            </>
+        );
+    };
 
     const resizeRef = useRef<HTMLDivElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -470,26 +501,81 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // the strip's real width; below it, labels move into tooltips and icons
     // grow a step. 24px of hysteresis keeps the boundary from flickering
     // (compact tabs are narrower, so a naive check oscillates).
+    //
+    // Compact is not the floor. On Windows/Linux the bar also reserves the
+    // window-control cluster (6.5rem), so at the dock's minimum width even
+    // icon-only tabs do not fit; the strip used to overflow-scroll, which on
+    // Windows means a real scrollbar inside a fixed-height bar — the tabs got
+    // pushed up and a scrollbar appeared under them (user report). Now the
+    // tabs that do not fit fold into a trailing "…" menu, measured from a
+    // second (compact) probe, and the strip never scrolls.
     const tabStripRef = useRef<HTMLDivElement>(null);
     const tabMeasureRef = useRef<HTMLDivElement>(null);
+    const compactMeasureRef = useRef<HTMLDivElement>(null);
     const [compactTabs, setCompactTabs] = useState(false);
+    const [compactFit, setCompactFit] = useState(Number.POSITIVE_INFINITY);
     useLayoutEffect(() => {
         if (!isContentVisible) return;
         const strip = tabStripRef.current;
         const probe = tabMeasureRef.current;
-        if (!strip || !probe) return;
+        const compactProbe = compactMeasureRef.current;
+        if (!strip || !probe || !compactProbe) return;
         const update = () => {
             const avail = strip.clientWidth;
             const need = probe.scrollWidth;
             if (avail === 0 || need === 0) return;
             setCompactTabs(prev => (prev ? avail < need + 24 : avail < need));
+
+            // How many compact tabs fit, keeping room for the "…" button
+            // whenever at least one has to fold. The probe is absolute, so
+            // its size never feeds back into the strip's — no hysteresis
+            // needed here.
+            const items = Array.from(compactProbe.children) as HTMLElement[];
+            const more = items.pop();
+            if (!more || items.length === 0) return;
+            const gap = parseFloat(getComputedStyle(compactProbe).columnGap) || 0;
+            const widths = items.map(el => el.offsetWidth);
+            const all = widths.reduce((sum, w) => sum + w, 0) + gap * (widths.length - 1);
+            if (all <= avail) {
+                setCompactFit(Number.POSITIVE_INFINITY);
+                return;
+            }
+            const budget = avail - more.offsetWidth - gap;
+            let used = 0;
+            let count = 0;
+            for (const w of widths) {
+                const next = used + (count > 0 ? gap : 0) + w;
+                if (next > budget) break;
+                used = next;
+                count += 1;
+            }
+            setCompactFit(count);
         };
         update();
         const observer = new ResizeObserver(update);
         observer.observe(strip);
         observer.observe(probe);
+        observer.observe(compactProbe);
         return () => observer.disconnect();
     }, [isContentVisible]);
+
+    // Split the strip into what stays and what folds. The active tab is never
+    // folded away: if it lands past the cut, it trades places with the last
+    // visible one, so the current view always has its tab on screen.
+    const { visibleTabs, foldedTabs } = useMemo(() => {
+        if (!compactTabs || compactFit >= tabs.length) return { visibleTabs: tabs, foldedTabs: [] as typeof tabs };
+        const visible = tabs.slice(0, compactFit);
+        const folded = tabs.slice(compactFit);
+        const activeIdx = folded.findIndex(t => t.id === activeTab);
+        if (activeIdx >= 0 && visible.length > 0) {
+            const swapped = visible[visible.length - 1];
+            visible[visible.length - 1] = folded[activeIdx];
+            folded[activeIdx] = swapped;
+        }
+        return { visibleTabs: visible, foldedTabs: folded };
+    }, [compactTabs, compactFit, tabs, activeTab]);
+    const [tabMenuOpen, setTabMenuOpen] = useState(false);
+    const foldedActive = foldedTabs.some(t => t.id === activeTab);
 
     // Publish the floating bar's actual viewport-bottom into a CSS custom
     // property on :root so other UI (e.g. ConversationTimeline in Chat.tsx)
@@ -787,52 +873,51 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                     feedback loop of measuring the real (possibly compact) strip.
                                     Drives the compact (icon-only) mode below. */}
                                 <div ref={tabMeasureRef} aria-hidden className="invisible absolute left-0 top-0 flex items-center gap-0.5 whitespace-nowrap">
-                                    {tabs.map(tab => {
-                                        const Icon = tab.icon;
-                                        return (
-                                            <span key={tab.id} className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium whitespace-nowrap">
-                                                <Icon className="size-3.5" />
-                                                {i18n.t(tab.labelKey)}
-                                            </span>
-                                        );
-                                    })}
+                                    {tabs.map(tab => (
+                                        <span key={tab.id} className={TAB_BUTTON_CLASS + ' px-2.5'}>
+                                            {renderTabBody(tab, false)}
+                                        </span>
+                                    ))}
                                 </div>
-                                {/* py-2 keeps the focus outline unclipped inside the
-                                    overflow-x scrollport (see the comment above the bar). */}
+                                {/* Compact copy of the strip, "…" button included: per-tab
+                                    widths (badges and all) for the fold count above. */}
                                 <div
-                                    className="flex max-w-full items-center gap-0.5 overflow-x-auto py-2"
+                                    ref={compactMeasureRef}
+                                    aria-hidden
+                                    className="invisible absolute left-0 top-0 flex items-center gap-0.5 whitespace-nowrap"
+                                >
+                                    {tabs.map(tab => (
+                                        <span key={tab.id} className={TAB_BUTTON_CLASS + ' px-2'}>
+                                            {renderTabBody(tab, true)}
+                                        </span>
+                                    ))}
+                                    <span className={TAB_BUTTON_CLASS + ' px-2'}>
+                                        <Ellipsis className="size-4" />
+                                    </span>
+                                </div>
+                                {/* py-2 keeps the focus outline unclipped inside the clipped
+                                    row (see the comment above the bar). overflow-hidden, never
+                                    auto: what does not fit folds into the "…" menu, and a
+                                    scrollbar inside a fixed-height bar is exactly the shift
+                                    this replaces. */}
+                                <div
+                                    className="flex max-w-full items-center gap-0.5 overflow-hidden py-2"
                                     style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                                 >
-                                    {tabs.map(tab => {
-                                        const Icon = tab.icon;
+                                    {visibleTabs.map(tab => {
                                         const isActive = activeTab === tab.id;
-                                        const hasUncommittedChanges = tab.id === 'commit' && uncommittedCount > 0;
-                                        const hasFileWrites = tab.id === 'diff' && fileWritesCount > 0;
                                         const tabButton = (
                                             <button
                                                 key={compactTabs ? undefined : tab.id}
                                                 data-state={isActive ? 'active' : 'inactive'}
                                                 className={cn(
-                                                    'relative flex items-center gap-1.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap',
+                                                    TAB_BUTTON_CLASS,
                                                     compactTabs ? 'px-2' : 'px-2.5',
                                                     isActive ? 'text-foreground bg-muted' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                                                 )}
                                                 onClick={() => setActiveTab(tab.id)}
                                             >
-                                                {/* Compact mode: the label moves into a tooltip and the
-                                                icon grows a step so the target stays legible. */}
-                                                <Icon className={compactTabs ? 'size-4' : 'size-3.5'} />
-                                                {!compactTabs && i18n.t(tab.labelKey)}
-                                                {hasUncommittedChanges && (
-                                                    <span className="min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] leading-none font-medium">
-                                                        {uncommittedCount > 99 ? '99+' : uncommittedCount}
-                                                    </span>
-                                                )}
-                                                {hasFileWrites && (
-                                                    <span className="min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-muted-foreground/80 text-background text-[10px] leading-none font-medium">
-                                                        {fileWritesCount > 99 ? '99+' : fileWritesCount}
-                                                    </span>
-                                                )}
+                                                {renderTabBody(tab, compactTabs)}
                                             </button>
                                         );
                                         if (!compactTabs) return tabButton;
@@ -843,6 +928,48 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                             </Tooltip>
                                         );
                                     })}
+                                    {foldedTabs.length > 0 && (
+                                        <Popover open={tabMenuOpen} onOpenChange={setTabMenuOpen}>
+                                            <PopoverTrigger asChild>
+                                                <button
+                                                    data-state={foldedActive ? 'active' : 'inactive'}
+                                                    aria-label={i18n.t('artifactsUi.moreTabs')}
+                                                    className={cn(
+                                                        TAB_BUTTON_CLASS,
+                                                        'px-2',
+                                                        foldedActive
+                                                            ? 'text-foreground bg-muted'
+                                                            : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                                                    )}
+                                                >
+                                                    <Ellipsis className="size-4" />
+                                                </button>
+                                            </PopoverTrigger>
+                                            <PopoverContent align="end" sideOffset={6} className="w-auto min-w-36 p-1">
+                                                {foldedTabs.map(tab => {
+                                                    const isActive = activeTab === tab.id;
+                                                    return (
+                                                        <button
+                                                            key={tab.id}
+                                                            data-state={isActive ? 'active' : 'inactive'}
+                                                            className={cn(
+                                                                'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium whitespace-nowrap transition-colors',
+                                                                isActive
+                                                                    ? 'text-foreground bg-muted'
+                                                                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                                                            )}
+                                                            onClick={() => {
+                                                                setActiveTab(tab.id);
+                                                                setTabMenuOpen(false);
+                                                            }}
+                                                        >
+                                                            {renderTabBody(tab, false)}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </PopoverContent>
+                                        </Popover>
+                                    )}
                                 </div>
                             </div>
                             {/* Landing slot for the thread Outputs button: while the dock is
