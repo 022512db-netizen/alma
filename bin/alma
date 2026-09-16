@@ -4291,6 +4291,9 @@ Environment:
                 process.exit(1);
             }
             if (body.payload.deliverTo) await validateDeliverTo(body.payload.deliverTo, body.payload.deliveryPlatform);
+            // Remember which conversation asked for this, so the job can point
+            // back to it (time clues). Not a dispatch target — that is --thread-id.
+            if (process.env.ALMA_THREAD_ID) body.payload.sourceThreadId = process.env.ALMA_THREAD_ID;
             const job = await api('POST', '/api/cron/jobs', body);
             const timezoneSuffix = job.scheduleType === 'cron' && job.payload?.timezone ? ` tz:${job.payload.timezone}` : '';
             console.log(`✅ Job created: ${job.id} "${job.name}" [${job.scheduleType}:${job.schedule}]${timezoneSuffix}`);

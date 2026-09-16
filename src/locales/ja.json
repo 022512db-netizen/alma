@@ -15,6 +15,8 @@
         "openSource": "元のメッセージを開く",
         "about": "時間の手がかりについて",
         "unreadOne": "未読の手がかり",
+        "scheduledTask": "予定タスク",
+        "scheduledFired": "実行済み",
         "currentAndToday": "この会話 + 今日の他の会話からの一致",
         "failed": "読み込めませんでした。",
         "empty": "この期間に索引済みの手がかりはありません。",

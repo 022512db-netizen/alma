@@ -15,6 +15,8 @@
         "openSource": "查看原消息",
         "about": "关于时间线索",
         "unreadOne": "未读线索",
+        "scheduledTask": "定时任务",
+        "scheduledFired": "已执行",
         "currentAndToday": "本 Thread 的线索 + 今天的跨 Thread 命中",
         "failed": "线索加载失败。",
         "empty": "这些日期暂无已索引的线索。",

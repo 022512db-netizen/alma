@@ -29,6 +29,10 @@ export interface CronJobPayload {
     model?: string;
     /** Thread ID for main session mode */
     threadId?: string;
+    /** Conversation the job was created from (stamped by `alma cron add` from
+     * ALMA_THREAD_ID). A link back for the time clues dialog, never a dispatch
+     * target. */
+    sourceThreadId?: string;
     /** Deliver result to an explicitly authorized external chat/channel ID */
     deliverTo?: string;
     /** Existing jobs default to Telegram; never infer the platform from the target ID. */

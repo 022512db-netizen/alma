@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import useSWR, { useSWRConfig } from 'swr';
-import { ArrowUpRight, CalendarClock, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Loader2, MessageSquare, X } from 'lucide-react';
+import { AlarmClock, ArrowUpRight, CalendarClock, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Loader2, MessageSquare, X } from 'lucide-react';
 import { useI18n } from '@/hooks';
 import { chatApiClient, referencesApiClient } from '@/services';
 import { dateRangeId, naturalDateRange, parseDateRangeId } from '@/lib/references/dateRange';
@@ -83,6 +83,55 @@ function TimeClueRow({
     );
 }
 
+function ScheduledTaskRow({ task, currentThread, onOpen }: { task: TimeClueResult['scheduled'][number]; currentThread: boolean; onOpen: () => void }) {
+    const { t } = useI18n();
+    // Same shape as a clue row — the task's name where the excerpt goes, and a
+    // source line that says what it is, which conversation asked for it and
+    // when it is due. No unread dot: a schedule is something the user set,
+    // not something that arrived.
+    return (
+        <li className="relative">
+            <button
+                type="button"
+                onClick={onOpen}
+                className="group -mx-3 flex w-[calc(100%+1.5rem)] items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+            >
+                <span className="min-w-0 flex-1">
+                    <span className="block break-words text-left text-sm leading-6 text-foreground">{task.name}</span>
+                    <span className="mt-1 flex items-center gap-1.5 text-xs leading-5 text-muted-foreground">
+                        <AlarmClock size={11} className="shrink-0" />
+                        <span className="shrink-0">{t('timeClues.scheduledTask')}</span>
+                        {task.threadId && (
+                            <>
+                                <span aria-hidden className="text-muted-foreground/50">
+                                    ·
+                                </span>
+                                <span className="min-w-0 truncate">{currentThread ? t('timeClues.currentThread') : task.threadTitle || t('chat.newChat')}</span>
+                            </>
+                        )}
+                        <span aria-hidden className="text-muted-foreground/50">
+                            ·
+                        </span>
+                        <span className="shrink-0 tabular-nums">{task.time}</span>
+                        {task.fired && (
+                            <>
+                                <span aria-hidden className="text-muted-foreground/50">
+                                    ·
+                                </span>
+                                <span className="shrink-0">{t('timeClues.scheduledFired')}</span>
+                            </>
+                        )}
+                    </span>
+                </span>
+                <ArrowUpRight
+                    size={14}
+                    className="mt-1.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+                />
+            </button>
+        </li>
+    );
+}
+
 export function TimeCluesEntry() {
     const { t, getCurrentLanguage } = useI18n();
     const locale = getCurrentLanguage();
@@ -116,7 +165,14 @@ export function TimeCluesEntry() {
     );
     const range = parseDateRangeId(rangeId)!;
     const ownCluesIncluded = rangeId === todayId && Boolean(threadId);
-    const dateGroups = groupTimeClues(data?.clues || [], today.startDate);
+    // Clues and scheduled one-shots share the date groups, ordered by time
+    // within a day; a reminder set for 15:00 sits next to a message that
+    // mentioned "下午三点".
+    const entries = [
+        ...(data?.clues || []).map(clue => ({ kind: 'clue' as const, ...clue })),
+        ...(data?.scheduled || []).map(task => ({ kind: 'scheduled' as const, ...task })),
+    ];
+    const dateGroups = groupTimeClues(entries, today.startDate);
     const groups = ownCluesIncluded
         ? [...dateGroups.filter(group => group.date === today.startDate), ...dateGroups.filter(group => group.date !== today.startDate)]
         : dateGroups;
@@ -154,6 +210,9 @@ export function TimeCluesEntry() {
                 [
                     'time_clues_changed',
                     'time_clues_seen',
+                    // Scheduled one-shots are read live: an edit, cancel or
+                    // removal has to move or drop its row right away.
+                    'cron_state_changed',
                     'message_added',
                     'message_deleted',
                     'message_updated',
@@ -326,7 +385,7 @@ export function TimeCluesEntry() {
                                 </Button>
                             </div>
                         )}
-                        {!isLoading && !error && data?.clues.length === 0 && (
+                        {!isLoading && !error && data && entries.length === 0 && (
                             <div className="flex min-h-24 flex-col items-center justify-center gap-3 text-center">
                                 <CalendarClock size={24} className="text-muted-foreground/60" />
                                 <p className="text-sm text-muted-foreground">{t('timeClues.empty')}</p>
@@ -346,19 +405,31 @@ export function TimeCluesEntry() {
                                     {group.date === today.startDate && <span className="font-normal text-muted-foreground">{formatDate(group.date)}</span>}
                                 </h4>
                                 <ul className="mt-1 divide-y divide-border/50">
-                                    {group.clues.map(clue => (
-                                        <TimeClueRow
-                                            key={clue.id}
-                                            clue={clue}
-                                            unread={!clue.seen && timeClueCoversDay(clue, today.startDate)}
-                                            span={clue.endDate ? `${formatDate(clue.date!)} – ${formatDate(clue.endDate)}` : null}
-                                            currentThread={clue.threadId === threadId}
-                                            onOpen={() => {
-                                                setOpen(false);
-                                                void openReference(clue.sourceUri);
-                                            }}
-                                        />
-                                    ))}
+                                    {group.clues.map(entry =>
+                                        entry.kind === 'scheduled' ? (
+                                            <ScheduledTaskRow
+                                                key={entry.id}
+                                                task={entry}
+                                                currentThread={entry.threadId === threadId}
+                                                onOpen={() => {
+                                                    setOpen(false);
+                                                    void openReference(entry.threadUri ?? entry.uri);
+                                                }}
+                                            />
+                                        ) : (
+                                            <TimeClueRow
+                                                key={entry.id}
+                                                clue={entry}
+                                                unread={!entry.seen && timeClueCoversDay(entry, today.startDate)}
+                                                span={entry.endDate ? `${formatDate(entry.date!)} – ${formatDate(entry.endDate)}` : null}
+                                                currentThread={entry.threadId === threadId}
+                                                onOpen={() => {
+                                                    setOpen(false);
+                                                    void openReference(entry.sourceUri);
+                                                }}
+                                            />
+                                        )
+                                    )}
                                 </ul>
                             </section>
                         ))}

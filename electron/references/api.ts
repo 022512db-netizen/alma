@@ -17,7 +17,7 @@ import {
     reindexThreadReferences,
     removeManualLink,
 } from './links';
-import { createSnippetReference, invalidateFileTreeCache, registerBuiltinReferenceProviders, renameSnippetReference } from './providers';
+import { createSnippetReference, invalidateFileTreeCache, readCronJobs, registerBuiltinReferenceProviders, renameSnippetReference } from './providers';
 import { invalidateResolveCache, listReferenceKinds, resolveReference, resolveReferences, searchReferences } from './registry';
 import { buildReferencedObjectsContext } from './context';
 import { createSnippetFromTurns, type SmallTextGenerator } from './extraction';
@@ -26,6 +26,7 @@ import { indexTemporalMessage } from './temporalIndex';
 import { readCalendarDateSources } from './calendarDateSources';
 import { naturalDateRange, parseDateRangeId } from '../../src/lib/references/dateRange';
 import { acknowledgeTimeClues, indexMessageTimeClues, readTimeClues } from './timeClues';
+import { scheduledTimeClues } from './scheduledTimeClues';
 
 export interface ReferenceApiDeps {
     /** Broadcast to /ws/threads subscribers (renderer + bridges). */
@@ -57,7 +58,10 @@ export function registerReferenceRoutes(app: Application, deps: ReferenceApiDeps
         const offset = Number(str(req.query.offset) || '0');
         if (!range || !Number.isSafeInteger(offset) || offset < 0) return res.status(400).json({ error: 'Valid range and offset required' });
         try {
-            return res.json(readTimeClues(databaseService, range, str(req.query.threadId), offset));
+            // Scheduled one-shots ride along with the first page only: they are
+            // read live from the job list, not paged out of the clue index.
+            const scheduled = offset === 0 ? scheduledTimeClues(readCronJobs(), range, id => databaseService.getThreadById(id)) : [];
+            return res.json({ ...readTimeClues(databaseService, range, str(req.query.threadId), offset), scheduled });
         } catch (error) {
             return res.status(422).json({ error: error instanceof Error ? error.message : String(error) });
         }

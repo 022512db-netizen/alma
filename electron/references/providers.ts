@@ -1520,7 +1520,7 @@ interface CronJobFileRecord {
     createdAt?: string;
 }
 
-function readCronJobs(): CronJobFileRecord[] {
+export function readCronJobs(): CronJobFileRecord[] {
     try {
         const root =
             !app?.isPackaged && process.env.ALMA_USER_DATA_DIR

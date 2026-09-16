@@ -16,6 +16,22 @@ export interface TimeClueResult {
             seen: boolean;
         }
     >;
+    /** One-shot scheduled tasks due in the range, read live from the job list
+     * (first page only). Recurring jobs are never listed. */
+    scheduled: Array<{
+        id: string;
+        jobId: string;
+        uri: string;
+        name: string;
+        dueAt: string;
+        date: string;
+        endDate: null;
+        time: string;
+        fired: boolean;
+        threadId: string | null;
+        threadTitle: string | null;
+        threadUri: string | null;
+    }>;
     unread: number;
     hasMore: boolean;
     nextOffset: number | null;
