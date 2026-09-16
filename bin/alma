@@ -4045,11 +4045,16 @@ Environment:
             if (wantsJson) return console.log(JSON.stringify(st, null, 2));
             if (st.mode === 'host') {
                 console.log(`hosting "${st.host.name}" on port ${st.host.port} — ${st.host.members} member(s), ${st.host.connectedMembers.length} online, ${st.host.channels} channel(s)`);
-                if (st.host.lanAddresses.length) console.log(`  reachable at ${st.host.lanAddresses.map(ip => `http://${ip}:${st.host.port}`).join(', ')}`);
+                const relay = st.host.relay || {};
+                if (relay.url) console.log(`  relay: ${relay.url}${relay.accountEmail ? ` (${relay.accountEmail})` : ''}`);
+                else if (!relay.enabled) console.log('  relay: off (alma team relay on)');
+                else if (!relay.signedIn) console.log('  relay: not signed in — members outside your LAN cannot join (alma team relay sign-in)');
+                else console.log(`  relay: ${relay.state}${relay.lastError ? ` (${relay.lastError})` : ''}`);
+                if (st.host.lanAddresses.length) console.log(`  LAN: ${st.host.lanAddresses.map(ip => `http://${ip}:${st.host.port}`).join(', ')}`);
             } else if (st.mode === 'member') {
                 console.log(`member "${st.client.name}" of "${st.client.teamName}" at ${st.client.hostUrl} — ${st.client.state}${st.client.lastError ? ` (${st.client.lastError})` : ''}`);
             } else {
-                console.log('not in a team (alma team host | alma team join <hostUrl> <code>)');
+                console.log('not in a team (alma team host | alma team join <invite-link>)');
             }
             return;
         }
@@ -4063,7 +4068,27 @@ Environment:
             if (name) body.name = name;
             const h = await api('POST', '/api/team/host/enable', body);
             console.log(`✅ hosting on port ${h.port}${h.lanAddresses.length ? ` — ${h.lanAddresses.map(ip => `http://${ip}:${h.port}`).join(', ')}` : ''}`);
+            if (h.relay && h.relay.enabled && !h.relay.signedIn) console.log('   relay not signed in: run `alma team relay sign-in` so people outside your LAN can join');
             return;
+        }
+
+        // relay on|off|sign-in — publish the host through relay.alma.now (no port forwarding)
+        if (subcmd === 'relay') {
+            userOnly('changing the team relay');
+            const what = args[2];
+            if (what === 'on' || what === 'off') {
+                const h = await api('PUT', '/api/team/host/relay', { enabled: what === 'on' });
+                console.log(`✅ relay ${h.relay.enabled ? 'on' : 'off'}${h.relay.url ? ` — ${h.relay.url}` : h.relay.enabled && !h.relay.signedIn ? ' (sign in first: alma team relay sign-in)' : ''}`);
+                return;
+            }
+            if (what === 'sign-in') {
+                const r = await api('POST', '/api/team/host/relay/sign-in');
+                console.log('Open this in your browser to sign in (Alma community account):');
+                console.log(r.url);
+                return;
+            }
+            console.error('Usage: alma team relay <on|off|sign-in>');
+            process.exit(1);
         }
 
         if (subcmd === 'unhost') {
@@ -4079,7 +4104,8 @@ Environment:
             if (wantsJson) return console.log(JSON.stringify(r, null, 2));
             console.log(`code: ${r.code}   (single use, expires ${r.expiresAt})`);
             for (const u of r.hostUrls) console.log(`host: ${u}`);
-            console.log(`join with: alma team join ${r.hostUrls[0] || '<hostUrl>'} ${r.code} --name <you>`);
+            if (r.link) console.log(`invite link: ${r.link}`);
+            console.log(`join with: alma team join ${r.link || `${r.hostUrls[0] || '<hostUrl>'} ${r.code}`} --name <you>`);
             return;
         }
 
@@ -4156,12 +4182,12 @@ Environment:
         if (subcmd === 'join') {
             userOnly('joining a team');
             const hostUrl = args[2];
-            const code = args[3];
-            if (!hostUrl || !code) {
-                console.error('Usage: alma team join <hostUrl> <code> [--name <you>]');
+            const code = args[3] && !args[3].startsWith('--') ? args[3] : undefined;
+            if (!hostUrl || (!code && !hostUrl.includes('#'))) {
+                console.error('Usage: alma team join <invite-link> [--name <you>]   or   alma team join <hostUrl> <code> [--name <you>]');
                 process.exit(1);
             }
-            const r = await api('POST', '/api/team/join', { hostUrl, code, name: flagValue('--name') });
+            const r = await api('POST', '/api/team/join', code ? { hostUrl, code, name: flagValue('--name') } : { invite: hostUrl, name: flagValue('--name') });
             console.log(`✅ joined "${r.teamName}" as ${r.name} (${r.memberId}) — ${r.state}`);
             return;
         }
@@ -4225,14 +4251,15 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma team <status|host|unhost|invite|members|revoke|channels|channel create|policy|join|leave|messages|submit> [--json]');
+        console.error('Usage: alma team <status|host|unhost|relay|invite|members|revoke|channels|channel create|policy|join|leave|messages|submit> [--json]');
         console.error('  status                              host / member / none');
         console.error('  host [--port 23111] [--name me]     start hosting from this Alma');
-        console.error('  invite [--name who]                 one-shot invite code + host URLs');
+        console.error('  relay <on|off|sign-in>              publish the host through relay.alma.now (no port forwarding)');
+        console.error('  invite [--name who]                 one-shot invite link (relay URL first, then LAN)');
         console.error('  members | revoke <id>               who is in, kick someone out');
         console.error('  channels | channel create <name>    shared threads');
         console.error("  policy [set --mode … --topics … --rate-member N --rate-channel N]   when the team's Alma answers (organizer sets)");
-        console.error('  join <hostUrl> <code> [--name me]   become a member');
+        console.error('  join <invite-link> [--name me]      become a member (or: join <hostUrl> <code>)');
         console.error('  messages <threadId> [-n 50]         read a channel');
         console.error('  submit <threadId> <text> [--reply <slotId>] [--ask]   post (@alma or --ask to get an answer)');
         console.error('  submit … --draft                    stage it in the Team page composer for the person to post');

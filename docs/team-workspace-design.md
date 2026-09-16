@@ -246,8 +246,30 @@ resume + 最近提交列表，让团队模型只做书记员式整理，回答�
   成员只见结果）、`auto_respond`、审计面板、成员在线状态。
 
 **P3 接入方式**
-- 社区 relay 上的团队入口（一个主机一个 tunnel，成员凭邀请码 + 社区账号接入）；
-  LAN 发现；SSH 隧道一键。
+- ~~社区 relay 上的团队入口~~（已落地，见下）；LAN 发现；SSH 隧道一键。
+
+**P3 落地记录 · relay 接入（2026-09-17）**
+- 动机：P0 的主机只监听 LAN，跨网成员要组织者自己开公网/端口转发——太麻烦。
+- 做法：开团队时主机自动起**第二条** `MobileRelayClient` tunnel，`localPort` 指向
+  团队监听端口（**不是** loopback API 端口，relay 那头永远只看得到 `/api/team/*` 与
+  `/ws/team`），`connectCode = settings.team.host.relayCode`（首次自动生成、长期不变，
+  相当于主机的公网地址），token 复用 `settings.mobileRelay.registrationKey`。
+  relay 的 `/c/<code>/*` 前缀路由对成员 `TeamClient` 透明——HTTP 与 WS 都不用改。
+- 组织者一次 Sign in with Google（团队面板里的入口走 `POST /api/team/host/relay/sign-in`，
+  OAuth 回调按 state 识别 purpose=team，**只存 token、不顺手打开 Remote Access**）。
+- 邀请变成一条字符串 `<hostUrl>#<code>`（relay URL 优先，其次 LAN）；成员 UI 一个框、
+  CLI `alma team join <invite-link>`。code 在 fragment 里，误贴进浏览器也不会送到 relay。
+- 开关：`alma team relay on|off|sign-in`；`/api/team/status.host.relay`
+  = `{enabled, signedIn, accountEmail, url, state, lastError}`。
+- 偏离草案："成员凭邀请码 + 社区账号接入"改为**只有组织者需要社区账号**，成员什么
+  都不用登录（relay 客户端侧本来就不鉴权，成员那道门仍是 `alma_tm_*` token）。
+- 已知边界：团队 tunnel 是明文模式（E2E 需要浏览器端派生密钥，成员是 Node 后端，
+  暂不做），relay 能看到团队消息与成员 token；同一 relay 账号可同时挂 Remote Access
+  与团队两条 tunnel（不同 code → 不同 DO）。
+- 验收：本地 `wrangler dev` 起 CF relay（带 `RELAY_TOKEN_SECRET`），headless 主机
+  +成员 + 隐藏 GUI：sign-in 回调→tunnel 注册→invite link→成员经 relay join→HTTP
+  提交/读历史与 WS 扇出（含 `@alma` 回答）全经 relay；`relay off` 断、`on` 后成员
+  自动重连。
 
 ## 先不做（明确拒绝）
 

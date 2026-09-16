@@ -112,7 +112,7 @@ import { scheduleRecipeEvaluation } from './references/recipes';
 import { registerCrystalRoutes } from './crystal/api';
 import { TeamCore } from './team/core';
 import { TeamClient } from './team/client';
-import { registerTeamRoutes, DEFAULT_TEAM_PORT, type TeamHostSettings } from './team/api';
+import { registerTeamRoutes, DEFAULT_TEAM_PORT, type TeamHostSettings, type TeamRelayStatus } from './team/api';
 import { initCrystalExtractor, scheduleCrystalExtraction } from './crystal/extractor';
 import { registerThreadBriefRoutes } from './threadBrief/api';
 import { initProjectAffinityHook, initThreadBriefClerk, scheduleThreadBrief } from './threadBrief/service';
@@ -2764,6 +2764,11 @@ export class APIServer {
     };
 
     private mobileRelay: MobileRelayClient | null = null;
+    /** Second tunnel: relay → team host port, so members outside the LAN can join. */
+    private teamRelay: MobileRelayClient | null = null;
+    private teamRelayAppliedConfig: string | null = null;
+    /** OAuth flows started from the team panel: store the token only, don't enable Remote Access. */
+    private relayOAuthPurpose = new Map<string, 'team'>();
     // 团队主机: see docs/team-workspace-design.md. Core owns the ledger + the
     // member listener; client is this instance as a member of someone else's.
     private teamCore: TeamCore | null = null;
@@ -3800,6 +3805,16 @@ export class APIServer {
                 }
                 if (!looksLikeRelayToken(token)) {
                     return respond(false, 'The relay token looks malformed. Please try again.');
+                }
+                const purpose = this.relayOAuthPurpose.get(state);
+                this.relayOAuthPurpose.delete(state);
+                if (purpose === 'team') {
+                    await this.mutateMobileRelaySettings(current => ({
+                        ...current,
+                        serverUrl: current.serverUrl || DEFAULT_MOBILE_RELAY_URL,
+                        registrationKey: token,
+                    }));
+                    return respond(true, 'You can close this tab and return to Alma — your team is now reachable through the Alma relay.');
                 }
                 await this.mutateMobileRelaySettings(current => ({
                     enabled: true,
@@ -29857,6 +29872,8 @@ ${result.logs}
             releaseLock();
         }
         this.syncMobileRelayFromSettings();
+        // The team tunnel shares the relay token.
+        void this.syncTeamHostFromSettings();
     }
 
     private getMobileRelayPublicStatus() {
@@ -29994,6 +30011,12 @@ ${result.logs}
                 client: this.teamClient,
                 readHostSettings: () => this.readTeamHostSettings(),
                 writeHostSettings: patch => this.writeTeamHostSettings(patch),
+                relayStatus: () => this.teamRelayStatus(),
+                beginRelaySignIn: () => {
+                    const flow = this.mobileRelayOAuth.begin(this.port);
+                    this.relayOAuthPurpose.set(flow.state, 'team');
+                    return flow;
+                },
             });
         } catch (err) {
             console.error('[Team] init failed:', err);
@@ -30010,13 +30033,15 @@ ${result.logs}
                 enabled: host.enabled === true,
                 port: Number.isInteger(port) && port > 0 && port < 65536 ? port : DEFAULT_TEAM_PORT,
                 name: typeof host.name === 'string' && host.name.trim() ? host.name.trim() : os.userInfo().username,
+                relay: host.relay !== false,
+                relayCode: typeof host.relayCode === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(host.relayCode) ? host.relayCode : '',
             };
         } catch {
-            return { enabled: false, port: DEFAULT_TEAM_PORT, name: os.userInfo().username };
+            return { enabled: false, port: DEFAULT_TEAM_PORT, name: os.userInfo().username, relay: true, relayCode: '' };
         }
     }
 
-    private async writeTeamHostSettings(patch: Partial<TeamHostSettings>): Promise<TeamHostSettings> {
+    private async persistTeamHostSettings(patch: Partial<TeamHostSettings>): Promise<void> {
         const releaseLock = await this.acquireSettingsLock();
         try {
             const settingsRow = databaseService.getSettings();
@@ -30027,6 +30052,10 @@ ${result.logs}
         } finally {
             releaseLock();
         }
+    }
+
+    private async writeTeamHostSettings(patch: Partial<TeamHostSettings>): Promise<TeamHostSettings> {
+        await this.persistTeamHostSettings(patch);
         await this.syncTeamHostFromSettings();
         return this.readTeamHostSettings();
     }
@@ -30034,19 +30063,69 @@ ${result.logs}
     private async syncTeamHostFromSettings(): Promise<void> {
         if (!this.teamCore) return;
         try {
-            const cfg = this.readTeamHostSettings();
+            let cfg = this.readTeamHostSettings();
             const key = cfg.enabled ? String(cfg.port) : null;
-            if (key === this.teamHostAppliedConfig) return;
-            this.teamHostAppliedConfig = key;
-            if (!cfg.enabled) {
-                await this.teamCore.stopHost();
-                return;
+            if (key !== this.teamHostAppliedConfig) {
+                this.teamHostAppliedConfig = key;
+                if (cfg.enabled) await this.teamCore.startHost(cfg.port);
+                else await this.teamCore.stopHost();
             }
-            await this.teamCore.startHost(cfg.port);
+            // The relay code is the host's public address — mint it once and keep it.
+            if (cfg.enabled && cfg.relay && !cfg.relayCode) {
+                await this.persistTeamHostSettings({ relayCode: generateConnectCode() });
+                cfg = this.readTeamHostSettings();
+            }
+            this.syncTeamRelay(cfg);
         } catch (err) {
             this.teamHostAppliedConfig = null;
             console.error('[Team] failed to apply host settings:', err);
         }
+    }
+
+    /** Relay server + token are shared with Remote Access; the tunnel itself is separate. */
+    private teamRelayConfig(cfg: TeamHostSettings): { serverUrl: string; registrationKey?: string; shouldRun: boolean } {
+        const relay = this.readMobileRelaySettings();
+        const serverUrl = relay.serverUrl || DEFAULT_MOBILE_RELAY_URL;
+        const shouldRun = cfg.enabled && cfg.relay && !!cfg.relayCode && !!relay.registrationKey && this.teamCore?.isHosting === true;
+        return { serverUrl, registrationKey: relay.registrationKey, shouldRun };
+    }
+
+    private syncTeamRelay(cfg: TeamHostSettings): void {
+        const { serverUrl, registrationKey, shouldRun } = this.teamRelayConfig(cfg);
+        const key = shouldRun ? JSON.stringify([serverUrl, cfg.relayCode, registrationKey, cfg.port]) : null;
+        if (key === this.teamRelayAppliedConfig) return;
+        if (this.teamRelay) {
+            this.teamRelay.stop();
+            this.teamRelay = null;
+        }
+        this.teamRelayAppliedConfig = key;
+        if (!shouldRun) return;
+        // Proxies to the member listener only — never to the loopback API.
+        // Plaintext mode: members speak plain HTTP/WS to the relay base URL.
+        this.teamRelay = new MobileRelayClient({
+            serverUrl,
+            connectCode: cfg.relayCode,
+            registrationKey,
+            localPort: cfg.port,
+            deviceName: `team:${os.hostname()}`,
+            e2eEncryption: false,
+        });
+        this.teamRelay.start();
+        console.log('[Team] relay tunnel started for', serverUrl);
+    }
+
+    private teamRelayStatus(): TeamRelayStatus {
+        const cfg = this.readTeamHostSettings();
+        const { serverUrl, registrationKey } = this.teamRelayConfig(cfg);
+        const status = this.teamRelay?.getStatus() ?? { state: 'stopped' as const, lastError: null };
+        return {
+            enabled: cfg.relay,
+            signedIn: !!registrationKey,
+            accountEmail: this.getMobileRelayPublicStatus().accountEmail,
+            url: this.teamRelay && status.state === 'connected' ? `${serverUrl}/c/${cfg.relayCode}` : null,
+            state: status.state,
+            lastError: status.lastError,
+        };
     }
 
     private initializeDiscordBot(): void {

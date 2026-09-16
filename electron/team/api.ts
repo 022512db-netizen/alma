@@ -16,6 +16,21 @@ export interface TeamHostSettings {
     enabled: boolean;
     port: number;
     name: string;
+    /** Publish the host through the Alma relay so members outside the LAN can join (default on). */
+    relay: boolean;
+    /** Relay connect code; the public base becomes `<relay>/c/<relayCode>`. Generated on first use. */
+    relayCode: string;
+}
+
+/** Live view of the relay tunnel in front of the team host. */
+export interface TeamRelayStatus {
+    enabled: boolean;
+    signedIn: boolean;
+    accountEmail: string | null;
+    /** Public base URL members can join through; null until the tunnel is up. */
+    url: string | null;
+    state: 'stopped' | 'connecting' | 'connected' | 'error';
+    lastError: string | null;
 }
 
 export const DEFAULT_TEAM_PORT = 23111;
@@ -25,6 +40,18 @@ export interface TeamApiDeps {
     client: TeamClient;
     readHostSettings: () => TeamHostSettings;
     writeHostSettings: (patch: Partial<TeamHostSettings>) => Promise<TeamHostSettings>;
+    relayStatus: () => TeamRelayStatus;
+    /** Start the browser sign-in that mints the relay token (community account). */
+    beginRelaySignIn: () => { url: string; state: string };
+}
+
+/**
+ * One string the organizer hands out: `<hostUrl>#<code>`. The code rides in
+ * the fragment so it never reaches the relay if someone opens it in a browser.
+ */
+export function parseInviteLink(raw: string): { hostUrl: string; code: string } | null {
+    const m = /^(https?:\/\/[^#\s]+)#([A-Za-z0-9_-]+)$/.exec(raw.trim());
+    return m ? { hostUrl: m[1], code: m[2] } : null;
 }
 
 function fail(res: Response, err: unknown): void {
@@ -52,7 +79,7 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
         const hostStatus = core.hostStatus();
         res.json({
             mode: m,
-            host: { ...hostSettings, ...hostStatus, port: hostStatus.port ?? hostSettings.port, lanAddresses: lanAddresses() },
+            host: { ...hostSettings, ...hostStatus, port: hostStatus.port ?? hostSettings.port, lanAddresses: lanAddresses(), relay: deps.relayStatus() },
             client: client.status(),
             me:
                 m === 'host'
@@ -183,9 +210,19 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
     app.post('/api/team/join', async (req, res) => {
         try {
             if (core.isHosting) throw Object.assign(new Error('This instance is hosting a team; disable hosting to join another'), { status: 409 });
-            const { hostUrl, code, name } = (req.body ?? {}) as { hostUrl?: string; code?: string; name?: string };
-            if (typeof hostUrl !== 'string' || typeof code !== 'string') throw Object.assign(new Error('hostUrl and code required'), { status: 400 });
-            const status = await client.join(hostUrl, code.trim(), (name ?? os.userInfo().username).trim());
+            const body = (req.body ?? {}) as { hostUrl?: string; code?: string; name?: string; invite?: string };
+            // Either an invite link (one string) or hostUrl + code.
+            const parsed =
+                typeof body.invite === 'string'
+                    ? parseInviteLink(body.invite)
+                    : typeof body.hostUrl === 'string' && !body.code
+                      ? parseInviteLink(body.hostUrl)
+                      : null;
+            const hostUrl = parsed?.hostUrl ?? body.hostUrl;
+            const code = parsed?.code ?? body.code;
+            if (typeof hostUrl !== 'string' || typeof code !== 'string' || !code.trim())
+                throw Object.assign(new Error(typeof body.invite === 'string' ? 'Invite link not recognized' : 'hostUrl and code required'), { status: 400 });
+            const status = await client.join(hostUrl, code.trim(), (body.name ?? os.userInfo().username).trim());
             res.json(status);
         } catch (err) {
             fail(res, err);
@@ -202,12 +239,13 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
     app.post('/api/team/host/enable', async (req, res) => {
         try {
             if (svc.getMembership()) throw Object.assign(new Error('This instance is a member of another team; leave it first'), { status: 409 });
-            const { port, name } = (req.body ?? {}) as { port?: number; name?: string };
+            const { port, name, relay } = (req.body ?? {}) as { port?: number; name?: string; relay?: boolean };
             const patch: Partial<TeamHostSettings> = { enabled: true };
             if (typeof port === 'number' && port > 0 && port < 65536) patch.port = Math.floor(port);
             if (typeof name === 'string' && name.trim()) patch.name = name.trim().slice(0, 64);
+            if (typeof relay === 'boolean') patch.relay = relay;
             await deps.writeHostSettings(patch);
-            res.json({ ...deps.readHostSettings(), ...core.hostStatus(), lanAddresses: lanAddresses() });
+            res.json({ ...deps.readHostSettings(), ...core.hostStatus(), lanAddresses: lanAddresses(), relay: deps.relayStatus() });
         } catch (err) {
             fail(res, err);
         }
@@ -228,10 +266,30 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
             const { name } = (req.body ?? {}) as { name?: string };
             const invite = svc.createInvite(typeof name === 'string' ? name.trim().slice(0, 64) : undefined);
             const port = core.hostStatus().port;
-            res.json({ ...invite, hostUrls: lanAddresses().map(ip => `http://${ip}:${port}`) });
+            // Relay first: it works from anywhere; LAN addresses only from the same network.
+            const relayUrl = deps.relayStatus().url;
+            const hostUrls = [...(relayUrl ? [relayUrl] : []), ...lanAddresses().map(ip => `http://${ip}:${port}`)];
+            res.json({ ...invite, hostUrls, link: hostUrls[0] ? `${hostUrls[0]}#${invite.code}` : null });
         } catch (err) {
             fail(res, err);
         }
+    });
+
+    // Relay: publish the host through relay.alma.now so nobody has to open a
+    // port. Needs the organizer's community sign-in (same token as Remote Access).
+    app.put('/api/team/host/relay', async (req, res) => {
+        try {
+            const { enabled } = (req.body ?? {}) as { enabled?: boolean };
+            if (typeof enabled !== 'boolean') throw Object.assign(new Error('enabled must be a boolean'), { status: 400 });
+            await deps.writeHostSettings({ relay: enabled });
+            res.json({ ...deps.readHostSettings(), ...core.hostStatus(), lanAddresses: lanAddresses(), relay: deps.relayStatus() });
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    app.post('/api/team/host/relay/sign-in', (_req, res) => {
+        res.json(deps.beginRelaySignIn());
     });
 
     app.get('/api/team/host/invites', (_req, res) => {

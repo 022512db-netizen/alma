@@ -56,10 +56,18 @@ export function TeamSettings(_props: TeamSettingsProps) {
     const [copied, setCopied] = useState<string | null>(null);
     const [channelName, setChannelName] = useState('');
 
-    // member form
+    // member form — one pasted invite link, or host URL + code
     const [hostUrl, setHostUrl] = useState('');
     const [code, setCode] = useState('');
     const [myName, setMyName] = useState('');
+    const pastedLink = /^https?:\/\/\S+#\S+$/.test(hostUrl.trim());
+
+    const signInForRelay = () =>
+        run(async () => {
+            const { url } = await teamApiClient.beginRelaySignIn();
+            if (window.systemFile?.openExternal) void window.systemFile.openExternal(url);
+            else window.open(url, '_blank');
+        });
 
     const copy = async (text: string) => {
         try {
@@ -82,8 +90,8 @@ export function TeamSettings(_props: TeamSettingsProps) {
                     <h3 className="text-lg font-medium">Team</h3>
                 </div>
                 <p className="mb-4 text-sm text-muted-foreground">
-                    Host channels that other Almas on your network can join, or join a teammate's. Only channel messages are shared — private chats never leave
-                    the machine they were typed on.
+                    Host channels that other Almas can join, or join a teammate's. Only channel messages are shared — private chats never leave the machine they
+                    were typed on.
                 </p>
 
                 {error && <div className="mb-3 text-xs text-destructive">{error}</div>}
@@ -97,7 +105,7 @@ export function TeamSettings(_props: TeamSettingsProps) {
                                 <p className="mt-1 text-left text-xs text-muted-foreground">
                                     {isHost
                                         ? `Listening on port ${status.host.port}${status.host.lanAddresses.length ? ` · ${status.host.lanAddresses.join(', ')}` : ''}`
-                                        : 'Opens a listener on your LAN; members need an invite code.'}
+                                        : 'Members join with an invite link — through the Alma relay from anywhere, or over your LAN.'}
                                 </p>
                             </div>
                             {isHost ? (
@@ -137,6 +145,13 @@ export function TeamSettings(_props: TeamSettingsProps) {
 
                         {isHost && (
                             <>
+                                <RelayRow
+                                    relay={status.host.relay}
+                                    busy={busy}
+                                    onSignIn={signInForRelay}
+                                    onToggle={enabled => run(() => teamApiClient.setRelay(enabled))}
+                                />
+
                                 <div className="space-y-2 rounded-md border border-border p-3">
                                     <div className="text-left text-sm font-medium">Invite</div>
                                     <div className="flex gap-2">
@@ -151,11 +166,20 @@ export function TeamSettings(_props: TeamSettingsProps) {
                                                 })
                                             }
                                         >
-                                            New code
+                                            New invite
                                         </Button>
                                     </div>
                                     {invite && (
                                         <div className="space-y-1 text-xs">
+                                            {invite.link && (
+                                                <div className="flex items-center gap-2">
+                                                    <span className="text-muted-foreground">link</span>
+                                                    <code className="min-w-0 truncate font-mono">{invite.link}</code>
+                                                    <Button size="icon-xs" variant="ghost" onClick={() => copy(invite.link!)} aria-label="Copy invite link">
+                                                        {copied === invite.link ? <Check size={12} /> : <Copy size={12} />}
+                                                    </Button>
+                                                </div>
+                                            )}
                                             <div className="flex items-center gap-2">
                                                 <span className="text-muted-foreground">code</span>
                                                 <code className="font-mono text-sm">{invite.code}</code>
@@ -247,7 +271,7 @@ export function TeamSettings(_props: TeamSettingsProps) {
                                 <p className="mt-1 text-left text-xs text-muted-foreground">
                                     {isMember
                                         ? `${status.client.hostUrl} · ${status.client.state}${status.client.lastError ? ` · ${status.client.lastError}` : ''}`
-                                        : 'Paste the host URL and the invite code the organizer gave you.'}
+                                        : 'Paste the invite link the organizer gave you.'}
                                 </p>
                             </div>
                             {isMember && (
@@ -263,14 +287,24 @@ export function TeamSettings(_props: TeamSettingsProps) {
                         </div>
                         {!isMember && (
                             <div className="space-y-2">
-                                <Input value={hostUrl} onChange={e => setHostUrl(e.target.value)} placeholder="http://192.168.1.10:23111" />
+                                <Input
+                                    value={hostUrl}
+                                    onChange={e => setHostUrl(e.target.value)}
+                                    placeholder="https://relay.alma.now/c/…#code  or  http://192.168.1.10:23111"
+                                />
                                 <div className="grid grid-cols-2 gap-2">
-                                    <Input value={code} onChange={e => setCode(e.target.value)} placeholder="invite code" />
+                                    {!pastedLink && <Input value={code} onChange={e => setCode(e.target.value)} placeholder="invite code" />}
                                     <Input value={myName} onChange={e => setMyName(e.target.value)} placeholder="your name" />
                                 </div>
                                 <Button
-                                    disabled={busy || !hostUrl.trim() || !code.trim()}
-                                    onClick={() => run(() => teamApiClient.join(hostUrl.trim(), code.trim(), myName.trim()))}
+                                    disabled={busy || !hostUrl.trim() || (!pastedLink && !code.trim())}
+                                    onClick={() =>
+                                        run(() =>
+                                            pastedLink
+                                                ? teamApiClient.joinWithLink(hostUrl.trim(), myName.trim())
+                                                : teamApiClient.join(hostUrl.trim(), code.trim(), myName.trim())
+                                        )
+                                    }
                                 >
                                     {busy && <Loader2 size={14} className="mr-1.5 animate-spin" />}
                                     Join
@@ -280,6 +314,74 @@ export function TeamSettings(_props: TeamSettingsProps) {
                     </div>
                 )}
             </Card>
+        </div>
+    );
+}
+
+/**
+ * The relay line under "Host a team": whether people outside the LAN can
+ * reach this host. Same community sign-in as Remote Access; the tunnel is
+ * separate and only ever fronts the team listener.
+ */
+function RelayRow({
+    relay,
+    busy,
+    onSignIn,
+    onToggle,
+}: {
+    relay: TeamStatus['host']['relay'];
+    busy: boolean;
+    onSignIn: () => void;
+    onToggle: (enabled: boolean) => void;
+}) {
+    const [copied, setCopied] = useState(false);
+    const copy = async (text: string) => {
+        try {
+            await navigator.clipboard.writeText(text);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+        } catch {
+            /* clipboard unavailable */
+        }
+    };
+    const line = !relay.enabled
+        ? 'Off — only people on your LAN can join.'
+        : !relay.signedIn
+          ? 'Sign in once so people outside your LAN can join. No port forwarding needed.'
+          : relay.url
+            ? relay.url
+            : relay.state === 'error'
+              ? `Relay error${relay.lastError ? ` · ${relay.lastError}` : ''}`
+              : 'Connecting to the relay…';
+    return (
+        <div className="flex items-center justify-between gap-4 rounded-md border border-border p-3">
+            <div className="min-w-0">
+                <div className="flex items-center gap-2 text-left text-sm font-medium">
+                    Reach from anywhere
+                    {relay.accountEmail && relay.enabled && <span className="text-xs font-normal text-muted-foreground">{relay.accountEmail}</span>}
+                </div>
+                <div className="mt-1 flex items-center gap-2 text-left text-xs text-muted-foreground">
+                    {relay.url && relay.enabled ? <code className="min-w-0 truncate font-mono">{line}</code> : <span>{line}</span>}
+                    {relay.url && relay.enabled && (
+                        <Button size="icon-xs" variant="ghost" onClick={() => copy(relay.url!)} aria-label="Copy relay URL">
+                            {copied ? <Check size={12} /> : <Copy size={12} />}
+                        </Button>
+                    )}
+                </div>
+            </div>
+            {!relay.enabled ? (
+                <Button variant="outline" disabled={busy} onClick={() => onToggle(true)}>
+                    Turn on
+                </Button>
+            ) : !relay.signedIn ? (
+                <Button disabled={busy} onClick={onSignIn}>
+                    Sign in with Google
+                </Button>
+            ) : (
+                <Button variant="ghost" disabled={busy} onClick={() => onToggle(false)}>
+                    Turn off
+                </Button>
+            )}
         </div>
     );
 }

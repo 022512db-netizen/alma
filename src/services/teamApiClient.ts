@@ -9,6 +9,16 @@ import { fetchWithTimeout } from './fetchWithTimeout';
  * `alma team` uses the same routes.
  */
 
+/** The relay tunnel in front of the host — lets people outside the LAN join. */
+export interface TeamRelayStatus {
+    enabled: boolean;
+    signedIn: boolean;
+    accountEmail: string | null;
+    url: string | null;
+    state: 'stopped' | 'connecting' | 'connected' | 'error';
+    lastError: string | null;
+}
+
 export interface TeamStatus {
     mode: 'host' | 'member' | 'none';
     host: {
@@ -20,6 +30,7 @@ export interface TeamStatus {
         channels: number;
         members: number;
         lanAddresses: string[];
+        relay: TeamRelayStatus;
     };
     client: {
         joined: boolean;
@@ -93,7 +104,10 @@ export type TeamSubmitReason = 'asked' | 'mention' | 'topic' | 'not_addressed' |
 export interface TeamInvite {
     code: string;
     expiresAt: string;
+    /** Relay URL first (works anywhere), then LAN addresses. */
     hostUrls: string[];
+    /** `<hostUrl>#<code>` — the one string to hand out; null when the host has no address yet. */
+    link: string | null;
 }
 
 class TeamAPIClient {
@@ -169,18 +183,32 @@ class TeamAPIClient {
         return this.request('/api/team/join', { method: 'POST', body: JSON.stringify({ hostUrl, code, name }) }, 30_000);
     }
 
+    /** Join with the one-string invite link the organizer handed out. */
+    joinWithLink(invite: string, name: string): Promise<TeamStatus['client']> {
+        return this.request('/api/team/join', { method: 'POST', body: JSON.stringify({ invite, name }) }, 30_000);
+    }
+
     leave(): Promise<TeamStatus['client']> {
         return this.request('/api/team/leave', { method: 'POST' });
     }
 
     // organizer
 
-    enableHost(input: { port?: number; name?: string }): Promise<TeamStatus['host']> {
+    enableHost(input: { port?: number; name?: string; relay?: boolean }): Promise<TeamStatus['host']> {
         return this.request('/api/team/host/enable', { method: 'POST', body: JSON.stringify(input) });
     }
 
     disableHost(): Promise<TeamStatus['host']> {
         return this.request('/api/team/host/disable', { method: 'POST' });
+    }
+
+    setRelay(enabled: boolean): Promise<TeamStatus['host']> {
+        return this.request('/api/team/host/relay', { method: 'PUT', body: JSON.stringify({ enabled }) });
+    }
+
+    /** Returns the community sign-in URL to open in the browser; the callback stores the relay token. */
+    beginRelaySignIn(): Promise<{ url: string; state: string }> {
+        return this.request('/api/team/host/relay/sign-in', { method: 'POST' });
     }
 
     createInvite(name?: string): Promise<TeamInvite> {

@@ -37,7 +37,9 @@ selected. The user reads it, edits it if they want, and presses Enter — or dis
 Say what you drafted and stop; do not describe it as posted. Without `--draft`,
 `alma team submit` refuses from a tool call. `join`, `leave`, `host`, `invite`,
 `revoke` and `channel create` are the user's too — tell them the command and let them
-run it from their terminal or the Team page.
+run it from their terminal or the Team page. Joining takes one string, the invite link
+(`alma team join <link>`); hosting needs no public server — `alma team relay sign-in`
+publishes the host through the Alma relay so people outside the LAN can join.
 
 To have the team's Alma answer, start the text with `@alma` (the user can also tick
 "ask team Alma" on the composer). Anyone in the channel sees the answer. Whether it
