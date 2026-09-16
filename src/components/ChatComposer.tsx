@@ -668,7 +668,13 @@ function ChatComposerInner({
                             <>
                                 <Tooltip>
                                     <TooltipTrigger asChild>
-                                        <PromptInputSubmit className="prompt-submit-button" status="streaming" type="button" onClick={onStop} />
+                                        <PromptInputSubmit
+                                            className="prompt-submit-button"
+                                            status="streaming"
+                                            type="button"
+                                            onClick={onStop}
+                                            aria-label={t('chat.stopGeneration')}
+                                        />
                                     </TooltipTrigger>
                                     <TooltipContent side="top">
                                         <span>{t('chat.stopGeneration')}</span>
@@ -691,7 +697,12 @@ function ChatComposerInner({
                                 )}
                             </>
                         ) : (
-                            <PromptInputSubmit className="prompt-submit-button" status={submitStatus} disabled={!canSubmit} aria-label={t('chat.send')} />
+                            <PromptInputSubmit
+                                className="prompt-submit-button"
+                                status={submitStatus}
+                                disabled={!canSubmit}
+                                aria-label={t('chat.sendMessage')}
+                            />
                         )}
                     </div>
                 </PromptInputToolbar>
