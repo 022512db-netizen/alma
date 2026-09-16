@@ -70,6 +70,14 @@ export interface TeamMemberInfo {
     online: boolean;
 }
 
+/** A submission proposed by this machine's Alma; posted only when the person confirms. */
+export interface TeamDraft {
+    threadId: string;
+    text: string;
+    replyToSlotId: string | null;
+    createdAt: string;
+}
+
 export interface TeamInvite {
     code: string;
     expiresAt: string;
@@ -122,6 +130,15 @@ class TeamAPIClient {
 
     submit(threadId: string, input: { text: string; replyToSlotId?: string | null; askTeamAlma?: boolean }): Promise<{ asked: boolean; steered: boolean }> {
         return this.request(`/api/team/channels/${encodeURIComponent(threadId)}/submit`, { method: 'POST', body: JSON.stringify(input) });
+    }
+
+    async getDraft(): Promise<TeamDraft | null> {
+        const r = await this.request<{ draft: TeamDraft | null }>('/api/team/drafts');
+        return r.draft;
+    }
+
+    clearDraft(): Promise<{ draft: null }> {
+        return this.request('/api/team/drafts', { method: 'DELETE' });
     }
 
     getMembers(): Promise<{ organizer: { id: string; name: string }; members: TeamMemberInfo[] }> {

@@ -26,6 +26,18 @@ export interface TeamMessageView {
     metadata: Record<string, unknown>;
 }
 
+/**
+ * A submission the local Alma (a tool call) proposed but did not post. It only
+ * ever lives on this instance and only ever reaches this instance's own UI —
+ * the person presses Enter, and only then does it become a channel message.
+ */
+export interface TeamDraft {
+    threadId: string;
+    text: string;
+    replyToSlotId: string | null;
+    createdAt: string;
+}
+
 export interface TeamCoreDeps {
     /** Persist + broadcast a user message without answering it. */
     appendMessage: (threadId: string, message: UIMessage, metadata: Record<string, unknown>) => ChatMessage;
@@ -201,6 +213,32 @@ export class TeamCore {
             console.error(`[Team] generation failed for channel ${threadId}:`, err instanceof Error ? err.message : err);
         });
         return { asked: true, steered: false };
+    }
+
+    // ------------------------------------------------------------ drafts
+
+    private draft: TeamDraft | null = null;
+
+    /**
+     * Stage a draft for the person to confirm. Deliberately NOT part of the
+     * host fan-out: a draft is a proposal on one machine, not a team event.
+     */
+    proposeDraft(input: { threadId: string; text: string; replyToSlotId?: string | null }): TeamDraft {
+        const text = (input.text ?? '').trim();
+        if (!input.threadId) throw Object.assign(new Error('threadId required'), { status: 400 });
+        if (!text) throw Object.assign(new Error('Empty draft'), { status: 400 });
+        if (text.length > 20_000) throw Object.assign(new Error('Draft too long'), { status: 413 });
+        this.draft = { threadId: input.threadId, text, replyToSlotId: input.replyToSlotId || null, createdAt: new Date().toISOString() };
+        this.deps.emitLocal(JSON.stringify({ type: 'team_draft', data: this.draft, timestamp: this.draft.createdAt, team: true }));
+        return this.draft;
+    }
+
+    currentDraft(): TeamDraft | null {
+        return this.draft;
+    }
+
+    clearDraft(): void {
+        this.draft = null;
     }
 
     // ------------------------------------------------------------ events

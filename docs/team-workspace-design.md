@@ -174,6 +174,39 @@ resume + 最近提交列表，让团队模型只做书记员式整理，回答�
 - 验收：两台隔离实例（headless 主机 + GUI 成员）在本机走通：邀请→连接→提交→
   团队 Alma 接话→另一成员实时看到；主机日志里搜不到成员私聊任何字节。
 
+**P0 落地记录（2026-09-16，`ea36621a` + 后续提交）**
+
+已按上面的验收在本机两台隔离实例（headless 主机 + headless 成员 + 隐藏 GUI 成员）
+走通：邀请→加入→纯文本提交→`@alma` 团队 Alma 接话并流式广播到每个成员→回复某条→
+撤销即断连→重启后成员关系与频道仍在；主机日志/DB/LLM 请求里没有成员私聊；主机 DB
+里只有 token 的 sha256。代码：`electron/team/{service,host,client,core,api}.ts`、
+`src/pages/TeamPage.tsx`、`src/components/settings/TeamSettings.tsx`、
+`bin/alma team …`、`electron/skills/bundled/team/SKILL.md`。
+
+与草案的偏差（都是"先走通"的取舍，不改原则）：
+- **成员监听是独立 listener**（`0.0.0.0:<port>`，默认 23111，仅 `/api/team/*`
+  + `/ws/team`），不是 loopback 上加中间件——loopback 一行不改，member token 到不了
+  任何非团队路由。组织者和成员的 renderer/CLI 都只打自己实例的 loopback
+  `/api/team/*`，成员实例由 `TeamClient` 代转（token 不进 renderer）。
+- **频道白名单是 `team_channels` 表**（+ `thread.metadata.teamChannel:true` 供 UI），
+  没加 `channel_kind` 列——不在表里的线程对成员就不存在，路由有 bug 也漏不出去。
+- **author / reply / submittedAt 存在 `chat_messages.metadata`** 里（`teamAuthor`、
+  `replyToSlotId`、`source:'team'`），没加新列；主机自己发的 user 消息没有 teamAuthor，
+  读出来时视为组织者。
+- **Renderer 是独立 `/team` 页**（读 + 提交 + reply + "ask team Alma" 开关），不是
+  ApiScope 双后端；侧栏挂团队线程等 P1 三栏一起做。
+- **`team_policy` 表未建**，`on_mention` 写死；组织者策略面板归 P1。
+- **成员的 Alma 只能起草**：`alma team submit … --draft` 在 `ALMA_TOOL_CALL_ID`
+  下允许，落到成员自己实例的 `POST /api/team/drafts` → `/ws/team` `team_draft`
+  → Team 页 composer 预填（频道、正文、回复对象），真提交仍是人按 Enter；
+  不带 `--draft` 的 submit 与 join/leave/host/invite/revoke 在工具调用下一律拒绝。
+- **"没配本地模型的成员默认勾 ask_team_alma"** 已做：composer 的开关按
+  `settings.chat.defaultModel` 是否为空取默认值。
+- **边界走 project_config 是自动的**：`alma team channel create <name> --workspace <id>`
+  把频道线程挂到该 workspace，`resolveAllAvailableTools(threadId)` →
+  `filterToolsByProjectBoundary` 读线程 workspace 的 `restricted`，团队 Alma 的工具/
+  模型/skill 因此受限，无需额外接线。
+
 **P1 概念稿完整形态**
 - 勾选片段→整理→预览→提交（记录束 + 本地模型书记员）；引用物化；`@` 候选里
   出主机对象与 topics。

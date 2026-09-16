@@ -100,6 +100,35 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
         }
     });
 
+    // A draft is how the LOCAL Alma (a tool call under ALMA_TOOL_CALL_ID)
+    // gets a submission in front of the person: it lands in the Team page
+    // composer, and the person posts it — or not. Loopback only; nothing
+    // here talks to the host.
+    app.post('/api/team/drafts', async (req, res) => {
+        try {
+            const { threadId, text, replyToSlotId } = (req.body ?? {}) as { threadId?: string; text?: string; replyToSlotId?: string | null };
+            if (typeof threadId !== 'string' || !threadId) throw Object.assign(new Error('threadId required'), { status: 400 });
+            if (core.isHosting) {
+                core.assertChannel(threadId);
+            } else {
+                const r = (await client.request('GET', '/api/team/channels')) as { channels?: Array<{ threadId: string }> };
+                if (!r.channels?.some(c => c.threadId === threadId)) throw Object.assign(new Error('Not a team channel'), { status: 404 });
+            }
+            res.json({ draft: core.proposeDraft({ threadId, text: text ?? '', replyToSlotId: replyToSlotId ?? null }) });
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    app.get('/api/team/drafts', (_req, res) => {
+        res.json({ draft: core.currentDraft() });
+    });
+
+    app.delete('/api/team/drafts', (_req, res) => {
+        core.clearDraft();
+        res.json({ draft: null });
+    });
+
     app.get('/api/team/members', async (_req, res) => {
         try {
             if (core.isHosting) {

@@ -3,7 +3,8 @@ import useSWR from 'swr';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Response } from '@/components/ai-elements/response';
-import { teamApiClient, type TeamChannel, type TeamMessage, type TeamStatus } from '@/services/teamApiClient';
+import { teamApiClient, type TeamChannel, type TeamDraft, type TeamMessage, type TeamStatus } from '@/services/teamApiClient';
+import { useSettings } from '@/hooks/useSettings';
 import { cn } from '@/lib/utils';
 
 /**
@@ -15,7 +16,15 @@ import { cn } from '@/lib/utils';
  * team's Alma answers only when addressed with @alma.
  */
 
-const VISIBLE_EVENTS = new Set(['message_added', 'message_updated', 'message_deleted', 'thread_generating', 'team_channels_changed', 'team_status']);
+const VISIBLE_EVENTS = new Set([
+    'message_added',
+    'message_updated',
+    'message_deleted',
+    'thread_generating',
+    'team_channels_changed',
+    'team_status',
+    'team_draft',
+]);
 
 function textOf(m: TeamMessage): string {
     return (m.parts || [])
@@ -83,6 +92,60 @@ export function TeamPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [channelId, load]);
 
+    // Composer
+    const [draft, setDraft] = useState('');
+    const [replyTo, setReplyTo] = useState<TeamMessage | null>(null);
+    const [sending, setSending] = useState(false);
+    const [sendError, setSendError] = useState<string | null>(null);
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+    // "Ask the team's Alma" is explicit. A member with no model of their own
+    // has nothing else to ask, so for them it starts on (design doc: 成员"用团队模型").
+    const { settings } = useSettings();
+    const hasOwnModel = Boolean(settings?.chat?.defaultModel);
+    const [askTeamAlma, setAskTeamAlma] = useState<boolean | null>(null);
+    const ask = askTeamAlma ?? (settings ? !hasOwnModel : false);
+
+    // A draft proposed by this machine's Alma (`alma team submit --draft`)
+    // lands here: channel selected, text and reply-to prefilled, cursor in the
+    // composer. Nothing is posted until the person presses Enter.
+    const [proposed, setProposed] = useState<TeamDraft | null>(null);
+    const pendingReplySlot = useRef<string | null>(null);
+    const takeDraft = useCallback((d: TeamDraft | null) => {
+        if (!d) return;
+        setProposed(d);
+        setSelected(d.threadId);
+        setDraft(d.text);
+        setReplyTo(null);
+        pendingReplySlot.current = d.replyToSlotId;
+        requestAnimationFrame(() => textareaRef.current?.focus());
+    }, []);
+    useEffect(() => {
+        if (!inTeam) return;
+        teamApiClient
+            .getDraft()
+            .then(takeDraft)
+            .catch(() => undefined);
+    }, [inTeam, takeDraft]);
+    useEffect(() => {
+        const slot = pendingReplySlot.current;
+        if (!slot) return;
+        const m = messages.find(x => (x.metadata.slotId ?? x.id) === slot);
+        if (m) {
+            setReplyTo(m);
+            pendingReplySlot.current = null;
+        }
+        // `proposed` is in the deps so a draft for the channel already on
+        // screen (messages unchanged) still resolves its reply target.
+    }, [messages, proposed]);
+    const discardProposed = () => {
+        setProposed(null);
+        setDraft('');
+        setReplyTo(null);
+        pendingReplySlot.current = null;
+        void teamApiClient.clearDraft().catch(() => undefined);
+    };
+
     // Live events from this instance's /ws/team (host: forwarded thread sync;
     // member: relayed from the host). Merge by id — another member's
     // submission is a server fact, never an optimistic write.
@@ -111,6 +174,10 @@ export function TeamPage() {
                 }
                 if (payload.type === 'team_channels_changed') {
                     void mutateChannels(d?.channels, { revalidate: false });
+                    return;
+                }
+                if (payload.type === 'team_draft') {
+                    takeDraft(d as TeamDraft);
                     return;
                 }
                 const threadId = d?.threadId ?? d?.id;
@@ -144,7 +211,7 @@ export function TeamPage() {
             if (retry) clearTimeout(retry);
             ws?.close();
         };
-    }, [mutateStatus, mutateChannels]);
+    }, [mutateStatus, mutateChannels, takeDraft]);
 
     // Stay pinned to the bottom while new rows arrive, unless the reader scrolled up.
     const listRef = useRef<HTMLDivElement>(null);
@@ -160,22 +227,19 @@ export function TeamPage() {
         pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
     };
 
-    // Composer
-    const [draft, setDraft] = useState('');
-    const [replyTo, setReplyTo] = useState<TeamMessage | null>(null);
-    const [sending, setSending] = useState(false);
-    const [sendError, setSendError] = useState<string | null>(null);
-    const textareaRef = useRef<HTMLTextAreaElement>(null);
-
     const send = async () => {
         const text = draft.trim();
         if (!text || !channelId || sending) return;
         setSending(true);
         setSendError(null);
         try {
-            await teamApiClient.submit(channelId, { text, replyToSlotId: replyTo ? (replyTo.metadata.slotId ?? replyTo.id) : null });
+            await teamApiClient.submit(channelId, { text, replyToSlotId: replyTo ? (replyTo.metadata.slotId ?? replyTo.id) : null, askTeamAlma: ask });
             setDraft('');
             setReplyTo(null);
+            if (proposed) {
+                setProposed(null);
+                void teamApiClient.clearDraft().catch(() => undefined);
+            }
             pinnedRef.current = true;
         } catch (err) {
             setSendError(err instanceof Error ? err.message : String(err));
@@ -302,6 +366,14 @@ export function TeamPage() {
                 </div>
 
                 <div className="border-t border-border/60 px-5 py-3">
+                    {proposed && (
+                        <div className="mb-1 flex items-baseline gap-2 text-xs text-muted-foreground">
+                            <span>drafted by your Alma — post it, edit it, or</span>
+                            <button type="button" className="hover:text-foreground" onClick={discardProposed}>
+                                discard
+                            </button>
+                        </div>
+                    )}
                     {replyTo && (
                         <div className="mb-1 flex items-baseline gap-2 text-xs text-muted-foreground">
                             <span className="truncate">
@@ -329,6 +401,15 @@ export function TeamPage() {
                     />
                     <div className="flex items-baseline gap-3 text-xs text-muted-foreground">
                         <span>Enter to post · Shift+Enter for a new line</span>
+                        <button
+                            type="button"
+                            aria-pressed={ask}
+                            title={ask ? "The team's Alma will answer this post" : 'Only people will see this post unless it says @alma'}
+                            className={cn('transition-colors hover:text-foreground', ask && 'text-foreground')}
+                            onClick={() => setAskTeamAlma(!ask)}
+                        >
+                            {ask ? '✓ ask team Alma' : 'ask team Alma'}
+                        </button>
                         {sending && <span>posting…</span>}
                         {sendError && <span className="text-destructive">{sendError}</span>}
                     </div>

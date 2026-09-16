@@ -4161,11 +4161,26 @@ Environment:
         }
 
         if (subcmd === 'submit') {
-            userOnly('posting to a team channel');
+            const isDraft = args.includes('--draft');
             const id = args[2];
-            const text = args.slice(3).filter((a, i, arr) => !['--reply', '--ask'].includes(a) && arr[i - 1] !== '--reply').join(' ');
+            const text = args
+                .slice(3)
+                .filter((a, i, arr) => !['--reply', '--ask', '--draft'].includes(a) && arr[i - 1] !== '--reply')
+                .join(' ');
             if (!id || !text) {
-                console.error('Usage: alma team submit <threadId> <text…> [--reply <slotId>] [--ask]');
+                console.error('Usage: alma team submit <threadId> <text…> [--reply <slotId>] [--ask] [--draft]');
+                process.exit(1);
+            }
+            if (isDraft) {
+                // The only write a model shell may make: stage the text in the
+                // person's Team page composer. They post it — or not.
+                const r = await api('POST', '/api/team/drafts', { threadId: id, text, replyToSlotId: flagValue('--reply') || null });
+                if (wantsJson) return console.log(JSON.stringify(r, null, 2));
+                console.log(`📝 drafted for the Team page composer (${r.draft.text.length} chars) — the person decides whether to post it`);
+                return;
+            }
+            if (process.env.ALMA_TOOL_CALL_ID) {
+                console.error('Refused: posting to a team channel requires the user. Use `alma team submit <threadId> <text…> --draft` to put it in their composer instead.');
                 process.exit(1);
             }
             const r = await api('POST', `/api/team/channels/${encodeURIComponent(id)}/submit`, {
@@ -4186,6 +4201,7 @@ Environment:
         console.error('  join <hostUrl> <code> [--name me]   become a member');
         console.error('  messages <threadId> [-n 50]         read a channel');
         console.error('  submit <threadId> <text> [--reply <slotId>] [--ask]   post (@alma or --ask to get an answer)');
+        console.error('  submit … --draft                    stage it in the Team page composer for the person to post');
         process.exit(1);
     }
 
