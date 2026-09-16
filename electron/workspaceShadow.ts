@@ -27,12 +27,25 @@ import path from 'path';
  */
 export function resolveInsideWorkspace(workspacePath: string, target: string): string | null {
     if (!target) return null;
-    const root = path.resolve(workspacePath);
+    const p = pathModuleFor(workspacePath);
+    const root = p.resolve(workspacePath);
     // The distinction join() erases: an absolute target is its own location.
-    const full = path.isAbsolute(target) ? path.resolve(target) : path.resolve(root, target);
+    const full = p.isAbsolute(target) ? p.resolve(target) : p.resolve(root, target);
     if (full === root) return full;
     // Compare on a separator boundary so `/ws-other` is not read as inside `/ws`.
-    return full.startsWith(root + path.sep) ? full : null;
+    return full.startsWith(root + p.sep) ? full : null;
+}
+
+/**
+ * A remote workspace is always POSIX, whatever the host runs. On a Windows
+ * host the default `path` is win32, and `path.relative('/home/u/ws',
+ * '/home/u/ws/sub/a.txt')` comes back as `sub\a.txt` — which the remote
+ * daemon then creates literally, as a zero-byte `sub\a.txt` at the root,
+ * beside the real `sub/a.txt` the Write tool went on to produce. A root that
+ * starts with `/` cannot be a local Windows path, so it selects POSIX rules.
+ */
+function pathModuleFor(workspacePath: string): path.PlatformPath {
+    return workspacePath.startsWith('/') ? path.posix : path;
 }
 
 /** True when `target` names something inside `workspacePath`. */
@@ -48,7 +61,8 @@ export function isInsideWorkspace(workspacePath: string, target: string): boolea
 export function relativeInsideWorkspace(workspacePath: string, target: string): string | null {
     const full = resolveInsideWorkspace(workspacePath, target);
     if (full === null) return null;
-    const rel = path.relative(path.resolve(workspacePath), full);
+    const p = pathModuleFor(workspacePath);
+    const rel = p.relative(p.resolve(workspacePath), full);
     return rel === '' ? '.' : rel;
 }
 
