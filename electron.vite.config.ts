@@ -56,12 +56,30 @@ export default defineConfig({
                     toplevel: true,
                     properties: {
                         regex: /^_/,
-                        // Wire-protocol fields that MUST keep their names: `_meta` is the
-                        // ACP/MCP extension-metadata key (e.g. acp-extension-claude's
-                        // `_meta.claudeCode.parentToolUseId` used for subagent nesting).
-                        // Mangling it silently broke every `update._meta` read at runtime
-                        // while the same code passed tests unbundled.
-                        reserved: ['_meta'],
+                        // `_`-prefixed names that cross a serialization boundary MUST keep
+                        // their spelling: mangled names are stable within one bundle but
+                        // change with every build, so anything written to disk or read
+                        // off the wire under a mangled key is unreadable by the next
+                        // version — and it only breaks in the built app, never in tests.
+                        reserved: [
+                            // ACP/MCP extension-metadata key (acp-extension-claude's
+                            // `_meta.claudeCode.parentToolUseId` drives subagent nesting).
+                            '_meta',
+                            // Data export/import: message tree + timestamps inside
+                            // threads.json (server.ts export/import handlers). Mangled,
+                            // an older export imports flat: no parents, depth 0, now().
+                            '_dbId',
+                            '_parentId',
+                            '_slotId',
+                            '_depth',
+                            '_metadata',
+                            '_createdAt',
+                            '_updatedAt',
+                            // Persisted in chat_threads.metadata: the one-shot activePath
+                            // rebuild marker. Mangled, every release saw a fresh key and
+                            // re-ran the destructive one-time rebuild on all threads.
+                            '_activePathRebuilt',
+                        ],
                     },
                 },
                 format: {
