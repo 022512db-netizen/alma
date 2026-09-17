@@ -849,15 +849,15 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
 
     return (
         <div className="h-full flex flex-col">
-            <div className="flex shrink-0 items-center justify-between overflow-hidden border-b border-border px-2 py-1">
+            <div className="flex h-8 shrink-0 items-center justify-between overflow-hidden border-b border-border px-2">
                 <span className="min-w-0 flex-1 truncate whitespace-nowrap pr-1 text-xs font-medium uppercase text-muted-foreground">
                     {i18n.t('artifactsUi.explorer')}
                 </span>
                 <div className="flex shrink-0 items-center gap-0.5">
                     <Button
                         variant="ghost"
-                        size="icon"
-                        className={cn('size-6 rounded-md', isFilterOpen && 'bg-muted text-foreground')}
+                        size="icon-xs"
+                        className={cn(isFilterOpen && 'bg-muted text-foreground')}
                         onClick={isFilterOpen ? closeFilter : openFilter}
                         title={t('fileExplorer.filter', 'Filter files')}
                     >
@@ -865,8 +865,7 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
                     </Button>
                     <Button
                         variant="ghost"
-                        size="icon"
-                        className="size-6 rounded-md"
+                        size="icon-xs"
                         onClick={handleCollapseAll}
                         title={t('fileExplorer.collapseAll')}
                         aria-label={t('fileExplorer.collapseAll')}
@@ -875,8 +874,7 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
                     </Button>
                     <Button
                         variant="ghost"
-                        size="icon"
-                        className="size-6 rounded-md"
+                        size="icon-xs"
                         onClick={handleExpandAll}
                         title={t('fileExplorer.expandAll')}
                         aria-label={t('fileExplorer.expandAll')}
@@ -885,24 +883,17 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
                     </Button>
                     <Button
                         variant="ghost"
-                        size="icon"
-                        className="size-6 rounded-md"
+                        size="icon-xs"
                         onClick={handleToggleHiddenFiles}
                         title={showHiddenFiles ? t('fileExplorer.hideHiddenFiles') : t('fileExplorer.showHiddenFiles')}
                     >
                         {showHiddenFiles ? <Eye className="size-3" /> : <EyeOff className="size-3" />}
                     </Button>
-                    <Button variant="ghost" size="icon" className="size-6 rounded-md" onClick={handleRefresh} disabled={isLoadingFiles}>
+                    <Button variant="ghost" size="icon-xs" onClick={handleRefresh} disabled={isLoadingFiles}>
                         <RefreshCw className={cn('size-3', isLoadingFiles && 'animate-spin')} />
                     </Button>
                     {onCollapse && (
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-6 rounded-md"
-                            onClick={onCollapse}
-                            title={t('fileExplorer.collapse', 'Collapse explorer')}
-                        >
+                        <Button variant="ghost" size="icon-xs" onClick={onCollapse} title={t('fileExplorer.collapse', 'Collapse explorer')}>
                             <PanelLeftClose className="size-3" />
                         </Button>
                     )}

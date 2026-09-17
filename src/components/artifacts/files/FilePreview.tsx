@@ -352,7 +352,7 @@ export const FilePreview = memo(function FilePreview({
     return (
         <div className="h-full w-full flex flex-col">
             {/* File path header */}
-            <div className={cn('px-3 py-1.5 border-b border-border bg-muted/30 flex items-center gap-2', isStreaming && 'bg-primary/5')}>
+            <div className={cn('flex h-8 shrink-0 items-center gap-2 border-b border-border bg-muted/30 px-3', isStreaming && 'bg-primary/5')}>
                 {explorerCollapsed && onExpandExplorer && (
                     <button
                         type="button"
