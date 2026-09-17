@@ -434,6 +434,10 @@ const WS_BACKPRESSURE_HARD_BYTES = 16 * 1024 * 1024;
  */
 const DROPPABLE_WHEN_BEHIND = new Set(['message_streaming', 'thread_messages_sync', 'file_tree_sync', 'terminal_output']);
 
+// Tool part states that mean "has not produced output yet". A stop (user or
+// abort) must settle these to output-error, otherwise the card spins forever.
+const STOPPABLE_TOOL_PART_STATES = new Set(['input-streaming', 'input-available', 'approval-requested', 'approval-responded']);
+
 // MIME → file extension map used by the attachment upload endpoint.
 const AttachmentImageExtensions: Record<string, string> = {
     'image/png': 'png',
@@ -15330,41 +15334,30 @@ export class APIServer {
             databaseService.updateThread(threadId, { isGenerating: false });
             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
 
-            // Update the last message to mark reasoning as complete and stop running tools
+            // Settle every row this generation owns. The DB is only a throttled
+            // (≤1s stale) shadow of the stream, and with a foreground subagent the
+            // *last* row is the subagent's, not the assistant turn — so patch the
+            // in-flight assistant message and everything created after it, using the
+            // live subagent accumulators where the DB row is behind. The stream loop's
+            // abort exit then persists the assistant's own final in-memory snapshot,
+            // which is the ground truth for what actually ran.
+            const inflight = this.inflightAssistantMessages.get(threadId);
             const messages = databaseService.getMessagesByThreadId(threadId);
-            if (messages.length > 0) {
-                const lastMessage = messages[messages.length - 1];
-                if (lastMessage.message.parts) {
-                    let updated = false;
-                    const updatedParts = lastMessage.message.parts.map(part => {
-                        // Mark streaming reasoning as done
-                        if (part.type === 'reasoning' && (part as any).state === 'streaming') {
-                            updated = true;
-                            return { ...part, state: 'done' as const };
-                        }
-                        // Mark running tool parts as stopped (output-error with errorText)
-                        // This handles both regular tools (tool-*) and dynamic tools
-                        if (
-                            (part.type?.startsWith('tool-') || part.type === 'dynamic-tool') &&
-                            ((part as any).state === 'input-streaming' || (part as any).state === 'input-available')
-                        ) {
-                            updated = true;
-                            return {
-                                ...part,
-                                state: 'output-error' as const,
-                                errorText: 'Generation stopped',
-                            };
-                        }
-                        return part;
-                    });
-                    if (updated) {
-                        const updatedMessage = { ...lastMessage.message, parts: updatedParts };
-                        const result = databaseService.updateMessageContent(lastMessage.id, updatedMessage as any);
-                        if (result) {
-                            const resultForBroadcast = this.extractAndPersistImages(result);
-                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(resultForBroadcast));
-                        }
-                    }
+            const inflightIndex = inflight ? messages.findIndex(m => m.id === inflight.messageStorageId) : -1;
+            const targets = inflightIndex >= 0 ? messages.slice(inflightIndex) : messages.slice(-1);
+            const liveSubagent = new Map<string, UIMessage>();
+            for (const acc of this.subagentAccumulators.values()) {
+                if (acc.threadId === threadId) liveSubagent.set(`${threadId}--${acc.message.id}`, acc.message as UIMessage);
+            }
+            for (const target of targets) {
+                const source = liveSubagent.get(target.id) ?? target.message;
+                const stoppedParts = this.markPartsStopped(source.parts as UIPart[] | undefined, 'Generation stopped');
+                if (!stoppedParts) continue;
+                const updatedMessage = { ...source, parts: stoppedParts };
+                const result = databaseService.updateMessageContent(target.id, updatedMessage as any);
+                if (result) {
+                    const resultForBroadcast = this.extractAndPersistImages(result);
+                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(resultForBroadcast));
                 }
             }
 
@@ -15385,6 +15378,32 @@ export class APIServer {
             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false, reason: 'reset' });
             console.log(`[Stop] No active generation for thread ${threadId} — broadcast reset anyway`);
         }
+    }
+
+    /**
+     * Mark whatever is still mid-flight in `parts` as stopped: a tool that has
+     * not produced output (streaming its input, waiting to run, or waiting on an
+     * approval) becomes `output-error 'Generation stopped'`, and streaming
+     * text/reasoning becomes `done`. Pure. Returns null when nothing was mid-flight,
+     * so callers can skip the write.
+     */
+    private markPartsStopped(parts: UIPart[] | undefined, errorText: string): UIPart[] | null {
+        if (!parts?.length) return null;
+        let updated = false;
+        const next = parts.map(part => {
+            const p = part as any;
+            if ((p?.type === 'reasoning' || p?.type === 'text') && p.state === 'streaming') {
+                updated = true;
+                return { ...p, state: 'done' as const } as UIPart;
+            }
+            const isTool = (typeof p?.type === 'string' && p.type.startsWith('tool-')) || p?.type === 'dynamic-tool';
+            if (isTool && STOPPABLE_TOOL_PART_STATES.has(p.state)) {
+                updated = true;
+                return { ...p, state: 'output-error' as const, errorText } as UIPart;
+            }
+            return part;
+        });
+        return updated ? next : null;
     }
 
     /**
@@ -20997,6 +21016,10 @@ Never:
                     let lastStreamingDbWriteTime = 0;
                     let pendingStreamingDbWrite: (() => void) | null = null;
                     let streamingDbWriteTimer: ReturnType<typeof setTimeout> | null = null;
+                    // The newest in-memory snapshot of this turn. On abort it is the
+                    // only complete picture of what ran: the DB lags it by up to one
+                    // write interval, and stopGeneration() can only patch the DB.
+                    let latestStreamedMessage: UIMessage | null = null;
 
                     // Cache active path to avoid repeated database queries during streaming
                     // Refresh periodically to detect version switches
@@ -21215,6 +21238,7 @@ Never:
                         if (hasUserVisibleAssistantOutput(effectiveStoreMessage)) {
                             hasVisibleAssistantOutput = true;
                         }
+                        latestStreamedMessage = effectiveStoreMessage;
 
                         const isStreamingUpdate = streamingDeltaTracker.hasMessage(uiMessageId);
 
@@ -21468,13 +21492,13 @@ Never:
                     }
 
                     // Flush any pending throttled DB write so the final message state is persisted.
-                    // Skip the flush if generation was aborted: stopGeneration() already wrote the
-                    // corrected final state (tool parts in input-streaming/input-available moved to
-                    // output-error). The pending write closure still holds the last in-flight
-                    // streaming snapshot — letting it run would overwrite stopGeneration's fix and
-                    // leave tools stuck in pending state on disk, so a thread switch back rehydrates
-                    // those tools as pending (with their loading animation) even though the UI had
-                    // shown them as errored at stop time.
+                    // On abort the raw pending closure must NOT run: it would re-persist tools as
+                    // pending and undo stopGeneration()'s settle. But stopGeneration() only saw a
+                    // DB snapshot up to one write interval stale — tool calls that arrived in that
+                    // window (or a tool whose output landed just before Stop) are missing there,
+                    // so the client keeps their cards spinning and a reload shows the wrong tool
+                    // as errored. Persist the final in-memory snapshot with the same settle
+                    // applied, so DB, broadcast and client all converge on what actually ran.
                     if (streamingDbWriteTimer) {
                         clearTimeout(streamingDbWriteTimer);
                         streamingDbWriteTimer = null;
@@ -21484,6 +21508,24 @@ Never:
                             pendingStreamingDbWrite();
                         }
                         pendingStreamingDbWrite = null;
+                    }
+                    if (abortController.signal.aborted && latestStreamedMessage && streamLoopIterationCount > 0) {
+                        try {
+                            const settledParts =
+                                this.markPartsStopped(latestStreamedMessage.parts as UIPart[] | undefined, 'Generation stopped') ??
+                                (latestStreamedMessage.parts as UIPart[]);
+                            const settled = { ...latestStreamedMessage, parts: settledParts } as UIMessage;
+                            const [persisted] = databaseService.addMessage(threadId, this.persistUIMessageImages(truncateMessageForStorage(settled)), {
+                                ...insertOptions,
+                                skipFtsIndex: true,
+                            });
+                            if (persisted) {
+                                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(this.extractAndPersistImages(persisted)));
+                            }
+                        } catch (err) {
+                            // Thread deleted mid-stream: nothing to settle.
+                            console.warn('[Stream] failed to persist aborted turn snapshot:', err);
+                        }
                     }
 
                     // Every throttled stream write above skipped FTS/reference
