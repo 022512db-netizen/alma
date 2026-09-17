@@ -106,7 +106,9 @@ export function useThreads(showExternal = false): UseThreadsReturn {
                         if (exists) {
                             return currentThreads.map(t => (t.id === data.id ? { ...t, ...data } : t));
                         }
-                        // If thread doesn't exist locally, add it
+                        // If thread doesn't exist locally, add it — unless the
+                        // list deliberately leaves it out (team channels).
+                        if (data.metadata?.teamChannel) return currentThreads;
                         return [data, ...currentThreads];
                     },
                     { revalidate: false }

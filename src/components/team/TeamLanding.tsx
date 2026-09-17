@@ -1,0 +1,96 @@
+import { useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { teamApiClient } from '@/services/teamApiClient';
+import { cn } from '@/lib/utils';
+
+/**
+ * The Team page before this Alma belongs to a team: host one, or join one
+ * with the link an organizer handed out. Both paths finish on this page —
+ * nobody has to find the setting first.
+ */
+export function TeamLanding({ defaultName, onDone }: { defaultName: string; onDone: () => void }) {
+    const [path, setPath] = useState<'host' | 'join'>('join');
+    const [name, setName] = useState(defaultName);
+    const [link, setLink] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const run = async (fn: () => Promise<unknown>) => {
+        setBusy(true);
+        setError(null);
+        try {
+            await fn();
+            onDone();
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setBusy(false);
+        }
+    };
+    const join = () => run(() => teamApiClient.joinWithLink(link.trim(), name.trim()));
+    const host = () => run(() => teamApiClient.enableHost({ name: name.trim() || undefined }));
+    const canJoin = /^https?:\/\/\S+#\S+$/.test(link.trim()) && !busy;
+
+    return (
+        <div className="flex h-full items-center justify-center px-8">
+            <div className="w-full max-w-sm">
+                <h1 className="text-base font-medium">Team</h1>
+                <p className="mt-1.5 text-sm text-muted-foreground">
+                    A shared channel between Almas. Only what is posted there is shared — your own chats never leave this machine.
+                </p>
+
+                <div className="mt-6 flex items-baseline gap-4 text-sm">
+                    {(['join', 'host'] as const).map(p => (
+                        <button
+                            key={p}
+                            type="button"
+                            aria-pressed={path === p}
+                            className={cn('transition-colors hover:text-foreground', path === p ? 'text-foreground' : 'text-muted-foreground')}
+                            onClick={() => setPath(p)}
+                        >
+                            {p === 'join' ? 'Join with a link' : 'Host a team'}
+                        </button>
+                    ))}
+                </div>
+
+                <form
+                    className="mt-3 space-y-2"
+                    onSubmit={e => {
+                        e.preventDefault();
+                        if (path === 'join' ? canJoin : !busy) void (path === 'join' ? join() : host());
+                    }}
+                >
+                    {path === 'join' && (
+                        <Input
+                            value={link}
+                            onChange={e => setLink(e.target.value)}
+                            placeholder="https://relay.alma.now/c/…#code"
+                            autoFocus
+                            spellCheck={false}
+                        />
+                    )}
+                    <Input
+                        value={name}
+                        onChange={e => setName(e.target.value)}
+                        placeholder={path === 'join' ? 'Your name' : 'Your name, shown as the organizer'}
+                    />
+                    <div className="flex items-center gap-3 pt-1">
+                        <Button type="submit" size="sm" variant="outline" disabled={path === 'join' ? !canJoin : busy}>
+                            {busy && <Loader2 size={14} className="animate-spin" />}
+                            {path === 'join' ? 'Join' : 'Start hosting'}
+                        </Button>
+                        {error ? (
+                            <span className="text-xs text-destructive">{error}</span>
+                        ) : (
+                            <span className="text-xs text-muted-foreground">
+                                {path === 'join' ? 'Ask the organizer for the link.' : 'You can invite people right after.'}
+                            </span>
+                        )}
+                    </div>
+                </form>
+            </div>
+        </div>
+    );
+}

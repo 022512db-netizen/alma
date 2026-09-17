@@ -1,11 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import useSWR from 'swr';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Users, Loader2, Copy, Check } from 'lucide-react';
+import { Switch } from '@/components/ui/switch';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Users, Loader2, Copy, Check, ChevronDown, ChevronRight } from 'lucide-react';
 import type { AppSettings } from '@/types';
-import { teamApiClient, type TeamAlmaMode, type TeamInvite, type TeamMemberInfo, type TeamPolicy, type TeamStatus } from '@/services/teamApiClient';
+import {
+    teamApiClient,
+    type TeamAlmaMode,
+    type TeamChannel,
+    type TeamInvite,
+    type TeamMemberInfo,
+    type TeamPolicy,
+    type TeamStatus,
+} from '@/services/teamApiClient';
+import { PersonAvatar, PresenceDot } from '@/components/team/TeamAvatar';
 import { cn } from '@/lib/utils';
 
 interface TeamSettingsProps {
@@ -17,8 +28,9 @@ interface TeamSettingsProps {
  * 团队主机 (team host) settings — docs/team-workspace-design.md P0.
  *
  * Two roles, one panel: host a team from this Alma, or join someone else's
- * with an invite code. Both states are read live from /api/team/status; the
- * settings row only stores the host's enabled/port/name.
+ * with an invite link. Both states are read live from /api/team/status; the
+ * settings row only stores the host's enabled/port/name. Day-to-day use
+ * happens on the Team page — this is where the organizer manages the team.
  */
 export function TeamSettings(_props: TeamSettingsProps) {
     const { data: status, mutate } = useSWR<TeamStatus>('team-status', () => teamApiClient.getStatus(), {
@@ -28,10 +40,6 @@ export function TeamSettings(_props: TeamSettingsProps) {
     });
     const isHost = status?.mode === 'host';
     const isMember = status?.mode === 'member';
-    const { data: memberList, mutate: mutateMembers } = useSWR(isHost ? 'team-members' : null, () => teamApiClient.getMembers(), {
-        revalidateOnFocus: false,
-        refreshInterval: 5000,
-    });
 
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -51,16 +59,11 @@ export function TeamSettings(_props: TeamSettingsProps) {
     // host form
     const [port, setPort] = useState<string>('');
     const [hostName, setHostName] = useState<string>('');
-    const [invite, setInvite] = useState<TeamInvite | null>(null);
-    const [inviteName, setInviteName] = useState('');
-    const [copied, setCopied] = useState<string | null>(null);
-    const [channelName, setChannelName] = useState('');
 
-    // member form — one pasted invite link, or host URL + code
-    const [hostUrl, setHostUrl] = useState('');
-    const [code, setCode] = useState('');
+    // member form — one pasted invite link
+    const [link, setLink] = useState('');
     const [myName, setMyName] = useState('');
-    const pastedLink = /^https?:\/\/\S+#\S+$/.test(hostUrl.trim());
+    const pastedLink = /^https?:\/\/\S+#\S+$/.test(link.trim());
 
     const signInForRelay = () =>
         run(async () => {
@@ -69,6 +72,175 @@ export function TeamSettings(_props: TeamSettingsProps) {
             else window.open(url, '_blank');
         });
 
+    const effectivePort = port || String(status?.host.port ?? 23111);
+    const effectiveName = hostName || status?.host.name || '';
+
+    if (!status) return null;
+
+    return (
+        <div className="space-y-6">
+            <Card className="p-5">
+                <div className="mb-1 flex items-center gap-2">
+                    <Users size={20} className="text-muted-foreground" />
+                    <h3 className="text-lg font-medium">Team</h3>
+                </div>
+                <p className="mb-5 text-sm text-muted-foreground">
+                    Host channels that other Almas can join, or join a teammate's. Only what is posted in a channel is shared — private chats never leave the
+                    machine they were typed on.
+                </p>
+
+                {error && <div className="mb-3 text-xs text-destructive">{error}</div>}
+
+                {/* ---------------------------------------------------------------- host */}
+                {!isMember && (
+                    <Section
+                        title={isHost ? `Hosting as ${status.host.name}` : 'Host a team'}
+                        hint={
+                            isHost
+                                ? `Port ${status.host.port}${status.host.lanAddresses.length ? ` · LAN ${status.host.lanAddresses.join(', ')}` : ''}`
+                                : 'Members join with an invite link — through the Alma relay from anywhere, or over your LAN.'
+                        }
+                        action={
+                            isHost ? (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={busy}
+                                    className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                                    onClick={() => run(() => teamApiClient.disableHost())}
+                                >
+                                    Stop hosting
+                                </Button>
+                            ) : (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={busy}
+                                    onClick={() =>
+                                        run(() => teamApiClient.enableHost({ port: Number(effectivePort) || undefined, name: effectiveName || undefined }))
+                                    }
+                                >
+                                    {busy && <Loader2 size={14} className="animate-spin" />}
+                                    Start hosting
+                                </Button>
+                            )
+                        }
+                    >
+                        {!isHost && (
+                            <div className="grid grid-cols-[1fr_7rem] gap-3">
+                                <Field label="Your name">
+                                    <Input value={effectiveName} onChange={e => setHostName(e.target.value)} placeholder="shown as the organizer" />
+                                </Field>
+                                <Field label="Port">
+                                    <Input value={effectivePort} onChange={e => setPort(e.target.value.replace(/\D/g, ''))} inputMode="numeric" />
+                                </Field>
+                            </div>
+                        )}
+                    </Section>
+                )}
+
+                {isHost && (
+                    <>
+                        <RelaySection
+                            relay={status.host.relay}
+                            busy={busy}
+                            onSignIn={signInForRelay}
+                            onToggle={enabled => run(() => teamApiClient.setRelay(enabled))}
+                        />
+                        <InviteSection busy={busy} run={run} />
+                        <MembersSection status={status} busy={busy} run={run} organizer />
+                        <PolicySection onError={setError} />
+                        <ChannelsSection busy={busy} run={run} />
+                    </>
+                )}
+
+                {/* ---------------------------------------------------------------- member */}
+                {!isHost && (
+                    <Section
+                        title={isMember ? `Member of ${status.client.teamName || 'a team'}` : 'Join a team'}
+                        hint={
+                            isMember
+                                ? `${status.client.name ? `as ${status.client.name} · ` : ''}${status.client.hostUrl} · ${
+                                      status.client.state === 'connecting' && status.client.lastError ? 'reconnecting' : status.client.state
+                                  }${status.client.lastError ? ` · ${status.client.lastError}` : ''}`
+                                : 'Paste the invite link the organizer gave you.'
+                        }
+                        action={
+                            isMember ? (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={busy}
+                                    className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                                    onClick={() => run(() => teamApiClient.leave())}
+                                >
+                                    Leave
+                                </Button>
+                            ) : (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={busy || !pastedLink}
+                                    onClick={() => run(() => teamApiClient.joinWithLink(link.trim(), myName.trim()))}
+                                >
+                                    {busy && <Loader2 size={14} className="animate-spin" />}
+                                    Join
+                                </Button>
+                            )
+                        }
+                    >
+                        {!isMember && (
+                            <div className="grid grid-cols-[1fr_12rem] gap-3">
+                                <Field label="Invite link">
+                                    <Input
+                                        value={link}
+                                        onChange={e => setLink(e.target.value)}
+                                        placeholder="https://relay.alma.now/c/…#code"
+                                        spellCheck={false}
+                                    />
+                                </Field>
+                                <Field label="Your name">
+                                    <Input value={myName} onChange={e => setMyName(e.target.value)} placeholder="how the team sees you" />
+                                </Field>
+                            </div>
+                        )}
+                    </Section>
+                )}
+                {isMember && <MembersSection status={status} busy={busy} run={run} organizer={false} />}
+            </Card>
+        </div>
+    );
+}
+
+// ---------------------------------------------------------------- layout bits
+
+/** One flat section: title + hint on the left, at most one action on the right, body below. */
+function Section({ title, hint, action, children }: { title: ReactNode; hint?: ReactNode; action?: ReactNode; children?: ReactNode }) {
+    return (
+        <div className="border-t border-border/60 py-4 first:border-t-0 first:pt-0 last:pb-0">
+            <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                    <div className="text-left text-sm font-medium">{title}</div>
+                    {hint && <div className="mt-0.5 truncate text-left text-xs text-muted-foreground">{hint}</div>}
+                </div>
+                {action && <div className="shrink-0">{action}</div>}
+            </div>
+            {children && <div className="mt-3">{children}</div>}
+        </div>
+    );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+    return (
+        <label className="block space-y-1">
+            <div className="text-left text-xs text-muted-foreground">{label}</div>
+            {children}
+        </label>
+    );
+}
+
+function useCopy() {
+    const [copied, setCopied] = useState<string | null>(null);
     const copy = async (text: string) => {
         try {
             await navigator.clipboard.writeText(text);
@@ -78,252 +250,31 @@ export function TeamSettings(_props: TeamSettingsProps) {
             /* clipboard unavailable */
         }
     };
+    return { copied, copy };
+}
 
-    const effectivePort = port || String(status?.host.port ?? 23111);
-    const effectiveName = hostName || status?.host.name || '';
-
+/** A read-only value with its copy button right after it. */
+function CopyLine({ value, copied, onCopy, label, className }: { value: string; copied: boolean; onCopy: () => void; label: string; className?: string }) {
     return (
-        <div className="space-y-6">
-            <Card className="p-5">
-                <div className="mb-1 flex items-center gap-2">
-                    <Users size={20} className="text-muted-foreground" />
-                    <h3 className="text-lg font-medium">Team</h3>
-                </div>
-                <p className="mb-4 text-sm text-muted-foreground">
-                    Host channels that other Almas can join, or join a teammate's. Only channel messages are shared — private chats never leave the machine they
-                    were typed on.
-                </p>
-
-                {error && <div className="mb-3 text-xs text-destructive">{error}</div>}
-
-                {/* ---------------------------------------------------------------- host */}
-                {!isMember && (
-                    <div className="space-y-4">
-                        <div className="flex items-center justify-between gap-4">
-                            <div>
-                                <div className="text-left text-sm font-medium">Host a team from this Alma</div>
-                                <p className="mt-1 text-left text-xs text-muted-foreground">
-                                    {isHost
-                                        ? `Listening on port ${status.host.port}${status.host.lanAddresses.length ? ` · ${status.host.lanAddresses.join(', ')}` : ''}`
-                                        : 'Members join with an invite link — through the Alma relay from anywhere, or over your LAN.'}
-                                </p>
-                            </div>
-                            {isHost ? (
-                                <Button
-                                    variant="outline"
-                                    disabled={busy}
-                                    className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
-                                    onClick={() => run(() => teamApiClient.disableHost())}
-                                >
-                                    Stop hosting
-                                </Button>
-                            ) : (
-                                <Button
-                                    disabled={busy}
-                                    onClick={() =>
-                                        run(() => teamApiClient.enableHost({ port: Number(effectivePort) || undefined, name: effectiveName || undefined }))
-                                    }
-                                >
-                                    {busy && <Loader2 size={14} className="mr-1.5 animate-spin" />}
-                                    Start hosting
-                                </Button>
-                            )}
-                        </div>
-
-                        {!isHost && (
-                            <div className="grid grid-cols-2 gap-3">
-                                <label className="space-y-1">
-                                    <div className="text-xs text-muted-foreground">Your name</div>
-                                    <Input value={effectiveName} onChange={e => setHostName(e.target.value)} placeholder="shown as the organizer" />
-                                </label>
-                                <label className="space-y-1">
-                                    <div className="text-xs text-muted-foreground">Port</div>
-                                    <Input value={effectivePort} onChange={e => setPort(e.target.value.replace(/\D/g, ''))} inputMode="numeric" />
-                                </label>
-                            </div>
-                        )}
-
-                        {isHost && (
-                            <>
-                                <RelayRow
-                                    relay={status.host.relay}
-                                    busy={busy}
-                                    onSignIn={signInForRelay}
-                                    onToggle={enabled => run(() => teamApiClient.setRelay(enabled))}
-                                />
-
-                                <div className="space-y-2 rounded-md border border-border p-3">
-                                    <div className="text-left text-sm font-medium">Invite</div>
-                                    <div className="flex gap-2">
-                                        <Input value={inviteName} onChange={e => setInviteName(e.target.value)} placeholder="name for the invitee (optional)" />
-                                        <Button
-                                            variant="outline"
-                                            disabled={busy}
-                                            onClick={() =>
-                                                run(async () => {
-                                                    setInvite(await teamApiClient.createInvite(inviteName.trim() || undefined));
-                                                    setInviteName('');
-                                                })
-                                            }
-                                        >
-                                            New invite
-                                        </Button>
-                                    </div>
-                                    {invite && (
-                                        <div className="space-y-1 text-xs">
-                                            {invite.link && (
-                                                <div className="flex items-center gap-2">
-                                                    <span className="text-muted-foreground">link</span>
-                                                    <code className="min-w-0 truncate font-mono">{invite.link}</code>
-                                                    <Button size="icon-xs" variant="ghost" onClick={() => copy(invite.link!)} aria-label="Copy invite link">
-                                                        {copied === invite.link ? <Check size={12} /> : <Copy size={12} />}
-                                                    </Button>
-                                                </div>
-                                            )}
-                                            <div className="flex items-center gap-2">
-                                                <span className="text-muted-foreground">code</span>
-                                                <code className="font-mono text-sm">{invite.code}</code>
-                                                <Button size="icon-xs" variant="ghost" onClick={() => copy(invite.code)} aria-label="Copy code">
-                                                    {copied === invite.code ? <Check size={12} /> : <Copy size={12} />}
-                                                </Button>
-                                            </div>
-                                            {invite.hostUrls.map(u => (
-                                                <div key={u} className="flex items-center gap-2">
-                                                    <span className="text-muted-foreground">host</span>
-                                                    <code className="font-mono">{u}</code>
-                                                    <Button size="icon-xs" variant="ghost" onClick={() => copy(u)} aria-label="Copy host URL">
-                                                        {copied === u ? <Check size={12} /> : <Copy size={12} />}
-                                                    </Button>
-                                                </div>
-                                            ))}
-                                            <div className="text-muted-foreground">Single use · expires {new Date(invite.expiresAt).toLocaleString()}</div>
-                                        </div>
-                                    )}
-                                </div>
-
-                                <div className="space-y-2 rounded-md border border-border p-3">
-                                    <div className="text-left text-sm font-medium">Members</div>
-                                    <div className="text-xs text-muted-foreground">{memberList?.organizer.name ?? status.host.name} · organizer (you)</div>
-                                    {(memberList?.members ?? []).map((m: TeamMemberInfo) => (
-                                        <div key={m.id} className="group flex items-center gap-2 text-xs">
-                                            <span className={m.status === 'revoked' ? 'text-muted-foreground line-through' : ''}>{m.name}</span>
-                                            <span className="text-muted-foreground">
-                                                {m.status === 'revoked' ? 'revoked' : m.online ? 'online' : 'offline'}
-                                            </span>
-                                            {m.status === 'active' && (
-                                                <button
-                                                    type="button"
-                                                    disabled={busy}
-                                                    className="text-destructive opacity-0 transition-opacity group-hover:opacity-100"
-                                                    onClick={() =>
-                                                        run(async () => {
-                                                            await teamApiClient.revokeMember(m.id);
-                                                            await mutateMembers();
-                                                        })
-                                                    }
-                                                >
-                                                    revoke
-                                                </button>
-                                            )}
-                                        </div>
-                                    ))}
-                                    {memberList && memberList.members.length === 0 && (
-                                        <div className="text-xs text-muted-foreground">No one has joined yet.</div>
-                                    )}
-                                </div>
-
-                                <TeamPolicyPanel onError={setError} />
-
-                                <div className="space-y-2 rounded-md border border-border p-3">
-                                    <div className="text-left text-sm font-medium">Channels</div>
-                                    <div className="text-xs text-muted-foreground">
-                                        {status.host.channels} channel{status.host.channels === 1 ? '' : 's'}
-                                    </div>
-                                    <div className="flex gap-2">
-                                        <Input value={channelName} onChange={e => setChannelName(e.target.value)} placeholder="new channel name" />
-                                        <Button
-                                            variant="outline"
-                                            disabled={busy || !channelName.trim()}
-                                            onClick={() =>
-                                                run(async () => {
-                                                    await teamApiClient.createChannel(channelName.trim());
-                                                    setChannelName('');
-                                                })
-                                            }
-                                        >
-                                            Create
-                                        </Button>
-                                    </div>
-                                </div>
-                            </>
-                        )}
-                    </div>
-                )}
-
-                {/* ---------------------------------------------------------------- member */}
-                {!isHost && (
-                    <div className={isMember ? 'space-y-4' : 'mt-6 space-y-4 border-t border-border pt-4'}>
-                        <div className="flex items-center justify-between gap-4">
-                            <div>
-                                <div className="text-left text-sm font-medium">
-                                    {isMember ? `Member of ${status.client.teamName || 'a team'}` : 'Join a team'}
-                                </div>
-                                <p className="mt-1 text-left text-xs text-muted-foreground">
-                                    {isMember
-                                        ? `${status.client.hostUrl} · ${status.client.state === 'connecting' && status.client.lastError ? 'reconnecting' : status.client.state}${status.client.lastError ? ` · ${status.client.lastError}` : ''}`
-                                        : 'Paste the invite link the organizer gave you.'}
-                                </p>
-                            </div>
-                            {isMember && (
-                                <Button
-                                    variant="outline"
-                                    disabled={busy}
-                                    className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
-                                    onClick={() => run(() => teamApiClient.leave())}
-                                >
-                                    Leave
-                                </Button>
-                            )}
-                        </div>
-                        {!isMember && (
-                            <div className="space-y-2">
-                                <Input
-                                    value={hostUrl}
-                                    onChange={e => setHostUrl(e.target.value)}
-                                    placeholder="https://relay.alma.now/c/…#code  or  http://192.168.1.10:23111"
-                                />
-                                <div className="grid grid-cols-2 gap-2">
-                                    {!pastedLink && <Input value={code} onChange={e => setCode(e.target.value)} placeholder="invite code" />}
-                                    <Input value={myName} onChange={e => setMyName(e.target.value)} placeholder="your name" />
-                                </div>
-                                <Button
-                                    disabled={busy || !hostUrl.trim() || (!pastedLink && !code.trim())}
-                                    onClick={() =>
-                                        run(() =>
-                                            pastedLink
-                                                ? teamApiClient.joinWithLink(hostUrl.trim(), myName.trim())
-                                                : teamApiClient.join(hostUrl.trim(), code.trim(), myName.trim())
-                                        )
-                                    }
-                                >
-                                    {busy && <Loader2 size={14} className="mr-1.5 animate-spin" />}
-                                    Join
-                                </Button>
-                            </div>
-                        )}
-                    </div>
-                )}
-            </Card>
+        <div className={cn('flex min-w-0 items-center gap-1.5', className)}>
+            <code className="min-w-0 truncate font-mono text-xs" title={value}>
+                {value}
+            </code>
+            <Button size="icon-xs" variant="ghost" onClick={onCopy} aria-label={label} className="shrink-0 text-muted-foreground">
+                {copied ? <Check size={12} /> : <Copy size={12} />}
+            </Button>
         </div>
     );
 }
 
+// ---------------------------------------------------------------- sections
+
 /**
- * The relay line under "Host a team": whether people outside the LAN can
- * reach this host. Same community sign-in as Remote Access; the tunnel is
- * separate and only ever fronts the team listener.
+ * Whether people outside the LAN can reach this host. Same community sign-in
+ * as Remote Access; the tunnel is separate and only ever fronts the team
+ * listener.
  */
-function RelayRow({
+function RelaySection({
     relay,
     busy,
     onSignIn,
@@ -334,69 +285,181 @@ function RelayRow({
     onSignIn: () => void;
     onToggle: (enabled: boolean) => void;
 }) {
-    const [copied, setCopied] = useState(false);
-    const copy = async (text: string) => {
-        try {
-            await navigator.clipboard.writeText(text);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-        } catch {
-            /* clipboard unavailable */
-        }
-    };
-    const line = !relay.enabled
+    const { copied, copy } = useCopy();
+    const hint = !relay.enabled
         ? 'Off — only people on your LAN can join.'
         : !relay.signedIn
           ? 'Sign in once so people outside your LAN can join. No port forwarding needed.'
-          : relay.url
-            ? relay.url
-            : relay.state === 'error'
-              ? `Relay error${relay.lastError ? ` · ${relay.lastError}` : ''}`
+          : relay.state === 'error'
+            ? `Relay error${relay.lastError ? ` · ${relay.lastError}` : ''}`
+            : relay.url
+              ? (relay.accountEmail ?? 'connected')
               : 'Connecting to the relay…';
     return (
-        <div className="flex items-center justify-between gap-4 rounded-md border border-border p-3">
-            <div className="min-w-0">
-                <div className="flex items-center gap-2 text-left text-sm font-medium">
-                    Reach from anywhere
-                    {relay.accountEmail && relay.enabled && <span className="text-xs font-normal text-muted-foreground">{relay.accountEmail}</span>}
-                </div>
-                <div className="mt-1 flex items-center gap-2 text-left text-xs text-muted-foreground">
-                    {relay.url && relay.enabled ? <code className="min-w-0 truncate font-mono">{line}</code> : <span>{line}</span>}
-                    {relay.url && relay.enabled && (
-                        <Button size="icon-xs" variant="ghost" onClick={() => copy(relay.url!)} aria-label="Copy relay URL">
-                            {copied ? <Check size={12} /> : <Copy size={12} />}
-                        </Button>
-                    )}
-                </div>
-            </div>
-            {!relay.enabled ? (
-                <Button variant="outline" disabled={busy} onClick={() => onToggle(true)}>
-                    Turn on
-                </Button>
-            ) : !relay.signedIn ? (
-                <Button disabled={busy} onClick={onSignIn}>
+        <Section
+            title="Reach from anywhere"
+            hint={hint}
+            action={<Switch checked={relay.enabled} disabled={busy} onCheckedChange={onToggle} aria-label="Reach from anywhere" />}
+        >
+            {relay.enabled && !relay.signedIn && (
+                <Button variant="outline" size="sm" disabled={busy} onClick={onSignIn}>
                     Sign in with Google
                 </Button>
-            ) : (
-                <Button variant="ghost" disabled={busy} onClick={() => onToggle(false)}>
-                    Turn off
-                </Button>
             )}
+            {relay.enabled && relay.signedIn && relay.url && (
+                <CopyLine value={relay.url} copied={copied === relay.url} onCopy={() => void copy(relay.url!)} label="Copy relay URL" />
+            )}
+        </Section>
+    );
+}
+
+/** One link to hand out. The code and raw host addresses stay behind a disclosure for the LAN-only case. */
+function InviteSection({ busy, run }: { busy: boolean; run: (fn: () => Promise<unknown>) => Promise<void> }) {
+    const [invite, setInvite] = useState<TeamInvite | null>(null);
+    const [inviteName, setInviteName] = useState('');
+    const [details, setDetails] = useState(false);
+    const { copied, copy } = useCopy();
+    const expires = invite ? new Date(invite.expiresAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+    return (
+        <Section title="Invite" hint="Each link admits one person and expires after a week.">
+            <form
+                className="flex gap-2"
+                onSubmit={e => {
+                    e.preventDefault();
+                    void run(async () => {
+                        setInvite(await teamApiClient.createInvite(inviteName.trim() || undefined));
+                        setInviteName('');
+                        setDetails(false);
+                    });
+                }}
+            >
+                <Input value={inviteName} onChange={e => setInviteName(e.target.value)} placeholder="who it is for (optional)" className="max-w-xs" />
+                <Button type="submit" variant="outline" size="sm" disabled={busy} className="h-9">
+                    New invite
+                </Button>
+            </form>
+            {invite && (
+                <div className="mt-3 space-y-1.5">
+                    {invite.link ? (
+                        <CopyLine value={invite.link} copied={copied === invite.link} onCopy={() => void copy(invite.link!)} label="Copy invite link" />
+                    ) : (
+                        <div className="text-xs text-muted-foreground">
+                            No reachable address yet — turn on Reach from anywhere, or share the code below on your LAN.
+                        </div>
+                    )}
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <span>Single use · expires {expires}</span>
+                        <span>·</span>
+                        <button
+                            type="button"
+                            onClick={() => setDetails(d => !d)}
+                            className="inline-flex items-center gap-0.5 transition-colors hover:text-foreground"
+                        >
+                            code and addresses
+                            {details ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                        </button>
+                    </div>
+                    {details && (
+                        <div className="space-y-1 pt-1">
+                            <div className="grid grid-cols-[4rem_1fr] items-center gap-x-2 text-xs">
+                                <span className="text-muted-foreground">code</span>
+                                <CopyLine value={invite.code} copied={copied === invite.code} onCopy={() => void copy(invite.code)} label="Copy code" />
+                                {invite.hostUrls.map((u, i) => (
+                                    <span key={u} className="contents">
+                                        <span className="text-muted-foreground">{i === 0 ? 'address' : ''}</span>
+                                        <CopyLine value={u} copied={copied === u} onCopy={() => void copy(u)} label="Copy host address" />
+                                    </span>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+        </Section>
+    );
+}
+
+function MembersSection({
+    status,
+    busy,
+    run,
+    organizer,
+}: {
+    status: TeamStatus;
+    busy: boolean;
+    run: (fn: () => Promise<unknown>) => Promise<void>;
+    /** The organizer can revoke; a member only sees who is here. */
+    organizer: boolean;
+}) {
+    const { data, mutate } = useSWR('team-members', () => teamApiClient.getMembers(), { revalidateOnFocus: false, refreshInterval: 5000 });
+    const members = (data?.members ?? []) as TeamMemberInfo[];
+    const active = members.filter(m => m.status === 'active');
+    const online = active.filter(m => m.online).length;
+    return (
+        <Section
+            title="Members"
+            hint={active.length === 0 ? 'No one has joined yet.' : `${active.length} member${active.length === 1 ? '' : 's'} · ${online} online`}
+        >
+            <div className="space-y-0.5">
+                <MemberRow
+                    name={data?.organizer.name ?? (organizer ? status.host.name : status.client.teamName || 'organizer')}
+                    online
+                    note={organizer ? 'organizer · you' : 'organizer'}
+                />
+                {members.map(m => (
+                    <MemberRow
+                        key={m.id}
+                        name={m.name}
+                        online={m.online}
+                        revoked={m.status === 'revoked'}
+                        note={m.status === 'revoked' ? 'revoked' : !organizer && m.id === status.client.memberId ? 'you' : m.online ? 'online' : 'away'}
+                        action={
+                            organizer && m.status === 'active' ? (
+                                <button
+                                    type="button"
+                                    disabled={busy}
+                                    className="text-xs text-destructive opacity-0 transition-opacity hover:underline focus-visible:opacity-100 group-hover:opacity-100"
+                                    onClick={() =>
+                                        run(async () => {
+                                            await teamApiClient.revokeMember(m.id);
+                                            await mutate();
+                                        })
+                                    }
+                                >
+                                    revoke
+                                </button>
+                            ) : null
+                        }
+                    />
+                ))}
+            </div>
+        </Section>
+    );
+}
+
+function MemberRow({ name, online, revoked, note, action }: { name: string; online: boolean; revoked?: boolean; note: string; action?: ReactNode }) {
+    return (
+        <div className="group -mx-2 flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm hover:bg-muted/40">
+            <PersonAvatar name={name} size={22} className={cn(revoked && 'opacity-40')} />
+            <span className={cn('min-w-0 truncate text-left', revoked && 'text-muted-foreground line-through')}>{name}</span>
+            <PresenceDot online={online && !revoked} />
+            <span className="text-xs text-muted-foreground">{note}</span>
+            {action}
         </div>
     );
 }
 
-const MODE_HELP: Record<TeamAlmaMode, string> = {
-    silent: 'Never answers members — not even @alma. You can still call it from here.',
-    on_mention: 'Answers when a post says @alma or the member ticks “ask team Alma”.',
-    topics: 'As on_mention, plus any post that names one of the topics below.',
-};
+const MODES: Array<{ mode: TeamAlmaMode; label: string; help: string }> = [
+    { mode: 'silent', label: 'Silent', help: 'Never answers members, not even @alma. You can still ask it from here.' },
+    { mode: 'on_mention', label: 'On mention', help: 'Answers a post that says @alma, or one the member asked it to answer.' },
+    { mode: 'topics', label: 'Topics', help: 'As on mention, and any post that names one of the topics below.' },
+];
 
 /**
  * 团队 Alma 参与策略 — the organizer decides when the shared model speaks and
  * how much of it members may use. Members see the result live in their composer.
  */
-function TeamPolicyPanel({ onError }: { onError: (msg: string | null) => void }) {
+function PolicySection({ onError }: { onError: (msg: string | null) => void }) {
     const { data: policy, mutate } = useSWR<TeamPolicy>('team-policy', () => teamApiClient.getPolicy(), { revalidateOnFocus: false });
     const [topicsText, setTopicsText] = useState('');
     const [perMember, setPerMember] = useState('');
@@ -426,60 +489,95 @@ function TeamPolicyPanel({ onError }: { onError: (msg: string | null) => void })
 
     if (!policy) return null;
     return (
-        <div className="space-y-3 rounded-md border border-border p-3">
-            <div className="text-left text-sm font-medium">Team Alma</div>
-            <div className="flex items-baseline gap-3 text-xs">
-                {(['silent', 'on_mention', 'topics'] as TeamAlmaMode[]).map(m => (
-                    <button
-                        key={m}
-                        type="button"
-                        aria-pressed={policy.mode === m}
-                        className={cn('transition-colors hover:text-foreground', policy.mode === m ? 'text-foreground' : 'text-muted-foreground')}
-                        onClick={() => policy.mode !== m && save({ mode: m })}
-                    >
-                        {policy.mode === m ? `✓ ${m}` : m}
-                    </button>
+        <Section title="Team Alma" hint="When the team's Alma answers members. You are never limited on your own machine.">
+            <RadioGroup value={policy.mode} onValueChange={v => void save({ mode: v as TeamAlmaMode })} className="gap-2">
+                {MODES.map(m => (
+                    <label key={m.mode} className="flex cursor-pointer items-start gap-2.5">
+                        <RadioGroupItem value={m.mode} className="mt-0.5" />
+                        <span className="min-w-0">
+                            <span className={cn('block text-left text-sm', policy.mode === m.mode ? 'text-foreground' : 'text-foreground/80')}>{m.label}</span>
+                            <span className="block text-left text-xs text-muted-foreground">{m.help}</span>
+                        </span>
+                    </label>
+                ))}
+            </RadioGroup>
+            <div className="mt-4 space-y-3">
+                <Field label="Topics — one per line; members get them as @ suggestions">
+                    <textarea
+                        value={topicsText}
+                        onChange={e => setTopicsText(e.target.value)}
+                        onBlur={() => {
+                            const next = topicsOf(topicsText);
+                            if (next.join('\n') !== policy.topics.join('\n')) void save({ topics: next });
+                        }}
+                        rows={2}
+                        spellCheck={false}
+                        placeholder={'onboarding\nalma://project/…'}
+                        className="block w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground/60 dark:bg-input/30"
+                    />
+                </Field>
+                <div className="space-y-1">
+                    <div className="text-left text-xs text-muted-foreground">Answers per hour — blank means unlimited</div>
+                    <div className="flex items-center gap-2 text-sm">
+                        <Input
+                            value={perMember}
+                            inputMode="numeric"
+                            placeholder="∞"
+                            aria-label="Answers per member per hour"
+                            className="w-20"
+                            onChange={e => setPerMember(e.target.value.replace(/\D/g, ''))}
+                            onBlur={() => rateOf(perMember) !== policy.rate.perMember && save({ rate: { ...policy.rate, perMember: rateOf(perMember) } })}
+                        />
+                        <span className="text-muted-foreground">per member</span>
+                        <Input
+                            value={perChannel}
+                            inputMode="numeric"
+                            placeholder="∞"
+                            aria-label="Answers per channel per hour"
+                            className="ml-3 w-20"
+                            onChange={e => setPerChannel(e.target.value.replace(/\D/g, ''))}
+                            onBlur={() => rateOf(perChannel) !== policy.rate.perChannel && save({ rate: { ...policy.rate, perChannel: rateOf(perChannel) } })}
+                        />
+                        <span className="text-muted-foreground">per channel</span>
+                    </div>
+                </div>
+            </div>
+        </Section>
+    );
+}
+
+function ChannelsSection({ busy, run }: { busy: boolean; run: (fn: () => Promise<unknown>) => Promise<void> }) {
+    const { data: channels, mutate } = useSWR<TeamChannel[]>('team-channels', () => teamApiClient.getChannels(), { revalidateOnFocus: false });
+    const [name, setName] = useState('');
+    return (
+        <Section title="Channels" hint="Every member sees every channel.">
+            <div className="space-y-0.5">
+                {(channels ?? []).map(c => (
+                    <div key={c.threadId} className="-mx-2 flex items-center gap-2 rounded-md px-2 py-1.5 text-sm">
+                        <span className="min-w-0 truncate text-left">#{c.name}</span>
+                        <span className="text-xs text-muted-foreground">
+                            {c.messageCount} post{c.messageCount === 1 ? '' : 's'}
+                        </span>
+                    </div>
                 ))}
             </div>
-            <p className="text-left text-xs text-muted-foreground">{MODE_HELP[policy.mode]}</p>
-            <label className="block space-y-1">
-                <div className="text-xs text-muted-foreground">Topics — one per line, an alma:// reference or a keyword; members get them as @ candidates</div>
-                <textarea
-                    value={topicsText}
-                    onChange={e => setTopicsText(e.target.value)}
-                    onBlur={() => {
-                        const next = topicsOf(topicsText);
-                        if (next.join('\n') !== policy.topics.join('\n')) void save({ topics: next });
-                    }}
-                    rows={3}
-                    spellCheck={false}
-                    placeholder={'alma://project/…\nonboarding'}
-                    className="w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs outline-none placeholder:text-muted-foreground/70"
-                />
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-                <label className="space-y-1">
-                    <div className="text-xs text-muted-foreground">Answers per member / hour</div>
-                    <Input
-                        value={perMember}
-                        inputMode="numeric"
-                        placeholder="unlimited"
-                        onChange={e => setPerMember(e.target.value.replace(/\D/g, ''))}
-                        onBlur={() => rateOf(perMember) !== policy.rate.perMember && save({ rate: { ...policy.rate, perMember: rateOf(perMember) } })}
-                    />
-                </label>
-                <label className="space-y-1">
-                    <div className="text-xs text-muted-foreground">Answers per channel / hour</div>
-                    <Input
-                        value={perChannel}
-                        inputMode="numeric"
-                        placeholder="unlimited"
-                        onChange={e => setPerChannel(e.target.value.replace(/\D/g, ''))}
-                        onBlur={() => rateOf(perChannel) !== policy.rate.perChannel && save({ rate: { ...policy.rate, perChannel: rateOf(perChannel) } })}
-                    />
-                </label>
-            </div>
-            <p className="text-left text-xs text-muted-foreground">Limits apply to members; you are never limited on your own machine.</p>
-        </div>
+            <form
+                className="mt-2 flex gap-2"
+                onSubmit={e => {
+                    e.preventDefault();
+                    if (!name.trim()) return;
+                    void run(async () => {
+                        await teamApiClient.createChannel(name.trim());
+                        setName('');
+                        await mutate();
+                    });
+                }}
+            >
+                <Input value={name} onChange={e => setName(e.target.value)} placeholder="new channel" className="max-w-xs" spellCheck={false} />
+                <Button type="submit" variant="outline" size="sm" disabled={busy || !name.trim()} className="h-9">
+                    Create
+                </Button>
+            </form>
+        </Section>
     );
 }

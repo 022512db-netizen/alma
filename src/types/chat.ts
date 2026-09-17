@@ -266,6 +266,8 @@ export interface ChatThreadMetadata {
     labelIds?: string[]; // Array of label IDs assigned to this thread
     // Cron job threads (hidden from sidebar)
     isCron?: boolean;
+    // A team channel's thread (electron/team/core.ts) — lives on the Team page, not in the thread list
+    teamChannel?: boolean;
     // Per-thread worktree choice made at new-chat time. Overrides the
     // workspace's autoWorktree setting; undefined means follow it.
     useWorktree?: boolean;

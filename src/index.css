@@ -2085,3 +2085,16 @@ html.alma-capturing .mac-traffic-light > div > svg {
     margin: 0.6em 0;
     border-color: color-mix(in srgb, currentColor 15%, transparent);
 }
+
+/* Team channel: a reply quote was clicked — light the row it points at, once. */
+@keyframes team-row-flash {
+    0% {
+        background-color: color-mix(in oklch, var(--foreground) 10%, transparent);
+    }
+    100% {
+        background-color: transparent;
+    }
+}
+.team-row-flash {
+    animation: team-row-flash 1.2s ease-out;
+}

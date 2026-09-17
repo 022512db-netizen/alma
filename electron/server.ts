@@ -11726,7 +11726,9 @@ export class APIServer {
                 return res.json(threads);
             }
 
-            const threads = databaseService.getAllThreads();
+            // Team channels live on the Team page; in the private list they
+            // would read as a chat of the user's own.
+            const threads = databaseService.getAllThreads().filter(t => !t.metadata?.teamChannel);
             const showExternal = req.query.showExternal === 'true';
             // Filter out threads created by Telegram/Discord/Feishu channel mappings and cron jobs (hide from UI by default)
             if (!showExternal) {
