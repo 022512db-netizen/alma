@@ -30010,16 +30010,7 @@ ${result.logs}
 
     private initializeTeam(): void {
         try {
-            const emitLocal = (raw: string) => {
-                for (const ws of this.teamSubscribers) {
-                    if (ws.readyState !== WebSocket.OPEN) continue;
-                    try {
-                        ws.send(raw);
-                    } catch {
-                        /* closing */
-                    }
-                }
-            };
+            const emitLocal = (raw: string) => this.emitTeamLocal(raw);
             this.teamClient = new TeamClient(emitLocal);
             const core = new TeamCore({
                 appendMessage: (threadId, uiMessage, metadata) => {
@@ -30063,7 +30054,13 @@ ${result.logs}
                 persistInlineFiles: m => this.persistUIMessageImages(m),
                 galleryFileName: url => this.galleryFileNameFromUrl(url),
                 galleryFilePath: name => path.join(this.galleryCacheDir, path.basename(name)),
-                broadcastLocal: (type, data) => this.broadcastThreadSync(type, data),
+                // The Team page listens on /ws/team, not /ws/threads — a host
+                // status change has to reach both, or the page only learns
+                // of it on its next visit.
+                broadcastLocal: (type, data) => {
+                    this.broadcastThreadSync(type, data);
+                    if (type === 'team_status') this.emitTeamLocal(JSON.stringify({ type, data, timestamp: new Date().toISOString(), team: true }));
+                },
                 emitLocal,
             });
             this.teamCore = core;
@@ -30189,7 +30186,10 @@ ${result.logs}
             this.teamRelay = null;
         }
         this.teamRelayAppliedConfig = key;
-        if (!shouldRun) return;
+        if (!shouldRun) {
+            this.broadcastTeamStatus();
+            return;
+        }
         // Proxies to the member listener only — never to the loopback API.
         // Plaintext mode: members speak plain HTTP/WS to the relay base URL.
         this.teamRelay = new MobileRelayClient({
@@ -30199,9 +30199,34 @@ ${result.logs}
             localPort: cfg.port,
             deviceName: `team:${os.hostname()}`,
             e2eEncryption: false,
+            // The invite link exists only while the tunnel is up — tell the
+            // Team page the moment that changes (after the browser sign-in
+            // hands back a token, after a drop) instead of leaving it to
+            // notice on its next visit.
+            onStateChange: () => this.broadcastTeamStatus(),
         });
         this.teamRelay.start();
         console.log('[Team] relay tunnel started for', serverUrl);
+        this.broadcastTeamStatus();
+    }
+
+    /** Fan a raw team event out to this instance's own /ws/team subscribers. */
+    private emitTeamLocal(raw: string): void {
+        for (const ws of this.teamSubscribers) {
+            if (ws.readyState !== WebSocket.OPEN) continue;
+            try {
+                ws.send(raw);
+            } catch {
+                /* closing */
+            }
+        }
+    }
+
+    private broadcastTeamStatus(): void {
+        if (!this.teamCore) return;
+        const data = { ...this.teamCore.hostStatus(), relay: this.teamRelayStatus() };
+        this.broadcastThreadSync('team_status', data);
+        this.emitTeamLocal(JSON.stringify({ type: 'team_status', data, timestamp: new Date().toISOString(), team: true }));
     }
 
     private teamRelayStatus(): TeamRelayStatus {

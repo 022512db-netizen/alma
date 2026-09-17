@@ -10,6 +10,7 @@
 
 import { createHash, randomBytes } from 'crypto';
 import WebSocket from 'ws';
+import { getProxyNodeAgent } from './network';
 import { deriveRoutingToken } from '../src/lib/relayE2E/crypto';
 import { RelayE2EResponder } from './relay-e2e-responder';
 
@@ -33,6 +34,8 @@ export interface MobileRelayConfig {
      * sees the code or any plaintext. When false, behave as a plain relay.
      */
     e2eEncryption?: boolean;
+    /** Fired whenever `getStatus().state` changes — the UI is told, not polled. */
+    onStateChange?: (status: MobileRelayStatus) => void;
 }
 
 export type MobileRelayState = 'stopped' | 'connecting' | 'connected' | 'error';
@@ -69,6 +72,16 @@ export class MobileRelayClient {
         return { state: this.state, lastError: this.lastError, connectedAt: this.connectedAt };
     }
 
+    private setState(state: MobileRelayState): void {
+        if (this.state === state) return;
+        this.state = state;
+        try {
+            this.config.onStateChange?.(this.getStatus());
+        } catch (error) {
+            console.warn('[MobileRelay] onStateChange threw:', error);
+        }
+    }
+
     start(): void {
         this.stopped = false;
         this.connect();
@@ -89,13 +102,13 @@ export class MobileRelayClient {
             }
             this.ws = null;
         }
-        this.state = 'stopped';
+        this.setState('stopped');
         this.connectedAt = null;
     }
 
     private connect(): void {
         if (this.stopped) return;
-        this.state = 'connecting';
+        this.setState('connecting');
 
         void this.computeTokenHash()
             .then(tokenHash => this.openSocket(tokenHash))
@@ -123,7 +136,11 @@ export class MobileRelayClient {
             // ?th= lets path-routed relays (the Cloudflare Workers edition)
             // pick the right tunnel before the register frame arrives. The
             // Node edition ignores it.
-            ws = new WebSocket(`${base}/agent?th=${tokenHash}`, { maxPayload: 256 * 1024 * 1024 });
+            // The relay is a public host — go through the configured proxy
+            // like every other outbound request, or a proxied machine never
+            // connects.
+            const agent = getProxyNodeAgent();
+            ws = new WebSocket(`${base}/agent?th=${tokenHash}`, { maxPayload: 256 * 1024 * 1024, ...(agent ? { agent } : {}) });
         } catch (error) {
             this.onDisconnect(error instanceof Error ? error.message : String(error));
             return;
@@ -165,13 +182,13 @@ export class MobileRelayClient {
         this.connectedAt = null;
         if (error) {
             this.lastError = error;
-            this.state = 'error';
+            this.setState('error');
         }
         if (this.stopped) {
-            this.state = 'stopped';
+            this.setState('stopped');
             return;
         }
-        if (this.state !== 'error') this.state = 'connecting';
+        if (this.state !== 'error') this.setState('connecting');
         this.reconnectTimer = setTimeout(() => {
             this.reconnectTimer = null;
             this.connect();
@@ -209,15 +226,15 @@ export class MobileRelayClient {
     private handleFrame(frame: { t: string } & Record<string, unknown>): void {
         switch (frame.t) {
             case 'registered':
-                this.state = 'connected';
                 this.lastError = null;
                 this.connectedAt = Date.now();
+                this.setState('connected');
                 this.reconnectDelay = RECONNECT_MIN_MS;
                 console.log('[MobileRelay] Connected to relay server');
                 break;
             case 'error':
                 this.lastError = String(frame.message || 'Relay error');
-                this.state = 'error';
+                this.setState('error');
                 console.error('[MobileRelay] Relay rejected connection:', this.lastError);
                 break;
             case 'hreq':

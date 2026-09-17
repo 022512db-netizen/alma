@@ -10,6 +10,7 @@
  */
 import { WebSocket } from 'ws';
 import * as svc from './service';
+import { getProxyNodeAgent } from '../network';
 
 export interface TeamClientStatus {
     joined: boolean;
@@ -21,6 +22,41 @@ export interface TeamClientStatus {
     teamName: string | null;
     state: 'idle' | 'connecting' | 'connected' | 'error';
     lastError: string | null;
+}
+
+/**
+ * Node's fetch reports every transport failure as a bare "fetch failed" and
+ * hides the reason in `cause`. Members see this string, so say what broke:
+ * DNS, a refused port, a bad certificate, a timeout.
+ */
+export function describeFetchError(err: unknown): string {
+    const e = err as { name?: string; message?: string; cause?: unknown };
+    if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return 'timed out';
+    const message = e?.message ?? String(err);
+    if (message !== 'fetch failed') return message;
+    const cause = e.cause as { code?: string; message?: string; errors?: Array<{ code?: string; message?: string }> } | undefined;
+    const first = cause?.errors?.[0];
+    const detail = cause?.code ?? first?.code ?? cause?.message ?? first?.message;
+    return detail ? `${message} (${detail})` : message;
+}
+
+/** Invite rejections the host itself pronounced — a second address would only repeat them. */
+const DEFINITIVE_STATUSES = new Set([400, 401, 403, 409]);
+
+function isPrivateHost(hostUrl: string): boolean {
+    try {
+        const h = new URL(hostUrl).hostname;
+        return h === 'localhost' || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$|\[?fe80:)/i.test(h);
+    } catch {
+        return false;
+    }
+}
+
+/** The configured proxy applies to the public relay, never to a host on this LAN. */
+function wsOptionsFor(hostUrl: string): { agent?: import('http').Agent } {
+    if (isPrivateHost(hostUrl)) return {};
+    const agent = getProxyNodeAgent();
+    return agent ? { agent } : {};
 }
 
 export class TeamClient {
@@ -49,33 +85,71 @@ export class TeamClient {
 
     /**
      * Redeem an invite on `hostUrl`, persist the membership, start streaming.
-     * The email stays on this machine; the host only ever sees its Gravatar hash.
+     * `fallbacks` are the host's LAN addresses from the invite link: tried in
+     * turn when the relay can't be reached from here, so two machines on one
+     * network still find each other. The email stays on this machine; the host
+     * only ever sees its Gravatar hash.
      */
-    async join(hostUrl: string, code: string, name: string, email = ''): Promise<TeamClientStatus> {
-        const base = hostUrl.trim().replace(/\/+$/, '');
+    async join(hostUrl: string, code: string, name: string, email = '', fallbacks: string[] = []): Promise<TeamClientStatus> {
+        const normalize = (u: string) => u.trim().replace(/\/+$/, '');
+        const base = normalize(hostUrl);
         if (!/^https?:\/\//.test(base)) throw Object.assign(new Error('hostUrl must start with http:// or https://'), { status: 400 });
         const avatar = svc.gravatarHash(email);
-        const res = await fetch(`${base}/api/team/join`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code, name, avatar }),
-            signal: AbortSignal.timeout(15_000),
-        });
-        const body = (await res.json().catch(() => ({}))) as { token?: string; member?: svc.TeamMember; teamName?: string; error?: string };
-        if (!res.ok || !body.token || !body.member) throw Object.assign(new Error(body.error || `Join failed (${res.status})`), { status: res.status || 502 });
+        const candidates = [base, ...fallbacks.map(normalize).filter(u => /^https?:\/\//.test(u) && u !== base)];
+        const failures: string[] = [];
+        let redeemed: { url: string; token: string; member: svc.TeamMember; teamName: string } | null = null;
+        for (const url of candidates) {
+            try {
+                const body = await this.redeem(url, code, name, avatar, url === base ? 15_000 : 6_000);
+                redeemed = { url, ...body };
+                break;
+            } catch (err) {
+                const status = (err as { status?: number }).status;
+                if (typeof status === 'number' && DEFINITIVE_STATUSES.has(status)) throw err;
+                failures.push(`${url}: ${describeFetchError(err)}`);
+                console.warn(`[Team] join via ${url} failed: ${describeFetchError(err)}`);
+            }
+        }
+        if (!redeemed) {
+            const detail = failures.join('; ');
+            throw Object.assign(
+                new Error(candidates.length > 1 ? `Couldn't reach the host at any address — ${detail}` : `Couldn't reach the host — ${detail}`),
+                {
+                    status: 502,
+                }
+            );
+        }
         svc.setMembership({
-            hostUrl: base,
-            token: body.token,
-            memberId: body.member.id,
-            name: body.member.name,
+            hostUrl: redeemed.url,
+            token: redeemed.token,
+            memberId: redeemed.member.id,
+            name: redeemed.member.name,
             email: email.trim(),
             avatar,
-            teamName: body.teamName ?? '',
+            teamName: redeemed.teamName,
             joinedAt: new Date().toISOString(),
         });
         this.lastError = null;
         this.connect();
         return this.status();
+    }
+
+    private async redeem(
+        base: string,
+        code: string,
+        name: string,
+        avatar: string | null,
+        timeoutMs: number
+    ): Promise<{ token: string; member: svc.TeamMember; teamName: string }> {
+        const res = await fetch(`${base}/api/team/join`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code, name, avatar }),
+            signal: AbortSignal.timeout(timeoutMs),
+        });
+        const body = (await res.json().catch(() => ({}))) as { token?: string; member?: svc.TeamMember; teamName?: string; error?: string };
+        if (!res.ok || !body.token || !body.member) throw Object.assign(new Error(body.error || `Join failed (${res.status})`), { status: res.status || 502 });
+        return { token: body.token, member: body.member, teamName: body.teamName ?? '' };
     }
 
     /** Change how this member appears to the team; the host is told the name and the hash, never the email. */
@@ -114,6 +188,8 @@ export class TeamClient {
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${m.token}` },
             body: body === undefined ? undefined : JSON.stringify(body),
             signal: AbortSignal.timeout(20_000),
+        }).catch(err => {
+            throw Object.assign(new Error(`Host unreachable — ${describeFetchError(err)}`), { status: 502 });
         });
         const data = (await res.json().catch(() => ({}))) as T & { error?: string };
         if (!res.ok) {
@@ -130,6 +206,8 @@ export class TeamClient {
         const res = await fetch(`${m.hostUrl}${path}`, {
             headers: { Authorization: `Bearer ${m.token}` },
             signal: AbortSignal.timeout(30_000),
+        }).catch(err => {
+            throw Object.assign(new Error(`Host unreachable — ${describeFetchError(err)}`), { status: 502 });
         });
         if (!res.ok) {
             if (res.status === 401) this.noteError('Token rejected by host (revoked?)');
@@ -148,7 +226,7 @@ export class TeamClient {
         this.state = 'connecting';
         this.emitStatus();
         const wsUrl = `${m.hostUrl.replace(/^http/, 'ws')}/ws/team?token=${encodeURIComponent(m.token)}`;
-        const ws = new WebSocket(wsUrl);
+        const ws = new WebSocket(wsUrl, wsOptionsFor(m.hostUrl));
         this.ws = ws;
         ws.on('open', () => {
             this.state = 'connected';

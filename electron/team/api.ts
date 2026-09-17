@@ -62,9 +62,30 @@ export type TeamInviteReason = 'relay_off' | 'sign_in' | 'connecting' | 'error';
  * One string the organizer hands out: `<hostUrl>#<code>`. The code rides in
  * the fragment so it never reaches the relay if someone opens it in a browser.
  */
-export function parseInviteLink(raw: string): { hostUrl: string; code: string } | null {
-    const m = /^(https?:\/\/[^#\s]+)#([A-Za-z0-9_-]+)$/.exec(raw.trim());
-    return m ? { hostUrl: m[1], code: m[2] } : null;
+/**
+ * `https://relay…/c/<relay>#<code>` — or, since 0.4.55, `#<code>,<ip>:<port>…`:
+ * the host's LAN addresses ride behind the code so a member on the same
+ * network can still join when the relay is out of reach from their machine.
+ */
+export function parseInviteLink(raw: string): { hostUrl: string; code: string; lan: string[] } | null {
+    const m = /^(https?:\/\/[^#\s]+)#([A-Za-z0-9_-]+)((?:,[A-Za-z0-9.-]+:\d{1,5})*)$/.exec(raw.trim());
+    if (!m) return null;
+    const lan = m[3]
+        .split(',')
+        .filter(Boolean)
+        .map(hp => `http://${hp}`);
+    return { hostUrl: m[1], code: m[2], lan };
+}
+
+/** At most this many LAN addresses go into a link — VPN and container interfaces would make it unreadable. */
+const LAN_HINTS_IN_LINK = 3;
+
+export function buildInviteLink(relayUrl: string, code: string, lanUrls: string[]): string {
+    const hints = lanUrls
+        .map(u => u.replace(/^https?:\/\//, ''))
+        .slice(0, LAN_HINTS_IN_LINK)
+        .join(',');
+    return `${relayUrl}#${code}${hints ? `,${hints}` : ''}`;
 }
 
 function fail(res: Response, err: unknown): void {
@@ -72,14 +93,16 @@ function fail(res: Response, err: unknown): void {
     res.status(typeof e.status === 'number' ? e.status : 500).json({ error: e.message ?? String(err) });
 }
 
+/** IPv4 addresses of this machine, home/office subnets first, link-local dropped. */
 function lanAddresses(): string[] {
     const out: string[] = [];
     for (const list of Object.values(os.networkInterfaces())) {
         for (const iface of list ?? []) {
-            if (iface.family === 'IPv4' && !iface.internal) out.push(iface.address);
+            if (iface.family === 'IPv4' && !iface.internal && !iface.address.startsWith('169.254.')) out.push(iface.address);
         }
     }
-    return out;
+    const rank = (ip: string) => (ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : 2);
+    return out.sort((a, b) => rank(a) - rank(b));
 }
 
 export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
@@ -313,7 +336,8 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
                 hostUrl,
                 code.trim(),
                 (body.name ?? os.userInfo().username).trim(),
-                typeof body.email === 'string' ? body.email : ''
+                typeof body.email === 'string' ? body.email : '',
+                parsed?.lan ?? []
             );
             res.json(status);
         } catch (err) {
@@ -359,11 +383,13 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
             const { name } = (req.body ?? {}) as { name?: string };
             const invite = svc.createInvite(typeof name === 'string' ? name.trim().slice(0, 64) : undefined);
             const port = core.hostStatus().port;
-            // The link people are handed is relay-only: a LAN address is
-            // unreachable from anywhere else, so it would just fail silently
-            // for them. LAN addresses stay listed for the same-network case.
+            // The link people are handed leads through the relay — a LAN
+            // address on its own is unreachable from anywhere else. The LAN
+            // addresses ride behind the code as a fallback for a member who
+            // sits on this network but can't reach the relay from there.
             const relay = deps.relayStatus();
-            const hostUrls = [...(relay.url ? [relay.url] : []), ...lanAddresses().map(ip => `http://${ip}:${port}`)];
+            const lanUrls = lanAddresses().map(ip => `http://${ip}:${port}`);
+            const hostUrls = [...(relay.url ? [relay.url] : []), ...lanUrls];
             const reason: TeamInviteReason | null = relay.url
                 ? null
                 : !relay.enabled
@@ -373,7 +399,7 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
                     : relay.state === 'error'
                       ? 'error'
                       : 'connecting';
-            res.json({ ...invite, hostUrls, link: relay.url ? `${relay.url}#${invite.code}` : null, reason, relayError: relay.lastError });
+            res.json({ ...invite, hostUrls, link: relay.url ? buildInviteLink(relay.url, invite.code, lanUrls) : null, reason, relayError: relay.lastError });
         } catch (err) {
             fail(res, err);
         }
