@@ -213,6 +213,9 @@ export function TeamPage() {
                 const d = (payload.data ?? {}) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
                 if (payload.type === 'team_status') {
                     void mutateStatus();
+                    // Channels come from the host; a list fetched while it was
+                    // unreachable is empty, so refetch once we are back on.
+                    if (d?.state === 'connected') void mutateChannels();
                     return;
                 }
                 if (payload.type === 'team_channels_changed') {
@@ -225,6 +228,8 @@ export function TeamPage() {
                 }
                 if (payload.type === 'team_policy') {
                     void mutatePolicy(d as TeamPolicy, { revalidate: false });
+                    // The "silent"/"limit reached" note describes the old policy.
+                    setQuiet(null);
                     return;
                 }
                 const threadId = d?.threadId ?? d?.id;
@@ -321,7 +326,9 @@ export function TeamPage() {
         status?.mode === 'member' && status.client.state !== 'connected'
             ? status.client.state === 'error'
                 ? (status.client.lastError ?? 'error')
-                : status.client.state
+                : status.client.lastError
+                  ? 'reconnecting…'
+                  : `${status.client.state}…`
             : null;
 
     if (status && !inTeam) {

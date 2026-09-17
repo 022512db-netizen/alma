@@ -121,12 +121,21 @@ export class TeamClient {
             // Already shaped by the host's TeamCore.fanOut — pass through verbatim.
             this.emitLocal(data.toString());
         });
+        // A refused/dropped socket or a relay "host offline" status is retried
+        // in 5s — keep it `connecting` so the UI reads "reconnecting", not a
+        // raw ws message. `error` is for durable failures (rejected token,
+        // revoked membership).
+        let terminatedByUs = false;
         ws.on('unexpected-response', (_req, res) => {
-            this.noteError(res.statusCode === 401 ? 'Token rejected by host (revoked?)' : `Host responded ${res.statusCode}`);
+            terminatedByUs = true;
+            if (res.statusCode === 401) this.noteError('Token rejected by host (revoked?)');
+            else this.noteTransient(`Host responded ${res.statusCode}`);
             ws.terminate();
         });
         ws.on('error', err => {
-            this.noteError(err.message);
+            // terminate() on a connecting socket emits its own error — the
+            // status line above is the useful message, keep it.
+            if (!terminatedByUs) this.noteTransient(err.message);
         });
         ws.on('close', (code, reason) => {
             if (this.ws === ws) this.ws = null;
@@ -165,6 +174,12 @@ export class TeamClient {
             }
             this.ws = null;
         }
+    }
+
+    private noteTransient(message: string): void {
+        this.lastError = message;
+        this.state = this.stopped ? 'error' : 'connecting';
+        this.emitStatus();
     }
 
     private noteError(message: string): void {

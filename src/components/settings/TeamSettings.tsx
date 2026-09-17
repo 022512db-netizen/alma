@@ -270,7 +270,7 @@ export function TeamSettings(_props: TeamSettingsProps) {
                                 </div>
                                 <p className="mt-1 text-left text-xs text-muted-foreground">
                                     {isMember
-                                        ? `${status.client.hostUrl} · ${status.client.state}${status.client.lastError ? ` · ${status.client.lastError}` : ''}`
+                                        ? `${status.client.hostUrl} · ${status.client.state === 'connecting' && status.client.lastError ? 'reconnecting' : status.client.state}${status.client.lastError ? ` · ${status.client.lastError}` : ''}`
                                         : 'Paste the invite link the organizer gave you.'}
                                 </p>
                             </div>
