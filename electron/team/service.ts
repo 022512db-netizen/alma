@@ -26,6 +26,8 @@ export type TeamRole = 'organizer' | 'member';
 export interface TeamMember {
     id: string;
     name: string;
+    /** Gravatar identity: sha256 of the lowercased email, computed on the member's machine. Never the email itself. */
+    avatar: string | null;
     role: TeamRole;
     status: 'active' | 'revoked';
     invitedAt: string;
@@ -45,6 +47,9 @@ export interface TeamMembership {
     token: string;
     memberId: string;
     name: string;
+    /** Kept locally so the person can see which address their avatar comes from; only its hash leaves the machine. */
+    email: string;
+    avatar: string | null;
     teamName: string;
     joinedAt: string;
 }
@@ -52,6 +57,13 @@ export interface TeamMembership {
 export interface TeamAuthor {
     memberId: string;
     name: string;
+    avatar?: string | null;
+}
+
+/** Gravatar's identity for an email: sha256 of the trimmed, lowercased address. Null for no email. */
+export function gravatarHash(email: string | null | undefined): string | null {
+    const e = (email ?? '').trim().toLowerCase();
+    return e ? crypto.createHash('sha256').update(e).digest('hex') : null;
 }
 
 export const ORGANIZER_ID = 'organizer';
@@ -59,6 +71,7 @@ export const ORGANIZER_ID = 'organizer';
 interface MemberRow {
     id: string;
     name: string;
+    avatar: string | null;
     role: TeamRole;
     status: 'active' | 'revoked';
     token_hash: string | null;
@@ -80,6 +93,7 @@ export function ensureTeamTables(): void {
         CREATE TABLE IF NOT EXISTS team_members (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
+            avatar TEXT,
             role TEXT NOT NULL DEFAULT 'member',
             status TEXT NOT NULL DEFAULT 'active',
             token_hash TEXT,
@@ -113,6 +127,8 @@ export function ensureTeamTables(): void {
             token TEXT NOT NULL,
             member_id TEXT NOT NULL,
             name TEXT NOT NULL,
+            email TEXT NOT NULL DEFAULT '',
+            avatar TEXT,
             team_name TEXT NOT NULL DEFAULT '',
             joined_at TEXT NOT NULL
         )
@@ -124,6 +140,18 @@ export function ensureTeamTables(): void {
             updated_at TEXT NOT NULL
         )
     `);
+    // Migrations — additive columns on tables that shipped before them.
+    for (const sql of [
+        'ALTER TABLE team_members ADD COLUMN avatar TEXT',
+        "ALTER TABLE team_membership ADD COLUMN email TEXT NOT NULL DEFAULT ''",
+        'ALTER TABLE team_membership ADD COLUMN avatar TEXT',
+    ]) {
+        try {
+            s.exec(sql);
+        } catch {
+            /* already there */
+        }
+    }
     s.exec(`
         CREATE TABLE IF NOT EXISTS team_audit (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -142,6 +170,7 @@ function rowToMember(r: MemberRow): TeamMember {
     return {
         id: r.id,
         name: r.name,
+        avatar: r.avatar ?? null,
         role: r.role,
         status: r.status,
         invitedAt: r.invited_at,
@@ -189,7 +218,7 @@ export function listInvites(): Array<{ name: string | null; createdAt: string; e
  * Turn an invite code into a member + bearer token. The token is returned
  * exactly once; only its hash is stored.
  */
-export function redeemInvite(code: string, requestedName: string): { token: string; member: TeamMember } {
+export function redeemInvite(code: string, requestedName: string, avatar: string | null = null): { token: string; member: TeamMember } {
     const s = db();
     const row = s.prepare('SELECT * FROM team_invites WHERE code_hash = ?').get(sha256(code)) as
         | { code_hash: string; name: string | null; expires_at: string; used_by: string | null }
@@ -203,9 +232,10 @@ export function redeemInvite(code: string, requestedName: string): { token: stri
     const token = `alma_tm_${crypto.randomBytes(24).toString('hex')}`;
     const ts = now();
     const tx = s.transaction(() => {
-        s.prepare('INSERT INTO team_members (id, name, role, status, token_hash, invited_at, joined_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+        s.prepare('INSERT INTO team_members (id, name, avatar, role, status, token_hash, invited_at, joined_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
             id,
             name,
+            avatar,
             'member',
             'active',
             sha256(token),
@@ -246,6 +276,14 @@ export function getMember(id: string): TeamMember | null {
     return row ? rowToMember(row) : null;
 }
 
+/** A member changed their name or avatar on their own machine. */
+export function updateMemberProfile(id: string, patch: { name?: string; avatar?: string | null }): TeamMember | null {
+    const s = db();
+    if (patch.name !== undefined) s.prepare('UPDATE team_members SET name = ? WHERE id = ?').run(patch.name, id);
+    if (patch.avatar !== undefined) s.prepare('UPDATE team_members SET avatar = ? WHERE id = ?').run(patch.avatar, id);
+    return getMember(id);
+}
+
 export function revokeMember(id: string): TeamMember | null {
     const s = db();
     s.prepare("UPDATE team_members SET status = 'revoked', revoked_at = ?, token_hash = NULL WHERE id = ? AND status = 'active'").run(now(), id);
@@ -282,6 +320,30 @@ export function registerChannel(threadId: string, name: string): TeamChannel {
     return getChannel(threadId)!;
 }
 
+/**
+ * Whether a gallery-cache file is part of a team channel's history — the
+ * only files the member listener will ever hand out. `name` is a bare
+ * basename; the caller has already rejected anything with a path in it.
+ */
+const teamFileMemo = new Set<string>();
+export function isTeamFile(name: string): boolean {
+    if (teamFileMemo.has(name)) return true;
+    const hit = db()
+        .prepare(
+            `SELECT 1 FROM chat_messages
+             WHERE thread_id IN (SELECT thread_id FROM team_channels)
+               AND instr(message, ?) > 0
+             LIMIT 1`
+        )
+        .get(`/api/gallery/cache/${name}`);
+    if (hit) {
+        if (teamFileMemo.size > 2000) teamFileMemo.clear();
+        teamFileMemo.add(name);
+        return true;
+    }
+    return false;
+}
+
 export function unregisterChannel(threadId: string): void {
     db().prepare('DELETE FROM team_channels WHERE thread_id = ?').run(threadId);
     audit(ORGANIZER_ID, 'channel.remove', { threadId });
@@ -291,10 +353,28 @@ export function unregisterChannel(threadId: string): void {
 
 export function getMembership(): TeamMembership | null {
     const r = db().prepare('SELECT * FROM team_membership WHERE id = 1').get() as
-        | { host_url: string; token: string; member_id: string; name: string; team_name: string; joined_at: string }
+        | {
+              host_url: string;
+              token: string;
+              member_id: string;
+              name: string;
+              email: string | null;
+              avatar: string | null;
+              team_name: string;
+              joined_at: string;
+          }
         | undefined;
     if (!r) return null;
-    return { hostUrl: r.host_url, token: r.token, memberId: r.member_id, name: r.name, teamName: r.team_name, joinedAt: r.joined_at };
+    return {
+        hostUrl: r.host_url,
+        token: r.token,
+        memberId: r.member_id,
+        name: r.name,
+        email: r.email ?? '',
+        avatar: r.avatar ?? null,
+        teamName: r.team_name,
+        joinedAt: r.joined_at,
+    };
 }
 
 export function setMembership(m: TeamMembership | null): void {
@@ -303,14 +383,9 @@ export function setMembership(m: TeamMembership | null): void {
         s.prepare('DELETE FROM team_membership WHERE id = 1').run();
         return;
     }
-    s.prepare('INSERT OR REPLACE INTO team_membership (id, host_url, token, member_id, name, team_name, joined_at) VALUES (1, ?, ?, ?, ?, ?, ?)').run(
-        m.hostUrl,
-        m.token,
-        m.memberId,
-        m.name,
-        m.teamName,
-        m.joinedAt
-    );
+    s.prepare(
+        'INSERT OR REPLACE INTO team_membership (id, host_url, token, member_id, name, email, avatar, team_name, joined_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(m.hostUrl, m.token, m.memberId, m.name, m.email, m.avatar, m.teamName, m.joinedAt);
 }
 
 // ---------------------------------------------------------------- policy

@@ -1,20 +1,33 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { teamApiClient, type TeamChannel, type TeamDraft, type TeamMessage, type TeamPolicy, type TeamStatus } from '@/services/teamApiClient';
+import {
+    teamApiClient,
+    type TeamChannel,
+    type TeamDraft,
+    type TeamMembers,
+    type TeamMessage,
+    type TeamPolicy,
+    type TeamStatus,
+} from '@/services/teamApiClient';
 import { useSettings } from '@/hooks/useSettings';
 import { TeamLanding } from '@/components/team/TeamLanding';
+import { TeamChannelRail } from '@/components/team/TeamChannelRail';
 import { TeamHeader } from '@/components/team/TeamHeader';
+import { TeamMembersPanel } from '@/components/team/TeamMembersPanel';
 import { TeamMessages } from '@/components/team/TeamMessages';
+import { TeamSearchResults } from '@/components/team/TeamSearchResults';
 import { TeamComposer } from '@/components/team/TeamComposer';
+import { MAX_TEAM_IMAGES, newTeamAttachment, uploadTeamImage, type TeamAttachment } from '@/components/team/teamImages';
 
 /**
  * 团队频道 (team channel) — the left column of the concept in
  * docs/team-workspace-design.md, shipped first as its own page.
  *
- * Everything here is visible to every member; the user's private chats are
- * never on this page. Submissions are plain text (+ reply-to), and the
- * team's Alma answers only when addressed — @alma, the ask toggle, or one of
- * the organizer's topics.
+ * Channels down the left, the channel in the middle, the people on the
+ * right — the shape everyone already knows. Everything here is visible to
+ * every member; the user's private chats are never on this page. A post is
+ * text and/or images (+ reply-to), and the team's Alma answers only when
+ * addressed — @alma, the ask toggle, or one of the organizer's topics.
  */
 
 const VISIBLE_EVENTS = new Set([
@@ -23,10 +36,20 @@ const VISIBLE_EVENTS = new Set([
     'message_deleted',
     'thread_generating',
     'team_channels_changed',
+    'team_members_changed',
     'team_status',
     'team_draft',
     'team_policy',
 ]);
+
+const MEMBERS_OPEN_KEY = 'alma.team.membersOpen';
+function readMembersOpen(): boolean {
+    try {
+        return localStorage.getItem(MEMBERS_OPEN_KEY) !== '0';
+    } catch {
+        return true;
+    }
+}
 
 export function TeamPage() {
     const { data: status, mutate: mutateStatus } = useSWR<TeamStatus>('team-status', () => teamApiClient.getStatus(), {
@@ -41,6 +64,34 @@ export function TeamPage() {
     const [selected, setSelected] = useState<string | null>(null);
     const channelId = selected ?? channels?.[0]?.threadId ?? null;
     const channel = channels?.find(c => c.threadId === channelId) ?? null;
+
+    // Who is in the team and who is online right now — pushed by the host.
+    const { data: members, mutate: mutateMembers } = useSWR<TeamMembers>(inTeam ? 'team-members' : null, () => teamApiClient.getMembers(), {
+        revalidateOnFocus: false,
+        dedupingInterval: 2000,
+    });
+    const [membersOpen, setMembersOpen] = useState(readMembersOpen);
+    const avatars = useMemo(() => {
+        const map: Record<string, string | null> = {};
+        if (!members) return map;
+        map[members.organizer.id] = members.organizer.avatar;
+        for (const m of members.members) map[m.id] = m.avatar;
+        return map;
+    }, [members]);
+    const toggleMembers = () => {
+        setMembersOpen(o => {
+            try {
+                localStorage.setItem(MEMBERS_OPEN_KEY, o ? '0' : '1');
+            } catch {
+                /* private mode */
+            }
+            return !o;
+        });
+    };
+
+    // Search across every channel; a hit jumps to its message.
+    const [search, setSearch] = useState<string | null>(null);
+    const [highlightSlot, setHighlightSlot] = useState<string | null>(null);
 
     const [messages, setMessages] = useState<TeamMessage[]>([]);
     const [generating, setGenerating] = useState(false);
@@ -78,6 +129,39 @@ export function TeamPage() {
     const [sending, setSending] = useState(false);
     const [sendError, setSendError] = useState<string | null>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+    // Images: previewed at once, uploaded to this machine's gallery in the
+    // background; the loopback inlines them for the host on submit.
+    const [attachments, setAttachments] = useState<TeamAttachment[]>([]);
+    const attachmentsRef = useRef(attachments);
+    attachmentsRef.current = attachments;
+    const addFiles = (files: File[]) => {
+        const room = MAX_TEAM_IMAGES - attachmentsRef.current.length;
+        if (room <= 0) {
+            setSendError(`Up to ${MAX_TEAM_IMAGES} images per post.`);
+            return;
+        }
+        const fresh = files.slice(0, room).map(newTeamAttachment);
+        if (files.length > room) setSendError(`Up to ${MAX_TEAM_IMAGES} images per post — the first ${room} were kept.`);
+        setAttachments(prev => [...prev, ...fresh]);
+        for (const a of fresh) {
+            uploadTeamImage(a.file)
+                .then(uploaded => setAttachments(prev => prev.map(x => (x.id === a.id ? { ...x, uploaded } : x))))
+                .catch(err => setAttachments(prev => prev.map(x => (x.id === a.id ? { ...x, error: err instanceof Error ? err.message : String(err) } : x))));
+        }
+    };
+    const removeAttachment = (id: string) => {
+        setAttachments(prev => {
+            const gone = prev.find(a => a.id === id);
+            if (gone) URL.revokeObjectURL(gone.preview);
+            return prev.filter(a => a.id !== id);
+        });
+    };
+    const clearAttachments = () => {
+        for (const a of attachmentsRef.current) URL.revokeObjectURL(a.preview);
+        setAttachments([]);
+    };
+    useEffect(() => () => attachmentsRef.current.forEach(a => URL.revokeObjectURL(a.preview)), []);
 
     // "Ask the team's Alma" is explicit. A member with no model of their own
     // has nothing else to ask, so for them it starts on (design doc: 成员"用团队模型").
@@ -171,6 +255,10 @@ export function TeamPage() {
                     void mutateChannels(d?.channels, { revalidate: false });
                     return;
                 }
+                if (payload.type === 'team_members_changed') {
+                    void mutateMembers(d as TeamMembers, { revalidate: false });
+                    return;
+                }
                 if (payload.type === 'team_draft') {
                     takeDraft(d as TeamDraft);
                     return;
@@ -212,16 +300,19 @@ export function TeamPage() {
             if (retry) clearTimeout(retry);
             ws?.close();
         };
-    }, [mutateStatus, mutateChannels, mutatePolicy, takeDraft]);
+    }, [mutateStatus, mutateChannels, mutateMembers, mutatePolicy, takeDraft]);
 
     const send = async () => {
         const text = draft.trim();
-        if (!text || !channelId || sending) return;
+        const files = attachments.flatMap(a => (a.uploaded ? [a.uploaded] : []));
+        if (attachments.some(a => !a.uploaded && !a.error)) return; // still uploading
+        if ((!text && files.length === 0) || !channelId || sending) return;
         setSending(true);
         setSendError(null);
         try {
             const r = await teamApiClient.submit(channelId, {
                 text,
+                files,
                 replyToSlotId: replyTo ? (replyTo.metadata.slotId ?? replyTo.id) : null,
                 askTeamAlma: ask && !almaSilenced,
             });
@@ -236,6 +327,7 @@ export function TeamPage() {
             );
             setDraft('');
             setReplyTo(null);
+            clearAttachments();
             if (proposed) {
                 setProposed(null);
                 void teamApiClient.clearDraft().catch(() => undefined);
@@ -250,16 +342,17 @@ export function TeamPage() {
 
     if (!status) return null;
     if (!inTeam) {
-        return <TeamLanding defaultName={status.host.name || ''} onDone={() => void mutateStatus()} />;
+        return <TeamLanding defaultName={status.host.name || ''} defaultEmail={status.host.email || ''} onDone={() => void mutateStatus()} />;
     }
 
     const myId = status.me?.id ?? null;
     const memberCount = status.mode === 'host' ? status.host.members : null;
+    const teamName = status.mode === 'host' ? status.host.name || 'Team' : status.client.teamName || 'Team';
     const empty =
         status.mode === 'host' && memberCount === 0 ? (
             <div className="max-w-xs text-center text-sm text-muted-foreground">
                 <div className="text-foreground">#{channel?.name ?? 'general'} is ready.</div>
-                <div className="mt-1">Nobody has joined yet — copy an invite link from the online list above.</div>
+                <div className="mt-1">Nobody has joined yet — copy an invite link from the members panel.</div>
             </div>
         ) : (
             <div className="max-w-xs text-center text-sm text-muted-foreground">
@@ -269,47 +362,82 @@ export function TeamPage() {
         );
 
     return (
-        <div className="flex h-full min-h-0 flex-col">
-            <TeamHeader
-                status={status}
+        <div className="flex h-full min-h-0">
+            <TeamChannelRail
+                teamName={teamName}
                 channels={channels ?? []}
-                channel={channel}
-                onSelectChannel={setSelected}
-                onChannelsChanged={() => void mutateChannels()}
-            />
-            <TeamMessages
-                messages={messages}
-                generating={generating}
-                myId={myId}
-                loading={loading}
-                error={loadError}
-                empty={empty}
-                onReply={m => {
-                    setReplyTo(m);
-                    textareaRef.current?.focus();
+                selected={channelId}
+                canCreate={isOrganizer}
+                onSelect={id => {
+                    setSelected(id);
+                    setSearch(null);
                 }}
+                onChanged={() => void mutateChannels()}
             />
-            <TeamComposer
-                channelName={channel?.name ?? null}
-                value={draft}
-                onChange={next => {
-                    setDraft(next);
-                    if (quiet) setQuiet(null);
-                    if (sendError) setSendError(null);
-                }}
-                onSend={() => void send()}
-                sending={sending}
-                disabled={!channelId}
-                replyTo={replyTo}
-                onCancelReply={() => setReplyTo(null)}
-                proposed={proposed !== null}
-                onDiscardProposed={discardProposed}
-                ask={almaSilenced ? null : ask}
-                onToggleAsk={() => setAskTeamAlma(!ask)}
-                mentionables={mentionables}
-                note={sendError ? { text: sendError, tone: 'error' } : quiet ? { text: quiet, tone: 'muted' } : null}
-                textareaRef={textareaRef}
-            />
+            <div className="flex min-w-0 flex-1 flex-col">
+                <TeamHeader
+                    status={status}
+                    channel={channel}
+                    members={members}
+                    membersOpen={membersOpen}
+                    onToggleMembers={toggleMembers}
+                    search={search}
+                    onSearch={setSearch}
+                />
+                {search ? (
+                    <TeamSearchResults
+                        query={search}
+                        myId={myId}
+                        avatars={avatars}
+                        onOpen={hit => {
+                            setSelected(hit.threadId);
+                            setHighlightSlot(hit.metadata.slotId ?? hit.id);
+                            setSearch(null);
+                        }}
+                    />
+                ) : (
+                    <TeamMessages
+                        messages={messages}
+                        generating={generating}
+                        myId={myId}
+                        loading={loading}
+                        error={loadError}
+                        empty={empty}
+                        highlightSlot={highlightSlot}
+                        onHighlighted={() => setHighlightSlot(null)}
+                        avatars={avatars}
+                        onReply={m => {
+                            setReplyTo(m);
+                            textareaRef.current?.focus();
+                        }}
+                    />
+                )}
+                <TeamComposer
+                    channelName={channel?.name ?? null}
+                    value={draft}
+                    onChange={next => {
+                        setDraft(next);
+                        if (quiet) setQuiet(null);
+                        if (sendError) setSendError(null);
+                    }}
+                    onSend={() => void send()}
+                    sending={sending}
+                    disabled={!channelId}
+                    replyTo={replyTo}
+                    onCancelReply={() => setReplyTo(null)}
+                    proposed={proposed !== null}
+                    onDiscardProposed={discardProposed}
+                    ask={almaSilenced ? null : ask}
+                    onToggleAsk={() => setAskTeamAlma(!ask)}
+                    mentionables={mentionables}
+                    note={sendError ? { text: sendError, tone: 'error' } : quiet ? { text: quiet, tone: 'muted' } : null}
+                    textareaRef={textareaRef}
+                    attachments={attachments}
+                    onAddFiles={addFiles}
+                    onRemoveAttachment={removeAttachment}
+                />
+            </div>
+            {membersOpen && <TeamMembersPanel status={status} members={members} onClose={toggleMembers} />}
         </div>
     );
 }

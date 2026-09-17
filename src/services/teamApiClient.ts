@@ -25,6 +25,8 @@ export interface TeamStatus {
         enabled: boolean;
         port: number;
         name: string;
+        email: string;
+        avatar: string | null;
         running: boolean;
         connectedMembers: string[];
         channels: number;
@@ -37,11 +39,21 @@ export interface TeamStatus {
         hostUrl: string | null;
         memberId: string | null;
         name: string | null;
+        email: string | null;
+        avatar: string | null;
         teamName: string | null;
         state: 'idle' | 'connecting' | 'connected' | 'error';
         lastError: string | null;
     };
-    me: { id: string; name: string } | null;
+    me: TeamMe | null;
+}
+
+/** How I appear to the team. `avatar` is a Gravatar hash; the email never leaves this machine. */
+export interface TeamMe {
+    id: string;
+    name: string;
+    email: string;
+    avatar: string | null;
 }
 
 export interface TeamChannel {
@@ -56,6 +68,8 @@ export interface TeamChannel {
 export interface TeamAuthor {
     memberId: string;
     name: string;
+    /** Gravatar hash (sha256 of the lowercase email), or null for initials. */
+    avatar?: string | null;
 }
 
 export interface TeamMessage {
@@ -77,9 +91,25 @@ export interface TeamMessage {
 export interface TeamMemberInfo {
     id: string;
     name: string;
+    avatar: string | null;
     status: 'active' | 'revoked';
     online: boolean;
 }
+
+export interface TeamMembers {
+    organizer: { id: string; name: string; avatar: string | null };
+    members: TeamMemberInfo[];
+}
+
+/** An image attached to a submission: this machine's gallery URL (the loopback inlines it for the host). */
+export interface TeamSubmitFile {
+    url: string;
+    mediaType: string;
+    filename?: string;
+}
+
+/** Route every channel image is named by; `resolveFileUrl` makes it absolute for `<img>`. */
+export const TEAM_FILE_ROUTE = '/api/team/files/';
 
 /** A submission proposed by this machine's Alma; posted only when the person confirms. */
 export interface TeamDraft {
@@ -101,13 +131,18 @@ export interface TeamPolicy {
 
 export type TeamSubmitReason = 'asked' | 'mention' | 'topic' | 'not_addressed' | 'silent' | 'rate_member' | 'rate_channel';
 
+export type TeamInviteReason = 'relay_off' | 'sign_in' | 'connecting' | 'error';
+
 export interface TeamInvite {
     code: string;
     expiresAt: string;
     /** Relay URL first (works anywhere), then LAN addresses. */
     hostUrls: string[];
-    /** `<hostUrl>#<code>` — the one string to hand out; null when the host has no address yet. */
+    /** `<relayUrl>#<code>` — the one string to hand out; null until the host is reachable through the relay. */
     link: string | null;
+    /** Why `link` is null, when it is. */
+    reason: TeamInviteReason | null;
+    relayError: string | null;
 }
 
 class TeamAPIClient {
@@ -144,6 +179,21 @@ class TeamAPIClient {
         return this.request('/api/team/status');
     }
 
+    updateMe(patch: { name?: string; email?: string }): Promise<TeamMe> {
+        return this.request('/api/team/me', { method: 'PUT', body: JSON.stringify(patch) });
+    }
+
+    /** Channel image URLs are relative (`/api/team/files/<name>`); prefix this instance's server for `<img>`. */
+    resolveFileUrl(url: string): string {
+        if (url.startsWith(TEAM_FILE_ROUTE) && this.baseURL) return `${this.baseURL}${url}`;
+        return url;
+    }
+
+    async search(query: string): Promise<Array<TeamMessage & { channelName: string }>> {
+        const r = await this.request<{ results: Array<TeamMessage & { channelName: string }> }>(`/api/team/search?q=${encodeURIComponent(query)}`);
+        return r.results;
+    }
+
     async getChannels(): Promise<TeamChannel[]> {
         const r = await this.request<{ channels: TeamChannel[] }>('/api/team/channels');
         return r.channels;
@@ -156,9 +206,9 @@ class TeamAPIClient {
 
     submit(
         threadId: string,
-        input: { text: string; replyToSlotId?: string | null; askTeamAlma?: boolean }
+        input: { text: string; replyToSlotId?: string | null; askTeamAlma?: boolean; files?: TeamSubmitFile[] }
     ): Promise<{ asked: boolean; steered: boolean; reason: TeamSubmitReason }> {
-        return this.request(`/api/team/channels/${encodeURIComponent(threadId)}/submit`, { method: 'POST', body: JSON.stringify(input) });
+        return this.request(`/api/team/channels/${encodeURIComponent(threadId)}/submit`, { method: 'POST', body: JSON.stringify(input) }, 60_000);
     }
 
     async getDraft(): Promise<TeamDraft | null> {
@@ -175,17 +225,17 @@ class TeamAPIClient {
         return r.policy;
     }
 
-    getMembers(): Promise<{ organizer: { id: string; name: string }; members: TeamMemberInfo[] }> {
+    getMembers(): Promise<TeamMembers> {
         return this.request('/api/team/members');
     }
 
-    join(hostUrl: string, code: string, name: string): Promise<TeamStatus['client']> {
-        return this.request('/api/team/join', { method: 'POST', body: JSON.stringify({ hostUrl, code, name }) }, 30_000);
+    join(hostUrl: string, code: string, name: string, email?: string): Promise<TeamStatus['client']> {
+        return this.request('/api/team/join', { method: 'POST', body: JSON.stringify({ hostUrl, code, name, email }) }, 30_000);
     }
 
     /** Join with the one-string invite link the organizer handed out. */
-    joinWithLink(invite: string, name: string): Promise<TeamStatus['client']> {
-        return this.request('/api/team/join', { method: 'POST', body: JSON.stringify({ invite, name }) }, 30_000);
+    joinWithLink(invite: string, name: string, email?: string): Promise<TeamStatus['client']> {
+        return this.request('/api/team/join', { method: 'POST', body: JSON.stringify({ invite, name, email }) }, 30_000);
     }
 
     leave(): Promise<TeamStatus['client']> {
@@ -194,7 +244,7 @@ class TeamAPIClient {
 
     // organizer
 
-    enableHost(input: { port?: number; name?: string; relay?: boolean }): Promise<TeamStatus['host']> {
+    enableHost(input: { port?: number; name?: string; email?: string; relay?: boolean }): Promise<TeamStatus['host']> {
         return this.request('/api/team/host/enable', { method: 'POST', body: JSON.stringify(input) });
     }
 

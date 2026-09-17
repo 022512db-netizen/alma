@@ -7,8 +7,9 @@
  * know which it is.
  */
 import os from 'os';
+import { Readable } from 'stream';
 import type { Application, Request, Response } from 'express';
-import type { TeamCore } from './core';
+import type { TeamCore, TeamSubmitFile } from './core';
 import type { TeamClient } from './client';
 import * as svc from './service';
 
@@ -16,6 +17,10 @@ export interface TeamHostSettings {
     enabled: boolean;
     port: number;
     name: string;
+    /** Organizer's email — stays on this machine; only its Gravatar hash is shown to members. */
+    email: string;
+    /** Derived: Gravatar hash of `email` (or the relay account's email), null when neither is set. */
+    avatar: string | null;
     /** Publish the host through the Alma relay so members outside the LAN can join (default on). */
     relay: boolean;
     /** Relay connect code; the public base becomes `<relay>/c/<relayCode>`. Generated on first use. */
@@ -43,7 +48,15 @@ export interface TeamApiDeps {
     relayStatus: () => TeamRelayStatus;
     /** Start the browser sign-in that mints the relay token (community account). */
     beginRelaySignIn: () => { url: string; state: string };
+    /** `http://localhost:<port>/api/gallery/cache/<name>` → `<name>`, else null. */
+    galleryFileName: (url: string) => string | null;
+    galleryFilePath: (name: string) => string;
+    /** A member's own gallery image, inlined so it can cross to the host. */
+    readGalleryFileAsDataUrl: (name: string) => Promise<string>;
 }
+
+/** Why an invite link could not be produced — each maps to one action in the UI. */
+export type TeamInviteReason = 'relay_off' | 'sign_in' | 'connecting' | 'error';
 
 /**
  * One string the organizer hands out: `<hostUrl>#<code>`. The code rides in
@@ -83,11 +96,36 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
             client: client.status(),
             me:
                 m === 'host'
-                    ? { id: svc.ORGANIZER_ID, name: core.hostName() }
+                    ? { id: svc.ORGANIZER_ID, name: core.hostName(), email: hostSettings.email, avatar: hostSettings.avatar }
                     : m === 'member'
-                      ? { id: svc.getMembership()!.memberId, name: svc.getMembership()!.name }
+                      ? {
+                            id: svc.getMembership()!.memberId,
+                            name: svc.getMembership()!.name,
+                            email: svc.getMembership()!.email,
+                            avatar: svc.getMembership()!.avatar,
+                        }
                       : null,
         });
+    });
+
+    // How I appear to the team. Email never leaves this machine in either scope.
+    app.put('/api/team/me', async (req, res) => {
+        try {
+            const { name, email } = (req.body ?? {}) as { name?: string; email?: string };
+            const patch: { name?: string; email?: string } = {};
+            if (typeof name === 'string' && name.trim()) patch.name = name.trim().slice(0, 64);
+            if (typeof email === 'string') patch.email = email.trim().slice(0, 254);
+            if (core.isHosting || !svc.getMembership()) {
+                await deps.writeHostSettings(patch);
+                if (core.isHosting) core.membersChanged();
+                const h = deps.readHostSettings();
+                return res.json({ id: svc.ORGANIZER_ID, name: h.name, email: h.email, avatar: h.avatar });
+            }
+            const st = await client.updateProfile(patch);
+            res.json({ id: st.memberId, name: st.name, email: st.email, avatar: st.avatar });
+        } catch (err) {
+            fail(res, err);
+        }
     });
 
     // ------------------------------------------------------------ member-facing (either scope)
@@ -112,16 +150,71 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
 
     app.post('/api/team/channels/:id/submit', async (req, res) => {
         try {
-            const { text, replyToSlotId, askTeamAlma } = (req.body ?? {}) as { text?: string; replyToSlotId?: string | null; askTeamAlma?: boolean };
+            const { text, replyToSlotId, askTeamAlma, files } = (req.body ?? {}) as {
+                text?: string;
+                replyToSlotId?: string | null;
+                askTeamAlma?: boolean;
+                files?: TeamSubmitFile[];
+            };
             if (core.isHosting) {
                 const result = await core.submit(
                     req.params.id,
-                    { memberId: svc.ORGANIZER_ID, name: core.hostName() },
-                    { text: text ?? '', replyToSlotId: replyToSlotId ?? null, askTeamAlma: askTeamAlma === true }
+                    { memberId: svc.ORGANIZER_ID, name: core.hostName(), avatar: deps.readHostSettings().avatar },
+                    { text: text ?? '', replyToSlotId: replyToSlotId ?? null, askTeamAlma: askTeamAlma === true, files }
                 );
                 return res.json(result);
             }
-            res.json(await client.request('POST', `/api/team/channels/${encodeURIComponent(req.params.id)}/submit`, { text, replyToSlotId, askTeamAlma }));
+            // The renderer uploaded to ITS gallery; the host cannot reach that
+            // URL, so the bytes go over the wire inline.
+            const inline = Array.isArray(files)
+                ? await Promise.all(
+                      files.map(async f => {
+                          const name = f && typeof f.url === 'string' ? deps.galleryFileName(f.url) : null;
+                          return name ? { ...f, url: await deps.readGalleryFileAsDataUrl(name) } : f;
+                      })
+                  )
+                : undefined;
+            res.json(
+                await client.request('POST', `/api/team/channels/${encodeURIComponent(req.params.id)}/submit`, {
+                    text,
+                    replyToSlotId,
+                    askTeamAlma,
+                    files: inline,
+                })
+            );
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    // Channel images. Every view names them by this one relative route; the
+    // host serves its cache directly, a member proxies with its token.
+    app.get('/api/team/files/:name', async (req, res) => {
+        try {
+            if (core.isHosting) {
+                const file = core.teamFilePath(req.params.name);
+                if (!file) return res.status(404).json({ error: 'Not found' });
+                res.setHeader('Cache-Control', 'private, max-age=86400');
+                return res.sendFile(file, err => {
+                    if (err && !res.headersSent) res.status(404).json({ error: 'Not found' });
+                });
+            }
+            const upstream = await client.fetchRaw(`/api/team/files/${encodeURIComponent(req.params.name)}`);
+            const type = upstream.headers.get('content-type');
+            if (type) res.setHeader('Content-Type', type);
+            res.setHeader('Cache-Control', 'private, max-age=86400');
+            if (!upstream.body) return res.end();
+            Readable.fromWeb(upstream.body as never).pipe(res);
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    app.get('/api/team/search', async (req, res) => {
+        try {
+            const q = typeof req.query.q === 'string' ? req.query.q : '';
+            if (core.isHosting) return res.json({ results: core.search(q) });
+            res.json(await client.request('GET', `/api/team/search?q=${encodeURIComponent(q)}`));
         } catch (err) {
             fail(res, err);
         }
@@ -192,13 +285,7 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
 
     app.get('/api/team/members', async (_req, res) => {
         try {
-            if (core.isHosting) {
-                const online = new Set(core.hostStatus().connectedMembers);
-                return res.json({
-                    organizer: { id: svc.ORGANIZER_ID, name: core.hostName() },
-                    members: svc.listMembers().map(m => ({ id: m.id, name: m.name, status: m.status, online: online.has(m.id) })),
-                });
-            }
+            if (core.isHosting) return res.json(core.membersView());
             res.json(await client.request('GET', '/api/team/members'));
         } catch (err) {
             fail(res, err);
@@ -210,7 +297,7 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
     app.post('/api/team/join', async (req, res) => {
         try {
             if (core.isHosting) throw Object.assign(new Error('This instance is hosting a team; disable hosting to join another'), { status: 409 });
-            const body = (req.body ?? {}) as { hostUrl?: string; code?: string; name?: string; invite?: string };
+            const body = (req.body ?? {}) as { hostUrl?: string; code?: string; name?: string; email?: string; invite?: string };
             // Either an invite link (one string) or hostUrl + code.
             const parsed =
                 typeof body.invite === 'string'
@@ -222,7 +309,12 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
             const code = parsed?.code ?? body.code;
             if (typeof hostUrl !== 'string' || typeof code !== 'string' || !code.trim())
                 throw Object.assign(new Error(typeof body.invite === 'string' ? 'Invite link not recognized' : 'hostUrl and code required'), { status: 400 });
-            const status = await client.join(hostUrl, code.trim(), (body.name ?? os.userInfo().username).trim());
+            const status = await client.join(
+                hostUrl,
+                code.trim(),
+                (body.name ?? os.userInfo().username).trim(),
+                typeof body.email === 'string' ? body.email : ''
+            );
             res.json(status);
         } catch (err) {
             fail(res, err);
@@ -239,10 +331,11 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
     app.post('/api/team/host/enable', async (req, res) => {
         try {
             if (svc.getMembership()) throw Object.assign(new Error('This instance is a member of another team; leave it first'), { status: 409 });
-            const { port, name, relay } = (req.body ?? {}) as { port?: number; name?: string; relay?: boolean };
+            const { port, name, email, relay } = (req.body ?? {}) as { port?: number; name?: string; email?: string; relay?: boolean };
             const patch: Partial<TeamHostSettings> = { enabled: true };
             if (typeof port === 'number' && port > 0 && port < 65536) patch.port = Math.floor(port);
             if (typeof name === 'string' && name.trim()) patch.name = name.trim().slice(0, 64);
+            if (typeof email === 'string') patch.email = email.trim().slice(0, 254);
             if (typeof relay === 'boolean') patch.relay = relay;
             await deps.writeHostSettings(patch);
             res.json({ ...deps.readHostSettings(), ...core.hostStatus(), lanAddresses: lanAddresses(), relay: deps.relayStatus() });
@@ -266,10 +359,21 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
             const { name } = (req.body ?? {}) as { name?: string };
             const invite = svc.createInvite(typeof name === 'string' ? name.trim().slice(0, 64) : undefined);
             const port = core.hostStatus().port;
-            // Relay first: it works from anywhere; LAN addresses only from the same network.
-            const relayUrl = deps.relayStatus().url;
-            const hostUrls = [...(relayUrl ? [relayUrl] : []), ...lanAddresses().map(ip => `http://${ip}:${port}`)];
-            res.json({ ...invite, hostUrls, link: hostUrls[0] ? `${hostUrls[0]}#${invite.code}` : null });
+            // The link people are handed is relay-only: a LAN address is
+            // unreachable from anywhere else, so it would just fail silently
+            // for them. LAN addresses stay listed for the same-network case.
+            const relay = deps.relayStatus();
+            const hostUrls = [...(relay.url ? [relay.url] : []), ...lanAddresses().map(ip => `http://${ip}:${port}`)];
+            const reason: TeamInviteReason | null = relay.url
+                ? null
+                : !relay.enabled
+                  ? 'relay_off'
+                  : !relay.signedIn
+                    ? 'sign_in'
+                    : relay.state === 'error'
+                      ? 'error'
+                      : 'connecting';
+            res.json({ ...invite, hostUrls, link: relay.url ? `${relay.url}#${invite.code}` : null, reason, relayError: relay.lastError });
         } catch (err) {
             fail(res, err);
         }

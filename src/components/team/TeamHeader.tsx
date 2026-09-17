@@ -1,244 +1,132 @@
-import { useState } from 'react';
-import useSWR from 'swr';
-import { Check, ChevronDown, Loader2, Plus } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Input } from '@/components/ui/input';
-import { teamApiClient, type TeamChannel, type TeamStatus } from '@/services/teamApiClient';
+import { useEffect, useState, type KeyboardEvent } from 'react';
+import { Loader2, Search, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import type { TeamChannel, TeamMembers, TeamStatus } from '@/services/teamApiClient';
 import { cn } from '@/lib/utils';
-import { PersonAvatar, PresenceDot } from './TeamAvatar';
+import { PersonAvatar } from './TeamAvatar';
 
 /**
- * The line above the channel: which channel, whose team, who is here. Every
- * control is a word with its disclosure right after it — nothing parked at the
- * right edge.
+ * The line above the channel: which channel, whether we are connected, a
+ * search box over the whole team's history, and the members toggle. The
+ * channel list and the team name live in the rail — nothing is repeated.
  */
 export function TeamHeader({
     status,
-    channels,
     channel,
-    onSelectChannel,
-    onChannelsChanged,
+    members,
+    membersOpen,
+    onToggleMembers,
+    search,
+    onSearch,
 }: {
     status: TeamStatus;
-    channels: TeamChannel[];
     channel: TeamChannel | null;
-    onSelectChannel: (threadId: string) => void;
-    onChannelsChanged: () => void;
+    members: TeamMembers | undefined;
+    membersOpen: boolean;
+    onToggleMembers: () => void;
+    /** The active search, or null while reading a channel. */
+    search: string | null;
+    onSearch: (query: string | null) => void;
 }) {
-    const isHost = status.mode === 'host';
-    const teamName = isHost ? status.host.name : (status.client.teamName ?? 'Team');
     const connection =
         status.mode === 'member' && status.client.state !== 'connected'
             ? status.client.state === 'error'
                 ? (status.client.lastError ?? 'disconnected')
                 : 'reconnecting…'
             : null;
+    const people = [
+        { name: members?.organizer.name ?? status.host.name, avatar: members?.organizer.avatar ?? status.host.avatar },
+        ...(members?.members ?? []).filter(m => m.status === 'active').map(m => ({ name: m.name, avatar: m.avatar })),
+    ];
 
     return (
-        <div className="flex h-11 shrink-0 items-center gap-3 px-6 text-sm">
-            <ChannelSwitcher channels={channels} channel={channel} canCreate={isHost} onSelect={onSelectChannel} onChanged={onChannelsChanged} />
-            <span className="text-muted-foreground/50">·</span>
-            <span className="truncate text-muted-foreground">{teamName}</span>
-            <span className="text-muted-foreground/50">·</span>
-            {connection ? (
+        <div className="flex h-11 shrink-0 items-center gap-3 px-5 text-sm">
+            <span className="truncate font-medium">{channel ? `#${channel.name}` : '…'}</span>
+            {connection && (
                 <span className="flex items-center gap-1.5 text-muted-foreground">
                     <Loader2 size={11} className="animate-spin" />
                     {connection}
                 </span>
-            ) : (
-                <PresenceDisclosure status={status} />
             )}
+            <span className="flex-1" />
+            <SearchBox value={search} onSearch={onSearch} />
+            <button
+                type="button"
+                aria-pressed={membersOpen}
+                aria-label={membersOpen ? 'Hide members' : 'Show members'}
+                title={membersOpen ? 'Hide members' : 'Show members'}
+                onClick={onToggleMembers}
+                className={cn(
+                    'flex h-7 items-center gap-1.5 rounded-md px-1.5 text-xs transition-colors hover:bg-muted/50',
+                    membersOpen ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+                )}
+            >
+                <span className="flex items-center">
+                    {people.slice(0, 3).map((p, i) => (
+                        <PersonAvatar
+                            key={`${p.name}-${i}`}
+                            name={p.name}
+                            avatar={p.avatar}
+                            size={18}
+                            className={cn('ring-2 ring-background', i > 0 && '-ml-1.5')}
+                        />
+                    ))}
+                </span>
+                {people.length}
+            </button>
         </div>
     );
 }
 
-function ChannelSwitcher({
-    channels,
-    channel,
-    canCreate,
-    onSelect,
-    onChanged,
-}: {
-    channels: TeamChannel[];
-    channel: TeamChannel | null;
-    canCreate: boolean;
-    onSelect: (threadId: string) => void;
-    onChanged: () => void;
-}) {
-    const [open, setOpen] = useState(false);
-    const [name, setName] = useState('');
-    const [busy, setBusy] = useState(false);
-    const label = channel ? `#${channel.name}` : '…';
-    if (channels.length <= 1 && !canCreate) return <span className="font-medium">{label}</span>;
-    const create = async () => {
-        const n = name.trim();
-        if (!n || busy) return;
-        setBusy(true);
-        try {
-            const r = await teamApiClient.createChannel(n);
-            setName('');
-            onChanged();
-            onSelect(r.channel.threadId);
-            setOpen(false);
-        } finally {
-            setBusy(false);
+function SearchBox({ value, onSearch }: { value: string | null; onSearch: (query: string | null) => void }) {
+    const [text, setText] = useState(value ?? '');
+    useEffect(() => {
+        if (value === null) setText('');
+    }, [value]);
+    const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            const q = text.trim();
+            onSearch(q ? q : null);
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            setText('');
+            onSearch(null);
+            (e.target as HTMLInputElement).blur();
         }
     };
     return (
-        <Popover open={open} onOpenChange={setOpen}>
-            <PopoverTrigger asChild>
-                <button type="button" className="inline-flex items-center gap-1 font-medium transition-colors hover:text-foreground/80">
-                    {label}
-                    <ChevronDown size={12} className="text-muted-foreground" />
-                </button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="w-56 p-1">
-                {channels.map(c => (
-                    <button
-                        key={c.threadId}
-                        type="button"
-                        onClick={() => {
-                            onSelect(c.threadId);
-                            setOpen(false);
-                        }}
-                        className={cn(
-                            'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
-                            c.threadId === channel?.threadId ? 'text-foreground' : 'text-muted-foreground'
-                        )}
-                    >
-                        <span className="flex-1 truncate text-left">#{c.name}</span>
-                        {c.threadId === channel?.threadId && <Check size={12} />}
-                    </button>
-                ))}
-                {canCreate && (
-                    <form
-                        className="mt-1 flex items-center gap-1 border-t border-border/60 px-1 pt-1.5"
-                        onSubmit={e => {
-                            e.preventDefault();
-                            void create();
-                        }}
-                    >
-                        <Plus size={12} className="shrink-0 text-muted-foreground" />
-                        <Input
-                            value={name}
-                            onChange={e => setName(e.target.value)}
-                            placeholder="new channel"
-                            className="h-7 border-none bg-transparent px-1 text-sm shadow-none focus-visible:ring-0"
-                            spellCheck={false}
-                        />
-                    </form>
-                )}
-            </PopoverContent>
-        </Popover>
-    );
-}
-
-/** "3 online" → who, with an invite link for the organizer. */
-function PresenceDisclosure({ status }: { status: TeamStatus }) {
-    const [open, setOpen] = useState(false);
-    const isHost = status.mode === 'host';
-    // Members always fetch (the count sits in the header line); faster while the list is open.
-    const { data } = useSWR('team-members', () => teamApiClient.getMembers(), {
-        revalidateOnFocus: false,
-        refreshInterval: open ? 5000 : 30000,
-        dedupingInterval: 2000,
-    });
-    const onlineCount = isHost ? status.host.connectedMembers.length + 1 : data ? data.members.filter(m => m.online).length + 1 : null;
-    const [invite, setInvite] = useState<{ link: string | null; copied: boolean } | null>(null);
-    const [busy, setBusy] = useState(false);
-    const copyInvite = async () => {
-        if (busy) return;
-        setBusy(true);
-        try {
-            const inv = await teamApiClient.createInvite();
-            let copied = false;
-            if (inv.link) {
-                try {
-                    await navigator.clipboard.writeText(inv.link);
-                    copied = true;
-                } catch {
-                    /* clipboard unavailable — the link is shown instead */
-                }
-            }
-            setInvite({ link: inv.link, copied });
-        } finally {
-            setBusy(false);
-        }
-    };
-    const rows = [
-        {
-            id: 'organizer',
-            name: data?.organizer.name ?? (isHost ? status.host.name : (status.client.teamName ?? 'organizer')),
-            online: true,
-            me: isHost,
-            organizer: true,
-        },
-        ...(data?.members ?? [])
-            .filter(m => m.status === 'active')
-            .map(m => ({ id: m.id, name: m.name, online: m.online, me: !isHost && m.id === status.client.memberId, organizer: false })),
-    ];
-    return (
-        <Popover
-            open={open}
-            onOpenChange={o => {
-                setOpen(o);
-                if (!o) setInvite(null);
-            }}
+        <label
+            className={cn(
+                'flex h-7 w-56 items-center gap-1.5 rounded-md border border-transparent bg-muted/50 px-2 text-xs transition-colors focus-within:border-border focus-within:bg-background',
+                value !== null && 'border-border bg-background'
+            )}
         >
-            <PopoverTrigger asChild>
-                <button type="button" className="inline-flex items-center gap-1.5 text-muted-foreground transition-colors hover:text-foreground">
-                    <PresenceDot online />
-                    {onlineCount === null ? 'online' : `${onlineCount} online`}
-                    <ChevronDown size={12} />
-                </button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="w-64 p-1">
-                <div className="max-h-64 overflow-y-auto">
-                    {rows.map(r => (
-                        <div key={r.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm">
-                            <PersonAvatar name={r.name} size={22} />
-                            <span className="min-w-0 truncate text-left">{r.name}</span>
-                            <PresenceDot online={r.online} />
-                            <span className="text-xs text-muted-foreground">
-                                {r.organizer ? (r.me ? 'organizer · you' : 'organizer') : r.me ? 'you' : r.online ? '' : 'away'}
-                            </span>
-                        </div>
-                    ))}
-                    {!data && !isHost && (
-                        <div className="px-2 py-1.5 text-xs text-muted-foreground">
-                            <Loader2 size={11} className="mr-1 inline animate-spin" />
-                            loading
-                        </div>
-                    )}
-                </div>
-                {isHost && (
-                    <div className="mt-1 border-t border-border/60 px-2 pb-1 pt-2 text-xs">
-                        {invite && !invite.link ? (
-                            <div className="text-muted-foreground">No reachable address yet — turn on Reach from anywhere in Settings → Team.</div>
-                        ) : invite ? (
-                            <div className="space-y-1">
-                                <div className="flex items-center gap-1.5 text-foreground">
-                                    <Check size={12} />
-                                    {invite.copied ? 'Invite link copied' : 'Invite link'}
-                                </div>
-                                <div className="truncate font-mono text-[11px] text-muted-foreground" title={invite.link ?? ''}>
-                                    {invite.link}
-                                </div>
-                                <div className="text-muted-foreground">Single use · valid for 7 days</div>
-                            </div>
-                        ) : (
-                            <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void copyInvite()}
-                                className="text-muted-foreground transition-colors hover:text-foreground"
-                            >
-                                {busy ? 'Creating…' : 'Copy an invite link'}
-                            </button>
-                        )}
-                    </div>
-                )}
-            </PopoverContent>
-        </Popover>
+            <Search size={12} className="shrink-0 text-muted-foreground" />
+            <input
+                value={text}
+                onChange={e => setText(e.target.value)}
+                onKeyDown={onKeyDown}
+                placeholder="Search messages"
+                spellCheck={false}
+                aria-label="Search messages"
+                className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground/70"
+            />
+            {(text || value !== null) && (
+                <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Clear search"
+                    className="-mr-1 text-muted-foreground"
+                    onClick={() => {
+                        setText('');
+                        onSearch(null);
+                    }}
+                >
+                    <X size={11} />
+                </Button>
+            )}
+        </label>
     );
 }

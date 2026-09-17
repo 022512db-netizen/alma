@@ -10,7 +10,8 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { createServer, type Server } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
-import type { TeamCore } from './core';
+import type { TeamCore, TeamSubmitFile } from './core';
+import { MAX_TEAM_FILES, MAX_TEAM_FILE_BYTES } from './core';
 import * as svc from './service';
 
 interface MemberRequest extends Request {
@@ -21,6 +22,84 @@ function bearer(req: Request): string | null {
     const h = req.headers.authorization;
     if (typeof h === 'string' && h.startsWith('Bearer ')) return h.slice(7).trim();
     return null;
+}
+
+/** A Gravatar hash is 64 hex chars; anything else is dropped rather than stored. */
+function cleanAvatar(v: unknown): string | null {
+    return typeof v === 'string' && /^[a-f0-9]{64}$/.test(v) ? v : null;
+}
+
+function escapeHtml(v: string): string {
+    return v.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] ?? ch);
+}
+
+/**
+ * What a person sees when they open an invite link in a browser. Desktop Alma
+ * has no URL scheme, so the page's one job is to get the link (code and all,
+ * which lives in the fragment and never reached this server) onto their
+ * clipboard and tell them where to paste it. Plain HTML, no assets.
+ */
+function invitePage(teamName: string): string {
+    const team = escapeHtml(teamName || 'a team');
+    return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join ${team} on Alma</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1a1a1a; --muted: #737373; --line: #e5e5e5; --bg: #fff; --btn: #1a1a1a; --btn-fg: #fff; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #ececec; --muted: #8a8a8a; --line: #2a2a2a; --bg: #111; --btn: #ececec; --btn-fg: #111; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 440px; margin: 0 auto; padding: 96px 24px 64px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 8px; letter-spacing: -0.01em; }
+  p { margin: 0 0 20px; color: var(--muted); }
+  code { display: block; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; color: var(--fg); }
+  button { margin-top: 12px; padding: 9px 14px; border: 0; border-radius: 8px; background: var(--btn); color: var(--btn-fg); font: inherit; font-weight: 500; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  ol { margin: 28px 0 0; padding-left: 20px; color: var(--muted); }
+  li { margin: 4px 0; }
+  a { color: var(--fg); }
+  .missing { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>You’re invited to ${team}</h1>
+  <p>This is an invite to an Alma team. Copy the link and paste it into Alma to join.</p>
+  <code id="link"></code>
+  <button id="copy" type="button">Copy invite link</button>
+  <p class="missing" id="missing">This link has no invite code — ask the organizer for a fresh one.</p>
+  <ol>
+    <li>Open Alma (<a href="https://alma.now" rel="noopener">get it at alma.now</a> if you don’t have it).</li>
+    <li>Go to <strong>Team</strong> in the sidebar.</li>
+    <li>Paste the link under <strong>Join a team</strong>.</li>
+  </ol>
+</main>
+<script>
+  (function () {
+    var link = location.href;
+    var code = location.hash.slice(1);
+    var el = document.getElementById('link');
+    var btn = document.getElementById('copy');
+    if (!code) {
+      el.style.display = 'none';
+      btn.style.display = 'none';
+      document.getElementById('missing').style.display = 'block';
+      return;
+    }
+    el.textContent = link;
+    btn.addEventListener('click', function () {
+      var done = function () { btn.textContent = 'Copied'; btn.disabled = true; setTimeout(function () { btn.textContent = 'Copy invite link'; btn.disabled = false; }, 1600); };
+      if (navigator.clipboard) navigator.clipboard.writeText(link).then(done, function () { selectLink(); });
+      else selectLink();
+    });
+    function selectLink() { var r = document.createRange(); r.selectNodeContents(el); var s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+  })();
+</script>
+</body>
+</html>`;
 }
 
 function sendError(res: Response, err: unknown): void {
@@ -73,7 +152,10 @@ export class TeamHostListener {
     start(): Promise<void> {
         const app = express();
         app.disable('x-powered-by');
-        app.use(express.json({ limit: '256kb' }));
+        // Submissions carry images inline (base64); everything else is small.
+        const smallJson = express.json({ limit: '256kb' });
+        const submitJson = express.json({ limit: `${Math.ceil((MAX_TEAM_FILES * MAX_TEAM_FILE_BYTES * 1.4) / 1024 / 1024)}mb` });
+        app.use((req, res, next) => (req.method === 'POST' && /\/submit$/.test(req.path) ? submitJson(req, res, next) : smallJson(req, res, next)));
 
         // Renderer on a member machine never calls this directly (it goes
         // through its own loopback server), but a browser-based client may.
@@ -85,15 +167,21 @@ export class TeamHostListener {
             next();
         });
 
+        // The invite link opened in a browser lands here (the relay forwards `/`).
+        app.get(['/', '/invite'], (_req, res) => {
+            res.setHeader('Cache-Control', 'no-store');
+            res.type('html').send(invitePage(this.core.hostName()));
+        });
+
         app.get('/api/team/ping', (_req, res) => {
             res.json({ ok: true, team: this.core.hostName(), version: 1 });
         });
 
         app.post('/api/team/join', (req, res) => {
             try {
-                const { code, name } = (req.body ?? {}) as { code?: string; name?: string };
+                const { code, name, avatar } = (req.body ?? {}) as { code?: string; name?: string; avatar?: string | null };
                 if (typeof code !== 'string' || !code) return res.status(400).json({ error: 'code required' });
-                const { token, member } = svc.redeemInvite(code, typeof name === 'string' ? name : '');
+                const { token, member } = svc.redeemInvite(code, typeof name === 'string' ? name : '', cleanAvatar(avatar));
                 res.json({ token, member, teamName: this.core.hostName() });
             } catch (err) {
                 sendError(res, err);
@@ -112,11 +200,43 @@ export class TeamHostListener {
             res.json({ member: req.member, teamName: this.core.hostName() });
         });
 
+        // A member's name and avatar are theirs to change; nothing else on the row is.
+        app.post('/api/team/me', auth, (req: MemberRequest, res) => {
+            try {
+                const { name, avatar } = (req.body ?? {}) as { name?: string; avatar?: string | null };
+                const patch: { name?: string; avatar?: string | null } = {};
+                if (typeof name === 'string' && name.trim()) patch.name = name.trim().slice(0, 64);
+                if (avatar !== undefined) patch.avatar = cleanAvatar(avatar);
+                const member = svc.updateMemberProfile(req.member!.id, patch);
+                svc.audit(req.member!.id, 'member.profile', patch);
+                this.core.membersChanged();
+                res.json({ member, teamName: this.core.hostName() });
+            } catch (err) {
+                sendError(res, err);
+            }
+        });
+
         app.get('/api/team/members', auth, (_req, res) => {
-            const online = new Set(this.connectedMemberIds());
-            res.json({
-                organizer: { id: svc.ORGANIZER_ID, name: this.core.hostName() },
-                members: svc.listMembers().map(m => ({ id: m.id, name: m.name, status: m.status, online: online.has(m.id) })),
+            res.json(this.core.membersView());
+        });
+
+        app.get('/api/team/search', auth, (req, res) => {
+            try {
+                const q = typeof req.query.q === 'string' ? req.query.q : '';
+                res.json({ results: this.core.search(q) });
+            } catch (err) {
+                sendError(res, err);
+            }
+        });
+
+        // Images posted to a channel. Only files some channel message refers
+        // to are served — the organizer's private images share the directory.
+        app.get('/api/team/files/:name', auth, (req, res) => {
+            const file = this.core.teamFilePath(req.params.name);
+            if (!file) return res.status(404).json({ error: 'Not found' });
+            res.setHeader('Cache-Control', 'private, max-age=86400');
+            res.sendFile(file, err => {
+                if (err && !res.headersSent) res.status(404).json({ error: 'Not found' });
             });
         });
 
@@ -140,11 +260,21 @@ export class TeamHostListener {
 
         app.post('/api/team/channels/:id/submit', auth, async (req: MemberRequest, res) => {
             try {
-                const { text, replyToSlotId, askTeamAlma } = (req.body ?? {}) as { text?: string; replyToSlotId?: string; askTeamAlma?: boolean };
+                const { text, replyToSlotId, askTeamAlma, files } = (req.body ?? {}) as {
+                    text?: string;
+                    replyToSlotId?: string;
+                    askTeamAlma?: boolean;
+                    files?: TeamSubmitFile[];
+                };
+                // Over the wire only inline images are accepted — a member's
+                // gallery URL points at the member's machine, not this one.
+                if (Array.isArray(files) && files.some(f => typeof f?.url === 'string' && !f.url.startsWith('data:'))) {
+                    return res.status(400).json({ error: 'Images must be sent inline' });
+                }
                 const result = await this.core.submit(
                     req.params.id,
-                    { memberId: req.member!.id, name: req.member!.name },
-                    { text: text ?? '', replyToSlotId: replyToSlotId ?? null, askTeamAlma: askTeamAlma === true }
+                    { memberId: req.member!.id, name: req.member!.name, avatar: req.member!.avatar },
+                    { text: text ?? '', replyToSlotId: replyToSlotId ?? null, askTeamAlma: askTeamAlma === true, files }
                 );
                 res.json(result);
             } catch (err) {
@@ -176,7 +306,11 @@ export class TeamHostListener {
                     this.wss!.handleUpgrade(req, socket, head, ws => {
                         this.sockets.set(ws, member);
                         svc.touchMember(member.id);
-                        ws.on('close', () => this.sockets.delete(ws));
+                        ws.on('close', () => {
+                            this.sockets.delete(ws);
+                            this.core.membersChanged();
+                        });
+                        this.core.membersChanged();
                         try {
                             ws.send(JSON.stringify({ type: 'team_hello', data: { member, teamName: this.core.hostName() }, team: true }));
                         } catch {

@@ -1,11 +1,14 @@
+import { useState } from 'react';
 import almaIconUrl from '@/assets/alma-icon.png';
 import { cn } from '@/lib/utils';
 
 /**
- * Who said it. People get their initials on a quiet tint that stays the same
- * for the same name, so a reader learns to tell members apart by colour
- * without a legend; the team's Alma gets the app mark. Flat on purpose — an
- * avatar is a label, not a badge.
+ * Who said it. People get their Gravatar when they gave an email (the hash is
+ * all that ever reaches this machine — the email stays on theirs); otherwise
+ * initials on a quiet tint that stays the same for the same name, so a
+ * reader learns to tell members apart by colour without a legend. The
+ * team's Alma gets the app mark. Flat on purpose — an avatar is a label,
+ * not a badge.
  */
 
 const TINTS = ['oklch(0.72 0.09 30)', 'oklch(0.72 0.09 80)', 'oklch(0.72 0.09 140)', 'oklch(0.72 0.09 200)', 'oklch(0.72 0.09 260)', 'oklch(0.72 0.09 320)'];
@@ -27,12 +30,21 @@ function initialsOf(name: string): string {
         .join('');
 }
 
-export function PersonAvatar({ name, size = 24, className }: { name: string; size?: number; className?: string }) {
+/** Hashes Gravatar answered 404 for — no point asking again this session. */
+const missing = new Set<string>();
+
+function gravatarUrl(hash: string, px: number): string {
+    return `https://gravatar.com/avatar/${hash}?s=${px}&d=404`;
+}
+
+export function PersonAvatar({ name, avatar, size = 24, className }: { name: string; avatar?: string | null; size?: number; className?: string }) {
+    const [failed, setFailed] = useState(false);
+    const hash = avatar && /^[a-f0-9]{64}$/.test(avatar) && !missing.has(avatar) && !failed ? avatar : null;
     const tint = tintFor(name);
     return (
         <span
             aria-hidden
-            className={cn('inline-flex shrink-0 select-none items-center justify-center rounded-full font-medium leading-none', className)}
+            className={cn('inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full font-medium leading-none', className)}
             style={{
                 width: size,
                 height: size,
@@ -41,7 +53,20 @@ export function PersonAvatar({ name, size = 24, className }: { name: string; siz
                 backgroundColor: `color-mix(in oklch, ${tint} 16%, transparent)`,
             }}
         >
-            {initialsOf(name)}
+            {hash ? (
+                <img
+                    src={gravatarUrl(hash, size * 2)}
+                    alt=""
+                    draggable={false}
+                    style={{ width: size, height: size }}
+                    onError={() => {
+                        missing.add(hash);
+                        setFailed(true);
+                    }}
+                />
+            ) : (
+                initialsOf(name)
+            )}
         </span>
     );
 }

@@ -1,0 +1,112 @@
+import { useState } from 'react';
+import { Plus } from 'lucide-react';
+import { teamApiClient, type TeamChannel } from '@/services/teamApiClient';
+import { cn } from '@/lib/utils';
+
+/**
+ * 频道列表 — the left column: the team's name, then every channel as one
+ * word. The organizer adds a channel inline at the bottom of the list, the
+ * way a new item is added anywhere else in Alma; nobody opens a dialog.
+ */
+export function TeamChannelRail({
+    teamName,
+    channels,
+    selected,
+    canCreate,
+    onSelect,
+    onChanged,
+}: {
+    teamName: string;
+    channels: TeamChannel[];
+    selected: string | null;
+    canCreate: boolean;
+    onSelect: (threadId: string) => void;
+    onChanged: () => void;
+}) {
+    const [adding, setAdding] = useState(false);
+    const [name, setName] = useState('');
+    const [busy, setBusy] = useState(false);
+    const create = async () => {
+        const n = name.trim();
+        if (!n || busy) return;
+        setBusy(true);
+        try {
+            const r = await teamApiClient.createChannel(n);
+            setName('');
+            setAdding(false);
+            onChanged();
+            onSelect(r.channel.threadId);
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <nav aria-label="Channels" className="flex w-52 shrink-0 flex-col border-r border-border/60">
+            <div className="flex h-11 shrink-0 items-center px-4 text-sm font-medium">
+                <span className="truncate">{teamName}</span>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-3">
+                <div className="px-2 pb-0.5 pt-2 text-[11px] text-muted-foreground">Channels</div>
+                {channels.map(c => {
+                    const active = c.threadId === selected;
+                    return (
+                        <button
+                            key={c.threadId}
+                            type="button"
+                            aria-current={active ? 'page' : undefined}
+                            onClick={() => onSelect(c.threadId)}
+                            className={cn(
+                                'flex h-7 w-full shrink-0 items-center gap-1.5 rounded-md px-2 text-sm transition-colors',
+                                active ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+                            )}
+                        >
+                            <span className={cn('shrink-0', active ? 'text-muted-foreground' : 'text-muted-foreground/60')}>#</span>
+                            <span className="min-w-0 flex-1 truncate text-left">{c.name}</span>
+                            {c.generating && <span aria-label="Alma is answering" className="size-1.5 shrink-0 rounded-full bg-foreground/60" />}
+                        </button>
+                    );
+                })}
+                {canCreate &&
+                    (adding ? (
+                        <form
+                            className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-muted/50 px-2 text-sm"
+                            onSubmit={e => {
+                                e.preventDefault();
+                                void create();
+                            }}
+                        >
+                            <span className="shrink-0 text-muted-foreground/60">#</span>
+                            <input
+                                autoFocus
+                                value={name}
+                                onChange={e => setName(e.target.value.replace(/\s+/g, '-').toLowerCase())}
+                                onBlur={() => {
+                                    if (!name.trim()) setAdding(false);
+                                }}
+                                onKeyDown={e => {
+                                    if (e.key === 'Escape') {
+                                        setName('');
+                                        setAdding(false);
+                                    }
+                                }}
+                                placeholder="new-channel"
+                                spellCheck={false}
+                                aria-label="New channel name"
+                                disabled={busy}
+                                className="min-w-0 flex-1 bg-transparent p-0 text-sm leading-7 text-foreground outline-none placeholder:text-muted-foreground/50"
+                            />
+                        </form>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={() => setAdding(true)}
+                            className="flex h-7 w-full shrink-0 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground"
+                        >
+                            <Plus size={13} className="shrink-0" />
+                            <span className="flex-1 text-left">Add channel</span>
+                        </button>
+                    ))}
+            </div>
+        </nav>
+    );
+}

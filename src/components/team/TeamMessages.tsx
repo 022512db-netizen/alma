@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { CornerUpLeft } from 'lucide-react';
 import { Response } from '@/components/ai-elements/response';
 import { LoadingOrb } from '@/components/ui/loading-orb';
-import type { TeamMessage } from '@/services/teamApiClient';
+import { teamApiClient, type TeamMessage } from '@/services/teamApiClient';
 import { cn } from '@/lib/utils';
 import { AlmaAvatar, PersonAvatar } from './TeamAvatar';
-import { authorOf, textOf } from './teamText';
+import { authorOf, imagesOf, textOf } from './teamText';
 
 /**
  * 频道消息流 — one timeline for people and the team's Alma. Rows from the
@@ -72,9 +72,14 @@ export interface TeamMessagesProps {
     error: string | null;
     empty: ReactNode;
     onReply: (m: TeamMessage) => void;
+    /** A slot to scroll to and flash once the list has it (arriving from search). */
+    highlightSlot?: string | null;
+    onHighlighted?: () => void;
+    /** Current avatar per member — history follows a member's profile, the way it does in Slack. */
+    avatars?: Record<string, string | null>;
 }
 
-export function TeamMessages({ messages, generating, myId, loading, error, empty, onReply }: TeamMessagesProps) {
+export function TeamMessages({ messages, generating, myId, loading, error, empty, onReply, highlightSlot, onHighlighted, avatars }: TeamMessagesProps) {
     const rows = useMemo(() => layout(messages), [messages]);
     const bySlot = useMemo(() => {
         const map = new Map<string, TeamMessage>();
@@ -99,13 +104,20 @@ export function TeamMessages({ messages, generating, myId, loading, error, empty
     const last = messages[messages.length - 1];
     // The answer is on its way but no assistant row has arrived yet.
     const pendingAnswer = generating && (!last || last.role !== 'assistant');
-    const jumpTo = (slot: string) => {
+    const jumpTo = (slot: string): boolean => {
         const el = listRef.current?.querySelector<HTMLElement>(`[data-slot-id="${CSS.escape(slot)}"]`);
-        if (!el) return;
+        if (!el) return false;
+        pinnedRef.current = false;
         el.scrollIntoView({ block: 'center', behavior: 'smooth' });
         el.classList.add('team-row-flash');
         setTimeout(() => el.classList.remove('team-row-flash'), 1200);
+        return true;
     };
+    useEffect(() => {
+        if (!highlightSlot || loading) return;
+        if (jumpTo(highlightSlot)) onHighlighted?.();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [highlightSlot, loading, messages]);
 
     return (
         <div ref={listRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-6">
@@ -123,6 +135,8 @@ export function TeamMessages({ messages, generating, myId, loading, error, empty
                     const tools = isAlma ? toolCount(m) : 0;
                     const streaming = generating && isAlma && m.id === last?.id;
                     const slot = m.metadata.slotId ?? m.id;
+                    const authorId = m.metadata.teamAuthor?.memberId;
+                    const avatar = (authorId && avatars?.[authorId]) ?? m.metadata.teamAuthor?.avatar ?? null;
                     return (
                         <div key={m.id}>
                             {day && (
@@ -144,7 +158,7 @@ export function TeamMessages({ messages, generating, myId, loading, error, empty
                                         isAlma ? (
                                             <AlmaAvatar size={28} />
                                         ) : (
-                                            <PersonAvatar name={name} size={28} />
+                                            <PersonAvatar name={name} avatar={avatar} size={28} />
                                         )
                                     ) : (
                                         <span className="block pt-0.5 text-right text-[10px] leading-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
@@ -185,8 +199,9 @@ export function TeamMessages({ messages, generating, myId, loading, error, empty
                                             <Response isStreaming={streaming}>{text}</Response>
                                         </div>
                                     ) : (
-                                        <div className="whitespace-pre-wrap break-words text-sm leading-6">{text}</div>
+                                        text && <div className="whitespace-pre-wrap break-words text-sm leading-6">{text}</div>
                                     )}
+                                    <MessageImages message={m} />
                                 </div>
                             </div>
                         </div>
@@ -202,6 +217,45 @@ export function TeamMessages({ messages, generating, myId, loading, error, empty
                     </div>
                 )}
             </div>
+        </div>
+    );
+}
+
+/** Images posted with a message — a quiet row; click opens one in the lightbox the private chat uses. */
+function MessageImages({ message }: { message: TeamMessage }) {
+    const images = imagesOf(message);
+    if (images.length === 0) return null;
+    const open = (index: number) => {
+        if (typeof window === 'undefined' || !window.lightboxWindow?.open) return;
+        void window.lightboxWindow
+            .open({
+                images: images.map((img, i) => ({
+                    id: `${message.id}-${i}`,
+                    url: teamApiClient.resolveFileUrl(img.url),
+                    mediaType: img.mediaType,
+                    filename: img.filename,
+                })),
+                currentIndex: index,
+            })
+            .catch(err => console.error('Failed to open image in lightbox:', err));
+    };
+    return (
+        <div className="mt-1 flex flex-wrap gap-2">
+            {images.map((img, i) => {
+                const url = teamApiClient.resolveFileUrl(img.url);
+                const name = img.filename ?? `image ${i + 1}`;
+                return (
+                    <button
+                        key={`${img.url}-${i}`}
+                        type="button"
+                        onClick={() => open(i)}
+                        className="block overflow-hidden rounded-lg border border-border/60 transition-colors hover:border-foreground/30"
+                        title={name}
+                    >
+                        <img src={url} alt={name} loading="lazy" draggable={false} className="block max-h-72 max-w-[min(100%,420px)] object-contain" />
+                    </button>
+                );
+            })}
         </div>
     );
 }

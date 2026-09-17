@@ -12,6 +12,7 @@
  *     applied here for members and organizer alike.
  *   - Nothing here reaches into a member's machine. Ever.
  */
+import path from 'path';
 import type { UIMessage } from 'ai';
 import type { ChatMessage } from '../database-sqlite';
 import { databaseService } from '../database-sqlite';
@@ -39,6 +40,23 @@ export interface TeamDraft {
     createdAt: string;
 }
 
+/** An image attached to a submission — a data: URL, or (organizer only) this instance's own gallery-cache URL. */
+export interface TeamSubmitFile {
+    url: string;
+    mediaType: string;
+    filename?: string;
+}
+
+export const TEAM_FILE_ROUTE = '/api/team/files/';
+export const MAX_TEAM_FILES = 6;
+/** Per image, decoded. Members compress before upload (≤1024px JPEG), so this is generous. */
+export const MAX_TEAM_FILE_BYTES = 8 * 1024 * 1024;
+
+export interface TeamMembersView {
+    organizer: { id: string; name: string; avatar: string | null };
+    members: Array<{ id: string; name: string; avatar: string | null; status: svc.TeamMember['status']; online: boolean }>;
+}
+
 export interface TeamCoreDeps {
     /** Persist + broadcast a user message without answering it. */
     appendMessage: (threadId: string, message: UIMessage, metadata: Record<string, unknown>) => ChatMessage;
@@ -51,6 +69,14 @@ export interface TeamCoreDeps {
     enrich: (message: ChatMessage) => ChatMessage;
     /** The organizer's display name. */
     hostName: () => string;
+    /** The organizer's Gravatar hash (see service.gravatarHash), or null. */
+    hostAvatar: () => string | null;
+    /** Move inline data: URLs (images) in a message out to the gallery cache before it is stored. */
+    persistInlineFiles: (message: UIMessage) => UIMessage;
+    /** Basename of a gallery-cache URL served by THIS instance, or null for any other URL. */
+    galleryFileName: (url: string) => string | null;
+    /** Absolute path of a file in this instance's gallery cache (no existence check). */
+    galleryFilePath: (name: string) => string;
     /** Broadcast to the host's own UI (`/ws/threads`) — used for host-side status changes. */
     broadcastLocal: (type: string, data: unknown) => void;
     /** Deliver a team envelope to this instance's own `/ws/team` subscribers. */
@@ -116,8 +142,23 @@ export class TeamCore {
         if (member) {
             this.host?.disconnectMember(memberId);
             this.deps.broadcastLocal('team_status', this.hostStatus());
+            this.membersChanged();
         }
         return member;
+    }
+
+    /** Who is in the team and who is here right now — the same list on every machine. */
+    membersView(): TeamMembersView {
+        const online = new Set(this.hostStatus().connectedMembers);
+        return {
+            organizer: { id: svc.ORGANIZER_ID, name: this.deps.hostName(), avatar: this.deps.hostAvatar() },
+            members: svc.listMembers().map(m => ({ id: m.id, name: m.name, avatar: m.avatar, status: m.status, online: online.has(m.id) })),
+        };
+    }
+
+    /** Presence or a profile changed — every client redraws its member list from this, no polling. */
+    membersChanged(): void {
+        this.fanOut('team_members_changed', this.membersView());
     }
 
     // ------------------------------------------------------------ channels
@@ -162,21 +203,92 @@ export class TeamCore {
     toView(m: ChatMessage): TeamMessageView {
         const meta = (m.metadata || {}) as Record<string, unknown>;
         // Host-authored user messages carry no teamAuthor — that IS the organizer.
-        const teamAuthor = m.message.role === 'user' && !meta.teamAuthor ? { memberId: svc.ORGANIZER_ID, name: this.deps.hostName() } : meta.teamAuthor;
+        const teamAuthor =
+            m.message.role === 'user' && !meta.teamAuthor
+                ? { memberId: svc.ORGANIZER_ID, name: this.deps.hostName(), avatar: this.deps.hostAvatar() }
+                : meta.teamAuthor;
         return {
             id: m.id,
             threadId: m.threadId,
             role: m.message.role,
-            parts: m.message.parts,
+            parts: this.teamFileUrls(m.message.parts),
             timestamp: m.timestamp,
             metadata: { ...meta, teamAuthor },
         };
     }
 
+    /**
+     * Images are stored as `http://localhost:<hostPort>/api/gallery/cache/<name>`
+     * — an address only the host machine can open. Every view hands out the
+     * same relative `/api/team/files/<name>` instead; each client's own
+     * loopback resolves it (host: straight from the cache, member: proxied
+     * through the token). One shape for everybody, no per-client rewriting.
+     */
+    private teamFileUrls(parts: UIMessage['parts']): UIMessage['parts'] {
+        if (!Array.isArray(parts)) return parts;
+        let changed = false;
+        const next = parts.map(part => {
+            const p = part as { type?: string; url?: string; output?: { image_url?: string } };
+            if (p?.type === 'file' && typeof p.url === 'string') {
+                const name = this.deps.galleryFileName(p.url);
+                if (!name) return part;
+                changed = true;
+                return { ...(part as object), url: `${TEAM_FILE_ROUTE}${encodeURIComponent(name)}` } as typeof part;
+            }
+            const imageUrl = p?.output && typeof p.output === 'object' ? p.output.image_url : undefined;
+            if (typeof imageUrl === 'string') {
+                const name = this.deps.galleryFileName(imageUrl);
+                if (!name) return part;
+                changed = true;
+                return { ...(part as object), output: { ...p.output, image_url: `${TEAM_FILE_ROUTE}${encodeURIComponent(name)}` } } as typeof part;
+            }
+            return part;
+        });
+        return changed ? next : parts;
+    }
+
+    /**
+     * Absolute path of a team file for serving, or null when `name` is not a
+     * plain basename of a file some team channel message refers to. The
+     * member listener calls this for every request; the organizer's private
+     * images live in the same cache directory and must stay invisible.
+     */
+    teamFilePath(name: string): string | null {
+        if (!name || name !== path.basename(name) || name.startsWith('.')) return null;
+        if (!svc.isTeamFile(name)) return null;
+        return this.deps.galleryFilePath(name);
+    }
+
+    // ------------------------------------------------------------ search
+
+    /**
+     * Full-text-ish search over every channel: case-insensitive substring on
+     * the text parts, newest first. Team histories are small enough that a
+     * scan is fine and keeps the results exactly consistent with the views.
+     */
+    search(query: string, limit = 50): Array<TeamMessageView & { channelName: string }> {
+        const q = query.trim().toLowerCase();
+        if (!q) return [];
+        const out: Array<TeamMessageView & { channelName: string }> = [];
+        for (const channel of svc.listChannels()) {
+            const thread = databaseService.getThreadWithMessages(channel.threadId);
+            if (!thread) continue;
+            for (const m of thread.messages) {
+                const text = (m.message.parts || [])
+                    .map(p => (p?.type === 'text' && typeof (p as { text?: unknown }).text === 'string' ? (p as { text: string }).text : ''))
+                    .join('\n');
+                if (!text.toLowerCase().includes(q)) continue;
+                out.push({ ...this.toView(this.deps.enrich(m)), channelName: channel.name });
+            }
+        }
+        out.sort((a, b) => (a.timestamp < b.timestamp ? 1 : a.timestamp > b.timestamp ? -1 : 0));
+        return out.slice(0, limit);
+    }
+
     // ------------------------------------------------------------ submit
 
     /**
-     * A member (or the organizer) posts to a channel. Plain text only in P0.
+     * A member (or the organizer) posts to a channel: text, images, or both.
      * The message is durable the moment this returns; whether the team's Alma
      * answers is decided here and only here, from the organizer's policy.
      * `reason` tells the submitter why it did or didn't (e.g. rate-limited).
@@ -184,11 +296,12 @@ export class TeamCore {
     async submit(
         threadId: string,
         author: svc.TeamAuthor,
-        input: { text: string; replyToSlotId?: string | null; askTeamAlma?: boolean }
+        input: { text: string; replyToSlotId?: string | null; askTeamAlma?: boolean; files?: TeamSubmitFile[] }
     ): Promise<{ asked: boolean; steered: boolean; reason: svc.TeamAlmaVerdict['reason'] }> {
         this.assertChannel(threadId);
         const text = (input.text ?? '').trim();
-        if (!text) throw Object.assign(new Error('Empty submission'), { status: 400 });
+        const files = this.checkFiles(input.files);
+        if (!text && files.length === 0) throw Object.assign(new Error('Empty submission'), { status: 400 });
         if (text.length > 20_000) throw Object.assign(new Error('Submission too long'), { status: 413 });
 
         const metadata: Record<string, unknown> = {
@@ -199,9 +312,15 @@ export class TeamCore {
         if (input.replyToSlotId) metadata.replyToSlotId = input.replyToSlotId;
 
         const verdict = svc.decideTeamAlma({ text, askTeamAlma: input.askTeamAlma === true, author, threadId });
-        svc.audit(author.memberId, 'channel.submit', { threadId, chars: text.length, ask: verdict.answer, reason: verdict.reason });
+        svc.audit(author.memberId, 'channel.submit', { threadId, chars: text.length, files: files.length, ask: verdict.answer, reason: verdict.reason });
 
-        const uiMessage = { role: 'user' as const, parts: [{ type: 'text' as const, text }] };
+        const parts: UIMessage['parts'] = [
+            ...(text ? [{ type: 'text' as const, text }] : []),
+            ...files.map(f => ({ type: 'file' as const, mediaType: f.mediaType, url: f.url, filename: f.filename })),
+        ];
+        // Inline images go to the gallery cache here, before the row exists —
+        // the same rule every other write path follows (see persistUIMessageImages).
+        const uiMessage = { role: 'user' as const, parts: this.deps.persistInlineFiles({ id: 'pending', role: 'user', parts }).parts };
         if (!verdict.answer) {
             this.deps.appendMessage(threadId, { id: databaseService.generateId(), ...uiMessage }, metadata);
             return { asked: false, steered: false, reason: verdict.reason };
@@ -218,6 +337,26 @@ export class TeamCore {
             console.error(`[Team] generation failed for channel ${threadId}:`, err instanceof Error ? err.message : err);
         });
         return { asked: true, steered: false, reason: verdict.reason };
+    }
+
+    /** Only images, only a few, only sizes the cache can hold; anything else is a 400 — never silently dropped. */
+    private checkFiles(files: TeamSubmitFile[] | undefined): TeamSubmitFile[] {
+        if (files === undefined || files === null) return [];
+        if (!Array.isArray(files)) throw Object.assign(new Error('files must be an array'), { status: 400 });
+        if (files.length > MAX_TEAM_FILES) throw Object.assign(new Error(`At most ${MAX_TEAM_FILES} images per post`), { status: 400 });
+        return files.map(f => {
+            if (!f || typeof f.url !== 'string' || typeof f.mediaType !== 'string') throw Object.assign(new Error('Bad file part'), { status: 400 });
+            const mediaType = f.mediaType.toLowerCase();
+            if (!mediaType.startsWith('image/')) throw Object.assign(new Error('Only images can be posted to a channel'), { status: 400 });
+            const own = this.deps.galleryFileName(f.url);
+            if (!own) {
+                const m = /^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/.exec(f.url);
+                if (!m) throw Object.assign(new Error('Image must be a data: URL'), { status: 400 });
+                if ((m[2].length * 3) / 4 > MAX_TEAM_FILE_BYTES) throw Object.assign(new Error('Image too large'), { status: 413 });
+            }
+            const filename = typeof f.filename === 'string' ? f.filename.slice(0, 120) : undefined;
+            return { url: f.url, mediaType, filename };
+        });
     }
 
     // ------------------------------------------------------------ policy

@@ -12,3 +12,16 @@ export function textOf(m: TeamMessage): string {
 export function authorOf(m: TeamMessage): string {
     return m.role === 'assistant' ? 'Alma' : (m.metadata.teamAuthor?.name ?? 'someone');
 }
+
+/** Images attached to a post (`/api/team/files/<name>` on every machine; resolve before use in an `<img>`). */
+export function imagesOf(m: TeamMessage): Array<{ url: string; mediaType: string; filename?: string }> {
+    return (m.parts || [])
+        .filter(
+            (p): p is { type: 'file'; url: string; mediaType: string; filename?: string } =>
+                p?.type === 'file' &&
+                typeof (p as { url?: unknown }).url === 'string' &&
+                typeof (p as { mediaType?: unknown }).mediaType === 'string' &&
+                (p as { mediaType: string }).mediaType.startsWith('image/')
+        )
+        .map(p => ({ url: p.url, mediaType: p.mediaType, filename: p.filename }));
+}

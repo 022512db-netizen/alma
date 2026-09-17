@@ -120,6 +120,7 @@ import { registerCrystalRoutes } from './crystal/api';
 import { TeamCore } from './team/core';
 import { TeamClient } from './team/client';
 import { registerTeamRoutes, DEFAULT_TEAM_PORT, type TeamHostSettings, type TeamRelayStatus } from './team/api';
+import { gravatarHash as teamGravatarHash } from './team/service';
 import { initCrystalExtractor, scheduleCrystalExtraction } from './crystal/extractor';
 import { registerThreadBriefRoutes } from './threadBrief/api';
 import { initProjectAffinityHook, initThreadBriefClerk, scheduleThreadBrief } from './threadBrief/service';
@@ -30025,7 +30026,7 @@ ${result.logs}
                     const thread = databaseService.getThreadById(threadId);
                     const meta = (thread?.metadata || {}) as Record<string, unknown>;
                     const activePath: string[] = Array.isArray(meta.activePath) ? (meta.activePath as string[]) : [];
-                    const [saved] = databaseService.addMessage(threadId, uiMessage, {
+                    const [saved] = databaseService.addMessage(threadId, this.persistUIMessageImages(uiMessage), {
                         parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
                         slotId: null,
                         depth: activePath.length,
@@ -30058,6 +30059,10 @@ ${result.logs}
                 isGenerating: threadId => this.activeGenerations.has(threadId),
                 enrich: m => this.enrichMessageForBroadcast(m),
                 hostName: () => this.readTeamHostSettings().name,
+                hostAvatar: () => this.readTeamHostSettings().avatar,
+                persistInlineFiles: m => this.persistUIMessageImages(m),
+                galleryFileName: url => this.galleryFileNameFromUrl(url),
+                galleryFilePath: name => path.join(this.galleryCacheDir, path.basename(name)),
                 broadcastLocal: (type, data) => this.broadcastThreadSync(type, data),
                 emitLocal,
             });
@@ -30068,6 +30073,16 @@ ${result.logs}
                 readHostSettings: () => this.readTeamHostSettings(),
                 writeHostSettings: patch => this.writeTeamHostSettings(patch),
                 relayStatus: () => this.teamRelayStatus(),
+                galleryFileName: url => this.galleryFileNameFromUrl(url),
+                galleryFilePath: name => path.join(this.galleryCacheDir, path.basename(name)),
+                readGalleryFileAsDataUrl: async name => {
+                    const safe = path.basename(name);
+                    const buf = await fs.promises.readFile(path.join(this.galleryCacheDir, safe));
+                    const ext = safe.split('.').pop()?.toLowerCase() ?? '';
+                    const mediaType =
+                        ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : 'image/png';
+                    return `data:${mediaType};base64,${buf.toString('base64')}`;
+                },
                 beginRelaySignIn: () => {
                     const flow = this.mobileRelayOAuth.begin(this.port);
                     this.relayOAuthPurpose.set(flow.state, 'team');
@@ -30079,21 +30094,38 @@ ${result.logs}
         }
     }
 
+    /** `http://localhost:<port>/api/gallery/cache/<name>` → `<name>`; anything else → null. */
+    private galleryFileNameFromUrl(url: string): string | null {
+        const prefix = `http://localhost:${this.port}/api/gallery/cache/`;
+        if (typeof url !== 'string' || !url.startsWith(prefix)) return null;
+        const name = decodeURIComponent(url.slice(prefix.length).split(/[?#]/)[0]);
+        return name && name === path.basename(name) ? name : null;
+    }
+
     private readTeamHostSettings(): TeamHostSettings {
+        // The organizer's Gravatar comes from the email they typed, falling back
+        // to the relay account they signed in with. Only the hash ever leaves.
+        const avatarFor = (email: string): string | null => {
+            const source = email || this.getMobileRelayPublicStatus().accountEmail || '';
+            return source ? teamGravatarHash(source) : null;
+        };
         try {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow?.settingsData ? JSON.parse(settingsRow.settingsData) : {};
             const host = settings?.team?.host || {};
             const port = Number(host.port);
+            const email = typeof host.email === 'string' ? host.email.trim() : '';
             return {
                 enabled: host.enabled === true,
                 port: Number.isInteger(port) && port > 0 && port < 65536 ? port : DEFAULT_TEAM_PORT,
                 name: typeof host.name === 'string' && host.name.trim() ? host.name.trim() : os.userInfo().username,
+                email,
+                avatar: avatarFor(email),
                 relay: host.relay !== false,
                 relayCode: typeof host.relayCode === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(host.relayCode) ? host.relayCode : '',
             };
         } catch {
-            return { enabled: false, port: DEFAULT_TEAM_PORT, name: os.userInfo().username, relay: true, relayCode: '' };
+            return { enabled: false, port: DEFAULT_TEAM_PORT, name: os.userInfo().username, email: '', avatar: avatarFor(''), relay: true, relayCode: '' };
         }
     }
 
@@ -30102,7 +30134,9 @@ ${result.logs}
         try {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow?.settingsData ? JSON.parse(settingsRow.settingsData) : {};
-            settings.team = { ...(settings.team || {}), host: { ...this.readTeamHostSettings(), ...(settings.team?.host || {}), ...patch } };
+            // `avatar` is derived from the email at read time, never stored.
+            const { avatar: _avatar, ...base } = this.readTeamHostSettings();
+            settings.team = { ...(settings.team || {}), host: { ...base, ...(settings.team?.host || {}), ...patch } };
             const saved = databaseService.saveSettings(JSON.stringify(settings));
             this.broadcastSettingsSync('settings_updated', JSON.parse(saved.settingsData));
         } finally {

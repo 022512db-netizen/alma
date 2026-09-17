@@ -16,6 +16,8 @@ export interface TeamClientStatus {
     hostUrl: string | null;
     memberId: string | null;
     name: string | null;
+    email: string | null;
+    avatar: string | null;
     teamName: string | null;
     state: 'idle' | 'connecting' | 'connected' | 'error';
     lastError: string | null;
@@ -37,20 +39,26 @@ export class TeamClient {
             hostUrl: m?.hostUrl ?? null,
             memberId: m?.memberId ?? null,
             name: m?.name ?? null,
+            email: m?.email ?? null,
+            avatar: m?.avatar ?? null,
             teamName: m?.teamName ?? null,
             state: m ? this.state : 'idle',
             lastError: this.lastError,
         };
     }
 
-    /** Redeem an invite on `hostUrl`, persist the membership, start streaming. */
-    async join(hostUrl: string, code: string, name: string): Promise<TeamClientStatus> {
+    /**
+     * Redeem an invite on `hostUrl`, persist the membership, start streaming.
+     * The email stays on this machine; the host only ever sees its Gravatar hash.
+     */
+    async join(hostUrl: string, code: string, name: string, email = ''): Promise<TeamClientStatus> {
         const base = hostUrl.trim().replace(/\/+$/, '');
         if (!/^https?:\/\//.test(base)) throw Object.assign(new Error('hostUrl must start with http:// or https://'), { status: 400 });
+        const avatar = svc.gravatarHash(email);
         const res = await fetch(`${base}/api/team/join`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code, name }),
+            body: JSON.stringify({ code, name, avatar }),
             signal: AbortSignal.timeout(15_000),
         });
         const body = (await res.json().catch(() => ({}))) as { token?: string; member?: svc.TeamMember; teamName?: string; error?: string };
@@ -60,11 +68,26 @@ export class TeamClient {
             token: body.token,
             memberId: body.member.id,
             name: body.member.name,
+            email: email.trim(),
+            avatar,
             teamName: body.teamName ?? '',
             joinedAt: new Date().toISOString(),
         });
         this.lastError = null;
         this.connect();
+        return this.status();
+    }
+
+    /** Change how this member appears to the team; the host is told the name and the hash, never the email. */
+    async updateProfile(patch: { name?: string; email?: string }): Promise<TeamClientStatus> {
+        const m = svc.getMembership();
+        if (!m) throw Object.assign(new Error('Not a member of any team'), { status: 409 });
+        const name = typeof patch.name === 'string' && patch.name.trim() ? patch.name.trim().slice(0, 64) : m.name;
+        const email = typeof patch.email === 'string' ? patch.email.trim() : m.email;
+        const avatar = svc.gravatarHash(email);
+        const r = await this.request<{ member?: svc.TeamMember }>('POST', '/api/team/me', { name, avatar });
+        svc.setMembership({ ...m, name: r.member?.name ?? name, email, avatar });
+        this.emitStatus();
         return this.status();
     }
 
@@ -98,6 +121,21 @@ export class TeamClient {
             throw Object.assign(new Error(data?.error || `Host returned ${res.status}`), { status: res.status });
         }
         return data;
+    }
+
+    /** Fetch a host file (channel image) as raw bytes — piped straight through to the renderer. */
+    async fetchRaw(path: string): Promise<globalThis.Response> {
+        const m = svc.getMembership();
+        if (!m) throw Object.assign(new Error('Not a member of any team'), { status: 409 });
+        const res = await fetch(`${m.hostUrl}${path}`, {
+            headers: { Authorization: `Bearer ${m.token}` },
+            signal: AbortSignal.timeout(30_000),
+        });
+        if (!res.ok) {
+            if (res.status === 401) this.noteError('Token rejected by host (revoked?)');
+            throw Object.assign(new Error(`Host returned ${res.status}`), { status: res.status });
+        }
+        return res;
     }
 
     // ---------------------------------------------------------- WS relay

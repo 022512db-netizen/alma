@@ -1,16 +1,20 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { CornerUpLeft, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
+import { CornerUpLeft, ImageIcon, X } from 'lucide-react';
 import { PromptInputSubmit } from '@/components/ai-elements/prompt-input';
+import { Button } from '@/components/ui/button';
+import { LoadingOrb } from '@/components/ui/loading-orb';
 import type { TeamMessage } from '@/services/teamApiClient';
 import { cn } from '@/lib/utils';
 import { AlmaAvatar } from './TeamAvatar';
+import { imageFilesOf, type TeamAttachment } from './teamImages';
 import { authorOf, textOf } from './teamText';
 
 /**
  * 频道输入框 — the same shell as the private composer, with the two things
  * a channel adds: a reply target, and whether the team's Alma is asked.
  * `@` completes to the organizer's topics; a draft from this machine's Alma
- * lands here for the person to post or discard.
+ * lands here for the person to post or discard. Images come in by button,
+ * paste or drop and go out with the post.
  */
 
 /** The `@…` token the caret is in, if any — what the candidate list completes. */
@@ -41,6 +45,10 @@ export interface TeamComposerProps {
     /** One line under the box: a send error, or why Alma stayed quiet. */
     note: { text: string; tone: 'muted' | 'error' } | null;
     textareaRef: React.RefObject<HTMLTextAreaElement>;
+    /** Images waiting to go with the post (owned by the page so a send can clear them). */
+    attachments: TeamAttachment[];
+    onAddFiles: (files: File[]) => void;
+    onRemoveAttachment: (id: string) => void;
 }
 
 export function TeamComposer({
@@ -59,6 +67,9 @@ export function TeamComposer({
     mentionables,
     note,
     textareaRef,
+    attachments,
+    onAddFiles,
+    onRemoveAttachment,
 }: TeamComposerProps) {
     const [caret, setCaret] = useState(0);
     const [highlight, setHighlight] = useState(0);
@@ -118,8 +129,41 @@ export function TeamComposer({
         }
     };
 
-    const canSend = value.trim().length > 0 && !disabled && !sending;
+    const uploading = attachments.some(a => !a.uploaded && !a.error);
+    const ready = attachments.filter(a => a.uploaded).length;
+    const canSend = (value.trim().length > 0 || ready > 0) && !uploading && !disabled && !sending;
     const contextRef = useRef<HTMLDivElement>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const [dragging, setDragging] = useState(false);
+    const dragDepth = useRef(0);
+
+    const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+        const files = imageFilesOf(e.clipboardData);
+        if (files.length === 0 || disabled) return;
+        e.preventDefault();
+        onAddFiles(files);
+    };
+    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types || []).includes('Files');
+    const onDragEnter = (e: DragEvent) => {
+        if (!hasFiles(e) || disabled) return;
+        e.preventDefault();
+        dragDepth.current += 1;
+        setDragging(true);
+    };
+    const onDragLeave = (e: DragEvent) => {
+        if (!hasFiles(e)) return;
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDragging(false);
+    };
+    const onDrop = (e: DragEvent) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        dragDepth.current = 0;
+        setDragging(false);
+        if (disabled) return;
+        const files = imageFilesOf(e.dataTransfer);
+        if (files.length > 0) onAddFiles(files);
+    };
 
     return (
         <div className="shrink-0 px-6 pb-5 pt-2">
@@ -153,7 +197,16 @@ export function TeamComposer({
                     </div>
                 )}
 
-                <div className="overflow-hidden rounded-[calc(1.375rem+1px)] border bg-background shadow-sm transition-colors focus-within:border-foreground/20">
+                <div
+                    onDragEnter={onDragEnter}
+                    onDragOver={e => hasFiles(e) && e.preventDefault()}
+                    onDragLeave={onDragLeave}
+                    onDrop={onDrop}
+                    className={cn(
+                        'overflow-hidden rounded-[calc(1.375rem+1px)] border bg-background shadow-sm transition-colors focus-within:border-foreground/20',
+                        dragging && 'border-foreground/40 bg-muted/40'
+                    )}
+                >
                     {(replyTo || proposed) && (
                         <div ref={contextRef} className="flex items-center gap-2 px-4 pt-3 text-xs text-muted-foreground">
                             {replyTo ? (
@@ -183,17 +236,49 @@ export function TeamComposer({
                             )}
                         </div>
                     )}
+                    {attachments.length > 0 && (
+                        <div className="flex flex-wrap gap-2 px-4 pt-3">
+                            {attachments.map(a => (
+                                <div key={a.id} className="group/att relative" title={a.error ?? a.file.name}>
+                                    <img
+                                        src={a.preview}
+                                        alt={a.file.name}
+                                        draggable={false}
+                                        className={cn(
+                                            'block size-14 rounded-lg border border-border/60 object-cover',
+                                            !a.uploaded && 'opacity-50',
+                                            a.error && 'border-destructive'
+                                        )}
+                                    />
+                                    {!a.uploaded && !a.error && (
+                                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                                            <LoadingOrb kind="thinking" label="Uploading" cssSize={16} />
+                                        </div>
+                                    )}
+                                    <button
+                                        type="button"
+                                        aria-label={`Remove ${a.file.name}`}
+                                        onClick={() => onRemoveAttachment(a.id)}
+                                        className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground opacity-0 shadow-sm transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/att:opacity-100"
+                                    >
+                                        <X size={11} />
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                     <textarea
                         ref={textareaRef}
                         value={value}
                         rows={1}
+                        onPaste={onPaste}
                         onChange={e => {
                             onChange(e.target.value);
                             setCaret(e.target.selectionStart ?? e.target.value.length);
                         }}
                         onSelect={e => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
                         onKeyDown={onKeyDown}
-                        placeholder={channelName ? `Message #${channelName}` : ''}
+                        placeholder={channelName ? (attachments.length > 0 ? 'Add a message, or just send' : `Message #${channelName}`) : ''}
                         disabled={disabled}
                         className="field-sizing-content block max-h-[200px] w-full resize-none bg-transparent px-4 pb-1 pt-3 text-sm leading-6 outline-none placeholder:text-muted-foreground/60"
                     />
@@ -221,6 +306,30 @@ export function TeamComposer({
                                 {ask ? 'Alma will answer' : 'Ask Alma'}
                             </button>
                         )}
+                        <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            className="hidden"
+                            onChange={e => {
+                                const files = Array.from(e.target.files || []);
+                                e.target.value = '';
+                                if (files.length > 0) onAddFiles(files);
+                            }}
+                        />
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="Add an image"
+                            title="Add an image — or paste or drop one"
+                            disabled={disabled}
+                            onClick={() => fileInputRef.current?.click()}
+                            className="text-muted-foreground hover:text-foreground"
+                        >
+                            <ImageIcon className="size-4" />
+                        </Button>
                         <span className="flex-1" />
                         <PromptInputSubmit
                             size="icon"

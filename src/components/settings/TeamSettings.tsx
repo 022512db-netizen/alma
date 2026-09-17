@@ -59,10 +59,12 @@ export function TeamSettings(_props: TeamSettingsProps) {
     // host form
     const [port, setPort] = useState<string>('');
     const [hostName, setHostName] = useState<string>('');
+    const [hostEmail, setHostEmail] = useState<string | null>(null);
 
     // member form — one pasted invite link
     const [link, setLink] = useState('');
     const [myName, setMyName] = useState('');
+    const [myEmail, setMyEmail] = useState('');
     const pastedLink = /^https?:\/\/\S+#\S+$/.test(link.trim());
 
     const signInForRelay = () =>
@@ -74,6 +76,7 @@ export function TeamSettings(_props: TeamSettingsProps) {
 
     const effectivePort = port || String(status?.host.port ?? 23111);
     const effectiveName = hostName || status?.host.name || '';
+    const effectiveEmail = hostEmail ?? status?.host.email ?? '';
 
     if (!status) return null;
 
@@ -117,7 +120,13 @@ export function TeamSettings(_props: TeamSettingsProps) {
                                     size="sm"
                                     disabled={busy}
                                     onClick={() =>
-                                        run(() => teamApiClient.enableHost({ port: Number(effectivePort) || undefined, name: effectiveName || undefined }))
+                                        run(() =>
+                                            teamApiClient.enableHost({
+                                                port: Number(effectivePort) || undefined,
+                                                name: effectiveName || undefined,
+                                                email: effectiveEmail,
+                                            })
+                                        )
                                     }
                                 >
                                     {busy && <Loader2 size={14} className="animate-spin" />}
@@ -127,9 +136,18 @@ export function TeamSettings(_props: TeamSettingsProps) {
                         }
                     >
                         {!isHost && (
-                            <div className="grid grid-cols-[1fr_7rem] gap-3">
+                            <div className="grid grid-cols-[1fr_1fr_7rem] gap-3">
                                 <Field label="Your name">
                                     <Input value={effectiveName} onChange={e => setHostName(e.target.value)} placeholder="shown as the organizer" />
+                                </Field>
+                                <Field label="Email, for your Gravatar">
+                                    <Input
+                                        type="email"
+                                        value={effectiveEmail}
+                                        onChange={e => setHostEmail(e.target.value)}
+                                        placeholder="stays on this machine"
+                                        spellCheck={false}
+                                    />
                                 </Field>
                                 <Field label="Port">
                                     <Input value={effectivePort} onChange={e => setPort(e.target.value.replace(/\D/g, ''))} inputMode="numeric" />
@@ -138,6 +156,8 @@ export function TeamSettings(_props: TeamSettingsProps) {
                         )}
                     </Section>
                 )}
+
+                {(isHost || isMember) && <ProfileSection status={status} busy={busy} run={run} />}
 
                 {isHost && (
                     <>
@@ -181,7 +201,7 @@ export function TeamSettings(_props: TeamSettingsProps) {
                                     variant="outline"
                                     size="sm"
                                     disabled={busy || !pastedLink}
-                                    onClick={() => run(() => teamApiClient.joinWithLink(link.trim(), myName.trim()))}
+                                    onClick={() => run(() => teamApiClient.joinWithLink(link.trim(), myName.trim(), myEmail.trim()))}
                                 >
                                     {busy && <Loader2 size={14} className="animate-spin" />}
                                     Join
@@ -202,6 +222,15 @@ export function TeamSettings(_props: TeamSettingsProps) {
                                 <Field label="Your name">
                                     <Input value={myName} onChange={e => setMyName(e.target.value)} placeholder="how the team sees you" />
                                 </Field>
+                                <Field label="Email, for your Gravatar" className="col-span-2">
+                                    <Input
+                                        type="email"
+                                        value={myEmail}
+                                        onChange={e => setMyEmail(e.target.value)}
+                                        placeholder="stays on this machine — the team only sees the picture"
+                                        spellCheck={false}
+                                    />
+                                </Field>
                             </div>
                         )}
                     </Section>
@@ -209,6 +238,51 @@ export function TeamSettings(_props: TeamSettingsProps) {
                 {isMember && <MembersSection status={status} busy={busy} run={run} organizer={false} />}
             </Card>
         </div>
+    );
+}
+
+/** How I appear to the team: name and Gravatar. The email is hashed here and never sent. */
+function ProfileSection({ status, busy, run }: { status: TeamStatus; busy: boolean; run: (fn: () => Promise<unknown>) => Promise<void> }) {
+    const me = status.me;
+    const [name, setName] = useState<string | null>(null);
+    const [email, setEmail] = useState<string | null>(null);
+    const curName = name ?? me?.name ?? '';
+    const curEmail = email ?? me?.email ?? '';
+    const dirty = (name !== null && name.trim() !== (me?.name ?? '')) || (email !== null && email.trim() !== (me?.email ?? ''));
+    if (!me) return null;
+    return (
+        <Section
+            title="You"
+            hint="Your name and Gravatar, as the team sees them."
+            action={
+                <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || !dirty || !curName.trim()}
+                    onClick={() =>
+                        run(async () => {
+                            await teamApiClient.updateMe({ name: curName.trim(), email: curEmail.trim() });
+                            setName(null);
+                            setEmail(null);
+                        })
+                    }
+                >
+                    Save
+                </Button>
+            }
+        >
+            <div className="flex items-start gap-3">
+                <PersonAvatar name={curName || '?'} avatar={me.avatar} size={36} className="mt-5" />
+                <div className="grid flex-1 grid-cols-2 gap-3">
+                    <Field label="Name">
+                        <Input value={curName} onChange={e => setName(e.target.value)} />
+                    </Field>
+                    <Field label="Email, for your Gravatar">
+                        <Input type="email" value={curEmail} onChange={e => setEmail(e.target.value)} placeholder="stays on this machine" spellCheck={false} />
+                    </Field>
+                </div>
+            </div>
+        </Section>
     );
 }
 
@@ -230,9 +304,9 @@ function Section({ title, hint, action, children }: { title: ReactNode; hint?: R
     );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
     return (
-        <label className="block space-y-1">
+        <label className={cn('block space-y-1', className)}>
             <div className="text-left text-xs text-muted-foreground">{label}</div>
             {children}
         </label>
@@ -344,7 +418,13 @@ function InviteSection({ busy, run }: { busy: boolean; run: (fn: () => Promise<u
                         <CopyLine value={invite.link} copied={copied === invite.link} onCopy={() => void copy(invite.link!)} label="Copy invite link" />
                     ) : (
                         <div className="text-xs text-muted-foreground">
-                            No reachable address yet — turn on Reach from anywhere, or share the code below on your LAN.
+                            {invite.reason === 'relay_off'
+                                ? 'A link needs Reach from anywhere — turn it on above. On your LAN, the code below works.'
+                                : invite.reason === 'sign_in'
+                                  ? 'A link needs the relay — sign in above. On your LAN, the code below works.'
+                                  : invite.reason === 'error'
+                                    ? `The relay is not up${invite.relayError ? ` — ${invite.relayError}` : ''}. On your LAN, the code below works.`
+                                    : 'Connecting to the relay — try again in a moment. On your LAN, the code below works.'}
                         </div>
                     )}
                     <div className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -403,6 +483,7 @@ function MembersSection({
             <div className="space-y-0.5">
                 <MemberRow
                     name={data?.organizer.name ?? (organizer ? status.host.name : status.client.teamName || 'organizer')}
+                    avatar={data?.organizer.avatar ?? (organizer ? status.host.avatar : null)}
                     online
                     note={organizer ? 'organizer · you' : 'organizer'}
                 />
@@ -410,6 +491,7 @@ function MembersSection({
                     <MemberRow
                         key={m.id}
                         name={m.name}
+                        avatar={m.avatar}
                         online={m.online}
                         revoked={m.status === 'revoked'}
                         note={m.status === 'revoked' ? 'revoked' : !organizer && m.id === status.client.memberId ? 'you' : m.online ? 'online' : 'away'}
@@ -437,10 +519,24 @@ function MembersSection({
     );
 }
 
-function MemberRow({ name, online, revoked, note, action }: { name: string; online: boolean; revoked?: boolean; note: string; action?: ReactNode }) {
+function MemberRow({
+    name,
+    avatar,
+    online,
+    revoked,
+    note,
+    action,
+}: {
+    name: string;
+    avatar: string | null;
+    online: boolean;
+    revoked?: boolean;
+    note: string;
+    action?: ReactNode;
+}) {
     return (
         <div className="group -mx-2 flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm hover:bg-muted/40">
-            <PersonAvatar name={name} size={22} className={cn(revoked && 'opacity-40')} />
+            <PersonAvatar name={name} avatar={avatar} size={22} className={cn(revoked && 'opacity-40')} />
             <span className={cn('min-w-0 truncate text-left', revoked && 'text-muted-foreground line-through')}>{name}</span>
             <PresenceDot online={online && !revoked} />
             <span className="text-xs text-muted-foreground">{note}</span>

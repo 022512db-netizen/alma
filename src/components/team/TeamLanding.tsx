@@ -10,9 +10,10 @@ import { cn } from '@/lib/utils';
  * with the link an organizer handed out. Both paths finish on this page —
  * nobody has to find the setting first.
  */
-export function TeamLanding({ defaultName, onDone }: { defaultName: string; onDone: () => void }) {
+export function TeamLanding({ defaultName, defaultEmail, onDone }: { defaultName: string; defaultEmail: string; onDone: () => void }) {
     const [path, setPath] = useState<'host' | 'join'>('join');
     const [name, setName] = useState(defaultName);
+    const [email, setEmail] = useState(defaultEmail);
     const [link, setLink] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -29,8 +30,8 @@ export function TeamLanding({ defaultName, onDone }: { defaultName: string; onDo
             setBusy(false);
         }
     };
-    const join = () => run(() => teamApiClient.joinWithLink(link.trim(), name.trim()));
-    const host = () => run(() => teamApiClient.enableHost({ name: name.trim() || undefined }));
+    const join = () => run(() => teamApiClient.joinWithLink(link.trim(), name.trim(), email.trim()));
+    const host = () => run(() => teamApiClient.enableHost({ name: name.trim() || undefined, email: email.trim() }));
     const canJoin = /^https?:\/\/\S+#\S+$/.test(link.trim()) && !busy;
 
     return (
@@ -75,6 +76,14 @@ export function TeamLanding({ defaultName, onDone }: { defaultName: string; onDo
                         value={name}
                         onChange={e => setName(e.target.value)}
                         placeholder={path === 'join' ? 'Your name' : 'Your name, shown as the organizer'}
+                    />
+                    <Input
+                        type="email"
+                        value={email}
+                        onChange={e => setEmail(e.target.value)}
+                        placeholder="Email, for your Gravatar — stays on this machine"
+                        autoComplete="email"
+                        spellCheck={false}
                     />
                     <div className="flex items-center gap-3 pt-1">
                         <Button type="submit" size="sm" variant="outline" disabled={path === 'join' ? !canJoin : busy}>
