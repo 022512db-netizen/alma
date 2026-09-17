@@ -16,9 +16,9 @@ describe('window chrome', () => {
         expect(resolveSettingsWindowControlMode('connected', false)).toBe('native');
         expect(resolveSettingsWindowControlMode('connected', true)).toBe('native');
     });
-    it('uses the native Windows caption buttons in Settings without a duplicate DOM strip', () => {
-        expect(resolveSettingsWindowControlMode('win32', false)).toBe('native');
-        expect(resolveSettingsWindowControlMode('win32', true)).toBe('native');
+    it('draws DOM controls on Windows — a hidden title bar there has no caption buttons', () => {
+        expect(resolveSettingsWindowControlMode('win32', false)).toBe('standard-dom');
+        expect(resolveSettingsWindowControlMode('win32', true)).toBe('retro-dom');
     });
 
     it('keeps DOM controls where the platform window does not provide them', () => {

@@ -669,6 +669,12 @@ export function SettingsWindow() {
         <div className={`settings-shell h-screen bg-transparent flex relative overflow-hidden ${isMac ? 'rounded-[26px]' : ''}`}>
             {/* Background layer for transparent windows */}
             <div className={`absolute inset-0 bg-background ${isMac ? 'rounded-[26px]' : ''}`} />
+            {/* Windows/Linux: the window is frameless and opaque, and it opens
+                over the main window with the same background — without an edge
+                of its own the two run together (Windows user screenshot). One
+                hairline inside the bounds is the whole frame; macOS has the
+                system shadow and corners, win98 paints its own bevel. */}
+            {!isMac && !isWin98Theme && <div className="pointer-events-none absolute inset-0 z-20 ring-1 ring-inset ring-border" />}
 
             {/* Sidebar (match main window visual style). Radius must stay
                 calc(26px − m-2 gutter) so its corner arc is concentric with the

@@ -3,15 +3,16 @@ import type { Platform } from '@/contexts/platformContextDef';
 export type SettingsWindowControlMode = 'native' | 'standard-dom' | 'retro-dom' | 'none';
 
 /**
- * The Settings BrowserWindow keeps the Windows system caption buttons. Drawing
- * another DOM strip there creates two minimize/maximize/close groups. macOS's
- * transparent Settings window and Linux's hidden title bar still need Alma's
- * DOM controls.
+ * Every desktop Settings window draws Alma's own controls. The window is
+ * `titleBarStyle: 'hidden'` on all three platforms, and on Windows/Linux that
+ * means NO system caption buttons at all (Electron only shows them with
+ * `titleBarOverlay`) — treating win32 as "native" once shipped a settings
+ * window with nothing to close it by (Windows user screenshot). Only the
+ * temporary handoff window keeps a real native frame.
  */
 export function resolveSettingsWindowControlMode(platform: Platform, isRetroTheme: boolean): SettingsWindowControlMode {
     if (platform === 'connected') return 'native';
     if (platform === 'ios') return 'none';
-    if (platform === 'win32') return 'native';
     return isRetroTheme ? 'retro-dom' : 'standard-dom';
 }
 

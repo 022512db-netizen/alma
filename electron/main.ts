@@ -719,9 +719,9 @@ async function openSettingsWindow(initialTab?: string): Promise<string> {
         modal: false,
         resizable: true,
         autoHideMenuBar: true,
-        // On Windows, `hidden` keeps the native caption buttons. The renderer
-        // deliberately does not draw a second control strip there (T3: let the
-        // platform own window furniture). macOS/Linux use Alma's DOM controls.
+        // `hidden` without `titleBarOverlay` leaves Windows/Linux with no
+        // caption buttons at all, so the renderer draws Alma's own controls on
+        // every desktop platform (WindowControls / the win98 strip).
         titleBarStyle: isMacSettings ? 'hiddenInset' : 'hidden',
         trafficLightPosition: isMacSettings ? { x: 20, y: 20 } : undefined,
         roundedCorners: !settingsWinSquareCorners, // win98 theme: sharp rectangular window
