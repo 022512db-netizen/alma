@@ -62,7 +62,7 @@ import { handleAnthropicApiViaGoogle } from './google-anthropic-proxy';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
-import { MobileRelayOAuthFlow, looksLikeRelayToken } from './mobile-relay-oauth';
+import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage } from './database-schema';
 import { textToSpeech } from './channels/tts-utils';
 import * as sherpaTts from './tts/sherpa/engine';
@@ -3790,21 +3790,21 @@ export class APIServer {
                     .status(ok ? 200 : 400)
                     .type('html')
                     .send(
-                        `<!doctype html><meta charset="utf-8"><title>Alma</title>` +
-                            `<body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#0b0b0c;color:#e6e6e6;font-family:-apple-system,system-ui,sans-serif">` +
-                            `<div style="text-align:center;max-width:28rem;padding:0 1.5rem">` +
-                            `<div style="font-size:2.5rem;margin-bottom:0.75rem">${ok ? '✅' : '⚠️'}</div>` +
-                            `<div style="font-size:1.1rem;font-weight:600;margin-bottom:0.5rem">${ok ? 'Alma connected' : 'Connection failed'}</div>` +
-                            `<div style="font-size:0.9rem;color:#9a9aa2">${message}</div></div></body>`
+                        renderRelayCallbackPage({
+                            ok,
+                            title: ok ? 'Alma is connected' : 'Sign-in didn’t finish',
+                            message,
+                            communityUrl: ALMA_COMMUNITY_URL,
+                        })
                     );
             try {
                 const state = String(req.query.state || '');
                 const token = String(req.query.token || '');
                 if (!this.mobileRelayOAuth.consume(state)) {
-                    return respond(false, 'This sign-in link is stale or was not started from Alma. Please try again from Settings → Remote Access.');
+                    return respond(false, 'This sign-in link is stale or wasn’t started from Alma. Start again from Alma and try once more.');
                 }
                 if (!looksLikeRelayToken(token)) {
-                    return respond(false, 'The relay token looks malformed. Please try again.');
+                    return respond(false, 'The relay token looks malformed. Start the sign-in again from Alma.');
                 }
                 const purpose = this.relayOAuthPurpose.get(state);
                 this.relayOAuthPurpose.delete(state);
@@ -3814,7 +3814,7 @@ export class APIServer {
                         serverUrl: current.serverUrl || DEFAULT_MOBILE_RELAY_URL,
                         registrationKey: token,
                     }));
-                    return respond(true, 'You can close this tab and return to Alma — your team is now reachable through the Alma relay.');
+                    return respond(true, 'Your team can now reach this Alma through the relay. Back in Alma, share an invite link.');
                 }
                 await this.mutateMobileRelaySettings(current => ({
                     enabled: true,
@@ -3823,7 +3823,7 @@ export class APIServer {
                     e2eEncryption: current.e2eEncryption,
                     registrationKey: token,
                 }));
-                respond(true, 'You can close this tab and return to Alma — the relay is now signed in and running.');
+                respond(true, 'Remote access is signed in and running. Back in Alma, scan the code from your phone.');
             } catch (error) {
                 respond(false, error instanceof Error ? error.message : String(error));
             }
