@@ -1176,17 +1176,23 @@ export function Chat({
     const handleReferenceTokensChange = useCallback(
         (tokens: ComposerReferenceToken[]) => {
             setReferenceTokens(tokens);
-            // The inspector mirrors the draft, and only the draft: attaching a
-            // reference opens its tab, deleting it closes the tab again. The
-            // picker's own browsing never reaches here, which is what keeps a
-            // tab meaning "this really went in".
-            setMentionTabs(prev => reconcileMentionTabs(prev, tokens));
             if (threadId) {
                 saveThreadState(threadId, { referenceTokens: tokens });
             }
         },
-        [threadId, saveThreadState, setMentionTabs]
+        [threadId, saveThreadState]
     );
+
+    // The inspector mirrors the draft, and only the draft: attaching a
+    // reference opens its tab, deleting its `@` from the text closes the tab
+    // again. It reads the text, not the token table — the table keeps a
+    // deleted token so Cmd+Z can restore the badge, and mirroring it used to
+    // leave a tab open (with no way to close it that stuck) after the user had
+    // erased the `@`. The picker's own browsing never reaches here, which is
+    // what keeps a tab meaning "this really went in".
+    useEffect(() => {
+        setMentionTabs(prev => reconcileMentionTabs(prev, tokensInDraft(input, referenceTokens)));
+    }, [input, referenceTokens, setMentionTabs]);
 
     const handleSkillsChange = useCallback(
         async (skillIds: SkillSelectionMode) => {

@@ -17,12 +17,17 @@ import type { MentionTab } from '@/atoms/references';
  * message no longer has. A pinned tab is the exception: the user asked to keep
  * reading it, and reading is not referencing.
  */
-export function reconcileMentionTabs(open: MentionTab[], tokens: ComposerReferenceToken[]): MentionTab[] {
+export function reconcileMentionTabs(open: MentionTab[], tokens: readonly ComposerReferenceToken[]): MentionTab[] {
     const live = new Map(tokens.map(t => [t.uri, t]));
-    const kept = open.filter(tab => tab.pinned || live.has(tab.token.uri));
+    // Runs on every draft edit, so an unchanged strip must come back as the
+    // same array — a fresh one would re-render the inspector per keystroke.
+    const kept = open
+        .filter(tab => tab.pinned || live.has(tab.token.uri))
+        .map(tab => (tab.attached === live.has(tab.token.uri) ? tab : { ...tab, attached: !tab.attached }));
     const seen = new Set(kept.map(tab => tab.token.uri));
     // New tokens join at the end: newest attached is newest tab, like a browser.
-    const added = tokens.filter(t => !seen.has(t.uri)).map(token => ({ token, pinned: false }));
+    const added = tokens.filter(t => !seen.has(t.uri)).map(token => ({ token, pinned: false, attached: true }));
+    if (added.length === 0 && kept.length === open.length && kept.every((tab, i) => tab === open[i])) return open;
     return [...kept, ...added];
 }
 
@@ -39,5 +44,6 @@ export function resolveActiveMention(tabs: MentionTab[], requested: string | nul
  * keeps riding along in later turns — referencing it again is a fresh act.
  */
 export function tabsAfterSend(tabs: MentionTab[]): MentionTab[] {
-    return tabs.filter(tab => tab.pinned);
+    // The draft that held them is gone with the send, so nothing is attached.
+    return tabs.filter(tab => tab.pinned).map(tab => ({ ...tab, attached: false }));
 }

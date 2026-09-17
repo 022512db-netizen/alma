@@ -3,7 +3,7 @@ import { reconcileMentionTabs, resolveActiveMention, tabsAfterSend } from './men
 import type { ComposerReferenceToken } from '@/lib/references/core';
 
 const tok = (id: string, kind = 'file'): ComposerReferenceToken => ({ label: id, uri: `alma://${kind}/${id}`, kind }) as ComposerReferenceToken;
-const tab = (id: string, pinned = false) => ({ token: tok(id), pinned });
+const tab = (id: string, pinned = false, attached = true) => ({ token: tok(id), pinned, attached });
 
 describe('reconcileMentionTabs', () => {
     it('opens a tab only for a reference actually attached to the draft', () => {
@@ -31,6 +31,21 @@ describe('reconcileMentionTabs', () => {
     it('empties when the draft has nothing attached', () => {
         expect(reconcileMentionTabs([tab('a')], [])).toEqual([]);
     });
+
+    it('marks a pinned tab detached once its token leaves, and attached again when it returns', () => {
+        const orphaned = reconcileMentionTabs([tab('a', true)], []);
+        expect(orphaned.map(t => t.attached)).toEqual([false]);
+        expect(reconcileMentionTabs(orphaned, [tok('a')]).map(t => t.attached)).toEqual([true]);
+    });
+
+    it('reopens a tab that was closed while its token stayed in the draft — which is why the strip cannot offer that close', () => {
+        // The pinned tab for `a` was removed from the strip; `a` is still in the draft.
+        const after = reconcileMentionTabs([], [tok('a'), tok('b')]);
+        expect(after.map(t => [t.token.label, t.attached])).toEqual([
+            ['a', true],
+            ['b', true],
+        ]);
+    });
 });
 
 describe('resolveActiveMention', () => {
@@ -49,6 +64,11 @@ describe('resolveActiveMention', () => {
     it('has nothing to show with no tabs', () => {
         expect(resolveActiveMention([], tok('a').uri)).toBeNull();
     });
+    it('returns the same array when nothing changed (it runs per keystroke)', () => {
+        const open = [tab('a'), tab('b', true)];
+        expect(reconcileMentionTabs(open, [tok('a'), tok('b')])).toBe(open);
+        expect(reconcileMentionTabs([], [])).toEqual([]);
+    });
 });
 
 describe('tabsAfterSend', () => {
@@ -60,5 +80,7 @@ describe('tabsAfterSend', () => {
         const kept = tabsAfterSend([tab('a'), tab('b', true)]);
         expect(kept.map(t => t.token.label)).toEqual(['b']);
         expect(kept.every(t => t.pinned)).toBe(true);
+        // Nothing holds it any more, so the strip may close it.
+        expect(kept.every(t => !t.attached)).toBe(true);
     });
 });

@@ -33,6 +33,14 @@ export interface MentionTab {
     token: ComposerReferenceToken;
     /** Survives sending, and survives the token being deleted from the draft. */
     pinned: boolean;
+    /**
+     * The token is in the draft right now. Such a tab is held open by the
+     * draft, not by the user: closing it from the strip would only have the
+     * next reconcile open it again, so the strip offers no close for it — the
+     * draft's `@` is the thing to delete. It is false for a pinned tab whose
+     * token is gone (or was sent), and for a reading tab.
+     */
+    attached: boolean;
 }
 
 /** A bare `@` opens the (empty) page; it closes again if nothing is chosen. */

@@ -49,7 +49,8 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
     // It is deliberately NOT in mentionTabsAtom: that list is the draft's, and
     // reading something must never look like attaching it.
     const tabs = useMemo(
-        () => (ephemeral && !attached.some(t => t.token.uri === ephemeral.uri) ? [...attached, { token: ephemeral, pinned: false }] : attached),
+        () =>
+            ephemeral && !attached.some(t => t.token.uri === ephemeral.uri) ? [...attached, { token: ephemeral, pinned: false, attached: false }] : attached,
         [attached, ephemeral]
     );
     const activeUri = useMemo(() => resolveActiveMention(tabs, requested), [tabs, requested]);
@@ -144,7 +145,11 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
                                     // nothing to any message.
                                     if (ephemeral?.uri === tab.token.uri) {
                                         setEphemeral(null);
-                                        setTabs(prev => (prev.some(t => t.token.uri === tab.token.uri) ? prev : [...prev, { token: tab.token, pinned: true }]));
+                                        setTabs(prev =>
+                                            prev.some(t => t.token.uri === tab.token.uri)
+                                                ? prev
+                                                : [...prev, { token: tab.token, pinned: true, attached: false }]
+                                        );
                                         return;
                                     }
                                     setTabs(prev => prev.map(t => (t.token.uri === tab.token.uri ? { ...t, pinned: !t.pinned } : t)));
@@ -155,7 +160,11 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
                             >
                                 {tab.pinned ? <Pin className="size-3" /> : <PinOff className="size-3" />}
                             </button>
-                            {(tab.pinned || ephemeral?.uri === tab.token.uri) && (
+                            {/* Only a tab the draft is not holding can be closed here.
+                                Closing one whose `@` is still in the draft used to
+                                remove it from the strip and then have the next
+                                attachment reconcile it straight back in. */}
+                            {!tab.attached && (
                                 <button
                                     type="button"
                                     onClick={() => {
