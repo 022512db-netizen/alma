@@ -24,38 +24,31 @@ export interface FileTreeNode {
 
 type FileChangeCallback = (event: FileChangeEvent) => void;
 
-// Patterns to ignore when watching
-const IGNORED_PATTERNS = [
-    /^\./, // dotfiles at root
-    /[/\\]\./, // dotfiles in subdirs
-    /node_modules/,
-    /\.git/,
-    /dist[/\\]?/,
-    /build[/\\]?/,
-    /\.next/,
-    /\.nuxt/,
-    /\.cache/,
-    /\.output/,
-    /\.turbo/,
-    /\.parcel-cache/,
-    /\.vite/,
-    /\.svelte-kit/,
-    /coverage/,
-    /vendor/,
-    /__pycache__/,
-    /\.pytest_cache/,
-    /\.tox/,
-    /\.venv/,
-    /venv[/\\]?/,
-    /\.env/,
-    /target[/\\]?/, // Rust/Cargo
-    /out[/\\]?/, // Common build output
-    /\.idea/,
-    /\.vscode/,
-];
+// Directory names whose changes never refresh the tree. Matched against whole
+// path segments: an earlier version tested bare substrings (`/out[/\\]?/`,
+// `/build[/\\]?/`, `/vendor/`…), so a write under `outputs/`, `about/` or
+// `layout/` was dropped, the tree stayed stale, and a file reference in the
+// reply pointed at a file the sidebar had never heard of.
+const IGNORED_DIR_NAMES = new Set([
+    'node_modules',
+    'dist',
+    'build',
+    'coverage',
+    'vendor',
+    '__pycache__',
+    'venv',
+    'target', // Rust/Cargo
+    'out', // Common build output
+]);
 
-function shouldIgnore(relativePath: string): boolean {
-    return IGNORED_PATTERNS.some(pattern => pattern.test(relativePath));
+export function shouldIgnore(relativePath: string): boolean {
+    for (const segment of relativePath.split(/[/\\]/)) {
+        if (!segment) continue;
+        // Dotfiles and dot-directories at any depth: .git, .cache, .next, .env, .venv, .vscode…
+        if (segment.startsWith('.')) return true;
+        if (IGNORED_DIR_NAMES.has(segment)) return true;
+    }
+    return false;
 }
 
 class WorkspaceFileWatcher {

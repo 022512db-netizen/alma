@@ -9,7 +9,7 @@
  * well through its absolute-path route — the capability was there all along.
  */
 import { describe, it, expect } from 'vitest';
-import { resolveFileReference, looksLikeFilePath } from './fileReference';
+import { resolveFileReference, looksLikeFilePath, openFileReferenceLive, publishWorkspaceFiles } from './fileReference';
 import type { FileTreeNode } from '@/contexts/artifactWorkspaceContextDef';
 
 const WS = '/Users/user/projects/test';
@@ -57,5 +57,58 @@ describe('resolveFileReference', () => {
     it('still resolves relative and unique-suffix references', () => {
         expect(resolveFileReference('notes.md', tree, WS)?.relPath).toBe('notes.md');
         expect(resolveFileReference('report.md', tree, WS)?.relPath).toBe('outputs/report.md');
+    });
+
+    // Reported from Windows: `2025年银行对账单（全年12个月合并版）.pdf` painted as a
+    // link, click did nothing. Case-insensitive file systems (Windows, macOS)
+    // let the model's spelling and the on-disk name differ in case or
+    // normalisation form while still naming the same file.
+    it('matches a bare name ignoring case and Unicode normalisation, returning the on-disk spelling', () => {
+        const disk = '16.银行对账单[打印]及银行流水/2025年银行对账单（全年12个月合并版）.PDF';
+        const cjk = [{ name: 'x', path: disk, type: 'file' }] as unknown as FileTreeNode[];
+        expect(resolveFileReference('2025年银行对账单（全年12个月合并版）.pdf', cjk, WS)?.relPath).toBe(disk);
+        const nfd = [{ name: 'x', path: 'docs/re\u0301sume\u0301.md', type: 'file' }] as unknown as FileTreeNode[];
+        expect(resolveFileReference('r\u00e9sum\u00e9.md', nfd, WS)?.relPath).toBe('docs/re\u0301sume\u0301.md');
+        const both = [
+            { name: 'a', path: 'a/Report.md', type: 'file' },
+            { name: 'b', path: 'b/report.md', type: 'file' },
+        ] as unknown as FileTreeNode[];
+        expect(resolveFileReference('report.md', both, WS)?.relPath).toBe('b/report.md'); // exact wins over folded
+        expect(resolveFileReference('REPORT.md', both, WS)).toBeNull(); // folded is ambiguous
+    });
+});
+
+describe('openFileReferenceLive', () => {
+    it('re-fetches the tree when the cached one misses, and reports a real miss', async () => {
+        const opened: string[] = [];
+        let reloads = 0;
+        publishWorkspaceFiles(
+            [],
+            WS,
+            p => opened.push(p),
+            async () => {
+                reloads++;
+                return [{ name: 'r', path: 'outputs/merged.pdf', type: 'file' }] as unknown as FileTreeNode[];
+            }
+        );
+        expect(await openFileReferenceLive('merged.pdf')).toBe('opened');
+        expect(opened).toEqual(['outputs/merged.pdf']);
+        expect(reloads).toBe(1);
+        expect(await openFileReferenceLive('missing.pdf')).toBe('not-found');
+        expect(opened).toHaveLength(1);
+    });
+
+    it('does not reload when the cached tree already resolves', async () => {
+        let reloads = 0;
+        publishWorkspaceFiles(
+            tree,
+            WS,
+            () => {},
+            async () => (reloads++, tree)
+        );
+        expect(await openFileReferenceLive('report.md')).toBe('opened');
+        expect(reloads).toBe(0);
+        publishWorkspaceFiles([], null, null, null);
+        expect(await openFileReferenceLive('report.md')).toBe('no-workspace');
     });
 });

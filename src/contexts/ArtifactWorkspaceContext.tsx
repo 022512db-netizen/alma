@@ -874,13 +874,26 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     // at click time, even from a completed message whose render captured a stale/empty
     // tree and a selectFile bound to a null workspace id.
     useEffect(() => {
-        publishWorkspaceFiles(fileTree, workspacePath, relPath => {
-            setIsOpen(true);
-            setActiveTab('files');
-            setExplorerCollapsed(true);
-            selectFile(relPath);
-        });
-    }, [fileTree, workspacePath, setIsOpen, setActiveTab, setExplorerCollapsed, selectFile]);
+        publishWorkspaceFiles(
+            fileTree,
+            workspacePath,
+            relPath => {
+                setIsOpen(true);
+                setActiveTab('files');
+                setExplorerCollapsed(true);
+                selectFile(relPath);
+            },
+            // A click that misses the cached tree asks for the tree as it is on
+            // disk now; the fresh tree also replaces the cached one.
+            workspaceId
+                ? async () => {
+                      const data = await workspaceApiClient.getWorkspaceFiles(workspaceId, { showHiddenFiles: showHiddenFilesRef.current });
+                      if (globalInitializedWorkspaceId === workspaceId) setFileTree(data.files);
+                      return data.files;
+                  }
+                : null
+        );
+    }, [fileTree, workspacePath, workspaceId, setIsOpen, setActiveTab, setExplorerCollapsed, selectFile]);
 
     // Publish the "open the Preview panel" action so a localhost preview URL in message
     // text (rendered as a PreviewLinkChip) can open the sidebar's Preview tab and boot

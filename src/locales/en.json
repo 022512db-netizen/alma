@@ -219,6 +219,9 @@
             "steerHint": "Steer — inject this message into the running response now",
             "steerError": "Failed to steer the current response"
         },
+        "fileReference": {
+            "notFound": "{{name}} is not in this workspace"
+        },
         "taskResume": {
             "resumeAsNewRun": "Resume as New Run",
             "resuming": "Resuming…",

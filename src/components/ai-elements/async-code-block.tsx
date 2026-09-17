@@ -13,7 +13,8 @@ import { LanguageIcon } from './language-icon';
 import { Check, Copy } from 'lucide-react';
 import { useStreamingContext } from './streaming-context';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
-import { resolveFileReference, resolveFileReferenceLive, openWorkspaceFileLive, looksLikeFilePath } from '@/lib/fileReference';
+import { resolveFileReference, openFileReferenceLive, looksLikeFilePath } from '@/lib/fileReference';
+import { toast } from 'sonner';
 import { parsePreviewUrl } from '@/lib/previewLink';
 import { PreviewLinkChip } from './preview-link';
 
@@ -78,9 +79,11 @@ const InlineCode = memo(function InlineCode({ className, children, ...props }: {
         // Resolve + open against the live module snapshot, NOT the (possibly stale)
         // context closure: a completed message doesn't re-render on context change, so
         // its captured fileTree/selectFile can predate the workspace being ready.
-        const ref = resolveFileReferenceLive(text);
-        if (!ref) return; // path-shaped but not a real file → do nothing
-        openWorkspaceFileLive(ref.relPath);
+        // Re-fetches the tree from disk before giving up; a pill that is painted as
+        // a link but is not a real file says so instead of silently doing nothing.
+        void openFileReferenceLive(text).then(outcome => {
+            if (outcome === 'not-found') toast.error(i18n.t('chat.fileReference.notFound', { name: text.trim() }));
+        });
     }, [text]);
 
     if (preview) {

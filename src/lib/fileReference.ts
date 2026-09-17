@@ -20,6 +20,16 @@ interface FileIndex {
     set: Set<string>;
     // Full list, used for unique-suffix matching (bare basename or partial path).
     list: string[];
+    // The same list folded through `foldPath`, index-aligned with `list`.
+    folded: string[];
+}
+
+// Windows and (by default) macOS file systems are case-insensitive, and a name
+// typed by the model can differ from the one on disk in case or in Unicode
+// normalisation (`é` as one code point vs. e + combining accent — macOS stores
+// NFD, the model emits NFC). Both name the same file, so both must match.
+function foldPath(p: string): string {
+    return p.normalize('NFC').toLowerCase();
 }
 
 // One index per distinct fileTree array. The context replaces the whole array on
@@ -40,7 +50,7 @@ function getFileIndex(fileTree: FileTreeNode[]): FileIndex {
     if (!idx) {
         const list: string[] = [];
         flattenFiles(fileTree, list);
-        idx = { set: new Set(list), list };
+        idx = { set: new Set(list), list, folded: list.map(foldPath) };
         indexCache.set(fileTree, idx);
     }
     return idx;
@@ -97,15 +107,28 @@ export function resolveFileReference(raw: string, fileTree: FileTreeNode[], work
 
     // Unique suffix match — lets a bare `01-report.md` resolve to `outputs/01-report.md`.
     // Requiring exactly one match keeps ambiguous names (e.g. multiple `index.ts`) inert.
-    const suffix = `/${candidate}`;
-    let match: string | null = null;
-    for (const p of index.list) {
-        if (p.endsWith(suffix)) {
-            if (match) return null; // ambiguous
-            match = p;
+    const exact = uniqueSuffix(index.list, `/${candidate}`);
+    if (exact) return { relPath: exact, line };
+    // Same again, ignoring case and normalisation form (see foldPath). Only the
+    // on-disk spelling is handed on: that is the name the server can open.
+    const foldedAt = uniqueSuffixIndex(index.folded, `/${foldPath(candidate)}`);
+    return foldedAt === null ? null : { relPath: index.list[foldedAt], line };
+}
+
+function uniqueSuffixIndex(list: string[], suffix: string): number | null {
+    let match: number | null = null;
+    for (let i = 0; i < list.length; i++) {
+        if (list[i].endsWith(suffix)) {
+            if (match !== null) return null; // ambiguous
+            match = i;
         }
     }
-    return match ? { relPath: match, line } : null;
+    return match;
+}
+
+function uniqueSuffix(list: string[], suffix: string): string | null {
+    const at = uniqueSuffixIndex(list, suffix);
+    return at === null ? null : list[at];
 }
 
 // Characters that mean "this inline code is a code expression, not a path".
@@ -134,14 +157,22 @@ export function looksLikeFilePath(raw: string): boolean {
 // id from a cold render). Reading these module-level values at CLICK time sidesteps the
 // stale closure entirely — resolution and the open action both use current data.
 type OpenWorkspaceFile = (relPath: string) => void;
+type ReloadWorkspaceFiles = () => Promise<FileTreeNode[]>;
 let liveFileTree: FileTreeNode[] = [];
 let liveWorkspacePath: string | null = null;
 let liveOpenFile: OpenWorkspaceFile | null = null;
+let liveReloadFiles: ReloadWorkspaceFiles | null = null;
 
-export function publishWorkspaceFiles(fileTree: FileTreeNode[], workspacePath: string | null, openFile: OpenWorkspaceFile | null): void {
+export function publishWorkspaceFiles(
+    fileTree: FileTreeNode[],
+    workspacePath: string | null,
+    openFile: OpenWorkspaceFile | null,
+    reloadFiles: ReloadWorkspaceFiles | null = null
+): void {
     liveFileTree = fileTree;
     liveWorkspacePath = workspacePath;
     liveOpenFile = openFile;
+    liveReloadFiles = reloadFiles;
 }
 
 export function resolveFileReferenceLive(raw: string): ResolvedFileReference | null {
@@ -150,4 +181,29 @@ export function resolveFileReferenceLive(raw: string): ResolvedFileReference | n
 
 export function openWorkspaceFileLive(relPath: string): void {
     liveOpenFile?.(relPath);
+}
+
+export type OpenFileReferenceOutcome = 'opened' | 'not-found' | 'no-workspace';
+
+// The click. The render gate (looksLikeFilePath) is optimistic, so a pill can be
+// painted as a link for a file the cached tree does not know about yet: the tree
+// lags a live generation, the watcher can miss a write, and a completed message
+// keeps whatever it captured. Before giving up, ask the server for the tree as it
+// is on disk right now and try once more against that. The outcome is returned
+// rather than swallowed so the caller can say "not found" — a link that changes
+// colour and then does nothing is the bug this exists to remove.
+export async function openFileReferenceLive(raw: string): Promise<OpenFileReferenceOutcome> {
+    if (!liveOpenFile) return 'no-workspace';
+    let ref = resolveFileReferenceLive(raw);
+    if (!ref && liveReloadFiles) {
+        try {
+            const fresh = await liveReloadFiles();
+            ref = resolveFileReference(raw, fresh, liveWorkspacePath);
+        } catch {
+            // Offline or workspace gone: the cached answer stands.
+        }
+    }
+    if (!ref) return 'not-found';
+    liveOpenFile(ref.relPath);
+    return 'opened';
 }

@@ -218,6 +218,9 @@
             "steerHint": "介入 — このメッセージを生成中の応答に今すぐ差し込みます",
             "steerError": "現在の応答への介入に失敗しました"
         },
+        "fileReference": {
+            "notFound": "{{name}} はこのワークスペースにありません"
+        },
         "taskResume": {
             "resumeAsNewRun": "新しい実行として再開",
             "resuming": "再開中…",

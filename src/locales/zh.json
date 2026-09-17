@@ -218,6 +218,9 @@
             "steerHint": "插话 — 立即把这条消息注入正在生成的回答",
             "steerError": "插话失败，无法引导当前回答"
         },
+        "fileReference": {
+            "notFound": "工作区里没有找到 {{name}}"
+        },
         "taskResume": {
             "resumeAsNewRun": "从中断处重试",
             "resuming": "正在重试…",
