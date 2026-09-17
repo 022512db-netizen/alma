@@ -63,7 +63,7 @@ import { databaseService, type Provider, type ThreadSearchResult } from './datab
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
-import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage } from './database-schema';
+import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort } from './database-schema';
 import { textToSpeech } from './channels/tts-utils';
 import * as sherpaTts from './tts/sherpa/engine';
 import {
@@ -95,7 +95,14 @@ import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, 
 import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
 import { secretsService } from './services/secretsService';
-import { registerProjectCardRoutes, renderProjectContext, filterToolsByProjectBoundary, checkModelAgainstBoundary, getSkillAllowList } from './projectCard';
+import {
+    registerProjectCardRoutes,
+    renderProjectContext,
+    filterToolsByProjectBoundary,
+    checkModelAgainstBoundary,
+    getSkillAllowList,
+    getProjectRunDefaults,
+} from './projectCard';
 import { registerEmailRoutes } from './channels/email-api';
 import { registerSupportRoutes } from './support/support-api';
 import { rearview } from './rearview';
@@ -11827,7 +11834,15 @@ export class APIServer {
                 // workspace-setup fallback.
             }
 
-            const thread = databaseService.createThread(title, model, finalWorkspaceId, enableArtifacts);
+            // A chat born inside a project starts from the project's run defaults
+            // (card → 运行配置 → 优先使用). Model only when the caller named none;
+            // effort always, since the column's own default is `medium` and the
+            // composer reads the persisted value on entry.
+            const projectDefaults = getProjectRunDefaults(finalWorkspaceId);
+            let thread = databaseService.createThread(title, model || projectDefaults?.model, finalWorkspaceId, enableArtifacts);
+            if (projectDefaults?.reasoningEffort) {
+                thread = databaseService.updateThread(thread.id, { reasoningEffort: projectDefaults.reasoningEffort as ReasoningEffort }) ?? thread;
+            }
 
             // Notify thread sync clients
             this.broadcastThreadSync('thread_created', thread);
@@ -19622,7 +19637,12 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 }
 
                 // Determine effective reasoning effort based on model capability and user preference
-                const effectiveReasoningEffort = modelSupportsReasoning ? (opts?.reasoningEffort ?? 'medium') : 'off';
+                // Callers that carry no effort of their own (CLI, channels) fall
+                // back to the project's run default before the global `medium`.
+                const projectDefaultEffort = getProjectRunDefaults(databaseService.getThreadById(threadId)?.workspaceId)?.reasoningEffort as
+                    | ReasoningEffort
+                    | undefined;
+                const effectiveReasoningEffort = modelSupportsReasoning ? (opts?.reasoningEffort ?? projectDefaultEffort ?? 'medium') : 'off';
                 const reasoningEnabled = effectiveReasoningEffort !== 'off';
 
                 // Map reasoning effort to thinking budget

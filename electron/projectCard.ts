@@ -201,6 +201,34 @@ function workspaceForThread(threadId: string | undefined | null): { id: string; 
     }
 }
 
+/**
+ * The project's run defaults ("优先使用" in the card's 运行配置): the model and
+ * thinking effort a new chat in this workspace should start with. Applied at
+ * thread creation (POST /api/threads with a workspaceId) so every entry point —
+ * hero composer, sidebar "+", CLI — starts from the same place; the composer
+ * may still override per turn.
+ */
+export interface ProjectRunDefaults {
+    model?: string;
+    reasoningEffort?: string;
+}
+
+export function getProjectRunDefaults(workspaceId: string | null | undefined): ProjectRunDefaults | null {
+    if (!workspaceId) return null;
+    try {
+        const ws = databaseService.getWorkspaceById(workspaceId);
+        if (!ws || ws.isTemporary) return null;
+        const cfg = parseProjectConfig((ws as { projectConfig?: string | null }).projectConfig ?? null);
+        if (!cfg) return null;
+        const out: ProjectRunDefaults = {};
+        if (cfg.defaultModel) out.model = cfg.defaultModel;
+        if (cfg.defaultReasoningEffort) out.reasoningEffort = cfg.defaultReasoningEffort;
+        return out.model || out.reasoningEffort ? out : null;
+    } catch {
+        return null;
+    }
+}
+
 /** The thread's project boundary, or null when the project restricts nothing. */
 export function getProjectBoundary(threadId: string | undefined | null): ProjectBoundary | null {
     const ws = workspaceForThread(threadId);

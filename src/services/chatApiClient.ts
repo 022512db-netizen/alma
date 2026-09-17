@@ -294,10 +294,10 @@ export class ChatAPIClient {
         return this.request<ChatThreadWithMessages>(`/api/threads/${id}`);
     }
 
-    async createThread(title: string, model?: string, enableArtifacts?: boolean): Promise<ChatThread> {
+    async createThread(title: string, model?: string, enableArtifacts?: boolean, workspaceId?: string): Promise<ChatThread> {
         return this.request<ChatThread>('/api/threads', {
             method: 'POST',
-            body: JSON.stringify({ title, model, enableArtifacts }),
+            body: JSON.stringify({ title, model, enableArtifacts, ...(workspaceId ? { workspaceId } : {}) }),
         });
     }
 

@@ -785,11 +785,9 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     applyCollapsedChange(next => next.delete(groupId));
                 }
 
-                const thread = await chatThreadManager.createThread();
-                if (workspaceId) {
-                    await chatThreadManager.updateThread(thread.id, { workspaceId });
-                    thread.workspaceId = workspaceId;
-                }
+                // Create the thread inside the project directly so the server can
+                // seed it with the project's run defaults (model / thinking effort).
+                const thread = await chatThreadManager.createThread(undefined, undefined, undefined, workspaceId ?? undefined);
                 // Optimistically update SWR cache so the new thread appears
                 // instantly. Dedupe by id: the WebSocket `thread_updated`
                 // event from updateThread() above may have already inserted

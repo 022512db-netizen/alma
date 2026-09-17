@@ -96,9 +96,9 @@ class NewChatThreadManager {
         }
     }
 
-    async createThread(title?: string, model?: string, enableArtifacts?: boolean): Promise<ChatThread> {
+    async createThread(title?: string, model?: string, enableArtifacts?: boolean, workspaceId?: string): Promise<ChatThread> {
         try {
-            const thread = await chatApiClient.createThread(title || 'New Chat', model, enableArtifacts);
+            const thread = await chatApiClient.createThread(title || 'New Chat', model, enableArtifacts, workspaceId);
             // Track thread creation
             posthog.capture(AnalyticsEvents.THREAD_CREATED, {
                 thread_id: thread.id,

@@ -123,18 +123,28 @@ export function Main() {
         setWorkspaceId(id);
         // The worktree choice is per-workspace; a new workspace starts from its own default
         setUseWorktree(null);
-        // Project run defaults ("优先使用"): picking a project applies its default
-        // model/effort to the composer — visibly, and freely overridable this turn.
-        if (id) {
-            void workspaceApiClient
-                .getProjectCard(id)
-                .then(({ config }) => {
-                    if (config?.defaultModel) setSelectedModel(config.defaultModel);
-                    if (config?.defaultReasoningEffort) setReasoningEffort(config.defaultReasoningEffort as ReasoningEffort);
-                })
-                .catch(() => {});
-        }
     }, []);
+
+    // Project run defaults ("优先使用"): whichever way a project becomes the
+    // composer's workspace — picked here, or preset from the default-workspace
+    // setting — its default model/effort land in the composer visibly, and stay
+    // freely overridable this turn. Keyed on the id so the preset path, which
+    // never goes through handleWorkspaceChange, gets them too.
+    useEffect(() => {
+        if (!workspaceId) return;
+        let cancelled = false;
+        void workspaceApiClient
+            .getProjectCard(workspaceId)
+            .then(({ config }) => {
+                if (cancelled) return;
+                if (config?.defaultModel) setSelectedModel(config.defaultModel);
+                if (config?.defaultReasoningEffort) setReasoningEffort(config.defaultReasoningEffort as ReasoningEffort);
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, [workspaceId]);
 
     useEffect(() => {
         if (selectedModel) return;
@@ -435,7 +445,9 @@ export function Main() {
             // Run network work in parallel with the spring so total time is
             // max(spring, network) instead of spring + network.
             const networkWork = (async () => {
-                const newThread = await chatThreadManager.createThread(undefined, selectedModel || undefined, enableArtifacts);
+                // Create inside the picked project so the server seeds the
+                // project's run defaults (model / thinking effort) up front.
+                const newThread = await chatThreadManager.createThread(undefined, selectedModel || undefined, enableArtifacts, workspaceId || undefined);
                 // Only include workspaceId when the user explicitly picked one.
                 // Otherwise the server-assigned temporary workspace (created in
                 // POST /api/threads when no workspaceId is provided) would be
@@ -446,6 +458,10 @@ export function Main() {
                     skillIds: selectedSkillIds,
                     tools: selectedTools,
                     toolsCompactView,
+                    // The level shown in this composer is what the first turn runs
+                    // with; store it so reopening the thread shows the same thing
+                    // instead of the column default.
+                    reasoningEffort,
                 };
                 if (workspaceId) {
                     updatePayload.workspaceId = workspaceId;
