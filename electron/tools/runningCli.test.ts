@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { bindRunningCli, runningCliWrappers } from './runningCli';
+import { bindRunningCli, runningCliWrappers, toMsysPath } from './runningCli';
 
 const run = promisify(execFile);
 const roots: string[] = [];
@@ -38,5 +38,17 @@ describe('CLI ownership follows the running Alma, not a global installation', ()
         expect(wrappers.windows).toContain(' %*\r\n');
         expect(bindRunningCli('alma status', "C:\\Test's dir", 'powershell')).toContain("'C:\\Test''s dir;' + $env:PATH");
         expect(bindRunningCli('original command', null, 'bash')).toBe('original command');
+    });
+    // Reported from Windows: the Bash tool's children saw a PATH whose first
+    // entry was "C" — the drive letter of a `C:/...` entry bash had split on
+    // its own `:` separator — with the rest of the list mangled after it.
+    it('binds the CLI directory in MSYS form so Git Bash keeps the rest of PATH intact', () => {
+        expect(toMsysPath('C:\\Users\\me\\AppData\\Local\\Temp\\alma\\cli-42')).toBe('/c/Users/me/AppData/Local/Temp/alma/cli-42');
+        expect(toMsysPath('d:\\Apps\\Alma')).toBe('/d/Apps/Alma');
+        expect(toMsysPath('\\\\srv\\share\\cli')).toBe('//srv/share/cli');
+        expect(toMsysPath('/already/posix')).toBe('/already/posix');
+        vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+        expect(bindRunningCli('alma status', 'C:\\Temp\\cli-1', 'bash')).toBe(`export PATH='/c/Temp/cli-1':"$PATH"; alma status`);
+        expect(bindRunningCli('alma status', 'C:\\Temp\\cli-1', 'bash')).not.toContain('C:');
     });
 });

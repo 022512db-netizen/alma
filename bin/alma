@@ -35,11 +35,15 @@ function getPackageRunner() {
         _cachedRunner = 'bunx';
         return _cachedRunner;
     }
-    // Try Alma's bundled bun
+    // Try Alma's bundled bun, then a user-installed one.
+    const bunExe = process.platform === 'win32' ? 'bun.exe' : 'bun';
     const bundledPaths = [
-        _path.join(__alma_dirname, '..', 'vendor', 'bun', `${process.platform}-${process.arch}`, process.platform === 'win32' ? 'bun.exe' : 'bun'),
-        _path.join(__alma_dirname, '..', 'Resources', 'bun', process.platform === 'win32' ? 'bun.exe' : 'bun'),
-        _path.join(_os.homedir(), '.bun', 'bin', 'bun'),
+        // Packaged app on every platform: this file is <resources>/cli/alma and
+        // electron-builder puts bun at <resources>/bun/ (see extraResources).
+        _path.join(__alma_dirname, '..', 'bun', bunExe),
+        // Source checkout: bin/alma next to vendor/bun/<platform>-<arch>/.
+        _path.join(__alma_dirname, '..', 'vendor', 'bun', `${process.platform}-${process.arch}`, bunExe),
+        _path.join(_os.homedir(), '.bun', 'bin', bunExe),
     ];
     for (const p of bundledPaths) {
         if (_fs.existsSync(p)) {

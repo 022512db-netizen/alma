@@ -300,7 +300,7 @@ function ensurePathFixed() {
     } else {
         console.log(`[Startup] PATH fixed in ${elapsed}ms`);
         // Log new entries for diagnostic purposes
-        const newEntries = pathAfter.split(':').filter(p => !pathBefore.split(':').includes(p));
+        const newEntries = pathAfter.split(path.delimiter).filter(p => !pathBefore.split(path.delimiter).includes(p));
         if (newEntries.length > 0) {
             console.log(`[Startup] New PATH entries: ${newEntries.join(', ')}`);
         }
