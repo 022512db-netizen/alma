@@ -201,6 +201,63 @@ function loadCapabilitiesFromDatabase(): void {
 }
 
 /**
+ * models.dev providers that publish a model's own capabilities rather than
+ * whatever subset a gateway happens to expose.
+ */
+const FIRST_PARTY_MODELS_DEV_PROVIDERS = new Set([
+    'openai',
+    'anthropic',
+    'google',
+    'deepseek',
+    'xai',
+    'mistral',
+    'moonshotai',
+    'zai',
+    'alibaba',
+    'minimax',
+    'meta',
+    'cohere',
+    'perplexity',
+]);
+
+/**
+ * Decide what the bare (unprefixed) model id maps to when several models.dev
+ * providers list the same model. Whichever provider came LAST in the feed
+ * used to win, so `gemini-3-pro-preview` carried `reasoning: false` copied
+ * from a third-party gateway and a Google-typed provider never asked Gemini
+ * for its thoughts — while the same model behind an OpenAI-compatible
+ * endpoint showed them, because that path never consults the flag.
+ *
+ * The vendor's own listing wins outright; otherwise the entries are unioned,
+ * since a model that any provider can drive with tools or reasoning has that
+ * ability in itself.
+ */
+export function mergeUnprefixedCapabilities(
+    existing: ModelCapabilities | undefined,
+    existingProviderId: string | undefined,
+    incoming: ModelCapabilities,
+    incomingProviderId: string
+): ModelCapabilities {
+    if (!existing) return incoming;
+    const existingFirstParty = existingProviderId !== undefined && FIRST_PARTY_MODELS_DEV_PROVIDERS.has(existingProviderId);
+    if (existingFirstParty) return existing;
+    if (FIRST_PARTY_MODELS_DEV_PROVIDERS.has(incomingProviderId)) return incoming;
+    const max = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : Math.max(a, b));
+    return {
+        ...existing,
+        vision: existing.vision || incoming.vision,
+        imageOutput: existing.imageOutput || incoming.imageOutput,
+        functionCalling: existing.functionCalling || incoming.functionCalling,
+        jsonMode: existing.jsonMode || incoming.jsonMode,
+        streaming: existing.streaming || incoming.streaming,
+        reasoning: existing.reasoning || incoming.reasoning,
+        contextWindow: max(existing.contextWindow, incoming.contextWindow),
+        maxOutputTokens: max(existing.maxOutputTokens, incoming.maxOutputTokens),
+        pricing: existing.pricing ?? incoming.pricing,
+    };
+}
+
+/**
  * Fetch capabilities from models.dev API and update cache
  */
 async function fetchCapabilitiesFromApi(): Promise<void> {
@@ -213,6 +270,8 @@ async function fetchCapabilitiesFromApi(): Promise<void> {
         const apiData: ModelsDevApiResponse = await response.json();
         const capabilities: Record<string, ModelCapabilities> = {};
         const dbEntries: Array<{ modelId: string; capabilities: StoredModelCapabilities }> = [];
+        // Which provider currently backs each unprefixed entry — see mergeUnprefixed.
+        const unprefixedSource: Record<string, string> = {};
 
         // Process each provider and its models
         for (const provider of Object.values(apiData)) {
@@ -221,15 +280,19 @@ async function fetchCapabilitiesFromApi(): Promise<void> {
             for (const model of Object.values(provider.models)) {
                 const caps = transformApiModelToCapabilities(model);
 
-                // Store by model ID
-                capabilities[model.id] = caps;
-                dbEntries.push({ modelId: model.id, capabilities: caps });
-
-                // Also store with provider prefix for disambiguation
+                // Store with provider prefix for disambiguation
                 const prefixedId = `${provider.id}:${model.id}`;
                 capabilities[prefixedId] = caps;
                 dbEntries.push({ modelId: prefixedId, capabilities: caps });
+
+                // The bare model id is shared by every provider that resells the
+                // model, so it has to be merged rather than overwritten.
+                capabilities[model.id] = mergeUnprefixedCapabilities(capabilities[model.id], unprefixedSource[model.id], caps, provider.id);
+                if (capabilities[model.id] === caps) unprefixedSource[model.id] = provider.id;
             }
+        }
+        for (const [modelId, caps] of Object.entries(capabilities)) {
+            if (!modelId.includes(':')) dbEntries.push({ modelId, capabilities: caps });
         }
 
         const now = Date.now();
@@ -326,32 +389,21 @@ export function isCapabilitiesCacheReady(): boolean {
  * Get capabilities from cache (memory first, then database)
  */
 function getCachedCapabilities(modelId: string, providerType?: string): ModelCapabilities | undefined {
-    // Try memory cache first (fast path)
+    // Try memory cache first (fast path). The provider's own listing is more
+    // specific than the shared bare id, so it is consulted first.
     if (capabilitiesCache) {
-        // Try exact match first
-        if (capabilitiesCache.data[modelId]) {
-            return capabilitiesCache.data[modelId];
-        }
-
-        // Try with provider prefix
         if (providerType && capabilitiesCache.data[`${providerType}:${modelId}`]) {
             return capabilitiesCache.data[`${providerType}:${modelId}`];
+        }
+        if (capabilitiesCache.data[modelId]) {
+            return capabilitiesCache.data[modelId];
         }
     }
 
     // Fall back to database lookup for individual model (handles cases where
     // model wasn't in the bulk load, e.g., newly added models)
     try {
-        const dbEntry = databaseService.getModelCapabilitiesFromCache(modelId);
-        if (dbEntry) {
-            // Add to memory cache for future lookups
-            if (capabilitiesCache) {
-                capabilitiesCache.data[modelId] = dbEntry.capabilities as ModelCapabilities;
-            }
-            return dbEntry.capabilities as ModelCapabilities;
-        }
-
-        // Try with provider prefix
+        // Provider-prefixed entry first, as above
         if (providerType) {
             const prefixedId = `${providerType}:${modelId}`;
             const dbEntryPrefixed = databaseService.getModelCapabilitiesFromCache(prefixedId);
@@ -361,6 +413,15 @@ function getCachedCapabilities(modelId: string, providerType?: string): ModelCap
                 }
                 return dbEntryPrefixed.capabilities as ModelCapabilities;
             }
+        }
+
+        const dbEntry = databaseService.getModelCapabilitiesFromCache(modelId);
+        if (dbEntry) {
+            // Add to memory cache for future lookups
+            if (capabilitiesCache) {
+                capabilitiesCache.data[modelId] = dbEntry.capabilities as ModelCapabilities;
+            }
+            return dbEntry.capabilities as ModelCapabilities;
         }
     } catch (error) {
         // Database not available, ignore
@@ -611,20 +672,18 @@ export function getModelCapabilitiesSync(modelId: string, providerType?: string)
         }
     }
 
-    // Look up from memory cache only (no database lookup for performance)
+    // Look up from memory cache only (no database lookup for performance).
+    // Provider-prefixed entry first, same as getCachedCapabilities.
     if (capabilitiesCache) {
-        // Try exact match first
-        if (capabilitiesCache.data[modelId]) {
-            return applyCachedProviderCatalogCapabilities(providerType, modelId, applyCapabilityOverrides(modelId, capabilitiesCache.data[modelId]));
-        }
-
-        // Try with provider prefix
         if (providerType && capabilitiesCache.data[`${providerType}:${modelId}`]) {
             return applyCachedProviderCatalogCapabilities(
                 providerType,
                 modelId,
                 applyCapabilityOverrides(modelId, capabilitiesCache.data[`${providerType}:${modelId}`])
             );
+        }
+        if (capabilitiesCache.data[modelId]) {
+            return applyCachedProviderCatalogCapabilities(providerType, modelId, applyCapabilityOverrides(modelId, capabilitiesCache.data[modelId]));
         }
     }
 
