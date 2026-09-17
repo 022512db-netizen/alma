@@ -215,31 +215,48 @@ export const VirtualizedMessageList = memo(
             // --- visible-message notify (timeline highlight), throttled ---------
             const lastVisibleIdRef = useRef<string | null>(null);
             const visibleNotifyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-            const pendingVisibleIdRef = useRef<string | null>(null);
             const lastNotifyAtRef = useRef(0);
+            const messagesRef = useRef(messages);
+            messagesRef.current = messages;
+            // Which message the reader is "on": the rendered row under a reading
+            // line a quarter down the viewport. Clamped at both ends — sitting at
+            // the bottom means the latest message, full stop. The old pick was
+            // "25% into the rendered index range", which at the end of a thread
+            // landed a few rows above the last one (the range includes overscan
+            // and every row above the viewport), so the timeline marker never
+            // reached the newest turn while the reader was already there.
+            const pickVisibleMessageId = useCallback((): string | null => {
+                const list = messagesRef.current;
+                if (list.length === 0) return null;
+                const scroller = scrollerElRef.current;
+                if (!scroller || scroller instanceof Window) return null;
+                if (isAtBottomRef.current) return list[list.length - 1].id;
+                if (scroller.scrollTop <= 4) return list[0].id;
+                const rows = scroller.querySelectorAll<HTMLElement>('[data-message-id]');
+                if (rows.length === 0) return null;
+                const readingLine = scroller.getBoundingClientRect().top + scroller.clientHeight * 0.25;
+                for (const row of rows) {
+                    if (row.getBoundingClientRect().bottom >= readingLine) return row.dataset.messageId ?? null;
+                }
+                return rows[rows.length - 1].dataset.messageId ?? null;
+            }, []);
             const flushVisible = useCallback(() => {
                 visibleNotifyTimerRef.current = null;
-                const id = pendingVisibleIdRef.current;
-                pendingVisibleIdRef.current = null;
+                const id = pickVisibleMessageId();
                 if (!id || id === lastVisibleIdRef.current) return;
                 lastVisibleIdRef.current = id;
                 lastNotifyAtRef.current = performance.now();
                 onVisibleMessageChange?.(id);
-            }, [onVisibleMessageChange]);
-            const scheduleVisible = useCallback(
-                (id: string) => {
-                    if (!onVisibleMessageChange || id === lastVisibleIdRef.current) return;
-                    pendingVisibleIdRef.current = id;
-                    if (visibleNotifyTimerRef.current) return;
-                    const elapsed = performance.now() - lastNotifyAtRef.current;
-                    visibleNotifyTimerRef.current = setTimeout(flushVisible, Math.max(0, VISIBLE_MESSAGE_NOTIFY_INTERVAL_MS - elapsed));
-                },
-                [flushVisible, onVisibleMessageChange]
-            );
+            }, [onVisibleMessageChange, pickVisibleMessageId]);
+            const scheduleVisible = useCallback(() => {
+                if (!onVisibleMessageChange) return;
+                if (visibleNotifyTimerRef.current) return;
+                const elapsed = performance.now() - lastNotifyAtRef.current;
+                visibleNotifyTimerRef.current = setTimeout(flushVisible, Math.max(0, VISIBLE_MESSAGE_NOTIFY_INTERVAL_MS - elapsed));
+            }, [flushVisible, onVisibleMessageChange]);
             useEffect(() => {
                 // reset on thread switch
                 lastVisibleIdRef.current = null;
-                pendingVisibleIdRef.current = null;
                 lastNotifyAtRef.current = 0;
                 if (visibleNotifyTimerRef.current) {
                     clearTimeout(visibleNotifyTimerRef.current);
@@ -399,6 +416,9 @@ export const VirtualizedMessageList = memo(
             const handleAtBottomStateChange = useCallback(
                 (atBottom: boolean) => {
                     isAtBottomRef.current = atBottom;
+                    // The bottom clamp of the timeline marker keys off this flag,
+                    // and it settles after the last scroll event.
+                    scheduleVisible();
                     queueMicrotask(() => {
                         const scrollTop = readScrollTop();
                         updateScrollMetrics({
@@ -412,7 +432,7 @@ export const VirtualizedMessageList = memo(
                         onScroll?.(atBottom, scrollTop);
                     });
                 },
-                [onScroll, readScrollTop, isLoading]
+                [onScroll, readScrollTop, isLoading, scheduleVisible]
             );
 
             // Native scroll listener on Virtuoso's scroller — feeds Chat's shadow
@@ -613,6 +633,7 @@ export const VirtualizedMessageList = memo(
                     // settles, so the low-pass leaves no residual offset at rest.
                     if (scrollbarSettleTimerRef.current) clearTimeout(scrollbarSettleTimerRef.current);
                     scrollbarSettleTimerRef.current = setTimeout(() => updateScrollbarGeometry(true), 90);
+                    scheduleVisible();
                     if (!onScroll) return;
                     if (raf) return;
                     raf = requestAnimationFrame(() => {
@@ -650,7 +671,7 @@ export const VirtualizedMessageList = memo(
                     ro?.disconnect();
                 };
                 // eslint-disable-next-line react-hooks/exhaustive-deps
-            }, [onScroll, scrollKey, updateScrollbarGeometry, showScrollbar, scrollerEpoch]);
+            }, [onScroll, scrollKey, updateScrollbarGeometry, showScrollbar, scrollerEpoch, scheduleVisible]);
 
             useEffect(
                 () => () => {
@@ -660,16 +681,9 @@ export const VirtualizedMessageList = memo(
                 []
             );
 
-            // Notify the timeline which message sits ~25% down the viewport.
-            const handleRangeChanged = useCallback(
-                (range: { startIndex: number; endIndex: number }) => {
-                    if (!onVisibleMessageChange) return;
-                    const target = Math.min(range.endIndex, range.startIndex + Math.floor((range.endIndex - range.startIndex) * 0.25));
-                    const msg = messages[target];
-                    if (msg) scheduleVisible(msg.id);
-                },
-                [messages, onVisibleMessageChange, scheduleVisible]
-            );
+            // Rows mounting/unmounting (and new messages arriving) move the reading
+            // line's target without a scroll event; recompute then too.
+            const handleRangeChanged = useCallback(() => scheduleVisible(), [scheduleVisible]);
 
             // NOTE: there is deliberately no per-delta "scroll to LAST" effect here.
             // Content growth of the streaming message is pinned by the content
