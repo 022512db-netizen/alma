@@ -123,6 +123,29 @@ export function TeamPage() {
         }
     }, []);
 
+    // Catch up without clearing the column: fetch the channel again and fold
+    // in what we didn't have. Live events are the normal path, but a post
+    // has to show up on the poster's own screen even when the socket to the
+    // host was down at that moment (a member on a flaky relay — Windows
+    // reports of "my image reached the organizer but not me until restart").
+    const sync = useCallback(async (id: string) => {
+        const epoch = loadEpoch.current;
+        let list: TeamMessage[];
+        try {
+            list = await teamApiClient.getMessages(id);
+        } catch {
+            return;
+        }
+        if (epoch !== loadEpoch.current) return;
+        setMessages(prev => {
+            const known = new Map(prev.map(m => [m.id, m] as const));
+            const fresh = list.filter(m => !known.has(m.id));
+            if (fresh.length === 0) return prev;
+            const byTime = (a: TeamMessage, b: TeamMessage) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime();
+            return [...prev, ...fresh].sort(byTime);
+        });
+    }, []);
+
     useEffect(() => {
         if (!channelId) return;
         setMessages([]);
@@ -176,7 +199,13 @@ export function TeamPage() {
     const { settings } = useSettings();
     const hasOwnModel = Boolean(settings?.chat?.defaultModel);
     const [askTeamAlma, setAskTeamAlma] = useState<boolean | null>(null);
-    const ask = askTeamAlma ?? (settings ? !hasOwnModel : false);
+    // A reply to a person is addressed to that person: Alma stays out of it
+    // unless asked for this one post (or the text says @alma). The standing
+    // toggle above is untouched, so the next plain post behaves as before.
+    const [replyAsk, setReplyAsk] = useState<boolean | null>(null);
+    const replyingToPerson = replyTo !== null && replyTo.role !== 'assistant';
+    useEffect(() => setReplyAsk(null), [replyTo]);
+    const ask = replyingToPerson ? replyAsk === true : (askTeamAlma ?? (settings ? !hasOwnModel : false));
 
     // The organizer's policy: mode decides whether asking is even possible for
     // a member; topics become @ candidates. Updated live over /ws/team.
@@ -243,6 +272,11 @@ export function TeamPage() {
             const url = await teamApiClient.getWebSocketURL();
             if (!url || closed) return;
             ws = new WebSocket(url);
+            // Anything that happened while this socket was down is only in
+            // the host's history now.
+            ws.onopen = () => {
+                if (channelIdRef.current) void sync(channelIdRef.current);
+            };
             ws.onmessage = ev => {
                 let payload: { type: string; data: Record<string, unknown> | undefined };
                 try {
@@ -256,7 +290,10 @@ export function TeamPage() {
                     void mutateStatus();
                     // Channels come from the host; a list fetched while it was
                     // unreachable is empty, so refetch once we are back on.
-                    if (d?.state === 'connected') void mutateChannels();
+                    if (d?.state === 'connected') {
+                        void mutateChannels();
+                        if (channelIdRef.current) void sync(channelIdRef.current);
+                    }
                     return;
                 }
                 if (payload.type === 'team_channels_changed') {
@@ -308,7 +345,7 @@ export function TeamPage() {
             if (retry) clearTimeout(retry);
             ws?.close();
         };
-    }, [mutateStatus, mutateChannels, mutateMembers, mutatePolicy, takeDraft]);
+    }, [mutateStatus, mutateChannels, mutateMembers, mutatePolicy, takeDraft, sync]);
 
     const send = async () => {
         const text = draft.trim();
@@ -340,6 +377,11 @@ export function TeamPage() {
                 setProposed(null);
                 void teamApiClient.clearDraft().catch(() => undefined);
             }
+            // The host has the row; make sure this screen does too, whether or
+            // not the live event makes it back. An @alma post is persisted by
+            // the answer's own turn a moment later, hence the second look.
+            void sync(channelId);
+            setTimeout(() => void sync(channelId), 2000);
         } catch (err) {
             setSendError(err instanceof Error ? err.message : String(err));
         } finally {
@@ -443,7 +485,7 @@ export function TeamPage() {
                     proposed={proposed !== null}
                     onDiscardProposed={discardProposed}
                     ask={almaSilenced ? null : ask}
-                    onToggleAsk={() => setAskTeamAlma(!ask)}
+                    onToggleAsk={() => (replyingToPerson ? setReplyAsk(!ask) : setAskTeamAlma(!ask))}
                     mentionables={mentionables}
                     note={sendError ? { text: sendError, tone: 'error' } : quiet ? { text: quiet, tone: 'muted' } : null}
                     textareaRef={textareaRef}
