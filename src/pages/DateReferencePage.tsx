@@ -1,6 +1,7 @@
 import useSWR from 'swr';
 import { useState, useRef, useEffect } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
 import { referencesApiClient } from '@/services/referencesApiClient';
 import { chatApiClient } from '@/services/chatApiClient';
 import { formatReferenceUri } from '@/lib/references/core';
@@ -40,6 +41,16 @@ interface DateSources {
 }
 export function DateReferencePage() {
     const { rangeId = '' } = useParams();
+    const navigate = useNavigate();
+    // This page is reached from a reference ("view date records") and is a
+    // dead end without the sidebar's help: an unsent draft has no thread to
+    // click back to. Go back to where the reference was, or home when the
+    // page was the first thing opened.
+    const goBack = () => {
+        const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+        if (idx > 0) navigate(-1);
+        else navigate('/');
+    };
     const range = parseDateRangeId(rangeId);
     const validRange = Boolean(range);
     const { t, getCurrentLanguage } = useI18n();
@@ -119,10 +130,27 @@ export function DateReferencePage() {
             if (epoch === indexEpoch.current.value) setIndexing(null);
         }
     };
-    if (!range) return <div className="p-8">{t('dateReference.invalid')}</div>;
+    const backButton = (
+        <button
+            type="button"
+            onClick={goBack}
+            className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+        >
+            <ArrowLeft className="size-3.5" />
+            {t('common.back')}
+        </button>
+    );
+    if (!range)
+        return (
+            <div className="p-8">
+                {backButton}
+                <div>{t('dateReference.invalid')}</div>
+            </div>
+        );
     const sources = data?.payload as DateSources | undefined;
     return (
         <div className="h-full overflow-auto p-6">
+            {backButton}
             <h1 className="text-lg font-semibold">
                 {range.startDate} → {range.endDate}
             </h1>
