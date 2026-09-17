@@ -2698,6 +2698,7 @@
         "soundEffects": "声音效果",
         "contextMenu": {
             "rename": "重命名",
+            "copyId": "复制会话 ID",
             "favorite": "添加到收藏",
             "unfavorite": "取消收藏",
             "pinFavorite": "添加到项目卡片",

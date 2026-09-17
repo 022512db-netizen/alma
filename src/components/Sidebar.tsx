@@ -4,7 +4,8 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import { GitBranch, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, CheckSquare, X, Settings as SettingsIcon } from 'lucide-react';
+import { Copy, GitBranch, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, CheckSquare, X, Settings as SettingsIcon } from 'lucide-react';
+import { copyThreadId } from '@/lib/copyThreadId';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, usePendingToolApprovalsByThread, usePendingUserQuestionsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
@@ -269,14 +270,18 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
             const next = new Set(prev);
             prev.forEach(id => {
                 // Don't remove IDs that completed Web Animation - they should stay removed
-                if (!threadIdSet.has(id) && !animationCompletedIdsRef.current.has(id)) {
+                if (animationCompletedIdsRef.current.has(id)) return;
+                // Gone from the server list: nothing left to hide. Back in the
+                // list after its exit finished (the external-threads filter was
+                // flipped off and on again): it is a live thread, show it.
+                if (!threadIdSet.has(id) || !deletingThreadIds.has(id)) {
                     next.delete(id);
                     changed = true;
                 }
             });
             return changed ? next : prev;
         });
-    }, [threads]);
+    }, [threads, deletingThreadIds]);
 
     const finalizeThreadDeletion = useCallback((threadId: string) => {
         deletionSnapshotsRef.current.delete(threadId);
@@ -947,6 +952,10 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                                                 <ContextMenuItem onClick={() => handleRenameClick(thread)} className="gap-2">
                                                     <Pencil size={14} />
                                                     {t('sidebar.contextMenu.rename')}
+                                                </ContextMenuItem>
+                                                <ContextMenuItem onClick={() => copyThreadId(thread.id, t('common.copied'))} className="gap-2">
+                                                    <Copy size={14} />
+                                                    {t('sidebar.contextMenu.copyId')}
                                                 </ContextMenuItem>
                                                 <ContextMenuItem onClick={() => handleFavoriteToggle(thread)} className="gap-2">
                                                     <Star size={14} className={thread.isFavorited ? 'text-amber-500/50 fill-amber-500/50' : ''} />

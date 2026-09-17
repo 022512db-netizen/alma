@@ -2596,8 +2596,11 @@
         "settings": "設定",
         "gallery": "ギャラリー",
         "soundEffects": "サウンドエフェクト",
+        "hideExternalChats": "外部チャットを非表示",
+        "showExternalChats": "外部チャットを表示",
         "contextMenu": {
             "rename": "名前を変更",
+            "copyId": "スレッド ID をコピー",
             "favorite": "お気に入りに追加",
             "unfavorite": "お気に入りから削除",
             "pinFavorite": "プロジェクトカードに追加",

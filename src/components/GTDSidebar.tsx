@@ -21,6 +21,7 @@ import {
     Square,
     X,
     Compass,
+    Copy,
 } from 'lucide-react';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
@@ -35,6 +36,7 @@ import type { AutoUpdateStatusPayload } from '@/types';
 import type { ChatThread } from '@/lib/newChatThreads';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { toast } from 'sonner';
+import { copyThreadId } from '@/lib/copyThreadId';
 import { threadBriefApiClient } from '@/services';
 import { ThreadTitle } from './ThreadTitle';
 import {
@@ -370,6 +372,10 @@ const ThreadItem = React.memo(function ThreadItem({
                         <ContextMenuItem onClick={onRenameClick} className="gap-2">
                             <Pencil size={14} />
                             {t('sidebar.contextMenu.rename')}
+                        </ContextMenuItem>
+                        <ContextMenuItem onClick={() => copyThreadId(thread.id, t('common.copied'))} className="gap-2">
+                            <Copy size={14} />
+                            {t('sidebar.contextMenu.copyId')}
                         </ContextMenuItem>
                         <ContextMenuItem onClick={onFavoriteToggle} className="gap-2">
                             <Star size={14} className={thread.isFavorited ? 'text-amber-500/50 fill-amber-500/50' : ''} />

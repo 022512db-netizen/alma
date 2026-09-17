@@ -2699,6 +2699,7 @@
         "soundEffects": "Sound Effects",
         "contextMenu": {
             "rename": "Rename",
+            "copyId": "Copy thread ID",
             "favorite": "Add to Favorites",
             "unfavorite": "Remove from Favorites",
             "pinFavorite": "Add to Project Card",

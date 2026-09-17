@@ -149,7 +149,7 @@ export function MoreMenuContent({
                 }}
             >
                 <MessageSquare size={14} />
-                <span className="text-sm">{showExternalThreads ? 'Hide' : 'Show'} External Chats</span>
+                <span className="text-sm">{showExternalThreads ? t('sidebar.hideExternalChats') : t('sidebar.showExternalChats')}</span>
             </Button>
         </>
     );
