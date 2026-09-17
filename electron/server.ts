@@ -338,6 +338,7 @@ import {
     findWithinTurnPartSplit,
     compactionTargetTokenLimit,
     firstToolCallIdOfKeptTail,
+    keptAssistantStepCount,
     type CompactionResult,
     type LiveTurnCompaction,
 } from './context-compactor';
@@ -12369,16 +12370,38 @@ export class APIServer {
             return;
         }
         const parts = (bubble.message as UIMessage).parts || [];
-        let keepFromPart = -1;
+        const stepStarts = parts.map((part, index) => (part.type === 'step-start' ? index : -1)).filter(index => index >= 0);
+        const stepBoundary = live.keepFromStep < stepStarts.length ? stepStarts[live.keepFromStep] : -1;
+        // The tool-call anchor is the FIRST tool call in the kept tail, which is
+        // at or after the tail's first step: a tail that opens with text-only
+        // steps (a long answer cut at the output limit, then auto-continued)
+        // starts earlier than its first tool call. The step index locates that
+        // first step directly. Keep from whichever is earlier — keeping a step
+        // the summary also covers costs a few redundant tokens, dropping a step
+        // the summary never saw loses it for good.
+        let toolAnchorPart = -1;
         if (live.anchorToolCallId) {
             const anchorIndex = parts.findIndex(part => (part as { toolCallId?: unknown }).toolCallId === live.anchorToolCallId);
             if (anchorIndex >= 0) {
-                keepFromPart = anchorIndex;
-                while (keepFromPart > 0 && parts[keepFromPart].type !== 'step-start') keepFromPart--;
+                toolAnchorPart = anchorIndex;
+                while (toolAnchorPart > 0 && parts[toolAnchorPart].type !== 'step-start') toolAnchorPart--;
             }
         }
+        let keepFromPart = -1;
+        if (toolAnchorPart >= 0 && stepBoundary >= 0) {
+            keepFromPart = Math.min(toolAnchorPart, stepBoundary);
+            if (toolAnchorPart !== stepBoundary) {
+                console.log(
+                    `[AutoCompact] Live compaction kept tail on bubble ${bubbleDbId} starts at step ${live.keepFromStep} (part ${stepBoundary}); its first tool call ${live.anchorToolCallId} is at part ${toolAnchorPart}; keeping from part ${keepFromPart}`
+                );
+            }
+        } else {
+            keepFromPart = toolAnchorPart >= 0 ? toolAnchorPart : stepBoundary;
+        }
         if (keepFromPart < 0) {
-            console.warn(`[AutoCompact] Live compaction not persisted: kept-tail anchor ${live.anchorToolCallId ?? '(none)'} is not in bubble ${bubbleDbId}`);
+            console.warn(
+                `[AutoCompact] Live compaction not persisted: kept-tail anchor ${live.anchorToolCallId ?? '(none)'} is not in bubble ${bubbleDbId} and step ${live.keepFromStep} is past its ${stepStarts.length} steps`
+            );
             return;
         }
 
@@ -19406,22 +19429,46 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         let shouldDoCompact = false;
                         const dbMessages = databaseService.getMessagesByThreadId(threadId);
 
-                        // Find the last finished assistant message and check if it's a summary
+                        // Mirror the context gauge (GET /context-usage): the last bubble that
+                        // was generated on the CURRENT context is the wire truth. A compaction
+                        // indicator persisted at turn end sits after the bubble it compacted,
+                        // yet that bubble's last step already ran on the compacted context
+                        // (liveTurnMessageId); a pre-request or manual compaction makes every
+                        // earlier usage stale.
+                        let lastCompactionIndex = -1;
+                        for (let i = dbMessages.length - 1; i >= 0; i--) {
+                            if (dbMessages[i].metadata?.isCompactionIndicator) {
+                                lastCompactionIndex = i;
+                                break;
+                            }
+                        }
+                        const liveTurnMessageId = lastCompactionIndex >= 0 ? dbMessages[lastCompactionIndex].metadata?.liveTurnMessageId : undefined;
                         let lastAssistantUsage: TokenUsage | undefined;
+                        let lastAssistantUsageMessageId: string | undefined;
                         let lastAssistantIsSummary = false;
                         for (let i = dbMessages.length - 1; i >= 0; i--) {
                             const msg = dbMessages[i];
+                            if (msg.metadata?.isCompacted) continue;
+                            if (msg.metadata?.isCompactionIndicator) {
+                                // A summary with nothing measured after it: the usage-based
+                                // check has no anchor unless the summary came from a live turn.
+                                if (msg.id !== dbMessages[lastCompactionIndex]?.id || !liveTurnMessageId) {
+                                    lastAssistantIsSummary = true;
+                                    break;
+                                }
+                                continue;
+                            }
                             if (msg.message.role === 'assistant') {
                                 const usage = msg.metadata?.usage;
-                                if (usage?.inputTokens) {
+                                const generatedOnCurrentContext = lastCompactionIndex === -1 || i > lastCompactionIndex || msg.id === liveTurnMessageId;
+                                if (usage?.inputTokens && generatedOnCurrentContext) {
                                     lastAssistantUsage = {
                                         inputTokens: usage.inputTokens,
                                         outputTokens: usage.outputTokens ?? 0,
                                         cacheReadTokens: usage.cachedInputTokens ?? 0,
                                     };
+                                    lastAssistantUsageMessageId = msg.message.id;
                                 }
-                                // Check if this message is a compaction summary (avoid re-compacting)
-                                lastAssistantIsSummary = msg.metadata?.isCompactionIndicator === true || msg.metadata?.isCompactionSummary === true;
                                 break;
                             }
                         }
@@ -19432,7 +19479,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         // Avoid repeating the previous usage-based compaction immediately after a summary,
                         // but still honor the current request estimate. A large new user message or injected
                         // context can exceed the threshold even when the last assistant message is a summary.
-                        if (lastAssistantIsSummary) {
+                        if (lastAssistantIsSummary && !lastAssistantUsage) {
                             const usagePercent = (estimatedCurrentCount / contextWindow) * 100;
                             shouldDoCompact = usagePercent >= threshold;
 
@@ -19453,9 +19500,18 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                             );
                             // The previous assistant usage is accurate, but it does not include
                             // the current user message, dynamic context, memory injection, or
-                            // prompt growth for this turn. Use the higher of the API usage and
-                            // current request estimate so threshold checks match what will be sent.
-                            const effectiveCount = Math.max(count, estimatedCurrentCount);
+                            // prompt growth for this turn. Anchor on the measured usage and add
+                            // an estimate of only what was appended since that request; the
+                            // pure heuristic over-counts prose and tool output by 10-30%, which
+                            // used to trigger a whole compaction (and a summary call) on a
+                            // request the provider would have accepted with room to spare.
+                            const anchorIndex = lastAssistantUsageMessageId
+                                ? messagesWithMemory.findIndex(message => message.id === lastAssistantUsageMessageId)
+                                : -1;
+                            const appendedSinceMeasured = anchorIndex >= 0 ? messagesWithMemory.slice(anchorIndex + 1) : undefined;
+                            const effectiveCount = appendedSinceMeasured
+                                ? count + estimateTotalContextTokens('', appendedSinceMeasured) + 50
+                                : Math.max(count, estimatedCurrentCount);
                             const usagePercent = (effectiveCount / contextWindow) * 100;
 
                             // Trigger compaction if usage exceeds threshold
@@ -19490,12 +19546,12 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                 }
                             }
 
-                            if (shouldDoCompact) {
-                                console.log(
-                                    `[AutoCompact] Threshold exceeded: ${usagePercent.toFixed(1)}% >= ${threshold}%, ` +
-                                        `tokens=${effectiveCount}, previousTokens=${count}, estimatedCurrentTokens=${estimatedCurrentCount}, contextWindow=${contextWindow}`
-                                );
-                            }
+                            console.log(
+                                `[AutoCompact] Pre-request check: ${usagePercent.toFixed(1)}% of ${contextWindow} ` +
+                                    `(measured ${count} from ${lastAssistantUsageMessageId ?? 'last assistant'}` +
+                                    (appendedSinceMeasured ? ` + ${appendedSinceMeasured.length} appended message(s)` : ', no anchor in this request') +
+                                    `; heuristic ${estimatedCurrentCount}); threshold ${threshold}%${shouldDoCompact ? ' exceeded' : ''}`
+                            );
                         } else {
                             // No previous usage data, fall back to character-based estimation with threshold
                             shouldDoCompact = shouldCompact(systemPrompt, messagesWithMemory, contextWindow, threshold);
@@ -20542,6 +20598,11 @@ Never:
                 // as a part boundary on the bubble (persistLiveCompactionAtTurnEnd).
                 const turnHistoryModelCount = modelMessages.length;
                 let streamCallIndex = -1;
+                // Steps the bubble accumulated in earlier streamText calls of this
+                // turn (auto-continue / steering / retry all stream into the same
+                // bubble); prepareStep adds its own `steps.length` to locate a step.
+                let turnStepsBeforeThisCall = 0;
+                let stepsInPreviousCall = 0;
                 let compactionRewroteModelList = false;
                 let liveCompaction: LiveTurnCompaction | null = null;
 
@@ -20612,6 +20673,8 @@ Never:
                     allowOneExtraStepAfterCompaction = false;
                     latestStepInputMessages = undefined;
                     streamCallIndex++;
+                    turnStepsBeforeThisCall += stepsInPreviousCall;
+                    stepsInPreviousCall = 0;
                     const stopOnAutonomousStepLimit = ({ steps }: { steps: StepResult<ToolSet>[] }) => {
                         const effectiveLimit = MAX_AUTONOMOUS_TOOL_STEPS + (allowOneExtraStepAfterCompaction ? 1 : 0);
                         return steps.length >= effectiveLimit;
@@ -20768,7 +20831,7 @@ Never:
                         const toolDefinitionTokens = activeToolDefinitions ? estimateTokensFromText(JSON.stringify(activeToolDefinitions)) : 0;
                         // ToolSearch can widen the active set mid-turn; keep the gauge's overhead current.
                         this.rememberFixedOverhead(threadId, estimateTokensFromText(systemPrompt) + toolDefinitionTokens);
-                        const estimatedCurrentTokens =
+                        const rawEstimatedCurrentTokens =
                             estimateModelMessagesTokens(messagesForCompaction, useWireSafeBinaryCompactionEstimate) +
                             estimateTokensFromText(systemPrompt) +
                             toolDefinitionTokens +
@@ -20776,6 +20839,23 @@ Never:
                         const actualPreviousTokens = tokenUsage
                             ? computeTotalContextTokens(tokenUsage.inputTokens, tokenUsage.outputTokens, tokenUsage.cacheReadTokens)
                             : 0;
+                        if (tokenUsage) {
+                            // One line per step with the provider's own numbers: the ground
+                            // truth every compaction decision below is checked against.
+                            console.log(
+                                `[AutoCompact:prepareStep] Step ${stepNumber}: previous request measured ${actualPreviousTokens} tokens ` +
+                                    `(in=${tokenUsage.inputTokens}, cacheRead=${tokenUsage.cacheReadTokens}, out=${tokenUsage.outputTokens}) of ${contextWindow}`
+                            );
+                        }
+                        // The previous step's usage already prices everything it was
+                        // sent plus what it produced; only its tool results are new.
+                        // Anchoring on it beats the character heuristic in both
+                        // directions (it over-counted repetitive prose by ~30% and
+                        // under-counts dense JSON), so the trigger tracks the wire.
+                        const lastStepToolMessages = (lastStepForUsage?.response?.messages ?? []).filter(message => message.role === 'tool');
+                        const estimatedCurrentTokens = tokenUsage
+                            ? actualPreviousTokens + estimateModelMessagesTokens(lastStepToolMessages, useWireSafeBinaryCompactionEstimate) + 50
+                            : rawEstimatedCurrentTokens;
                         const outputReserve = Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
                         const thresholdTokens = Math.floor(
                             Math.max(
@@ -20791,7 +20871,7 @@ Never:
 
                         const totalTokens = Math.max(actualPreviousTokens, estimatedCurrentTokens);
                         console.log(
-                            `[AutoCompact:prepareStep] Step ${stepNumber}: current=${estimatedCurrentTokens}, previous=${actualPreviousTokens}, ` +
+                            `[AutoCompact:prepareStep] Step ${stepNumber}: current=${estimatedCurrentTokens} (heuristic ${rawEstimatedCurrentTokens}), previous=${actualPreviousTokens}, ` +
                                 `trigger=${thresholdTokens}, contextWindow=${contextWindow}, outputReserve=${outputReserve}; initiating compaction...`
                         );
 
@@ -20881,9 +20961,13 @@ Never:
                                             compactedTokens,
                                             compactedCount: compactionResult.compactedCount,
                                             anchorToolCallId: firstToolCallIdOfKeptTail(compactionResult.messages),
+                                            keepFromStep: Math.max(
+                                                0,
+                                                turnStepsBeforeThisCall + steps.length - keptAssistantStepCount(compactionResult.messages)
+                                            ),
                                         };
                                         console.log(
-                                            `[AutoCompact:prepareStep] Active-turn compaction is live-only (call ${streamCallIndex}, kept tail anchored at ${liveCompaction.anchorToolCallId ?? 'no tool call'}); persisting at turn end`
+                                            `[AutoCompact:prepareStep] Active-turn compaction is live-only (call ${streamCallIndex}, kept tail anchored at ${liveCompaction.anchorToolCallId ?? 'no tool call'}, step ${liveCompaction.keepFromStep}); persisting at turn end`
                                         );
                                         result.messages = sanitizeStatelessResponseMessages(compactionResult.messages);
                                         return result;
@@ -21781,6 +21865,7 @@ Never:
                         const steps = await withTimeout(result.steps, USAGE_METRICS_TIMEOUT_MS);
                         if (steps && steps.length > 0) {
                             allSteps = steps;
+                            stepsInPreviousCall = steps.length;
                             // Use the last step's usage for context calculation
                             // The last step's inputTokens already includes all previous content (messages, tool calls, tool results)
                             // So it represents the actual context size, not the cumulative API cost

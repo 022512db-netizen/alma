@@ -1112,10 +1112,21 @@ export interface LiveTurnCompaction {
     compactedCount: number;
     /**
      * toolCallId of the first tool call in the kept tail. The persisted boundary
-     * is the step that made this call; null when the tail has no tool call (the
-     * turn-end persist then skips, logging why).
+     * is the step that made this call; null when the tail has no tool call.
      */
     anchorToolCallId: string | null;
+    /**
+     * Index of the bubble step the kept tail starts at (0-based), derived from
+     * the steps the turn had completed minus the assistant messages kept. Used
+     * when the tail has no tool call to anchor on (a text-only step before an
+     * auto-continue nudge) and cross-checked against the tool-call anchor.
+     */
+    keepFromStep: number;
+}
+
+/** Number of assistant messages (= completed steps) in a compacted message list. */
+export function keptAssistantStepCount(messages: ModelMessage[]): number {
+    return messages.filter(message => message.role === 'assistant').length;
 }
 
 /**

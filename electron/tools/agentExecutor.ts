@@ -7,6 +7,7 @@ import {
     type LanguageModel,
     type LanguageModelMiddleware,
     type ModelMessage,
+    type StepResult,
     type ToolSet,
     type UIMessage,
 } from 'ai';
@@ -61,7 +62,11 @@ import { parseModelString } from '../model-utils';
 import { pluginHooks } from '../plugins/hooks';
 import { getAIModelByProviderId, getStatelessResponsesProviderOptions } from '../ai-model';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from '../stateless-responses';
-import { resolveModelCapabilities } from '../resolve-model-capabilities';
+import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from '../resolve-model-capabilities';
+import { effectiveContextWindow } from '../contextLimits';
+import { estimateTokensFromText } from '../token-counter';
+import { resolveAutoCompactSettings } from '../../src/lib/autoCompactDefaults';
+import { createSubagentCompactionStep } from './subagentCompaction';
 import { resolveSubagentVisionInput } from './subagentVision';
 import { injectPtcExecutor } from './ptcExecutorTool';
 
@@ -1857,6 +1862,36 @@ export async function executeAgent(
             providerId: execProvider,
         });
 
+        // Subagents run one long tool loop with no turn boundary, so without
+        // this a delegation that reads a dozen files overflows the model's
+        // window and the provider rejects every later step. Same trigger
+        // arithmetic and compactor as the parent chat loop; the compacted
+        // list stays live-only (the SDK carries it into the following steps).
+        const compactionStep = await (async () => {
+            try {
+                const settingsResult = databaseService.getSettings();
+                const autoCompactSettings = resolveAutoCompactSettings(settingsResult ? JSON.parse(settingsResult.settingsData) : null);
+                if (!autoCompactSettings.enabled) return null;
+                const capabilities = await resolveModelCapabilitiesFromString(executionModelString ?? execModelId ?? '');
+                const contextWindow = effectiveContextWindow(execModelId ?? '', capabilities.contextWindow);
+                const summaryParsed = autoCompactSettings.summaryModel ? parseModelString(autoCompactSettings.summaryModel) : null;
+                const summaryModel = (summaryParsed && (await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId))) || executionModel;
+                return createSubagentCompactionStep({
+                    label: task.id,
+                    contextWindow,
+                    outputLimit: capabilities.maxOutputTokens,
+                    thresholdPercent: autoCompactSettings.threshold,
+                    keepRecentMessages: autoCompactSettings.keepRecentMessages,
+                    systemPrompt,
+                    toolDefinitionTokens: estimateTokensFromText(JSON.stringify(tools)),
+                    summaryModel,
+                });
+            } catch (error) {
+                console.warn(`[Agent:AutoCompact ${task.id}] Disabled for this run: ${error instanceof Error ? error.message : String(error)}`);
+                return null;
+            }
+        })();
+
         // Execute the agent using streamText.
         const result = streamText({
             model: executionModel,
@@ -1873,13 +1908,15 @@ export async function executeAgent(
             // numbers) instead of bouncing the validation error back to the model.
             repairToolCall,
             stopWhen: stepCountIs(maxSteps),
-            ...(statelessResponseProviderKeys.length > 0
-                ? {
-                      prepareStep: ({ messages }: { messages: ModelMessage[] }) => ({
-                          messages: stripUnpersistedResponseItemIds(messages, statelessResponseProviderKeys),
-                      }),
-                  }
-                : {}),
+            prepareStep: async (stepArgs: { steps: StepResult<ToolSet>[]; stepNumber: number; messages: ModelMessage[] }) => {
+                const compacted = compactionStep ? await compactionStep(stepArgs) : undefined;
+                const messages = compacted ?? stepArgs.messages;
+                return statelessResponseProviderKeys.length > 0
+                    ? { messages: stripUnpersistedResponseItemIds(messages, statelessResponseProviderKeys) }
+                    : compacted
+                      ? { messages }
+                      : {};
+            },
             abortSignal,
             onStepEnd: stepResult => agentTracingService.recordStep(traceMsgId, stepResult),
             onError: ({ error }) => agentTracingService.recordError(traceMsgId, error),

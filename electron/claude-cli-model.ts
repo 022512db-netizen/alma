@@ -497,6 +497,13 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions, cliOpts
             let reasoningId: string | null = null;
             let emittedAnyText = false;
             let turnText = ''; // text streamed via partial deltas since the last assistant event
+            // Usage of the LAST API call of this run. A `-p` run drives the whole
+            // tool loop, so the `result` event's usage is the SUM over every API
+            // call it made (verified: cache_read 79,991 = 18,531 + 29,576 + 31,884
+            // across three calls) — the cost, not the context. Alma feeds usage into
+            // the context gauge and the compaction trigger, which need the size of
+            // the last request; summing them inflates a 32k context to 94k and
+            // triggers compaction on a thread that is nowhere near its window.
             let finalUsage: LanguageModelV3Usage | undefined;
             let finalStop: string | null | undefined;
             const pendingTools = new Map<string, { name: string; dynamic: boolean }>();
@@ -590,6 +597,9 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions, cliOpts
                         return;
                     }
                     case 'assistant': {
+                        // Per-call usage (output_tokens still partial here); message_delta
+                        // refines it when partial streaming is on.
+                        if (evt.message?.usage) finalUsage = mapUsage(evt.message.usage);
                         for (const block of evt.message?.content || []) {
                             if (block.type === 'text' && block.text && !turnText) {
                                 // Fallback if partial streaming produced no deltas for this turn.
@@ -642,7 +652,8 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions, cliOpts
                             const id = openText();
                             controller.enqueue({ type: 'text-delta', id, delta: evt.result });
                         }
-                        const usage = evt.usage ? mapUsage(evt.usage) : (finalUsage ?? mapUsage(undefined));
+                        // Prefer the last call's usage over the run-cumulative result usage.
+                        const usage = finalUsage ?? (evt.usage ? mapUsage(evt.usage) : mapUsage(undefined));
                         finishWith(mapFinishReason(evt.stop_reason ?? finalStop, evt.subtype), usage);
                         return;
                     }

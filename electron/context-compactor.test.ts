@@ -13,6 +13,7 @@ import {
     getBudgetAwareKeepIndex,
     getKeepIndexByTurns,
     firstToolCallIdOfKeptTail,
+    keptAssistantStepCount,
 } from './context-compactor';
 
 vi.mock('ai', async importOriginal => {
@@ -768,5 +769,20 @@ describe('firstToolCallIdOfKeptTail', () => {
                 { role: 'assistant', content: 'plain text' },
             ])
         ).toBeNull();
+    });
+});
+
+describe('keptAssistantStepCount', () => {
+    it('counts assistant messages only: one per completed step, ignoring summary/nudge/tool rows', () => {
+        expect(
+            keptAssistantStepCount([
+                { role: 'user', content: '<context_summary>s</context_summary>' },
+                { role: 'user', content: '<system-reminder>continue</system-reminder>' },
+                { role: 'assistant', content: 'text-only step' },
+                { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'c1', toolName: 'Bash', input: {} }] },
+                { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'c1', toolName: 'Bash', output: { type: 'text', value: 'ok' } }] },
+            ])
+        ).toBe(2);
+        expect(keptAssistantStepCount([{ role: 'user', content: 'x' }])).toBe(0);
     });
 });
