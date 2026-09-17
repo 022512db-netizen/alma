@@ -2431,6 +2431,9 @@ export class APIServer {
     // Title generation is tied to a completed turn, never to rendering/opening
     // history. Dedupe concurrent completion paths and cap retries per process.
     private threadTitleGenerationInFlight = new Set<string>();
+    // Threads whose completion pass found the early (user-message) pass still
+    // running: that pass must apply the fallback itself if it comes back empty.
+    private threadTitleFallbackRequested = new Set<string>();
     private threadTitleGenerationAttempts = new Map<string, number>();
     /**
      * When this process first noticed each controller, so a generation that is
@@ -15968,9 +15971,13 @@ Do NOT include any explanation, just output the title directly.`,
         }
     }
 
-    private scheduleThreadTitleGeneration(threadId: string, messages: UIMessage[]): void {
+    private scheduleThreadTitleGeneration(threadId: string, messages: UIMessage[], options?: { applyFallback?: boolean }): void {
         const thread = databaseService.getThreadById(threadId);
-        if (!thread || thread.title !== 'New Chat' || this.threadTitleGenerationInFlight.has(threadId)) return;
+        if (!thread || thread.title !== 'New Chat') return;
+        if (this.threadTitleGenerationInFlight.has(threadId)) {
+            if (options?.applyFallback !== false) this.threadTitleFallbackRequested.add(threadId);
+            return;
+        }
 
         const attempts = this.threadTitleGenerationAttempts.get(threadId) ?? 0;
         if (attempts >= 2) return;
@@ -15979,10 +15986,15 @@ Do NOT include any explanation, just output the title directly.`,
 
         void this.generateThreadTitle(threadId, messages)
             .then(title => {
+                const fallbackRequested = this.threadTitleFallbackRequested.delete(threadId);
                 if (title) {
                     this.threadTitleGenerationAttempts.delete(threadId);
                     return;
                 }
+                // The early (user-message-only) pass leaves the name to the
+                // completion pass rather than freezing a fallback in — unless
+                // that pass already came and went while this one was running.
+                if (options?.applyFallback === false && !fallbackRequested) return;
 
                 // A model outage or a reasoning-only response must not leave the
                 // thread permanently named "New Chat". Use the first real user
@@ -16994,9 +17006,12 @@ ${memoryList}`;
             // Assign user message ID for snapshot association
             savedUserMessageId = savedUserMessage.id;
 
-            // Title generation is intentionally deferred until the assistant
-            // response completes. Starting it here raced the main generation
-            // and made a failed first attempt permanent.
+            // Kick the title off from the user message alone, so the sidebar
+            // stops saying "New Chat" seconds in — not after a long-thinking
+            // model finishes its reply. A failure here is not permanent: this
+            // pass never writes the deterministic fallback, and the completion
+            // pass in onFinish retries with the full turn (and does).
+            this.scheduleThreadTitleGeneration(threadId, [uiMessage], { applyFallback: false });
         }
 
         _perfPhase('user message save');
