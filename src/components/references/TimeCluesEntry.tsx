@@ -27,12 +27,14 @@ function TimeClueRow({
     unread,
     span,
     onOpen,
+    onIgnore,
 }: {
     clue: TimeClueResult['clues'][number];
     currentThread: boolean;
     unread: boolean;
     span: string | null;
     onOpen: () => void;
+    onIgnore: () => void;
 }) {
     const { t } = useI18n();
     const excerpt = timeClueExcerptParts(clue);
@@ -42,16 +44,19 @@ function TimeClueRow({
     // the eye lands on the date without a second label; the source line
     // underneath names the conversation and the clock/span the clue resolved
     // to. Unread sits in the left gutter like an inbox, never on the far edge.
+    // "Ignore" is a sibling of the link, not a child (a button can't nest a
+    // button), and only shows itself on hover so the row stays one gesture at
+    // rest; the hover tint therefore lives on the row, not on the link.
     return (
-        <li className="relative">
+        <li className="group relative -mx-3 flex items-start rounded-lg transition-colors hover:bg-muted/50 focus-within:bg-muted/50 motion-reduce:transition-none">
             {/* Centred in the strip between the scroll box's `px-6` edge and the
                 row's hover bleed (`-mx-3`); in rem because UI density scales both,
                 and a px offset overshot the padding and got clipped by overflow. */}
-            {unread && <span className="absolute -left-[1.3125rem] top-[1.1875rem] size-1.5 rounded-full bg-red-500" aria-label={t('timeClues.unreadOne')} />}
+            {unread && <span className="absolute -left-[0.5625rem] top-[1.1875rem] size-1.5 rounded-full bg-red-500" aria-label={t('timeClues.unreadOne')} />}
             <button
                 type="button"
                 onClick={onOpen}
-                className="group -mx-3 flex w-[calc(100%+1.5rem)] items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                className="flex min-w-0 flex-1 items-start gap-3 rounded-lg py-2.5 pl-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
                 <span className="min-w-0 flex-1">
                     <span className="block break-words text-left text-sm leading-6 text-foreground">
@@ -74,10 +79,15 @@ function TimeClueRow({
                         )}
                     </span>
                 </span>
-                <ArrowUpRight
-                    size={14}
-                    className="mt-1.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
-                />
+            </button>
+            {/* The row's one hover-revealed word; an open-arrow beside it read as
+                its icon, so the link keeps only the row tint as its affordance. */}
+            <button
+                type="button"
+                onClick={onIgnore}
+                className="mt-2.5 shrink-0 rounded-md px-3 text-xs leading-6 text-muted-foreground opacity-0 outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none"
+            >
+                {t('timeClues.ignore')}
             </button>
         </li>
     );
@@ -234,6 +244,15 @@ export function TimeCluesEntry() {
         setRangeId(id);
         setOffset(0);
     };
+    // The row leaves at once; the server then confirms or the list reloads.
+    const ignoreClue = async (id: string) => {
+        await refresh(current => current && { ...current, clues: current.clues.filter(clue => clue.id !== id) }, { revalidate: false });
+        try {
+            await referencesApiClient.ignoreTimeClue(id);
+        } finally {
+            await mutate(key => Array.isArray(key) && key[0] === 'time-clues');
+        }
+    };
     const markSeen = async () => {
         if (!data || markingSeen) return;
         setMarkingSeen(true);
@@ -272,7 +291,11 @@ export function TimeCluesEntry() {
                 </button>
             </div>
             <Dialog open={open} onOpenChange={setOpen}>
-                <DialogContent className="flex max-h-[82vh] max-w-[600px] flex-col overflow-hidden">
+                {/* Anchored to the top, not centred: a centred dialog whose height
+                    follows the list slides the range tabs up and down with every
+                    switch and the user chases them (Windows user report). Pinned
+                    here the header and tabs never move; only the bottom edge does. */}
+                <DialogContent className="mt-[9vh] flex max-h-[82vh] max-w-[600px] flex-col self-start overflow-hidden">
                     <div className="flex shrink-0 items-start justify-between gap-4 px-6 pb-3 pt-5">
                         <div>
                             <DialogTitle className="text-lg font-semibold">{t('timeClues.title')}</DialogTitle>
@@ -427,6 +450,7 @@ export function TimeCluesEntry() {
                                                     setOpen(false);
                                                     void openReference(entry.sourceUri);
                                                 }}
+                                                onIgnore={() => void ignoreClue(entry.id)}
                                             />
                                         )
                                     )}

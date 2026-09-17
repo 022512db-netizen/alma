@@ -1608,6 +1608,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE message_time_clues ADD COLUMN end_date TEXT');
         } catch {}
+        // Migration: clues the user dismissed stay indexed but never surface again.
+        try {
+            this.sqlite.exec('ALTER TABLE message_time_clues ADD COLUMN ignored INTEGER NOT NULL DEFAULT 0');
+        } catch {}
         try {
             this.sqlite.exec("ALTER TABLE chat_threads ADD COLUMN reasoning_effort TEXT DEFAULT 'medium'");
         } catch {}

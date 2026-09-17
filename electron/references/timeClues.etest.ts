@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseService } from '../database-sqlite';
-import { acknowledgeTimeClues, indexMessageTimeClues, readTimeClues } from './timeClues';
+import { acknowledgeTimeClues, ignoreTimeClue, indexMessageTimeClues, readTimeClues } from './timeClues';
 import { parseDateRangeId } from '../../src/lib/references/dateRange';
 
 let db: DatabaseService;
@@ -64,6 +64,16 @@ describe('time clues real SQLite provenance and shared receipts', () => {
         expect(readTimeClues(db, future).clues).toHaveLength(1);
         db.deleteMessage(message.id);
         expect(readTimeClues(db, future).clues).toEqual([]);
+    });
+    it('ignored clues leave the list and the unread count; editing the source brings them back', () => {
+        const { message } = add('2026-09-14 15:00 检查。2026-09-14 16:00 复盘。');
+        const [first, second] = readTimeClues(db, range).clues;
+        expect(ignoreTimeClue(db, first.id)).toBe(true);
+        expect(ignoreTimeClue(db, 'missing')).toBe(false);
+        expect(readTimeClues(db, range)).toMatchObject({ unread: 1, clues: [expect.objectContaining({ id: second.id })] });
+        expect(readTimeClues(db, range, message.threadId).clues).toHaveLength(1);
+        db.updateMessageContent(message.id, { id: 'updated', role: 'user', parts: [{ type: 'text', text: '2026-09-14 15:00 检查。' }] });
+        expect(readTimeClues(db, range).clues).toHaveLength(1);
     });
     it('excludes assistants, automated jobs, incognito and abandoned branches', () => {
         add('2026-09-14 助手声称完成。', 'assistant');

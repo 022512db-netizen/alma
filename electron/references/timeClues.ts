@@ -9,7 +9,7 @@ import { uiMessageText } from './messageText';
 export const TIME_CLUES_MIGRATION = `
 CREATE TABLE IF NOT EXISTS message_time_clues (
  id TEXT PRIMARY KEY, message_id TEXT NOT NULL, thread_id TEXT NOT NULL,
- date TEXT, clue TEXT NOT NULL, end_date TEXT
+ date TEXT, clue TEXT NOT NULL, end_date TEXT, ignored INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_time_clues_date ON message_time_clues(date);
 CREATE INDEX IF NOT EXISTS idx_time_clues_thread ON message_time_clues(thread_id);
@@ -73,7 +73,7 @@ export function readTimeClues(db: DatabaseService, range: DateReferenceRange, th
             `SELECT c.id,c.thread_id,c.clue,m.id AS message_id,m.slot_id,m.created_at,m.metadata,t.title,
       EXISTS(SELECT 1 FROM time_clue_seen s WHERE s.day=? AND s.clue_id=c.id) AS seen
       FROM message_time_clues c JOIN chat_messages m ON m.id=c.message_id JOIN chat_threads t ON t.id=c.thread_id
-      WHERE t.is_incognito=0 AND (${coversRange} OR c.thread_id=?)
+      WHERE t.is_incognito=0 AND c.ignored=0 AND (${coversRange} OR c.thread_id=?)
       AND EXISTS(SELECT 1 FROM json_each(json_extract(t.metadata,'$.activePath')) p WHERE p.value=m.id)
       ORDER BY CASE WHEN ${coversRange} THEN 0 ELSE 1 END,c.date IS NULL,c.date,m.created_at,c.id LIMIT 51 OFFSET ?`
         )
@@ -103,7 +103,7 @@ export function readTimeClues(db: DatabaseService, range: DateReferenceRange, th
         .prepare(
             `SELECT COUNT(*) AS count FROM message_time_clues c
         JOIN chat_messages m ON m.id=c.message_id JOIN chat_threads t ON t.id=c.thread_id
-        WHERE ${coversRange} AND ${coversDay} AND t.is_incognito=0
+        WHERE ${coversRange} AND ${coversDay} AND t.is_incognito=0 AND c.ignored=0
         AND EXISTS(SELECT 1 FROM json_each(json_extract(t.metadata,'$.activePath')) p WHERE p.value=m.id)
         AND NOT EXISTS(SELECT 1 FROM time_clue_seen s WHERE s.day=? AND s.clue_id=c.id)`
         )
@@ -116,6 +116,16 @@ export function readTimeClues(db: DatabaseService, range: DateReferenceRange, th
         coverage: 'new-original-user-messages-supported-date-grammar' as const,
         allHistoryIndexed: false as const,
     };
+}
+
+/**
+ * Dismiss one clue for good. The flag lives on the indexed row, so editing the
+ * source message (which re-indexes it) surfaces the clue again on purpose: the
+ * user ignored what the message said then, not whatever it says now.
+ */
+export function ignoreTimeClue(db: DatabaseService, id: string): boolean {
+    const sqlite = db.getSqlite()!;
+    return sqlite.prepare('UPDATE message_time_clues SET ignored=1 WHERE id=?').run(id).changes > 0;
 }
 
 /** Acknowledge exactly the displayed IDs: later arrivals cannot be marked seen. */

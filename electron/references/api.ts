@@ -25,7 +25,7 @@ import { evaluateRecipes, markRecipeState } from './recipes';
 import { indexTemporalMessage } from './temporalIndex';
 import { readCalendarDateSources } from './calendarDateSources';
 import { naturalDateRange, parseDateRangeId } from '../../src/lib/references/dateRange';
-import { acknowledgeTimeClues, indexMessageTimeClues, readTimeClues } from './timeClues';
+import { acknowledgeTimeClues, ignoreTimeClue, indexMessageTimeClues, readTimeClues } from './timeClues';
 import { scheduledTimeClues } from './scheduledTimeClues';
 
 export interface ReferenceApiDeps {
@@ -80,6 +80,18 @@ export function registerReferenceRoutes(app: Application, deps: ReferenceApiDeps
         try {
             acknowledgeTimeClues(databaseService, range.startDate, ids);
             deps.broadcast('time_clues_seen', { day: range.startDate });
+            return res.json({ ok: true });
+        } catch (error) {
+            return res.status(422).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    });
+
+    app.post('/api/refs/time-clues/ignore', (req: Request, res: Response) => {
+        const { id } = req.body || {};
+        if (typeof id !== 'string' || !id || id.length > 64) return res.status(400).json({ error: 'Clue ID required' });
+        try {
+            if (!ignoreTimeClue(databaseService, id)) return res.status(404).json({ error: 'Clue not found' });
+            deps.broadcast('time_clues_changed', { id });
             return res.json({ ok: true });
         } catch (error) {
             return res.status(422).json({ error: error instanceof Error ? error.message : String(error) });

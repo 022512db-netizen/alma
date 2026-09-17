@@ -15,6 +15,7 @@
         "openSource": "Open original message",
         "about": "About time clues",
         "unreadOne": "Unseen clue",
+        "ignore": "Ignore",
         "scheduledTask": "Scheduled task",
         "scheduledFired": "ran",
         "currentAndToday": "This conversation + today's cross-thread matches",

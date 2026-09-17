@@ -136,6 +136,10 @@ class ReferencesAPIClient {
         await this.request('/api/refs/time-clues/seen', { method: 'POST', body: JSON.stringify({ rangeId, ids }) });
     }
 
+    async ignoreTimeClue(id: string): Promise<void> {
+        await this.request('/api/refs/time-clues/ignore', { method: 'POST', body: JSON.stringify({ id }) });
+    }
+
     async indexTime(threadId: string, offset: number, chunkOffset: number): Promise<{ nextOffset: number | null; nextChunkOffset: number | null }> {
         return this.request('/api/refs/time-index', { method: 'POST', body: JSON.stringify({ threadId, offset, chunkOffset }) }, 45000);
     }
