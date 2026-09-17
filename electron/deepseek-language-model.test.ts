@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+    buildDeepSeekProviderOptions,
     createDeepSeekLanguageModel,
+    mapDeepSeekReasoningEffort,
     supportsDeepSeekResponsesApi,
     translateDeepSeekResponsesBody,
     translateDeepSeekResponsesChunk,
@@ -112,6 +114,80 @@ describe('createDeepSeekLanguageModel', () => {
         ).rejects.toThrow('request captured');
 
         expect(requestBody.store).toBe(false);
+    });
+
+    describe('reasoning effort', () => {
+        it('folds the composer scale onto DeepSeek levels', () => {
+            expect(mapDeepSeekReasoningEffort('off')).toBe('none');
+            expect(mapDeepSeekReasoningEffort('low')).toBe('low');
+            expect(mapDeepSeekReasoningEffort('medium')).toBe('high');
+            expect(mapDeepSeekReasoningEffort('high')).toBe('high');
+            expect(mapDeepSeekReasoningEffort('xhigh')).toBe('high');
+            expect(mapDeepSeekReasoningEffort('max')).toBe('max');
+            expect(mapDeepSeekReasoningEffort('ultra')).toBe('max');
+            expect(mapDeepSeekReasoningEffort(undefined)).toBeUndefined();
+            expect(buildDeepSeekProviderOptions('off')).toEqual({ thinking: { type: 'disabled' } });
+            expect(buildDeepSeekProviderOptions('max')).toEqual({ thinking: { type: 'enabled' }, reasoningEffort: 'max' });
+        });
+
+        const captureBody = async (modelId: string, effort: string) => {
+            let requestBody: Record<string, unknown> = {};
+            const model = createDeepSeekLanguageModel({
+                provider,
+                modelId,
+                fetch: async (_input, init) => {
+                    requestBody = JSON.parse(String(init?.body));
+                    throw new Error('request captured');
+                },
+            });
+            await expect(
+                model.doGenerate({
+                    prompt: [
+                        { role: 'system', content: 'Be brief.' },
+                        { role: 'user', content: [{ type: 'text', text: 'Hello.' }] },
+                    ],
+                    temperature: 0.7,
+                    providerOptions: { deepseek: buildDeepSeekProviderOptions(effort) as Record<string, never> },
+                })
+            ).rejects.toThrow('request captured');
+            return requestBody;
+        };
+
+        it('sends reasoning.effort max on the Responses transport without OpenAI reasoning-model side effects', async () => {
+            const body = await captureBody('deepseek-v4-pro', 'max');
+            expect(body.reasoning).toEqual({ effort: 'max' });
+            // Opting into `reasoning` must not flip the system prompt to `developer`.
+            expect((body.input as Array<Record<string, unknown>>)[0]).toMatchObject({ role: 'system' });
+            expect(body.store).toBe(false);
+        });
+
+        it('sends reasoning.effort none when thinking is off on the Responses transport', async () => {
+            const body = await captureBody('deepseek-v4-flash', 'off');
+            expect(body.reasoning).toEqual({ effort: 'none' });
+        });
+
+        it('sends reasoning_effort and thinking on the Chat Completions transport', async () => {
+            const body = await captureBody('deepseek-reasoner', 'medium');
+            expect(body.reasoning_effort).toBe('high');
+            expect(body.thinking).toEqual({ type: 'enabled' });
+            const off = await captureBody('deepseek-reasoner', 'off');
+            expect(off.thinking).toEqual({ type: 'disabled' });
+            expect(off.reasoning_effort).toBeUndefined();
+        });
+
+        it('leaves the request untouched when no effort is given', async () => {
+            let requestBody: Record<string, unknown> = {};
+            const model = createDeepSeekLanguageModel({
+                provider,
+                modelId: 'deepseek-v4-pro',
+                fetch: async (_input, init) => {
+                    requestBody = JSON.parse(String(init?.body));
+                    throw new Error('request captured');
+                },
+            });
+            await expect(model.doGenerate({ prompt: [{ role: 'user', content: [{ type: 'text', text: 'Hello.' }] }] })).rejects.toThrow('request captured');
+            expect(requestBody.reasoning).toBeUndefined();
+        });
     });
 
     it.each(['deepseek-chat', 'deepseek-reasoner', 'third-party-deepseek-model'])(

@@ -1566,15 +1566,18 @@ export function Chat({
     }, [selectedModelSupportsTools, selectedTools, threadId, saveThreadState, settings?.chat?.defaultToolSelection]);
 
     const handleReasoningEffortChange = useCallback(
-        (effort: ReasoningEffort) => {
+        (effort: ReasoningEffort, options?: { auto?: boolean }) => {
             setReasoningEffort(effort);
+            if (!threadId) return;
+            saveThreadState(threadId, { reasoningEffort: effort });
+            // The composer clamping the session default to the model's levels is
+            // not a choice: it must neither claim the persisted-effort slot (the
+            // thread's own level may still be on its way) nor overwrite the DB.
+            if (options?.auto) return;
             // Mark as applied so the persisted-effort effect won't override this user choice
-            if (threadId) {
-                appliedPersistedReasoningForThreadRef.current = threadId;
-                saveThreadState(threadId, { reasoningEffort: effort });
-                // Persist to database
-                chatThreadManager.updateThread(threadId, { reasoningEffort: effort });
-            }
+            appliedPersistedReasoningForThreadRef.current = threadId;
+            // Persist to database
+            chatThreadManager.updateThread(threadId, { reasoningEffort: effort });
         },
         [threadId, saveThreadState]
     );

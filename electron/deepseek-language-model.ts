@@ -20,14 +20,87 @@ export function supportsDeepSeekResponsesApi(modelId: string): boolean {
     return DEEPSEEK_RESPONSES_MODEL_IDS.has(modelId.trim().toLowerCase());
 }
 
-function withDeepSeekStatelessOptions(options: LanguageModelV4CallOptions): LanguageModelV4CallOptions {
+// DeepSeek's thinking effort scale (https://api-docs.deepseek.com/guides/thinking_mode).
+// The API accepts the OpenAI-style names too, but folds them server-side:
+// minimal/low → low, medium/high/xhigh → high, max/ultra → max. Alma folds
+// the same way before the request so the composer can list the levels that
+// actually differ, and `off` becomes `none` (Responses) / thinking disabled
+// (Chat Completions) instead of silently thinking at the default `high`.
+export type DeepSeekReasoningEffort = 'none' | 'low' | 'high' | 'max';
+export const DEEPSEEK_REASONING_LEVELS: ReadonlyArray<Exclude<DeepSeekReasoningEffort, 'none'>> = ['low', 'high', 'max'];
+
+export function mapDeepSeekReasoningEffort(effort: string | undefined): DeepSeekReasoningEffort | undefined {
+    switch (effort) {
+        case 'off':
+        case 'none':
+            return 'none';
+        case 'minimal':
+        case 'low':
+            return 'low';
+        case 'medium':
+        case 'high':
+        case 'xhigh':
+            return 'high';
+        case 'max':
+        case 'ultra':
+            return 'max';
+        default:
+            return undefined;
+    }
+}
+
+// Provider options for a DeepSeek call, keyed the way each transport reads
+// them. Chat Completions (@ai-sdk/deepseek) reads `providerOptions.deepseek`
+// directly; the Responses wrapper below translates the same object into
+// @ai-sdk/openai's `reasoning.effort`.
+export function buildDeepSeekProviderOptions(
+    effort: string | undefined
+): { thinking: { type: 'enabled' | 'disabled' }; reasoningEffort?: 'low' | 'high' | 'max' } | undefined {
+    const mapped = mapDeepSeekReasoningEffort(effort);
+    if (!mapped) return undefined;
+    if (mapped === 'none') return { thinking: { type: 'disabled' } };
+    return { thinking: { type: 'enabled' }, reasoningEffort: mapped };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function withDeepSeekResponsesOptions(options: LanguageModelV4CallOptions): LanguageModelV4CallOptions {
     const openaiOptions = options.providerOptions?.openai;
+    const deepseekOptions = options.providerOptions?.deepseek;
+    // Translate the transport-neutral DeepSeek options into what
+    // @ai-sdk/openai's Responses model sends as `reasoning.effort`.
+    let reasoning: Record<string, unknown> = {};
+    if (isRecord(deepseekOptions)) {
+        const thinking = isRecord(deepseekOptions.thinking) ? deepseekOptions.thinking : undefined;
+        const effort =
+            thinking?.type === 'disabled'
+                ? 'none'
+                : mapDeepSeekReasoningEffort(typeof deepseekOptions.reasoningEffort === 'string' ? deepseekOptions.reasoningEffort : undefined);
+        if (effort) {
+            reasoning = {
+                reasoningEffort: effort,
+                // The adapter only emits `reasoning` for model ids it knows as
+                // reasoning models (o-series, gpt-5*). DeepSeek ids are not on
+                // that list, so opt in explicitly …
+                forceReasoning: true,
+                // … without inheriting the other reasoning-model defaults: the
+                // system prompt stays role `system` (not `developer`), and no
+                // `reasoning.summary` request — DeepSeek returns the full chain
+                // as reasoning_text, which the fetch translator already maps.
+                systemMessageMode: 'system',
+                reasoningSummary: null,
+            };
+        }
+    }
     return {
         ...options,
         providerOptions: {
             ...options.providerOptions,
             openai: {
-                ...(openaiOptions && typeof openaiOptions === 'object' && !Array.isArray(openaiOptions) ? openaiOptions : {}),
+                ...reasoning,
+                ...(isRecord(openaiOptions) ? openaiOptions : {}),
                 // DeepSeek Responses never persists responses. Force full local
                 // replay even for call sites that do not assemble provider
                 // options themselves (channels, summaries, auxiliary tools).
@@ -180,8 +253,8 @@ function makeDeepSeekResponsesStateless(model: LanguageModelV4): LanguageModelV4
         provider: model.provider,
         modelId: model.modelId,
         supportedUrls: model.supportedUrls,
-        doGenerate: options => model.doGenerate(withDeepSeekStatelessOptions(options)),
-        doStream: options => model.doStream(withDeepSeekStatelessOptions(options)),
+        doGenerate: options => model.doGenerate(withDeepSeekResponsesOptions(options)),
+        doStream: options => model.doStream(withDeepSeekResponsesOptions(options)),
     };
 }
 

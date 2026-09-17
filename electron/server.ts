@@ -224,7 +224,7 @@ import { parseModelString, extractModelId } from './model-utils';
 import { deriveThreadTitleFallback } from './thread-title';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
-import { createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
+import { DEEPSEEK_REASONING_LEVELS, buildDeepSeekProviderOptions, createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
 import { withUniversalMultimodalInput } from './multimodal-input';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from './stateless-responses';
 import {
@@ -7587,7 +7587,13 @@ export class APIServer {
                         id: modelId,
                         name: displayName,
                         ...(modelData?.description ? { description: modelData.description } : {}),
-                        capabilities: mergedCapabilities,
+                        capabilities: {
+                            ...mergedCapabilities,
+                            // DeepSeek folds the OpenAI-style scale down to three real
+                            // levels; list those so the composer offers Max (and does not
+                            // offer medium/xhigh, which DeepSeek treats as high).
+                            ...(provider.type === 'deepseek' && mergedCapabilities.reasoning ? { reasoningLevels: [...DEEPSEEK_REASONING_LEVELS] } : {}),
+                        },
                     };
                 });
             });
@@ -19741,6 +19747,19 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                 exclude: true,
                             },
                         };
+                    }
+                }
+
+                // DeepSeek (database provider). Neither transport was receiving the
+                // composer's effort before: the Responses adapter only emits
+                // `reasoning.effort` for OpenAI-known reasoning ids and the Chat
+                // adapter reads `providerOptions.deepseek` — so every level, and
+                // `off`, silently ran at DeepSeek's default `high`. Both transports
+                // read this one object (see deepseek-language-model.ts).
+                if (provider?.type === 'deepseek' && modelSupportsReasoning) {
+                    const deepseekOptions = buildDeepSeekProviderOptions(effectiveReasoningEffort);
+                    if (deepseekOptions) {
+                        providerOptions.deepseek = { ...(providerOptions.deepseek || {}), ...deepseekOptions };
                     }
                 }
 

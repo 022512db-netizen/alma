@@ -102,7 +102,8 @@ export interface ChatComposerProps {
     selectedSkillIds: SkillSelectionMode;
     onSkillsChange: (skills: SkillSelectionMode) => void;
     reasoningEffort: ReasoningEffort;
-    onReasoningEffortChange: (effort: ReasoningEffort) => void;
+    /** `auto` marks a clamp to the model's supported levels, not a user choice. */
+    onReasoningEffortChange: (effort: ReasoningEffort, options?: { auto?: boolean }) => void;
     workspaceId?: string | null;
     onWorkspaceChange: (id: string | null) => void;
     enableArtifacts: boolean;
@@ -163,8 +164,8 @@ export interface ChatComposerProps {
  *   • children     — rendered inside the form below the toolbar (slash pickers)
  */
 // Canonical low→high ordering of reasoning efforts, used to sort a model's
-// supported levels and to clamp an out-of-range selection down to the highest
-// level the model actually allows.
+// supported levels and to clamp an out-of-range selection to the nearest level
+// the model actually allows.
 const EFFORT_ORDER: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 
 // Standard efforts assumed for models that don't declare their supported levels.
@@ -540,15 +541,22 @@ function ChatComposerInner({
         return filtered.length ? filtered : undefined;
     }, [selectedModelMeta]);
 
-    // Clamp the selected effort down to what the model supports (e.g. ultra → xhigh
-    // when switching to a model that maxes out lower) so we never send an
-    // unsupported level to the backend.
+    // Clamp the selected effort to what the model supports so we never send an
+    // unsupported level to the backend: the nearest level at or above the one
+    // chosen (medium → high on a low/high/max model), else the model's top
+    // (ultra → xhigh when switching to a model that maxes out lower). Snapping
+    // straight to the top turned a default `medium` into `max` on DeepSeek.
+    // Flagged `auto` so the parent does not treat it as the user's pick: the
+    // thread's persisted level may not have been applied yet, and a clamp
+    // that claimed the ref used to lock it out and overwrite it in the DB.
     useEffect(() => {
         if (!supportsReasoning || reasoningEffort === 'off') return;
         const allowed = availableEfforts ?? DEFAULT_REASONING_EFFORTS;
         if (!allowed.includes(reasoningEffort)) {
-            const highest = [...EFFORT_ORDER].reverse().find(e => allowed.includes(e)) ?? 'medium';
-            onReasoningEffortChange(highest);
+            const from = EFFORT_ORDER.indexOf(reasoningEffort);
+            const nearest =
+                EFFORT_ORDER.slice(from + 1).find(e => allowed.includes(e)) ?? [...EFFORT_ORDER].reverse().find(e => allowed.includes(e)) ?? 'medium';
+            onReasoningEffortChange(nearest, { auto: true });
         }
     }, [supportsReasoning, reasoningEffort, availableEfforts, onReasoningEffortChange]);
 
