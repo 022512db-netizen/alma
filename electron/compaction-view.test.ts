@@ -65,6 +65,77 @@ describe('buildEffectiveMessages', () => {
     });
 });
 
+describe('buildEffectiveMessages — summary placement', () => {
+    const indicator = (id: string, summary: string) => row(id, 'assistant', '🗜️', { isCompactionIndicator: true, compactionSummary: summary });
+
+    it('places a summary where the first row it replaced was, not where the indicator row sits', () => {
+        // Turn-end persisted mid-turn compaction: history compacted, bubble kept
+        // (partially), indicator appended AFTER the bubble.
+        const bubble = {
+            id: 't--a2',
+            message: {
+                id: 'a2',
+                role: 'assistant',
+                parts: [{ type: 'step-start' }, { type: 'text', text: 'old step' }, { type: 'step-start' }, { type: 'text', text: 'kept step' }],
+            } as unknown as UIMessage,
+            metadata: { compactedPartsBefore: 2 },
+        };
+        const out = buildEffectiveMessages([
+            row('u1', 'user', 'old', { isCompacted: true }),
+            row('a1', 'assistant', 'old', { isCompacted: true }),
+            row('u2', 'user', 'go', { isCompacted: true }),
+            bubble,
+            indicator('ind1', 'S1'),
+        ]);
+        expect(out.map(m => m.id)).toEqual(['ind1', 'a2']);
+        expect(out[0].role).toBe('user');
+        expect((out[1].parts[1] as { text: string }).text).toBe('kept step');
+    });
+
+    it('puts the summary before a partially compacted bubble even when no whole row was compacted', () => {
+        const bubble = {
+            id: 't--a1',
+            message: {
+                id: 'a1',
+                role: 'assistant',
+                parts: [{ type: 'step-start' }, { type: 'text', text: 'x' }, { type: 'step-start' }, { type: 'text', text: 'y' }],
+            } as unknown as UIMessage,
+            metadata: { compactedPartsBefore: 2 },
+        };
+        const out = buildEffectiveMessages([row('u1', 'user', 'go'), bubble, indicator('ind1', 'S1')]);
+        expect(out.map(m => m.id)).toEqual(['u1', 'ind1', 'a1']);
+    });
+
+    it('keeps later, uncompacted rows after the summary and scopes each summary to its own compacted run', () => {
+        const out = buildEffectiveMessages([
+            row('u1', 'user', 'old', { isCompacted: true }),
+            indicator('ind1', 'S1'),
+            row('u2', 'user', 'mid'),
+            row('a2', 'assistant', 'mid', { isCompacted: true }),
+            row('u3', 'user', 'new'),
+            indicator('ind2', 'S2'),
+        ]);
+        expect(out.map(m => m.id)).toEqual(['ind1', 'u2', 'ind2', 'u3']);
+    });
+
+    it('a later compaction that swallows an earlier indicator moves the new summary to the head', () => {
+        const out = buildEffectiveMessages([
+            row('u1', 'user', 'old', { isCompacted: true }),
+            row('ind1', 'assistant', '🗜️', { isCompactionIndicator: true, compactionSummary: 'S1', isCompacted: true }),
+            row('u2', 'user', 'mid', { isCompacted: true }),
+            row('u3', 'user', 'new'),
+            indicator('ind2', 'S2'),
+        ]);
+        expect(out.map(m => m.id)).toEqual(['ind2', 'u3']);
+        expect((out[0].parts[0] as { text: string }).text).toContain('S2');
+    });
+
+    it('an indicator with nothing compacted since the previous summary stays in place', () => {
+        const out = buildEffectiveMessages([row('u1', 'user', 'a'), indicator('ind1', 'S1'), row('u2', 'user', 'b')]);
+        expect(out.map(m => m.id)).toEqual(['u1', 'ind1', 'u2']);
+    });
+});
+
 describe('buildEffectiveMessages — partially compacted rows (compactedPartsBefore)', () => {
     const toolPart = (n: number) => ({ type: 'tool-bash', toolCallId: `c${n}`, state: 'output-available', input: { cmd: `ls ${n}` }, output: `out ${n}` });
     const giant = (): UIMessage =>

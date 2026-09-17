@@ -5,12 +5,14 @@ import type { ModelMessage, UIMessage } from 'ai';
 import {
     capSummaryInput,
     compactContext,
+    extractSummaryBody,
     compactModelMessages,
     estimateModelMessagesTokens,
     findWithinTurnPartSplit,
     compactionTargetTokenLimit,
     getBudgetAwareKeepIndex,
     getKeepIndexByTurns,
+    firstToolCallIdOfKeptTail,
 } from './context-compactor';
 
 vi.mock('ai', async importOriginal => {
@@ -25,7 +27,8 @@ const streamTextMock = vi.mocked(streamText);
 
 // The summarizer streams (so header-scoped network timeouts can't abort a long summary)
 // and awaits `result.text` after draining the stream via `consumeStream()`.
-const mockSummary = (text: string) => ({ text: Promise.resolve(text), consumeStream: async () => {} }) as unknown as ReturnType<typeof streamText>;
+const mockSummary = (text: string, finishReason = 'stop') =>
+    ({ text: Promise.resolve(text), finishReason: Promise.resolve(finishReason), consumeStream: async () => {} }) as unknown as ReturnType<typeof streamText>;
 const mockSummaryFailure = (error: Error) => ({ text: Promise.reject(error), consumeStream: async () => {} }) as unknown as ReturnType<typeof streamText>;
 
 const asModelMessage = (message: unknown): ModelMessage => message as ModelMessage;
@@ -514,6 +517,30 @@ describe('findWithinTurnPartSplit', () => {
     });
 });
 
+describe('findWithinTurnPartSplit — summary-headed list', () => {
+    const carrier = (id: string) =>
+        asUIMessage({
+            id,
+            role: 'user',
+            parts: [{ type: 'text', text: '<context_from_earlier_conversation>\nOLD SUMMARY\n</context_from_earlier_conversation>' }],
+            metadata: { isCompactionSummary: true },
+        });
+
+    it('treats a leading summary carrier as the turn slot when there is no real turn start', () => {
+        // The stored state after a turn-end persist: [summary, partial bubble].
+        const messages = [carrier('ind1'), giantAssistant('a1', 40)];
+        const split = findWithinTurnPartSplit(messages, 0, 1_500);
+        expect(split).not.toBeNull();
+        expect(split!.turnStartIndex).toBe(0);
+        expect(split!.messageIndex).toBe(1);
+    });
+
+    it('still refuses a list with no user message at all', () => {
+        const messages = [giantAssistant('a1', 40)];
+        expect(findWithinTurnPartSplit(messages, 0, 1_500)).toBeNull();
+    });
+});
+
 describe('compactContext — giant single turn', () => {
     beforeEach(() => {
         streamTextMock.mockReset();
@@ -551,6 +578,30 @@ describe('compactContext — giant single turn', () => {
         expect(call.headers['x-alma-retry-attempts']).toBe('0');
     });
 
+    it('folds a leading summary carrier into the new summary instead of keeping it twice', async () => {
+        const carrier = asUIMessage({
+            id: 'ind1',
+            role: 'user',
+            parts: [{ type: 'text', text: '<context_from_earlier_conversation>\nOLD SUMMARY\n</context_from_earlier_conversation>' }],
+            metadata: { isCompactionSummary: true },
+        });
+        const messages = [carrier, giantAssistant('a1', 300)];
+        const result = await compactContext(messages, 'system', { targetTokenLimit: 19_200, keepRecentMessages: 1, model: {} as never });
+        expect(result.success).toBe(true);
+        expect(result.compactedMessageCount).toBeGreaterThan(0);
+        // The old indicator is marked compacted so its summary is not re-materialized ...
+        expect(result.compactedMessageIds).toEqual(['ind1']);
+        expect(result.partialCompactions?.[0].messageId).toBe('a1');
+        // ... and the kept list carries exactly one summary block, followed by the sliced bubble.
+        const kept = result.compactedMessages;
+        expect(kept.map(m => m.id)).toEqual([kept[0].id, kept[1].id, 'a1']);
+        expect(kept.filter(m => m.role === 'user').map(m => m.id)).toEqual([kept[0].id]);
+        expect(JSON.stringify(kept)).not.toContain('OLD SUMMARY');
+        // The summarizer was asked to MERGE the previous summary, not re-summarize it.
+        const call = streamTextMock.mock.calls[0][0] as { prompt: string };
+        expect(call.prompt).toContain('OLD SUMMARY');
+    });
+
     it('accumulates the offset when a previously split row is split again', async () => {
         const already = asUIMessage({ ...giantAssistant('a1', 200), metadata: { compactedPartsBefore: 100 } });
         const messages = [userMsg('u1', 'inspect the repo'), already];
@@ -558,6 +609,112 @@ describe('compactContext — giant single turn', () => {
         expect(result.success).toBe(true);
         expect(result.partialCompactions?.[0].messageId).toBe('a1');
         expect(result.partialCompactions?.[0].keepFromPart).toBeGreaterThan(100);
+    });
+});
+
+describe('extractSummaryBody', () => {
+    it('drops the analysis scratch block and keeps the structured summary', () => {
+        const out = extractSummaryBody('<analysis>\nthinking...\n</analysis>\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nX');
+        expect(out.summary.startsWith('## Conversation Summary')).toBe(true);
+        expect(out.summary).not.toContain('thinking...');
+        expect(out.truncatedInAnalysis).toBe(false);
+    });
+
+    it('passes a summary without an analysis block through unchanged', () => {
+        expect(extractSummaryBody('  ## Conversation Summary\nX ')).toEqual({ summary: '## Conversation Summary\nX', truncatedInAnalysis: false });
+    });
+
+    it('recovers a summary whose analysis close tag was lost, and flags one cut off inside the analysis', () => {
+        expect(extractSummaryBody('<analysis>\nlong\n## Conversation Summary\nY').summary).toBe('## Conversation Summary\nY');
+        expect(extractSummaryBody('<analysis>\n1. walking the messages... 2. more...')).toEqual({ summary: '', truncatedInAnalysis: true });
+    });
+});
+
+describe('compactContext — summarizer output limit', () => {
+    beforeEach(() => streamTextMock.mockReset());
+
+    it('stores the summary without the analysis block', async () => {
+        streamTextMock.mockImplementation(() =>
+            mockSummary('<analysis>\nscratch\n</analysis>\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nInspect.')
+        );
+        const messages = [
+            userMsg('u0', 'a'),
+            asUIMessage({ id: 'a0', role: 'assistant', parts: [{ type: 'text', text: 'b' }] }),
+            userMsg('u1', 'c'),
+            giantAssistant('a1', 3),
+        ];
+        const result = await compactContext(messages, '', { targetTokenLimit: 100_000, keepRecentMessages: 1, model: {} as never });
+        expect(result.summary.startsWith('## Conversation Summary')).toBe(true);
+        expect(result.summary).not.toContain('scratch');
+        expect(JSON.stringify(result.summaryMessage)).not.toContain('scratch');
+    });
+
+    it('retries once without the analysis pass when the output limit was spent inside the analysis', async () => {
+        streamTextMock
+            .mockImplementationOnce(() => mockSummary('<analysis>\n1. walking... 2. still walking...', 'length'))
+            .mockImplementationOnce(() => mockSummary('## Conversation Summary\n\n### 1. Primary Request and Intent\nRecovered.'));
+        const messages = [
+            userMsg('u0', 'a'),
+            asUIMessage({ id: 'a0', role: 'assistant', parts: [{ type: 'text', text: 'b' }] }),
+            userMsg('u1', 'c'),
+            giantAssistant('a1', 3),
+        ];
+        const result = await compactContext(messages, '', { targetTokenLimit: 100_000, keepRecentMessages: 1, model: {} as never });
+        expect(result.success).toBe(true);
+        expect(result.summary).toContain('Recovered.');
+        expect(streamTextMock).toHaveBeenCalledTimes(2);
+        const retry = streamTextMock.mock.calls[1][0] as { instructions: string; prompt: string };
+        expect(retry.instructions).toContain('Skip the <analysis> block');
+        expect(retry.prompt).toContain('Skip the <analysis> block and produce only the');
+        expect(retry.prompt).not.toContain('Produce the <analysis>');
+    });
+
+    it('retries with a hard length cap when the summary itself was cut off, and keeps the cut-off one only if the retry fails too', async () => {
+        streamTextMock
+            .mockImplementationOnce(() => mockSummary('## Conversation Summary\n\n### 1. Primary Request and Intent\nCut off here', 'length'))
+            .mockImplementationOnce(() => mockSummary('## Conversation Summary\n\n### 1. Primary Request and Intent\nShort.\n\n### 9. Next Step\nGo.'));
+        const messages = [
+            userMsg('u0', 'a'),
+            asUIMessage({ id: 'a0', role: 'assistant', parts: [{ type: 'text', text: 'b' }] }),
+            userMsg('u1', 'c'),
+            giantAssistant('a1', 3),
+        ];
+        const result = await compactContext(messages, '', { targetTokenLimit: 100_000, keepRecentMessages: 1, model: {} as never });
+        expect(result.summary).toContain('### 9. Next Step');
+        expect(streamTextMock).toHaveBeenCalledTimes(2);
+        expect((streamTextMock.mock.calls[1][0] as { instructions: string }).instructions).toContain('HARD LIMIT');
+
+        streamTextMock.mockReset();
+        streamTextMock
+            .mockImplementationOnce(() => mockSummary('## Conversation Summary\n\nFirst partial', 'length'))
+            .mockImplementationOnce(() => mockSummary('<analysis>\nstill rambling', 'length'));
+        const fallback = await compactContext(messages, '', { targetTokenLimit: 100_000, keepRecentMessages: 1, model: {} as never });
+        expect(fallback.summary).toBe('## Conversation Summary\n\nFirst partial');
+    });
+
+    it('feeds only the summary body of an older stored summary into the merge', async () => {
+        streamTextMock.mockImplementation(() => mockSummary('## Conversation Summary\n\n### 1. Primary Request and Intent\nMerged.'));
+        const carrier = asUIMessage({
+            id: 'ind1',
+            role: 'user',
+            parts: [
+                {
+                    type: 'text',
+                    text: '<context_from_earlier_conversation>\n<analysis>\nold scratch\n</analysis>\n\n## Conversation Summary\nOLD BODY\n</context_from_earlier_conversation>',
+                },
+            ],
+            metadata: { isCompactionSummary: true },
+        });
+        const messages = [
+            carrier,
+            asUIMessage({ id: 'a0', role: 'assistant', parts: [{ type: 'text', text: 'ok' }] }),
+            userMsg('u1', 'go'),
+            giantAssistant('a1', 3),
+        ];
+        await compactContext(messages, '', { targetTokenLimit: 100_000, keepRecentMessages: 1, model: {} as never });
+        const call = streamTextMock.mock.calls[0][0] as { prompt: string };
+        expect(call.prompt).toContain('OLD BODY');
+        expect(call.prompt).not.toContain('old scratch');
     });
 });
 
@@ -582,5 +739,34 @@ describe('capSummaryInput', () => {
 
     it('is a no-op under budget', () => {
         expect(capSummaryInput(['USER:\nhi', 'ASSISTANT:\nhello'], 10_000)).toBe('USER:\nhi\n\n---\n\nASSISTANT:\nhello');
+    });
+});
+
+describe('firstToolCallIdOfKeptTail', () => {
+    it('returns the first assistant tool call after the leading summary/continuation', () => {
+        const messages: ModelMessage[] = [
+            { role: 'user', content: '<context_summary>s</context_summary>' },
+            { role: 'user', content: '<system-reminder>continue</system-reminder>' },
+            { role: 'assistant', content: [{ type: 'text', text: 'thinking' }] },
+            {
+                role: 'assistant',
+                content: [
+                    { type: 'text', text: 'run' },
+                    { type: 'tool-call', toolCallId: 'call_7', toolName: 'Bash', input: { command: 'ls' } },
+                    { type: 'tool-call', toolCallId: 'call_8', toolName: 'Bash', input: { command: 'pwd' } },
+                ],
+            },
+            { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'call_7', toolName: 'Bash', output: { type: 'text', value: 'ok' } }] },
+        ];
+        expect(firstToolCallIdOfKeptTail(messages)).toBe('call_7');
+    });
+
+    it('returns null when the kept tail has no tool call', () => {
+        expect(
+            firstToolCallIdOfKeptTail([
+                { role: 'user', content: 'x' },
+                { role: 'assistant', content: 'plain text' },
+            ])
+        ).toBeNull();
     });
 });

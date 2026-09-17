@@ -244,6 +244,7 @@ export interface ChatMessageMetadata {
     isCompactionSummary?: boolean; // True if this message contains the summary of compacted messages (legacy, no longer used)
     isCompacted?: boolean; // True if this message has been compacted (should be skipped when sending to LLM)
     compactedPartsBefore?: number; // Parts [0, n) of this row were folded into a summary; the rest is still live
+    liveTurnMessageId?: string; // Indicator persisted at turn end: the bubble whose kept tail this summary precedes (its usage is still the truth)
     compactedMessageCount?: number; // Number of messages that were compacted
     compactedMessageIds?: string[]; // IDs of messages that were compacted (stored in indicator message)
     compactionSummary?: string; // Summary text to use instead of compacted messages (stored in indicator message)

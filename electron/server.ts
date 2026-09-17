@@ -337,7 +337,9 @@ import {
     getBudgetAwareKeepIndex,
     findWithinTurnPartSplit,
     compactionTargetTokenLimit,
+    firstToolCallIdOfKeptTail,
     type CompactionResult,
+    type LiveTurnCompaction,
 } from './context-compactor';
 import { getModelPricing, getModelPricingSync } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
@@ -2433,6 +2435,39 @@ export class APIServer {
     // threshold, usage-triggered auto-compaction for that thread is suspended
     // until usage falls clearly below the threshold again.
     private compactionThrashState = new Map<string, { phase: 'verify' | 'suspended' }>();
+    // System prompt + active tool definitions measured at the thread's most
+    // recent generation. They ride along with every request but live in no
+    // stored row, so the manual /compact target and the gauge's estimate-only
+    // fallback were blind to them (~18k tokens on a 14-tool thread: the gauge
+    // jumped 49%→67% the moment real usage arrived after a manual compact).
+    private threadFixedOverheadTokens = new Map<string, number>();
+
+    /**
+     * The system prompt + tool definitions ride along on every send but live in
+     * no message row. Remember their size per thread so the gauge fallback, the
+     * manual compaction target and the token-limit recovery reason about the same
+     * number as the live generation did — and persist it in thread metadata so a
+     * restart (or a thread opened on a fresh process) does not silently fall back
+     * to "0 overhead", which makes a manual compaction on a full thread a no-op.
+     */
+    private rememberFixedOverhead(threadId: string, tokens: number): void {
+        this.threadFixedOverheadTokens.set(threadId, tokens);
+        try {
+            const stored = databaseService.getThreadById(threadId)?.metadata?.fixedOverheadTokens;
+            if (typeof stored !== 'number' || Math.abs(stored - tokens) > Math.max(200, tokens * 0.05)) {
+                databaseService.updateThread(threadId, { metadata: { fixedOverheadTokens: tokens } }, { skipUpdatedAt: true });
+            }
+        } catch (error) {
+            console.warn('[Compaction] Failed to persist fixed overhead tokens:', error);
+        }
+    }
+
+    private fixedOverheadFor(threadId: string): number {
+        const live = this.threadFixedOverheadTokens.get(threadId);
+        if (live !== undefined) return live;
+        const stored = databaseService.getThreadById(threadId)?.metadata?.fixedOverheadTokens;
+        return typeof stored === 'number' && stored > 0 ? stored : 0;
+    }
     private settingsSyncClients = new Set<WebSocket>();
     private providerSyncClients = new Set<WebSocket>();
     private memorySyncClients = new Set<WebSocket>();
@@ -12311,6 +12346,99 @@ export class APIServer {
     }
 
     /**
+     * Persist a live-only mid-turn compaction once its bubble is final.
+     *
+     * The summary covers everything the model saw before the kept tail, whose
+     * first tool call is `live.anchorToolCallId`. In the stored thread that
+     * means: every history row of this turn (and every indicator this turn
+     * created, whose summaries the final summary already merged) is compacted,
+     * and the bubble is partially compacted up to the step that made the anchor
+     * call. The new indicator records the bubble's id so the context gauge keeps
+     * trusting the bubble's real usage.
+     */
+    private persistLiveCompactionAtTurnEnd(
+        threadId: string,
+        bubbleDbId: string,
+        live: LiveTurnCompaction,
+        historyUiIds: string[],
+        turnStartedAtMs: number
+    ): void {
+        const bubble = databaseService.getMessageById(bubbleDbId);
+        if (!bubble) {
+            console.warn(`[AutoCompact] Live compaction not persisted: bubble ${bubbleDbId} not found`);
+            return;
+        }
+        const parts = (bubble.message as UIMessage).parts || [];
+        let keepFromPart = -1;
+        if (live.anchorToolCallId) {
+            const anchorIndex = parts.findIndex(part => (part as { toolCallId?: unknown }).toolCallId === live.anchorToolCallId);
+            if (anchorIndex >= 0) {
+                keepFromPart = anchorIndex;
+                while (keepFromPart > 0 && parts[keepFromPart].type !== 'step-start') keepFromPart--;
+            }
+        }
+        if (keepFromPart < 0) {
+            console.warn(`[AutoCompact] Live compaction not persisted: kept-tail anchor ${live.anchorToolCallId ?? '(none)'} is not in bubble ${bubbleDbId}`);
+            return;
+        }
+
+        const thread = databaseService.getThreadById(threadId);
+        const activePath = Array.isArray(thread?.metadata?.activePath) ? new Set(thread!.metadata!.activePath as string[]) : null;
+        const historyIdSet = new Set(historyUiIds);
+        const compactedDbIds: string[] = [];
+        for (const row of databaseService.getMessagesByThreadId(threadId)) {
+            if (row.id === bubbleDbId || row.metadata?.isCompacted) continue;
+            if (activePath && !activePath.has(row.id)) continue;
+            const uiId = row.id.replace(`${threadId}--`, '');
+            const createdMs = Date.parse(row.createdAt || row.timestamp || '');
+            const isThisTurnIndicator = row.metadata?.isCompactionIndicator === true && Number.isFinite(createdMs) && createdMs >= turnStartedAtMs;
+            if (!historyIdSet.has(uiId) && !isThisTurnIndicator) continue;
+            databaseService.updateMessageMetadata(row.id, { isCompacted: true });
+            compactedDbIds.push(row.id);
+        }
+        if (keepFromPart > 0) {
+            databaseService.updateMessageMetadata(bubbleDbId, { compactedPartsBefore: keepFromPart });
+            compactedDbIds.push(bubbleDbId);
+        }
+        for (const dbId of compactedDbIds) {
+            const updated = databaseService.getMessageById(dbId);
+            if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
+        }
+
+        const compactedMessageCount = compactedDbIds.length;
+        const [indicatorDbMsg] = databaseService.addMessage(
+            threadId,
+            {
+                id: `compaction-${Date.now()}`,
+                role: 'assistant',
+                parts: [
+                    {
+                        type: 'text',
+                        text: `---\n\n🗜️ **Context Compacted**\n\n${compactedMessageCount} earlier messages were summarized to save context space.\nTokens: ${live.originalTokens.toLocaleString()} → ${live.compactedTokens.toLocaleString()} (saved ~${(live.originalTokens - live.compactedTokens).toLocaleString()})\n\n---`,
+                    },
+                ],
+            },
+            {
+                appendToActivePath: true,
+                metadata: {
+                    isCompactionIndicator: true,
+                    compactedMessageCount,
+                    compactedMessageIds: compactedDbIds,
+                    compactionSummary: live.summary,
+                    originalTokens: live.originalTokens,
+                    compactedTokens: live.compactedTokens,
+                    liveTurnMessageId: bubbleDbId,
+                },
+            }
+        );
+        this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
+        console.log(
+            `[AutoCompact] Persisted live compaction at turn end: ${compactedDbIds.length - (keepFromPart > 0 ? 1 : 0)} rows marked, bubble ${bubbleDbId} keeps parts from ${keepFromPart}/${parts.length}. ` +
+                `Tokens: ${live.originalTokens} -> ${live.compactedTokens}`
+        );
+    }
+
+    /**
      * Manually compact the context for a thread
      * POST /api/threads/:id/compact
      */
@@ -12420,22 +12548,32 @@ export class APIServer {
             const configuredKeep = autoCompactSettings?.keepRecentMessages || 4;
             const keepRecentMessages = Math.min(configuredKeep, Math.max(messages.length - 1, 1));
 
-            // Perform compaction
+            // Perform compaction. The budget is for the kept rows only; the system
+            // prompt and tool definitions ride along on every send.
+            const fixedOverheadTokens = this.fixedOverheadFor(threadId);
             const compactionResult = await compactContext(messages, '', {
-                targetTokenLimit: Math.floor(contextWindow * 0.6),
+                targetTokenLimit: compactionTargetTokenLimit(contextWindow, fixedOverheadTokens),
                 keepRecentMessages,
                 model: summaryAiModel,
                 onProgress: (stage, msg) => console.log(`[ManualCompact] ${stage}: ${msg}`),
             });
 
-            // Try to get accurate originalTokenCount from last assistant message's usage
-            for (let i = dbMessages.length - 1; i >= 0; i--) {
-                const usage = dbMessages[i].metadata?.usage;
-                if (dbMessages[i].message.role === 'assistant' && usage?.inputTokens) {
-                    // Use accurate API value instead of estimate
-                    compactionResult.originalTokenCount = usage.inputTokens + (usage.outputTokens ?? 0);
-                    break;
+            // Report on the wire scale (what the gauge shows): estimates + the fixed
+            // overhead, with the provider's own count for "before" when we have one.
+            // Mixing a wire "before" with a rows-only "after" invented savings even
+            // when nothing was compacted.
+            compactionResult.originalTokenCount += fixedOverheadTokens;
+            compactionResult.compactedTokenCount += fixedOverheadTokens;
+            if (compactionResult.compactedMessageCount > 0) {
+                for (let i = dbMessages.length - 1; i >= 0; i--) {
+                    const usage = dbMessages[i].metadata?.usage;
+                    if (dbMessages[i].message.role === 'assistant' && usage?.inputTokens) {
+                        compactionResult.originalTokenCount = usage.inputTokens + (usage.outputTokens ?? 0);
+                        break;
+                    }
                 }
+            } else {
+                compactionResult.compactedTokenCount = compactionResult.originalTokenCount;
             }
 
             // Persist compaction result (mark messages, add indicator)
@@ -13371,6 +13509,10 @@ export class APIServer {
                     break;
                 }
             }
+            // An indicator persisted at turn end sits AFTER the bubble it
+            // compacted, yet that bubble's last step was already generated on
+            // the compacted context: its usage is the truth, not stale.
+            const liveTurnMessageId = lastCompactionIndex >= 0 ? messages[lastCompactionIndex].metadata?.liveTurnMessageId : undefined;
 
             // Look for the last non-compacted, non-indicator assistant message with usage data
             for (let i = messages.length - 1; i >= 0; i--) {
@@ -13381,16 +13523,18 @@ export class APIServer {
                 if (msg.message.role === 'assistant' && usage?.inputTokens) {
                     // Only use this usage if it comes after the last compaction
                     // (meaning it was generated with the post-compact context)
-                    if (lastCompactionIndex === -1 || i > lastCompactionIndex) {
+                    if (lastCompactionIndex === -1 || i > lastCompactionIndex || msg.id === liveTurnMessageId) {
                         totalTokens = computeTotalContextTokens(usage.inputTokens, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0);
                     }
                     break;
                 }
             }
 
-            // Fall back to character-based estimation if no valid API usage data available
+            // Fall back to character-based estimation if no valid API usage data
+            // available. The rows are only part of the wire: add the system prompt
+            // and tool definitions measured at this thread's last generation.
             if (totalTokens === undefined) {
-                totalTokens = estimateTotalContextTokens('', effectiveMessages);
+                totalTokens = estimateTotalContextTokens('', effectiveMessages) + this.fixedOverheadFor(threadId);
             }
 
             const usagePercent = contextWindow > 0 ? (totalTokens / contextWindow) * 100 : 0;
@@ -19146,6 +19290,10 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
 
                 // Keep messages as-is (no longer injecting system messages into the array)
                 let messagesWithMemory = messages;
+                // Rows created from here on (pre-send and mid-turn compaction
+                // indicators) belong to this turn; persistLiveCompactionAtTurnEnd
+                // folds them into the final summary.
+                const turnStartedAtMs = Date.now();
                 // Avoid logging the full system prompt (can be huge and may contain sensitive context)
                 console.log('[Prompt] System prompt length:', systemPrompt.length);
                 if (selectedTools) {
@@ -19169,6 +19317,24 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
 
                 // Snapshot for the token-limit recovery path (different scope).
                 systemPromptForRecovery = systemPrompt;
+
+                // Tool definitions are sent with every request and can be tens of KB on
+                // tool-heavy threads — leaving them uncounted made the estimate-only path
+                // systematically low. Count only the ACTIVE tools: the wire carries
+                // activeTools, not the whole catalog (counting all 170 catalog tools
+                // measured ~40k phantom tokens and made every send look 190%+ over).
+                let toolDefinitionTokens = 0;
+                if (selectedTools) {
+                    const activeToolsForEstimate = initialActiveTools;
+                    const activeSubset = activeToolsForEstimate
+                        ? Object.fromEntries(Object.entries(selectedTools).filter(([name]) => activeToolsForEstimate.includes(name)))
+                        : selectedTools;
+                    toolDefinitionTokens = estimateTokensFromText(JSON.stringify(activeSubset));
+                }
+                // What the kept messages will be sent alongside; every compaction
+                // budget must leave room for it (see compactionTargetTokenLimit).
+                const fixedOverheadTokens = estimateTokensFromText(systemPrompt) + toolDefinitionTokens;
+                this.rememberFixedOverhead(threadId, fixedOverheadTokens);
 
                 // === AUTO COMPACT: Setup (hoist variables for prepareStep access) ===
                 const settingsResult = databaseService.getSettings();
@@ -19261,23 +19427,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         }
 
                         const threshold = autoCompactSettings.threshold || 80;
-                        // Tool definitions are sent with every request and can be tens of KB on
-                        // tool-heavy threads — leaving them uncounted made the estimate-only path
-                        // systematically low. Count only the ACTIVE tools: the wire carries
-                        // activeTools, not the whole catalog (counting all 170 catalog tools
-                        // measured ~40k phantom tokens and made every send look 190%+ over).
-                        let toolDefinitionTokens = 0;
-                        if (selectedTools) {
-                            const activeToolsForEstimate = initialActiveTools;
-                            const activeSubset = activeToolsForEstimate
-                                ? Object.fromEntries(Object.entries(selectedTools).filter(([name]) => activeToolsForEstimate.includes(name)))
-                                : selectedTools;
-                            toolDefinitionTokens = estimateTokensFromText(JSON.stringify(activeSubset));
-                        }
                         const estimatedCurrentCount = estimateTotalContextTokens(systemPrompt, messagesWithMemory) + toolDefinitionTokens;
-                        // What the kept messages will be sent alongside; the compaction
-                        // budget must leave room for it (see compactionTargetTokenLimit).
-                        const fixedOverheadTokens = estimateTokensFromText(systemPrompt) + toolDefinitionTokens;
 
                         // Avoid repeating the previous usage-based compaction immediately after a summary,
                         // but still honor the current request estimate. A large new user message or injected
@@ -20379,6 +20529,21 @@ Never:
                 // resume from THIS, not from the full uncompacted history, or a >100-step
                 // agent loop re-sends every tool result the compaction had just folded.
                 let latestStepInputMessages: ModelMessage[] | undefined;
+                // The rows a mid-turn compaction can truthfully mark are the ones that
+                // existed when the turn began (uiMessagesForCompaction); everything the
+                // turn produces lives in ONE in-flight assistant row. A kept tail that
+                // starts inside this turn's own steps is therefore "live-only" — and so
+                // is any compaction in a continuation call: auto-continue, steering
+                // fold-in and the AttemptCompletion retry all append a synthetic user
+                // message that the compactor reads as a turn boundary, so a split there
+                // was persisted as "3 old rows marked" while the summary actually covered
+                // the 100-step bubble (which stayed live → duplicated on the next send,
+                // gauge at 101%). Live-only compactions are persisted once, at turn end,
+                // as a part boundary on the bubble (persistLiveCompactionAtTurnEnd).
+                const turnHistoryModelCount = modelMessages.length;
+                let streamCallIndex = -1;
+                let compactionRewroteModelList = false;
+                let liveCompaction: LiveTurnCompaction | null = null;
 
                 // === ATTEMPT COMPLETION RETRY LOOP FOR GEMINI ===
                 // Wrap streamText and stream processing in a loop to support retrying
@@ -20446,6 +20611,7 @@ Never:
                     lastPrepareStepCompactionStep = -Infinity;
                     allowOneExtraStepAfterCompaction = false;
                     latestStepInputMessages = undefined;
+                    streamCallIndex++;
                     const stopOnAutonomousStepLimit = ({ steps }: { steps: StepResult<ToolSet>[] }) => {
                         const effectiveLimit = MAX_AUTONOMOUS_TOOL_STEPS + (allowOneExtraStepAfterCompaction ? 1 : 0);
                         return steps.length >= effectiveLimit;
@@ -20600,6 +20766,8 @@ Never:
                                 : selectedTools
                             : undefined;
                         const toolDefinitionTokens = activeToolDefinitions ? estimateTokensFromText(JSON.stringify(activeToolDefinitions)) : 0;
+                        // ToolSearch can widen the active set mid-turn; keep the gauge's overhead current.
+                        this.rememberFixedOverhead(threadId, estimateTokensFromText(systemPrompt) + toolDefinitionTokens);
                         const estimatedCurrentTokens =
                             estimateModelMessagesTokens(messagesForCompaction, useWireSafeBinaryCompactionEstimate) +
                             estimateTokensFromText(systemPrompt) +
@@ -20690,15 +20858,33 @@ Never:
 
                                 // Persist compaction to DB so subsequent turns retain context
                                 try {
-                                    // A single DB assistant row can contain
-                                    // the whole live tool loop. There is no
-                                    // truthful subset of UI message IDs to
-                                    // mark when compaction split that active
-                                    // turn; persist it on the next normal
-                                    // turn, while using the compacted model
-                                    // messages immediately now.
-                                    if (compactionResult.splitWithinTurn) {
-                                        console.log('[AutoCompact:prepareStep] Active-turn compaction is live-only; skipping UI-row persistence');
+                                    // A single DB assistant row contains the whole
+                                    // live tool loop, so a kept tail that starts
+                                    // inside it has no truthful subset of UI rows
+                                    // to mark now. The compactor's own flag only
+                                    // sees the LAST user message — a continuation
+                                    // nudge counts as a turn boundary — so decide
+                                    // from the persisted history instead: a tail
+                                    // that starts at or past this turn's first
+                                    // step, or on a list an earlier compaction
+                                    // already rewrote, is live-only. Use the
+                                    // compacted messages now; persist at turn end.
+                                    const splitInsideActiveTurn =
+                                        compactionResult.splitWithinTurn ||
+                                        compactionRewroteModelList ||
+                                        compactionResult.compactedCount >= turnHistoryModelCount;
+                                    compactionRewroteModelList = true;
+                                    if (splitInsideActiveTurn) {
+                                        liveCompaction = {
+                                            summary: compactionResult.summary,
+                                            originalTokens,
+                                            compactedTokens,
+                                            compactedCount: compactionResult.compactedCount,
+                                            anchorToolCallId: firstToolCallIdOfKeptTail(compactionResult.messages),
+                                        };
+                                        console.log(
+                                            `[AutoCompact:prepareStep] Active-turn compaction is live-only (call ${streamCallIndex}, kept tail anchored at ${liveCompaction.anchorToolCallId ?? 'no tool call'}); persisting at turn end`
+                                        );
                                         result.messages = sanitizeStatelessResponseMessages(compactionResult.messages);
                                         return result;
                                     }
@@ -20744,6 +20930,7 @@ Never:
                                 console.log(`[AutoCompact:prepareStep] Fallback: truncated to ${truncatedMessages.length} messages`);
                                 lastPrepareStepCompactionStep = stepNumber;
                                 allowOneExtraStepAfterCompaction = true;
+                                compactionRewroteModelList = true;
                                 result.messages = sanitizeStatelessResponseMessages(truncatedMessages);
                                 return result;
                             }
@@ -22049,6 +22236,26 @@ Never:
                         this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMessageForBroadcast));
                     }
 
+                    // A live-only mid-turn compaction becomes durable now that the bubble
+                    // is final: the summary covers everything before the kept tail, and
+                    // the tail is a part offset into this row. Without this the next send
+                    // re-summarized the whole turn from raw rows (the summarizer's input
+                    // budget then keeps only its last ~target tokens) and the gauge read
+                    // the uncompacted history.
+                    if (liveCompaction && messageStorageId && !capturedStreamError && !abortController.signal.aborted) {
+                        try {
+                            this.persistLiveCompactionAtTurnEnd(
+                                threadId,
+                                messageStorageId,
+                                liveCompaction,
+                                uiMessagesForCompaction.map(m => m.id),
+                                turnStartedAtMs
+                            );
+                        } catch (liveCompactionError) {
+                            console.error('[AutoCompact] Failed to persist live-only compaction at turn end:', liveCompactionError);
+                        }
+                    }
+
                     // Defer usage record save: not user-visible, no need to block the WS flush.
                     if (hasMetadataChange && postGenMetadata.usage && totalUsage && messageStorageId) {
                         const usageTimestamp = updatedMessage?.timestamp || new Date().toISOString();
@@ -22803,7 +23010,7 @@ Never:
                             // Token limit recovery should be aggressive to break compaction loops.
                             // However, we still want to try keeping the user-configured number of messages if possible.
                             const keepRecentMessages = Math.min(autoCompactSettings.keepRecentMessages || 4, Math.max(messages.length - 1, 1));
-                            const targetTokenLimit = Math.floor(contextWindow * 0.6);
+                            const targetTokenLimit = compactionTargetTokenLimit(contextWindow, this.fixedOverheadFor(threadId));
 
                             // Pass the real system prompt: the effectiveness gate below compares
                             // compactedTokenCount against targetTokenLimit, and an under-count that
