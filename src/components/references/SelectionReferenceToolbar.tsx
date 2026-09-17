@@ -5,10 +5,11 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { useI18n } from '@/hooks';
+import { useI18n, useSettings } from '@/hooks';
 import { referencesApiClient } from '@/services';
 import { makeReferenceInsert, pendingReferenceInsertAtom } from '@/atoms/references';
 import { sanitizeReferenceLabel } from '@/lib/references/core';
+import { normalizeSelectionActions } from '@/lib/references/selectionActions';
 
 interface SelectionState {
     text: string;
@@ -39,6 +40,8 @@ function findMessageId(node: Node | null): string | null {
  */
 export function SelectionReferenceToolbar({ threadId }: { threadId: string | null | undefined }) {
     const { t } = useI18n();
+    const { settings } = useSettings();
+    const actions = normalizeSelectionActions(settings?.chat?.selectionActions);
     const [state, setState] = useState<SelectionState | null>(null);
     const [pendingSelection, setPendingSelection] = useState<SelectionState | null>(null);
     const [title, setTitle] = useState('');
@@ -137,24 +140,63 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
         }
     }, [pendingSelection, threadId, busy, title, setPendingInsert, t]);
 
+    // A custom action skips the naming dialog: the selection becomes an
+    // unnamed snippet and the composer sends `prompt @snippet` as the user's
+    // question (or, over a draft, appends it for them to send).
+    const handleAction = useCallback(
+        async (prompt: string) => {
+            if (!state || !threadId || busy) return;
+            const selection = state;
+            setState(null);
+            window.getSelection()?.removeAllRanges();
+            setBusy(true);
+            try {
+                const created = await referencesApiClient.createSnippet({ threadId, messageId: selection.messageId, text: selection.text, title: null });
+                const label = sanitizeReferenceLabel(selection.text.split('\n')[0].slice(0, 40));
+                setPendingInsert(makeReferenceInsert({ label, uri: created.uri, kind: 'snippet' }, { submitPrompt: prompt }));
+            } catch (err) {
+                toast.error(err instanceof Error ? err.message : String(err));
+            } finally {
+                setBusy(false);
+            }
+        },
+        [state, threadId, busy, setPendingInsert]
+    );
+
     const top = state ? Math.max(8, state.top - 36) : 0;
     const left = state ? Math.min(Math.max(60, state.left), window.innerWidth - 60) : 0;
 
     return (
         <>
             {state ? (
-                <button
-                    ref={buttonRef}
-                    type="button"
+                <div
+                    role="toolbar"
                     onMouseDown={e => e.preventDefault()}
-                    onClick={handleOpenDialog}
                     style={{ position: 'fixed', top, left, transform: 'translateX(-50%)', zIndex: 60 }}
-                    className="flex items-center gap-1.5 rounded-md border border-border bg-popover px-2 py-1 text-xs font-medium text-popover-foreground shadow-md transition-colors hover:bg-muted"
-                    aria-label={t('references.actions.referenceSelection')}
+                    className="flex items-stretch divide-x divide-border rounded-md border border-border bg-popover text-xs font-medium text-popover-foreground shadow-md"
                 >
-                    <AtSign size={12} />
-                    {t('references.actions.referenceSelection')}
-                </button>
+                    <button
+                        ref={buttonRef}
+                        type="button"
+                        onClick={handleOpenDialog}
+                        className="flex items-center gap-1.5 rounded-l-md px-2 py-1 transition-colors last:rounded-r-md hover:bg-muted"
+                        aria-label={t('references.actions.referenceSelection')}
+                    >
+                        <AtSign size={12} />
+                        {t('references.actions.referenceSelection')}
+                    </button>
+                    {actions.map(action => (
+                        <button
+                            key={action.label}
+                            type="button"
+                            onClick={() => void handleAction(action.prompt)}
+                            className="flex items-center gap-1.5 px-2 py-1 transition-colors last:rounded-r-md hover:bg-muted"
+                        >
+                            <AtSign size={12} />
+                            {action.label}
+                        </button>
+                    ))}
+                </div>
             ) : null}
 
             <Dialog

@@ -10,7 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { AppSettings } from '@/types';
 import { useI18n, useModels } from '@/hooks';
 import { chatSynthManager, SYNTH_PRESETS } from '@/hooks/useChatSynth';
-import { Play, Sparkles } from 'lucide-react';
+import { Play, Sparkles, X } from 'lucide-react';
+import { MAX_SELECTION_ACTIONS, MAX_SELECTION_ACTION_LABEL, MAX_SELECTION_ACTION_PROMPT } from '@/lib/references/selectionActions';
 
 interface ChatSettingsProps {
     settings: AppSettings;
@@ -44,6 +45,16 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                 [field]: value,
             },
         });
+    };
+
+    // Rows are kept verbatim while editing (blank ones included); the toolbar
+    // normalizes on read, so a half-typed row never shows up as a button.
+    const selectionActions = Array.isArray(settings.chat.selectionActions) ? settings.chat.selectionActions : [];
+    const updateSelectionAction = (index: number, patch: Partial<{ label: string; prompt: string }>) => {
+        handleChatUpdate(
+            'selectionActions',
+            selectionActions.map((action, i) => (i === index ? { ...action, ...patch } : action))
+        );
     };
 
     const handleSoundConfigUpdate = (newConfig: Partial<AppSettings['chat']['soundEffects']>) => {
@@ -187,6 +198,54 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                         <span className="text-sm font-medium">{t('settings.chat.openLinksInApp')}</span>
                     </label>
                     <p className="text-xs text-muted-foreground ml-7">{t('settings.chat.openLinksInAppDesc')}</p>
+                </div>
+            </Card>
+
+            {/* Selection actions: user-defined "@ask" buttons on selected text */}
+            <Card id="settings-chat-selection-actions" className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.chat.selectionActions.title')}</h3>
+                <p className="text-sm text-muted-foreground mb-4">{t('settings.chat.selectionActions.description')}</p>
+                <div className="space-y-3">
+                    {selectionActions.map((action, index) => (
+                        <div key={index} className="flex items-center gap-2">
+                            <Input
+                                value={action.label}
+                                maxLength={MAX_SELECTION_ACTION_LABEL}
+                                placeholder={t('settings.chat.selectionActions.labelPlaceholder')}
+                                onChange={e => updateSelectionAction(index, { label: e.target.value })}
+                                className="w-44 shrink-0"
+                            />
+                            <Input
+                                value={action.prompt}
+                                maxLength={MAX_SELECTION_ACTION_PROMPT}
+                                placeholder={t('settings.chat.selectionActions.promptPlaceholder')}
+                                onChange={e => updateSelectionAction(index, { prompt: e.target.value })}
+                                className="flex-1"
+                            />
+                            <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label={t('common.delete')}
+                                onClick={() =>
+                                    handleChatUpdate(
+                                        'selectionActions',
+                                        selectionActions.filter((_, i) => i !== index)
+                                    )
+                                }
+                            >
+                                <X size={14} />
+                            </Button>
+                        </div>
+                    ))}
+                    {selectionActions.length < MAX_SELECTION_ACTIONS && (
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleChatUpdate('selectionActions', [...selectionActions, { label: '', prompt: '' }])}
+                        >
+                            {t('settings.chat.selectionActions.add')}
+                        </Button>
+                    )}
                 </div>
             </Card>
 

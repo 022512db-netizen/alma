@@ -61,6 +61,10 @@ export interface AppSettings {
         };
         // Open http(s) links from chat in the built-in dock browser (default true).
         openLinksInApp?: boolean;
+        // User-defined "@ask about this" buttons shown beside "reference selection"
+        // when text is selected in a message: one click sends `prompt` with the
+        // selection attached as a snippet reference.
+        selectionActions?: Array<{ label: string; prompt: string }>;
         // Auto suggestions settings
         autoSuggestions: {
             enabled: boolean; // Enable automatic quick reply suggestions

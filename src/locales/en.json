@@ -1128,7 +1128,14 @@
                 "enableDesc": "Show suggested quick replies after AI responses to help continue the conversation"
             },
             "openLinksInApp": "Open links in the built-in browser",
-            "openLinksInAppDesc": "Links in replies open in the dock browser so you can verify sources without leaving Alma. Cmd/Ctrl+click always opens the system browser."
+            "openLinksInAppDesc": "Links in replies open in the dock browser so you can verify sources without leaving Alma. Cmd/Ctrl+click always opens the system browser.",
+            "selectionActions": {
+                "title": "Ask about selected text",
+                "description": "Custom buttons shown next to \"Reference selection\" when you select text in a message. One click sends the prompt with the selection attached as your question.",
+                "labelPlaceholder": "Button, e.g. What does this mean",
+                "promptPlaceholder": "Prompt sent with the selection, e.g. Explain what this means",
+                "add": "Add button"
+            }
         },
         "ui": {
             "title": "User Interface",

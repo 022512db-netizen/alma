@@ -365,6 +365,7 @@ function ChatComposerInner({
                 node.focus();
                 node.setSelectionRange(nextCaret, nextCaret);
             }, 0);
+            return label;
         },
         [onInputChange, onReferenceTokensChange]
     );
@@ -439,9 +440,17 @@ function ChatComposerInner({
         if (consumedReferenceInsertRef.current === pendingReferenceInsert.nonce) return;
         consumedReferenceInsertRef.current = pendingReferenceInsert.nonce;
         setPendingReferenceInsert(null);
-        const { token } = pendingReferenceInsert;
-        insertReferenceToken({ uri: token.uri, kind: token.kind, title: token.label }, { replaceTrigger: false });
-    }, [pendingReferenceInsert, referencePicker, insertReferenceToken, setPendingReferenceInsert]);
+        const { token, submitPrompt } = pendingReferenceInsert;
+        const draft = inputRef.current;
+        const label = insertReferenceToken({ uri: token.uri, kind: token.kind, title: token.label }, { replaceTrigger: false });
+        if (!submitPrompt) return;
+        // A custom selection action sends at once — but only over an empty
+        // draft; half-typed text is the user's, so then the line lands under
+        // it in the composer for them to send.
+        const line = `${submitPrompt} @${label} `;
+        if (!draft.trim() && slashPicker?.onSubmitContent) slashPicker.onSubmitContent(line);
+        else onInputChange(`${draft.trimEnd()}${draft.trim() ? '\n' : ''}${line}`);
+    }, [pendingReferenceInsert, referencePicker, insertReferenceToken, setPendingReferenceInsert, slashPicker, onInputChange]);
 
     const handleSlashSelect = useCallback(
         (result: PickerSelectResult) => {
@@ -583,6 +592,9 @@ function ChatComposerInner({
                 float over the window and cover the header. */}
             <GoalLoopIndicator />
             <PromptInput
+                // Pages find this form to auto-submit slash-command / selection-action
+                // content (`form[data-slot="prompt-input"]`).
+                data-slot="prompt-input"
                 onSubmit={handleFormSubmit}
                 onFileDrop={onFileSelect}
                 accept={acceptedFileTypes}

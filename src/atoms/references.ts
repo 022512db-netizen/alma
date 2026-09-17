@@ -10,14 +10,21 @@ import type { ComposerReferenceToken } from '@/lib/references/core';
 export interface PendingReferenceInsert {
     token: ComposerReferenceToken;
     nonce: number;
+    /**
+     * Send `submitPrompt` + the token as a message right away instead of
+     * leaving the token in the draft (the selection toolbar's custom actions).
+     * A non-empty draft is never sent on the user's behalf: the composer then
+     * only inserts, and the user presses Enter.
+     */
+    submitPrompt?: string;
 }
 
 export const pendingReferenceInsertAtom = atom<PendingReferenceInsert | null>(null);
 
 let nonce = 0;
-export function makeReferenceInsert(token: ComposerReferenceToken): PendingReferenceInsert {
+export function makeReferenceInsert(token: ComposerReferenceToken, options?: { submitPrompt?: string }): PendingReferenceInsert {
     nonce += 1;
-    return { token, nonce };
+    return { token, nonce, submitPrompt: options?.submitPrompt };
 }
 
 /**
