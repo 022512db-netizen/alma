@@ -90,3 +90,26 @@ export function getEmbeddingSdkType(type: string): 'openai' | 'google' | 'custom
     }
     return 'custom';
 }
+
+/**
+ * Whether a provider can serve a request right now, as the model pickers
+ * (tool / vision / channel / agent) see it. The composer lists every enabled
+ * provider's enabled models without looking at credentials, and a picker must
+ * not be stricter than the composer — a model the user chats with should be
+ * selectable as a tool model too. So: plugin providers count once
+ * authenticated; custom OpenAI-compatible endpoints count once they have a
+ * base URL, because local proxies commonly take no key; everything else needs
+ * an API key.
+ */
+export function isProviderReady(provider: {
+    enabled: boolean;
+    type: string;
+    apiKey?: string | null;
+    baseURL?: string | null;
+    isAuthenticated?: boolean;
+}): boolean {
+    if (!provider.enabled) return false;
+    if (provider.type === 'plugin') return !!provider.isAuthenticated;
+    if (provider.apiKey) return true;
+    return provider.type === 'custom' && !!provider.baseURL;
+}

@@ -7,6 +7,7 @@ import { useProviders, useI18n } from '@/hooks';
 import { AlertCircle, Settings, ChevronDown, Check, Loader2, Search, X } from 'lucide-react';
 import { cn, extractModelId } from '@/lib/utils';
 import { apiClient, ModelWithCapabilities } from '@/services';
+import { isProviderReady } from '@/lib/provider-constants';
 
 interface VisionModelSelectorProps {
     value?: string;
@@ -44,20 +45,12 @@ export function VisionModelSelector({ value, onChange, placeholder, showProvider
     const inputRef = useRef<HTMLInputElement>(null);
 
     const hasConfiguredProviders = useMemo(() => {
-        return providers.some(p => {
-            if (!p.enabled) return false;
-            if (p.type === 'plugin') return p.isAuthenticated;
-            return !!p.apiKey;
-        });
+        return providers.some(isProviderReady);
     }, [providers]);
 
     // Fetch all available models for each enabled provider
     useEffect(() => {
-        const enabledProviders = providers.filter(p => {
-            if (!p.enabled) return false;
-            if (p.type === 'plugin') return p.isAuthenticated;
-            return !!p.apiKey;
-        });
+        const enabledProviders = providers.filter(isProviderReady);
         if (enabledProviders.length === 0) {
             setAllProviderModels({});
             return;
@@ -96,11 +89,7 @@ export function VisionModelSelector({ value, onChange, placeholder, showProvider
         for (const provider of providers) {
             if (!provider.enabled) continue;
             if (provider.type === 'acp') continue;
-            if (provider.type === 'plugin') {
-                if (!provider.isAuthenticated) continue;
-            } else {
-                if (!provider.apiKey) continue;
-            }
+            if (!isProviderReady(provider)) continue;
             const providerModels = allProviderModels[provider.id] || [];
             for (const model of providerModels) {
                 if (model.capabilities?.vision === false) continue;

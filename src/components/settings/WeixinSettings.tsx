@@ -11,6 +11,7 @@ import { type ProviderType } from '@/components/ui/provider-logo';
 import { Bot, Cpu, Activity, FolderOpen, LogOut, RefreshCw } from 'lucide-react';
 import { SafePromptInputModelCombobox, type ModelOption } from '@/components/ai-elements/prompt-input';
 import { ChannelWorkspaceBindings } from './ChannelWorkspaceBindings';
+import { isProviderReady } from '@/lib/provider-constants';
 
 interface WeixinSettingsProps {
     settings: AppSettings;
@@ -111,11 +112,7 @@ export function WeixinSettings({ settings, onUpdate }: WeixinSettingsProps) {
     // Build model options from enabled providers
     const [providerModels, setProviderModels] = useState<Record<string, ModelWithCapabilities[]>>({});
     useEffect(() => {
-        const enabledProviders = providers.filter(p => {
-            if (!p.enabled) return false;
-            if (p.type === 'plugin') return p.isAuthenticated;
-            return !!p.apiKey;
-        });
+        const enabledProviders = providers.filter(isProviderReady);
         if (enabledProviders.length === 0) return;
         Promise.all(
             enabledProviders.map(async provider => {
@@ -145,7 +142,7 @@ export function WeixinSettings({ settings, onUpdate }: WeixinSettingsProps) {
         const options: ModelOption[] = [];
         for (const p of providers) {
             if (!p.enabled) continue;
-            if (p.type === 'plugin' ? !p.isAuthenticated : !p.apiKey) continue;
+            if (!isProviderReady(p)) continue;
             const models = providerModels[p.id] || [];
             for (const m of models) {
                 options.push({

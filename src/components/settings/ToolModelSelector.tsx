@@ -7,6 +7,7 @@ import { useProviders, useI18n, useToolModel } from '@/hooks';
 import { AlertCircle, Settings, ChevronDown, Check, Loader2, Search, FlaskConical, CheckCircle2, XCircle, AlertTriangle, X } from 'lucide-react';
 import { cn, extractModelId } from '@/lib/utils';
 import { apiClient, ModelWithCapabilities, ToolModelTestResult } from '@/services';
+import { isProviderReady } from '@/lib/provider-constants';
 
 // Frontend guard matching the backend's 90s test timeout (kept slightly
 // higher so the backend's own timeout error arrives first when it can).
@@ -56,22 +57,12 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
     const testSeqRef = useRef(0);
 
     const hasConfiguredProviders = useMemo(() => {
-        return providers.some(p => {
-            if (!p.enabled) return false;
-            // For plugin providers, check isAuthenticated instead of apiKey
-            if (p.type === 'plugin') return p.isAuthenticated;
-            return !!p.apiKey;
-        });
+        return providers.some(isProviderReady);
     }, [providers]);
 
     // Fetch all available models for each enabled provider
     useEffect(() => {
-        const enabledProviders = providers.filter(p => {
-            if (!p.enabled) return false;
-            // For plugin providers, check isAuthenticated instead of apiKey
-            if (p.type === 'plugin') return p.isAuthenticated;
-            return !!p.apiKey;
-        });
+        const enabledProviders = providers.filter(isProviderReady);
         if (enabledProviders.length === 0) {
             setAllProviderModels({});
             return;
@@ -115,12 +106,7 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
             if (!provider.enabled) continue;
             // Skip ACP providers - they manage their own tools and are not suitable as tool models
             if (provider.type === 'acp') continue;
-            // For plugin providers, check isAuthenticated instead of apiKey
-            if (provider.type === 'plugin') {
-                if (!provider.isAuthenticated) continue;
-            } else {
-                if (!provider.apiKey) continue;
-            }
+            if (!isProviderReady(provider)) continue;
             const providerModels = allProviderModels[provider.id] || [];
             for (const model of providerModels) {
                 models.push({
@@ -145,26 +131,32 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
     // Filter and group models, then flatten for virtualization
     const flatItems = useMemo(() => {
         const searchLower = search.toLowerCase().trim();
-        const selectedProviderName = selectedModel?.providerName;
+        const selectedProviderId = selectedModel?.providerId;
 
         // Filter models by search
         const filteredModels = searchLower
             ? allModels.filter(m => m.modelId.toLowerCase().includes(searchLower) || m.providerName.toLowerCase().includes(searchLower))
             : allModels;
 
-        // Group by provider
-        const groups: Map<string, { providerType: ProviderType; providerIcon?: string | null; models: ModelOption[] }> = new Map();
+        // Group by provider id — two custom providers can share a display name
+        // (both "openai", say) and must still get their own headers.
+        const groups: Map<string, { providerName: string; providerType: ProviderType; providerIcon?: string | null; models: ModelOption[] }> = new Map();
         for (const model of filteredModels) {
-            if (!groups.has(model.providerName)) {
-                groups.set(model.providerName, { providerType: model.providerType, providerIcon: model.providerIcon, models: [] });
+            if (!groups.has(model.providerId)) {
+                groups.set(model.providerId, {
+                    providerName: model.providerName,
+                    providerType: model.providerType,
+                    providerIcon: model.providerIcon,
+                    models: [],
+                });
             }
-            groups.get(model.providerName)!.models.push(model);
+            groups.get(model.providerId)!.models.push(model);
         }
 
         // Sort groups: selected provider first
         const sortedGroups = Array.from(groups.entries()).sort(([a], [b]) => {
-            if (a === selectedProviderName) return -1;
-            if (b === selectedProviderName) return 1;
+            if (a === selectedProviderId) return -1;
+            if (b === selectedProviderId) return 1;
             return 0;
         });
 
@@ -185,8 +177,8 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
             items.push({ type: 'use-default' });
         }
 
-        for (const [providerName, group] of sortedGroups) {
-            items.push({ type: 'header', providerName, providerType: group.providerType, providerIcon: group.providerIcon });
+        for (const [, group] of sortedGroups) {
+            items.push({ type: 'header', providerName: group.providerName, providerType: group.providerType, providerIcon: group.providerIcon });
             for (const model of group.models) {
                 items.push({
                     type: 'model',
@@ -198,7 +190,7 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
         }
 
         return items;
-    }, [allModels, search, selectedModel?.providerName, effectiveValue, autoDetectedModel, value]);
+    }, [allModels, search, selectedModel?.providerId, effectiveValue, autoDetectedModel, value]);
 
     // Get selectable items for keyboard navigation (models and use-default)
     const selectableIndices = useMemo(() => {

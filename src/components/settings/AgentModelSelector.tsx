@@ -6,6 +6,7 @@ import { type ProviderType } from '@/components/ui/provider-logo';
 import { useI18n, useProviders } from '@/hooks';
 import { extractModelId } from '@/lib/utils';
 import { apiClient, type ModelWithCapabilities } from '@/services';
+import { isProviderReady } from '@/lib/provider-constants';
 
 interface AgentModelSelectorProps {
     value?: string;
@@ -24,11 +25,7 @@ export function AgentModelSelector({ value, onChange, placeholder }: AgentModelS
     const [isLoadingModels, setIsLoadingModels] = useState(false);
 
     useEffect(() => {
-        const enabledProviders = providers.filter(provider => {
-            if (!provider.enabled) return false;
-            if (provider.type === 'plugin') return provider.isAuthenticated;
-            return !!provider.apiKey || (provider.type === 'custom' && !!provider.baseURL);
-        });
+        const enabledProviders = providers.filter(isProviderReady);
 
         if (enabledProviders.length === 0) {
             setAllProviderModels({});
@@ -90,12 +87,7 @@ export function AgentModelSelector({ value, onChange, placeholder }: AgentModelS
         ];
 
         for (const provider of providers) {
-            if (!provider.enabled) continue;
-            if (provider.type === 'plugin') {
-                if (!provider.isAuthenticated) continue;
-            } else if (!provider.apiKey && !(provider.type === 'custom' && provider.baseURL)) {
-                continue;
-            }
+            if (!isProviderReady(provider)) continue;
 
             const providerModels = allProviderModels[provider.id] || [];
             for (const model of providerModels) {
