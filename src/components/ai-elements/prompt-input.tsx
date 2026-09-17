@@ -32,7 +32,7 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ModelCapabilities } from '@/types/api';
 import type { ChangeEvent, ComponentProps, ErrorInfo, HTMLAttributes, KeyboardEventHandler, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { Children, Component, forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { Children, Component, forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Sentry from '@sentry/electron/renderer';
 import { apiClient } from '@/services';
 import type { ComposerReferenceToken } from '@/lib/references/core';
@@ -877,15 +877,37 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
         // Build overlay content that mirrors textarea text but renders skill tokens as badges
         const overlayRef = useRef<HTMLDivElement>(null);
 
-        // Sync overlay scroll with textarea
+        // Sync overlay scroll and wrap width with the textarea. The overlay must
+        // wrap at exactly the textarea's content width: once the textarea grows a
+        // vertical scrollbar, that scrollbar takes layout width from the textarea
+        // but not from the overlay, so every wrapped line drifts a little further
+        // out of register (Windows report: "输入框滚动条出现时，内容与可视层错位"; on
+        // macOS overlay scrollbars take no width, which is why it never showed
+        // here). Keep the overlay's right edge inside the scrollbar gutter.
         const syncOverlayScroll = useCallback(() => {
             const textarea = internalRef.current;
             const overlay = overlayRef.current;
             if (textarea && overlay) {
+                const gutter = textarea.offsetWidth - textarea.clientWidth;
+                const right = gutter > 0 ? `${gutter}px` : '0px';
+                if (overlay.style.right !== right) overlay.style.right = right;
                 overlay.scrollTop = textarea.scrollTop;
                 overlay.scrollLeft = textarea.scrollLeft;
             }
         }, []);
+
+        // The scrollbar appears or disappears as the value changes and as the box
+        // is resized; both are invisible to onScroll, so re-measure on each.
+        useLayoutEffect(() => {
+            syncOverlayScroll();
+        });
+        useEffect(() => {
+            const textarea = internalRef.current;
+            if (!textarea || typeof ResizeObserver === 'undefined') return;
+            const observer = new ResizeObserver(syncOverlayScroll);
+            observer.observe(textarea);
+            return () => observer.disconnect();
+        }, [syncOverlayScroll]);
 
         // Parse text into segments, rendering skill tokens as styled badges
         // Compute skillTokenNameSet inline (not via useMemo) to avoid stale cache issues
