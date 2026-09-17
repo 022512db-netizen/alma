@@ -175,6 +175,16 @@ contextBridge.exposeInMainWorld('settingsWindow', {
     },
     navigateToThread: (threadId: string) => ipcRenderer.invoke('settings-navigate-to-thread', threadId),
 });
+// `alma://` links handed over by the OS. `pending()` also tells main the
+// renderer is listening, so later links arrive through `onOpen`.
+contextBridge.exposeInMainWorld('almaDeepLink', {
+    pending: (): Promise<string | null> => ipcRenderer.invoke('deep-link-pending'),
+    onOpen: (callback: (url: string) => void) => {
+        const handler = (_: unknown, url: string) => callback(url);
+        ipcRenderer.on('deep-link', handler);
+        return () => ipcRenderer.removeListener('deep-link', handler);
+    },
+});
 contextBridge.exposeInMainWorld('almaRemoteHandoff', {
     open: (pairingLink: string) => ipcRenderer.invoke('remote-handoff-open', pairingLink),
 });

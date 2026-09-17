@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,11 +10,27 @@ import { cn } from '@/lib/utils';
  * with the link an organizer handed out. Both paths finish on this page —
  * nobody has to find the setting first.
  */
-export function TeamLanding({ defaultName, defaultEmail, onDone }: { defaultName: string; defaultEmail: string; onDone: () => void }) {
+export function TeamLanding({
+    defaultName,
+    defaultEmail,
+    defaultLink = '',
+    onDone,
+}: {
+    defaultName: string;
+    defaultEmail: string;
+    /** An invite that arrived by deep link — filled in, so only the name is left to type. */
+    defaultLink?: string;
+    onDone: () => void;
+}) {
     const [path, setPath] = useState<'host' | 'join'>('join');
     const [name, setName] = useState(defaultName);
     const [email, setEmail] = useState(defaultEmail);
-    const [link, setLink] = useState('');
+    const [link, setLink] = useState(defaultLink);
+    useEffect(() => {
+        if (!defaultLink) return;
+        setLink(defaultLink);
+        setPath('join');
+    }, [defaultLink]);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -68,7 +84,7 @@ export function TeamLanding({ defaultName, defaultEmail, onDone }: { defaultName
                             value={link}
                             onChange={e => setLink(e.target.value)}
                             placeholder="https://relay.alma.now/c/…#code"
-                            autoFocus
+                            autoFocus={!defaultLink}
                             spellCheck={false}
                         />
                     )}
@@ -76,6 +92,7 @@ export function TeamLanding({ defaultName, defaultEmail, onDone }: { defaultName
                         value={name}
                         onChange={e => setName(e.target.value)}
                         placeholder={path === 'join' ? 'Your name' : 'Your name, shown as the organizer'}
+                        autoFocus={path === 'join' && !!defaultLink}
                     />
                     <Input
                         type="email"

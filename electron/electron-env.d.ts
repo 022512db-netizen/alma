@@ -60,6 +60,10 @@ interface Window {
         onTabChange: (callback: (tab: string) => void) => () => void;
     };
     almaRemoteHandoff: { open: (pairingLink: string) => Promise<void> };
+    almaDeepLink: {
+        pending: () => Promise<string | null>;
+        onOpen: (callback: (url: string) => void) => () => void;
+    };
     appshots: {
         getState: () => Promise<{
             supported: boolean;

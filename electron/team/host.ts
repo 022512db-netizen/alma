@@ -34,10 +34,11 @@ function escapeHtml(v: string): string {
 }
 
 /**
- * What a person sees when they open an invite link in a browser. Desktop Alma
- * has no URL scheme, so the page's one job is to get the link (code and all,
- * which lives in the fragment and never reached this server) onto their
- * clipboard and tell them where to paste it. Plain HTML, no assets.
+ * What a person sees when they open an invite link in a browser. The page
+ * hands the link (code and all — it lives in the fragment and never reached
+ * this server) to desktop Alma through `alma://team/join?link=…`, and keeps a
+ * copy button for the case where Alma is not installed yet. Plain HTML, no
+ * assets.
  */
 function invitePage(teamName: string): string {
     const team = escapeHtml(teamName || 'a team');
@@ -56,8 +57,11 @@ function invitePage(teamName: string): string {
   h1 { font-size: 22px; font-weight: 600; margin: 0 0 8px; letter-spacing: -0.01em; }
   p { margin: 0 0 20px; color: var(--muted); }
   code { display: block; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; color: var(--fg); }
-  button { margin-top: 12px; padding: 9px 14px; border: 0; border-radius: 8px; background: var(--btn); color: var(--btn-fg); font: inherit; font-weight: 500; cursor: pointer; }
-  button:disabled { opacity: .6; cursor: default; }
+  .actions { display: flex; align-items: center; gap: 14px; margin-top: 14px; }
+  .open { display: inline-block; padding: 9px 14px; border-radius: 8px; background: var(--btn); color: var(--btn-fg); font-weight: 500; text-decoration: none; }
+  button { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+  button:hover { color: var(--fg); }
+  button:disabled { opacity: .6; cursor: default; text-decoration: none; }
   ol { margin: 28px 0 0; padding-left: 20px; color: var(--muted); }
   li { margin: 4px 0; }
   a { color: var(--fg); }
@@ -67,14 +71,16 @@ function invitePage(teamName: string): string {
 <body>
 <main>
   <h1>You’re invited to ${team}</h1>
-  <p>This is an invite to an Alma team. Copy the link and paste it into Alma to join.</p>
+  <p>This is an invite to an Alma team. Open it in Alma and you are in.</p>
   <code id="link"></code>
-  <button id="copy" type="button">Copy invite link</button>
+  <div class="actions" id="actions">
+    <a class="open" id="open" href="#">Open in Alma</a>
+    <button id="copy" type="button">Copy invite link</button>
+  </div>
   <p class="missing" id="missing">This link has no invite code — ask the organizer for a fresh one.</p>
   <ol>
-    <li>Open Alma (<a href="https://alma.now" rel="noopener">get it at alma.now</a> if you don’t have it).</li>
-    <li>Go to <strong>Team</strong> in the sidebar.</li>
-    <li>Paste the link under <strong>Join a team</strong>.</li>
+    <li>Don’t have Alma? <a href="https://alma.now" rel="noopener">Get it at alma.now</a>, then open this page again.</li>
+    <li>If nothing opens, copy the link and paste it under <strong>Team → Join a team</strong> in Alma.</li>
   </ol>
 </main>
 <script>
@@ -85,11 +91,12 @@ function invitePage(teamName: string): string {
     var btn = document.getElementById('copy');
     if (!code) {
       el.style.display = 'none';
-      btn.style.display = 'none';
+      document.getElementById('actions').style.display = 'none';
       document.getElementById('missing').style.display = 'block';
       return;
     }
     el.textContent = link;
+    document.getElementById('open').href = 'alma://team/join?link=' + encodeURIComponent(link);
     btn.addEventListener('click', function () {
       var done = function () { btn.textContent = 'Copied'; btn.disabled = true; setTimeout(function () { btn.textContent = 'Copy invite link'; btn.disabled = false; }, 1600); };
       if (navigator.clipboard) navigator.clipboard.writeText(link).then(done, function () { selectLink(); });

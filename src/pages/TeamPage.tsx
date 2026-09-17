@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { toast } from 'sonner';
 import useSWR from 'swr';
 import {
     teamApiClient,
@@ -57,6 +59,12 @@ export function TeamPage() {
         dedupingInterval: 2000,
     });
     const inTeam = status?.mode === 'host' || status?.mode === 'member';
+    // An invite arriving by deep link (`alma://team/join?link=…`), see App.tsx.
+    const location = useLocation();
+    const joinLink = (location.state as { joinLink?: string } | null)?.joinLink ?? '';
+    useEffect(() => {
+        if (joinLink && inTeam) toast('You are already on a team — leave it in Settings → Team before joining another.');
+    }, [joinLink, inTeam]);
     const { data: channels, mutate: mutateChannels } = useSWR<TeamChannel[]>(inTeam ? 'team-channels' : null, () => teamApiClient.getChannels(), {
         revalidateOnFocus: false,
         dedupingInterval: 2000,
@@ -342,7 +350,14 @@ export function TeamPage() {
 
     if (!status) return null;
     if (!inTeam) {
-        return <TeamLanding defaultName={status.host.name || ''} defaultEmail={status.host.email || ''} onDone={() => void mutateStatus()} />;
+        return (
+            <TeamLanding
+                defaultName={status.host.name || ''}
+                defaultEmail={status.host.email || ''}
+                defaultLink={joinLink}
+                onDone={() => void mutateStatus()}
+            />
+        );
     }
 
     const myId = status.me?.id ?? null;

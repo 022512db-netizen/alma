@@ -1,5 +1,11 @@
 appId: com.yetone.alma
 productName: Alma
+# `alma://` links (team invites) open the app — CFBundleURLTypes on macOS,
+# the registry on Windows, x-scheme-handler in the Linux .desktop entry.
+protocols:
+  - name: Alma
+    schemes:
+      - alma
 directories:
   buildResources: build
   output: dist-electron

@@ -393,7 +393,11 @@ function AppContent() {
     );
 }
 
-/** More-menu "Team" → the team channel page (main window only). */
+/**
+ * More-menu "Team" → the team channel page, and `alma://` deep links from the
+ * OS (main window only). `alma://team/join?link=<invite>` lands on the Team
+ * page with the invite filled in — what the browser landing page opens.
+ */
 function TeamNavHost() {
     const navigate = useNavigate();
     useEffect(() => {
@@ -401,6 +405,30 @@ function TeamNavHost() {
         return window.moreMenu.onAction(({ action }) => {
             if (action === 'open-team') navigate('/team');
         });
+    }, [navigate]);
+    useEffect(() => {
+        const bridge = window.almaDeepLink;
+        if (!bridge) return;
+        const open = (raw: string) => {
+            let url: URL;
+            try {
+                url = new URL(raw);
+            } catch {
+                return;
+            }
+            if (url.protocol !== 'alma:') return;
+            const route = `${url.host}${url.pathname}`.replace(/\/+$/, '');
+            if (route === 'team/join') {
+                const link = url.searchParams.get('link') ?? '';
+                navigate('/team', { state: { joinLink: link, nonce: Date.now() } });
+            } else if (route === 'team') {
+                navigate('/team');
+            }
+        };
+        void bridge.pending().then(url => {
+            if (url) open(url);
+        });
+        return bridge.onOpen(open);
     }, [navigate]);
     return null;
 }

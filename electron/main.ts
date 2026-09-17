@@ -307,6 +307,47 @@ function ensurePathFixed() {
     }
 }
 
+// `alma://` deep links — the OS hands them to us as `open-url` (macOS) or as
+// an argv entry of a second instance (Windows/Linux, and macOS when launched
+// from a shell). The renderer routes them (`DeepLinkHost` in App.tsx); until
+// it has said it is listening, the newest link waits here.
+const DEEP_LINK_SCHEME = 'alma';
+let pendingDeepLink: string | null = null;
+let deepLinkListenerReady = false;
+
+function deepLinkIn(argv: string[]): string | null {
+    return argv.find(a => a.toLowerCase().startsWith(`${DEEP_LINK_SCHEME}://`)) ?? null;
+}
+
+function deliverDeepLink(url: string): void {
+    if (deepLinkListenerReady && win && !win.isDestroyed()) {
+        pendingDeepLink = null;
+        win.webContents.send('deep-link', url);
+    } else {
+        pendingDeepLink = url;
+    }
+    // A hidden dev instance (ALMA_START_HIDDEN=1) stays hidden even for this.
+    if (win && !win.isDestroyed() && (app.isPackaged || process.env.ALMA_START_HIDDEN !== '1')) {
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.focus();
+    }
+}
+
+if (app.isPackaged) {
+    app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
+}
+app.on('open-url', (event, url) => {
+    event.preventDefault();
+    deliverDeepLink(url);
+});
+ipcMain.handle('deep-link-pending', () => {
+    deepLinkListenerReady = true;
+    const url = pendingDeepLink;
+    pendingDeepLink = null;
+    return url;
+});
+
 // Single instance lock - prevent multiple instances of the app
 const gotTheLock = app.requestSingleInstanceLock();
 
@@ -314,8 +355,15 @@ if (!gotTheLock) {
     // Another instance is already running, quit this one
     app.quit();
 } else {
-    app.on('second-instance', () => {
-        // When a second instance is launched, focus the existing window
+    pendingDeepLink = deepLinkIn(process.argv);
+    app.on('second-instance', (_event, argv) => {
+        // When a second instance is launched, focus the existing window —
+        // and take the deep link it was launched with, if any.
+        const url = deepLinkIn(argv);
+        if (url) {
+            deliverDeepLink(url);
+            return;
+        }
         if (win && !win.isDestroyed()) {
             if (win.isMinimized()) {
                 win.restore();
@@ -1420,6 +1468,8 @@ async function createWindow() {
 
     // Test active push message to Renderer-process.
     win.webContents.on('did-finish-load', () => {
+        // A reload drops the renderer's deep-link listener; it re-registers on mount.
+        deepLinkListenerReady = false;
         if (win && !win.isDestroyed()) {
             applyLiquidGlassEffect(win);
             win.webContents.send('main-process-message', new Date().toLocaleString());
