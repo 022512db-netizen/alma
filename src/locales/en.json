@@ -187,8 +187,10 @@
         "aiAvatarLabel": "A",
         "aiThinking": "Thinking...",
         "followBottom": "Follow bottom",
-        "returnToThread": "Back to “{{title}}”",
-        "returnToPreviousThread": "Back to previous thread",
+        "historyBack": "Back",
+        "historyForward": "Forward",
+        "historyBackTo": "Back to “{{title}}”",
+        "historyForwardTo": "Forward to “{{title}}”",
         "autoCompact": {
             "compacting": "Compacting context...",
             "compacted": "{{count}} messages compacted",
@@ -1529,6 +1531,14 @@
             "previousThread": {
                 "label": "Previous Thread",
                 "description": "Switch to the previous chat thread"
+            },
+            "goBack": {
+                "label": "Back",
+                "description": "Return to the previous page in history"
+            },
+            "goForward": {
+                "label": "Forward",
+                "description": "Go to the next page in history"
             },
             "quickChat": {
                 "label": "Quick Chat",

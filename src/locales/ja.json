@@ -187,8 +187,10 @@
         "aiAvatarLabel": "A",
         "aiThinking": "考え中...",
         "followBottom": "下に向かう",
-        "returnToThread": "「{{title}}」に戻る",
-        "returnToPreviousThread": "前のスレッドに戻る",
+        "historyBack": "戻る",
+        "historyForward": "進む",
+        "historyBackTo": "「{{title}}」に戻る",
+        "historyForwardTo": "「{{title}}」に進む",
         "autoCompact": {
             "compacting": "コンテキストを圧縮中...",
             "compacted": "{{count}}件のメッセージを圧縮",
@@ -1436,6 +1438,14 @@
             "previousThread": {
                 "label": "前のスレッド",
                 "description": "前のチャットスレッドに切り替え"
+            },
+            "goBack": {
+                "label": "戻る",
+                "description": "履歴の前のページへ戻る"
+            },
+            "goForward": {
+                "label": "進む",
+                "description": "履歴の次のページへ進む"
             },
             "pressKeys": "キーを押してください...",
             "clickToRecord": "クリックして記録",

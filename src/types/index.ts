@@ -176,6 +176,8 @@ export interface AppSettings {
         toggleWhisper: string;
         nextThread: string;
         previousThread: string;
+        goBack: string;
+        goForward: string;
     };
 
     // Memory settings (for semantic memory/RAG)

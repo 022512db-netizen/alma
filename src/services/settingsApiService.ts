@@ -143,6 +143,8 @@ const defaultSettings: AppSettings = {
         toggleWhisper: 'Ctrl+Shift+V',
         nextThread: 'Ctrl+Tab',
         previousThread: 'Ctrl+Shift+Tab',
+        goBack: 'Ctrl+[',
+        goForward: 'Ctrl+]',
     },
     memory: {
         enabled: true,

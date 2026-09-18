@@ -1,5 +1,5 @@
 import { useCallback, type ReactNode } from 'react';
-import { useThreadJump } from '@/lib/threadJump';
+import { useNavigate } from 'react-router-dom';
 import { useSetAtom } from 'jotai';
 import useSWR from 'swr';
 import { ArrowUpRight, MessageCircle, MessageSquarePlus, PencilLine, Settings } from 'lucide-react';
@@ -35,7 +35,7 @@ function resolveCard(args: {
     uri: AlmaUri;
     childText: string;
     threads: ChatThread[] | undefined;
-    navigate: ReturnType<typeof useThreadJump>;
+    navigate: ReturnType<typeof useNavigate>;
     setPrefill: (p: ReturnType<typeof makeComposerPrefill>) => void;
 }): CardData {
     const { uri, childText, threads, navigate, setPrefill } = args;
@@ -102,8 +102,7 @@ function resolveCard(args: {
 }
 
 export function AlmaLink({ href, className, children }: AlmaLinkProps) {
-    // Thread cards are in-conversation jumps: they leave a breadcrumb back.
-    const navigate = useThreadJump();
+    const navigate = useNavigate();
     const setPrefill = useSetAtom(composerPrefillAtom);
     // Always called so hook order stays stable; SWR makes this cheap when the
     // current link isn't a thread link.

@@ -6,6 +6,7 @@ import { Win98WindowControls } from '@/components/Win98WindowControls';
 import { WindowControls } from '@/components/WindowControls';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { HistoryNavButtons } from '@/components/HistoryNav';
 import { PanelLeftDashed, SquarePen, Search as SearchIcon } from 'lucide-react';
 import { useI18n, useSettings, useThreads } from '@/hooks';
 import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
@@ -476,6 +477,14 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
                         </TooltipContent>
                     </Tooltip>
                 </div>
+                {/* Browser-style ← → over the content pane. Sits after a
+                    breath so it reads as the pane's own control, not a fourth
+                    sidebar action; the phone nav bar has its own back. */}
+                {!isIOS && (
+                    <div className="pointer-events-auto ml-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                        <HistoryNavButtons threads={threads} shortcuts={{ back: settings?.keybindings?.goBack, forward: settings?.keybindings?.goForward }} />
+                    </div>
+                )}
             </div>
 
             {/* Command palette */}

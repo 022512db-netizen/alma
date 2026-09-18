@@ -79,6 +79,18 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
             description: t('settings.keybindings.previousThread.description'),
             defaultValue: 'Ctrl+Shift+Tab',
         },
+        {
+            id: 'goBack',
+            label: t('settings.keybindings.goBack.label'),
+            description: t('settings.keybindings.goBack.description'),
+            defaultValue: platform === 'darwin' ? 'Cmd+[' : 'Ctrl+[',
+        },
+        {
+            id: 'goForward',
+            label: t('settings.keybindings.goForward.label'),
+            description: t('settings.keybindings.goForward.description'),
+            defaultValue: platform === 'darwin' ? 'Cmd+]' : 'Ctrl+]',
+        },
     ];
 
     const handleKeybindingUpdate = async (key: keyof AppSettings['keybindings'], value: string) => {
@@ -165,6 +177,8 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
                 toggleWhisper: platform === 'darwin' ? 'Cmd+Shift+V' : 'Ctrl+Shift+V',
                 nextThread: 'Ctrl+Tab',
                 previousThread: 'Ctrl+Shift+Tab',
+                goBack: platform === 'darwin' ? 'Cmd+[' : 'Ctrl+[',
+                goForward: platform === 'darwin' ? 'Cmd+]' : 'Ctrl+]',
             };
             onUpdate({ keybindings: defaultKeybindings });
         }

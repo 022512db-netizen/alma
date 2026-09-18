@@ -13,5 +13,7 @@ export const getPlatformDefaultKeybindings = (platform?: string): AppSettings['k
         toggleWhisper: isMac ? 'Cmd+Shift+V' : 'Ctrl+Shift+V',
         nextThread: 'Ctrl+Tab',
         previousThread: 'Ctrl+Shift+Tab',
+        goBack: isMac ? 'Cmd+[' : 'Ctrl+[',
+        goForward: isMac ? 'Cmd+]' : 'Ctrl+]',
     };
 };

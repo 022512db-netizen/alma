@@ -20,6 +20,7 @@ import { ThreadGenerationCacheSync } from '@/components/ThreadGenerationCacheSyn
 import { PersistentSidebar } from '@/components/PersistentSidebar';
 import { InAppMoreMenuHost } from '@/components/InAppMoreMenu';
 import { PostHogPageView } from '@/components/PostHogPageView';
+import { NavigationHistoryRecorder } from '@/components/HistoryNav';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from 'sonner';
@@ -374,6 +375,7 @@ function AppContent() {
                 {/* Global modals - must be inside HashRouter for navigation to work */}
                 <PromptAppsModals />
                 {!isSubWindow && <TeamNavHost />}
+                {!isSubWindow && <NavigationHistoryRecorder />}
             </HashRouter>
 
             {!isSubWindow && isOnboardingVisible && <OnboardingOverlay onBeginReveal={handleRevealMain} onComplete={handleOnboardingComplete} />}

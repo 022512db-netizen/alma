@@ -187,8 +187,10 @@
         "aiAvatarLabel": "A",
         "aiThinking": "思考中...",
         "followBottom": "跟随底部",
-        "returnToThread": "返回“{{title}}”",
-        "returnToPreviousThread": "返回上一个对话",
+        "historyBack": "后退",
+        "historyForward": "前进",
+        "historyBackTo": "后退到“{{title}}”",
+        "historyForwardTo": "前进到“{{title}}”",
         "autoCompact": {
             "compacting": "正在压缩上下文...",
             "compacted": "已压缩 {{count}} 条消息",
@@ -1528,6 +1530,14 @@
             "previousThread": {
                 "label": "上一个对话",
                 "description": "切换到上一个对话"
+            },
+            "goBack": {
+                "label": "后退",
+                "description": "回到历史中的上一页"
+            },
+            "goForward": {
+                "label": "前进",
+                "description": "前往历史中的下一页"
             },
             "quickChat": {
                 "label": "快捷对话",

@@ -4,6 +4,8 @@ export interface KeyBinding {
     key: string;
     callback: () => void;
     preventDefault?: boolean;
+    /** Yield when a focused widget already handled the keystroke (code editors bind Mod-[ / Mod-] to indent). */
+    ignoreHandled?: boolean;
 }
 
 class KeybindingManager {
@@ -34,6 +36,7 @@ class KeybindingManager {
         const binding = this.listeners.get(keyString);
 
         if (!binding) return;
+        if (binding.ignoreHandled && event.defaultPrevented) return;
 
         // Check if we should allow this shortcut in input fields
         const isInInputField = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
@@ -67,8 +70,8 @@ class KeybindingManager {
         return modifiers.length > 0 ? `${modifiers.join('+')}+${key}` : key;
     }
 
-    register(keyString: string, callback: () => void, preventDefault = true) {
-        this.listeners.set(keyString, { key: keyString, callback, preventDefault });
+    register(keyString: string, callback: () => void, preventDefault = true, ignoreHandled = false) {
+        this.listeners.set(keyString, { key: keyString, callback, preventDefault, ignoreHandled });
     }
 
     unregister(keyString: string) {
@@ -136,6 +139,28 @@ class KeybindingManager {
             this.register(keybindings.previousThread, () => {
                 window.dispatchEvent(new CustomEvent('app:previousThread'));
             });
+        }
+
+        // Register history back/forward shortcuts
+        if (keybindings.goBack) {
+            this.register(
+                keybindings.goBack,
+                () => {
+                    window.dispatchEvent(new CustomEvent('app:historyBack'));
+                },
+                true,
+                true
+            );
+        }
+        if (keybindings.goForward) {
+            this.register(
+                keybindings.goForward,
+                () => {
+                    window.dispatchEvent(new CustomEvent('app:historyForward'));
+                },
+                true,
+                true
+            );
         }
     }
 

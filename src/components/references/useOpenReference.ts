@@ -1,21 +1,19 @@
 import { useCallback, useContext } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import { referencesApiClient } from '@/services';
 import { parseReferenceUri, type ResolvedReference } from '@/lib/references/core';
 import { messageReferenceRoute } from '@/lib/references/messageNavigation';
-import { useThreadJump } from '@/lib/threadJump';
 
 /**
  * The one router for "open this reference": threads/messages navigate, files
  * open in the artifact sidebar (absolute-path fallback when the file lives in
  * another workspace), everything else jumps to its settings section. Works
- * from any page — the artifact-workspace context is optional. Thread
- * navigations remember where they left from, so the destination can offer
- * a way back (see threadJump.ts).
+ * from any page — the artifact-workspace context is optional.
  */
 export function useOpenReference() {
-    const navigate = useThreadJump();
+    const navigate = useNavigate();
     const artifact = useContext(ArtifactWorkspaceContext);
 
     return useCallback(
