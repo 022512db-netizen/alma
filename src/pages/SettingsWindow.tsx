@@ -358,7 +358,7 @@ export function SettingsWindow() {
         },
         {
             id: 'permissions',
-            name: 'Permissions',
+            name: t('settings.permissions.title'),
             icon: <Shield size={18} strokeWidth={1.6} />,
             component: PermissionsSettings as unknown as SettingsTab['component'],
         },

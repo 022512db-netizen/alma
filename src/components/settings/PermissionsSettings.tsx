@@ -1,10 +1,14 @@
 /**
- * PermissionsSettings — thin Settings-panel wrapper around PermissionsScreen
- * so users can revisit system permissions (Accessibility, Screen Recording)
- * any time from Settings after first-launch onboarding.
+ * PermissionsSettings — the Settings tab for revisiting the macOS permissions
+ * (Accessibility, Screen Recording) after first launch. The same checklist as
+ * onboarding, in the settings vocabulary: a card, a heading, the rows. No
+ * Continue button — there is nowhere to continue to.
  */
 
-import { PermissionsScreen } from '@/components/permissions/PermissionsScreen';
+import { Card } from '@/components/ui/card';
+import { useI18n } from '@/hooks';
+import { usePermissions } from '@/hooks/usePermissions';
+import { PermissionsChecklist } from '@/components/permissions/PermissionsChecklist';
 import type { AppSettings } from '@/types';
 
 interface PermissionsSettingsProps {
@@ -13,14 +17,19 @@ interface PermissionsSettingsProps {
 }
 
 export function PermissionsSettings(_props: PermissionsSettingsProps) {
+    const { t } = useI18n();
+    const { permissions, loading, requestPermission, allGranted } = usePermissions();
+
     return (
-        <div className="flex h-full flex-col">
-            <PermissionsScreen
-                onContinue={() => {}}
-                title="System Permissions"
-                intro="Grant or review the macOS system permissions Alma needs to work its magic. These can be changed any time from System Settings."
-                continueLabel="Done"
-            />
+        <div className="space-y-6">
+            <Card className="p-6">
+                <div className="space-y-1">
+                    <h3 className="text-lg font-medium">{t('settings.permissions.heading')}</h3>
+                    <p className="text-sm text-muted-foreground">{t('settings.permissions.intro')}</p>
+                    <p className="text-sm text-muted-foreground">{t('settings.permissions.local')}</p>
+                </div>
+                <PermissionsChecklist permissions={permissions} loading={loading} allGranted={allGranted} onRequestPermission={requestPermission} />
+            </Card>
         </div>
     );
 }
