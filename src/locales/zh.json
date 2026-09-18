@@ -168,6 +168,8 @@
         "configDescription": "配置 AI 提供商访问信息。所有数据都安全存储在本地。"
     },
     "chat": {
+        "workedFor": "耗时 {{duration}}",
+        "backgroundAgentsRunning": "后台 {{count}} 个 agent 运行中 · 完成后自动继续",
         "title": "聊天",
         "newChat": "新建聊天",
         "editMode": "编辑",
@@ -1324,6 +1326,33 @@
             "signedInAs": "已登录：{{email}}",
             "manualToken": "手动粘贴令牌",
             "betaNotice": "手机端 App 和配对流程尚未完成，可能出现不兼容的变更。"
+        },
+        "permissions": {
+            "title": "权限",
+            "heading": "系统权限",
+            "intro": "Alma 在这台 Mac 上可以看到什么。每一项都可以随时在系统设置里更改。",
+            "onboardingIntro": "Alma 需要几项系统权限才能发挥全部能力。现在授予，或稍后在设置里授予都可以。",
+            "local": "一切都留在你的电脑上。Alma 只读取回答当前问题所需的内容。",
+            "checking": "正在检查权限…",
+            "unknown": "无法获取权限状态。",
+            "noneRequired": "{{platform}} 上不需要任何权限。",
+            "allSet": "都已就绪。",
+            "grant": "授权",
+            "pending": "待授权",
+            "continue": "继续",
+            "back": "返回",
+            "toastTitle": "权限已授予",
+            "toastDesc": "Alma 现在可以读取当前窗口并获取屏幕上下文。",
+            "items": {
+                "accessibility": {
+                    "label": "辅助功能",
+                    "description": "让 Alma 读取当前聚焦的窗口，QuickChat 才能回答你正在看的内容。"
+                },
+                "screen_recording": {
+                    "label": "屏幕录制",
+                    "description": "让 Alma 截取当前屏幕作为视觉上下文，需要查看页面或应用画面的工具依赖它。"
+                }
+            }
         },
         "data": {
             "title": "数据",
@@ -3915,7 +3944,7 @@
             "noBacklinks": "还没有聊天消息提及它",
             "open": "打开",
             "insert": "引用",
-            "copy": "复制引用",
+            "copy": "复制",
             "thisThread": "当前会话",
             "related": "关联"
         },
@@ -4138,10 +4167,15 @@
     "mentions": {
         "tab": "引用",
         "emptyHint": "用 @ 选中一个对象，这里就会打开它——内容型显示内容，功能型显示用法。",
-        "contentLabel": "内容",
         "pin": "固定查看",
         "unpin": "取消固定",
-        "pinHint": "只固定查看页面，不会把该对象带入之后的消息。"
+        "pinHint": "只固定查看页面，不会把该对象带入之后的消息。",
+        "thread": {
+            "you": "你",
+            "assistant": "Alma",
+            "messages": "{{count}} 条消息",
+            "earlier": "前面 {{count}} 条未显示"
+        }
     },
     "projectSuggestion": {
         "createTitle": "把这几段对话变成一个项目？",

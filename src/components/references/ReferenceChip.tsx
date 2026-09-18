@@ -1,7 +1,7 @@
 import { memo, useCallback, useState, type MouseEvent, useContext } from 'react';
 import useSWR from 'swr';
 import { useSetAtom } from 'jotai';
-import { ArrowUpRight, AtSign, Copy, Link2, Plus, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { toast } from 'sonner';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { Button } from '@/components/ui/button';
@@ -11,9 +11,10 @@ import { referencesApiClient } from '@/services';
 import { makeReferenceInsert, pendingReferenceInsertAtom, ephemeralMentionAtom } from '@/atoms/references';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import { type ReferenceRelated } from '@/services';
-import { REFERENCE_KIND_META, parseReferenceUri, type ReferenceBacklink, type ResolvedReference } from '@/lib/references/core';
+import { REFERENCE_KIND_META, parseReferenceUri, stripInlineReferences, type ReferenceBacklink, type ResolvedReference } from '@/lib/references/core';
 import { ReferenceLinkDialog } from './ReferenceLinkDialog';
 import { ReferenceKindIcon } from './referenceKindIcon';
+import { referenceExcerpt, referenceFacts, threadGlimpse } from './referenceFacts';
 import { useOpenReference } from './useOpenReference';
 
 export interface ReferenceChipProps {
@@ -62,7 +63,8 @@ export const ReferenceChip = memo(function ReferenceChip({
     interactive = true,
     currentThreadId,
 }: ReferenceChipProps) {
-    const { t } = useI18n();
+    const { t, getCurrentLanguage } = useI18n();
+    const locale = getCurrentLanguage();
     const parsed = parseReferenceUri(uri);
     const [hoverOpen, setHoverOpen] = useState(false);
     const openReference = useOpenReference();
@@ -149,36 +151,57 @@ export const ReferenceChip = memo(function ReferenceChip({
 
     const visibleBacklinks = (backlinks ?? []).slice(0, 5);
     const kindLabel = t(`references.kinds.${kind}`, { defaultValue: REFERENCE_KIND_META[kind].label });
+    const title = stripInlineReferences(resolved?.title ?? displayLabel);
+    // What kind of thing this is, then what is known about it — one quiet line.
+    const facts = [kindLabel, ...referenceFacts(resolved, t, locale), missing ? t('references.chip.missing') : null].filter(Boolean);
+    const excerpt = referenceExcerpt(resolved);
+    const glimpse = threadGlimpse(resolved);
+    const rowButton = 'block w-full rounded-sm px-1.5 py-1 text-left text-xs hover:bg-muted';
 
     return (
         <HoverCard open={hoverOpen} onOpenChange={setHoverOpen} openDelay={350} closeDelay={150}>
             <HoverCardTrigger asChild>{chip}</HoverCardTrigger>
             <HoverCardContent align="start" sideOffset={6} className="w-[340px] p-0 text-foreground">
-                <div className="px-3 pt-3 pb-2">
-                    <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                        <ReferenceKindIcon kind={kind} size={11} />
-                        <span>{kindLabel}</span>
-                        {missing && (
-                            <span className="ml-auto rounded bg-destructive/10 px-1 text-destructive normal-case tracking-normal">
-                                {t('references.chip.missing')}
-                            </span>
-                        )}
+                <div className="px-4 pt-3 pb-3">
+                    <div className="flex items-center gap-2">
+                        <ReferenceKindIcon kind={kind} size={14} className="shrink-0 text-muted-foreground" />
+                        <span className={cn('truncate text-sm text-foreground', missing && 'line-through')}>{title}</span>
                     </div>
-                    <div className="mt-1 truncate text-sm font-medium">{resolved?.title ?? displayLabel}</div>
-                    {resolved?.subtitle && <div className="mt-0.5 truncate text-xs text-muted-foreground">{resolved.subtitle}</div>}
-                    {isLoading && !resolved && <div className="mt-2 text-xs text-muted-foreground">{t('references.chip.loading')}</div>}
-                    {resolved?.summary && <p className="mt-2 line-clamp-4 text-xs leading-relaxed text-muted-foreground">{resolved.summary}</p>}
+                    <p className={cn('mt-1 truncate text-xs text-muted-foreground', missing && 'text-destructive')}>
+                        {isLoading && !resolved ? t('references.chip.loading') : facts.join(' · ')}
+                    </p>
+                    {glimpse?.workspacePath && (
+                        <p className="truncate text-xs text-muted-foreground" title={glimpse.workspacePath}>
+                            {glimpse.workspacePath}
+                        </p>
+                    )}
+                    {excerpt && <p className="mt-2 line-clamp-4 text-xs leading-relaxed text-muted-foreground">{excerpt}</p>}
+                    {/* How it opened and where it stands — the two quotations
+                        the model's summary carries, laid out as speech. */}
+                    {(glimpse?.opening || glimpse?.latest) && (
+                        <div className="mt-2 space-y-1.5 text-xs leading-relaxed">
+                            {glimpse.opening && (
+                                <p className="line-clamp-2 text-muted-foreground">
+                                    <span className="text-foreground/80">{t('mentions.thread.you')} </span>
+                                    {glimpse.opening}
+                                </p>
+                            )}
+                            {glimpse.latest && (
+                                <p className="line-clamp-2 text-muted-foreground">
+                                    <span className="text-foreground/80">{t('mentions.thread.assistant')} </span>
+                                    {glimpse.latest}
+                                </p>
+                            )}
+                        </div>
+                    )}
                 </div>
                 {backlinks && (
-                    <div className="border-t px-3 py-2">
-                        <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                            <Link2 size={11} />
-                            <span>{t('references.chip.backlinks', { count: backlinks.length })}</span>
-                        </div>
-                        {visibleBacklinks.length === 0 ? (
-                            <div className="mt-1 text-xs text-muted-foreground/70">{t('references.chip.noBacklinks')}</div>
-                        ) : (
-                            <ul className="mt-1 space-y-1">
+                    <div className="border-t border-border/60 px-2.5 py-2">
+                        <p className="px-1.5 text-xs text-muted-foreground">
+                            {visibleBacklinks.length === 0 ? t('references.chip.noBacklinks') : t('references.chip.backlinks', { count: backlinks.length })}
+                        </p>
+                        {visibleBacklinks.length > 0 && (
+                            <ul className="mt-1">
                                 {visibleBacklinks.map(b => (
                                     <li key={b.fromUri}>
                                         <button
@@ -187,12 +210,12 @@ export const ReferenceChip = memo(function ReferenceChip({
                                                 setHoverOpen(false);
                                                 void openReference(b.fromUri);
                                             }}
-                                            className="w-full rounded-sm px-1 py-0.5 text-left text-xs hover:bg-muted"
+                                            className={rowButton}
                                         >
-                                            <span className="block truncate font-medium">
-                                                {b.threadTitle ?? b.threadId}
+                                            <span className="block truncate text-foreground">
+                                                {stripInlineReferences(b.threadTitle ?? b.threadId)}
                                                 {currentThreadId && b.threadId === currentThreadId && (
-                                                    <span className="ml-1 font-normal text-muted-foreground">· {t('references.chip.thisThread')}</span>
+                                                    <span className="text-muted-foreground"> · {t('references.chip.thisThread')}</span>
                                                 )}
                                             </span>
                                             <span className="block truncate text-muted-foreground">{b.excerpt}</span>
@@ -204,25 +227,22 @@ export const ReferenceChip = memo(function ReferenceChip({
                     </div>
                 )}
                 {related && related.length > 0 && (
-                    <div className="border-t px-3 py-2">
-                        <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                            <Link2 size={11} />
-                            <span>{t('references.chip.related')}</span>
-                        </div>
-                        <ul className="mt-1 space-y-0.5">
+                    <div className="border-t border-border/60 px-2.5 py-2">
+                        <p className="px-1.5 text-xs text-muted-foreground">{t('references.chip.related')}</p>
+                        <ul className="mt-1">
                             {related.slice(0, 6).map(r => (
-                                <li key={`${r.uri}-${r.source}`} className="group/related flex items-center gap-1.5">
+                                <li key={`${r.uri}-${r.source}`} className="group/related flex items-center">
                                     <button
                                         type="button"
                                         onClick={() => {
                                             setHoverOpen(false);
                                             void openReference(r.uri);
                                         }}
-                                        className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1 py-0.5 text-left text-xs hover:bg-muted"
+                                        className={cn(rowButton, 'flex min-w-0 flex-1 items-center gap-1.5')}
                                     >
+                                        <ReferenceKindIcon kind={r.kind} size={12} className="shrink-0 text-muted-foreground" />
+                                        <span className={cn('truncate', !r.exists && 'line-through opacity-60')}>{stripInlineReferences(r.title)}</span>
                                         <span className="text-muted-foreground">{r.direction === 'out' ? '→' : '←'}</span>
-                                        <ReferenceKindIcon kind={r.kind} size={11} className="shrink-0 text-muted-foreground" />
-                                        <span className={cn('truncate', !r.exists && 'line-through opacity-60')}>{r.title}</span>
                                     </button>
                                     {r.source === 'manual' && (
                                         <button
@@ -248,39 +268,38 @@ export const ReferenceChip = memo(function ReferenceChip({
                         </ul>
                     </div>
                 )}
-                <div className="flex items-center gap-1 border-t px-2 py-1.5">
+                {/* Four verbs, same weight, packed left: nothing parked on the
+                    far edge for the eye to snag on. */}
+                <div className="flex items-center gap-0.5 border-t border-border/60 px-2 py-1.5">
                     {/* Clicking the chip reads the object in the rail; this is the
                         way to actually GO there (thread, message, file, settings). */}
                     <Button
                         variant="ghost"
                         size="sm"
-                        className="h-7 gap-1 px-2 text-xs"
+                        className="h-7 px-2 text-xs"
                         onClick={() => {
                             setHoverOpen(false);
                             void openReference(resolved ?? uri);
                         }}
                     >
-                        <ArrowUpRight size={13} />
                         {t('references.chip.open')}
                     </Button>
                     <Button
                         variant="ghost"
                         size="sm"
-                        className="h-7 gap-1 px-2 text-xs"
+                        className="h-7 px-2 text-xs"
                         onClick={() => {
                             setHoverOpen(false);
                             setLinkDialogOpen(true);
                         }}
                     >
-                        <Plus size={13} />
                         {t('references.link.action')}
                     </Button>
-                    <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" onClick={handleInsert}>
-                        <AtSign size={13} />
+                    <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={handleInsert}>
                         {t('references.chip.insert')}
                     </Button>
-                    <Button variant="ghost" size="icon-xs" className="ml-auto" onClick={handleCopy} aria-label={t('references.chip.copy')}>
-                        <Copy size={13} />
+                    <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={handleCopy}>
+                        {t('references.chip.copy')}
                     </Button>
                 </div>
             </HoverCardContent>

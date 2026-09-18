@@ -28,6 +28,7 @@ import { kindTutorial } from '@/lib/references/tutorials';
 import { Streamdown } from 'streamdown';
 import { toast } from 'sonner';
 import { useSurfaceAction } from '@/components/references/useSurfaceAction';
+import { MentionThreadView } from './MentionThreadView';
 
 const SURFACE_ICONS: Record<ReferenceSurfaceAction['surface'], typeof Globe> = {
     'terminal-ssh': SquareTerminal,
@@ -95,6 +96,7 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
     }
 
     const tutorial = active ? kindTutorial(active.token.kind) : null;
+    const isThread = resolved?.kind === 'thread';
 
     const handleRename = async () => {
         if (!activeUri || resolved?.kind !== 'snippet' || renaming) return;
@@ -211,16 +213,21 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
                                     </button>
                                 ) : null}
                             </div>
-                            {resolved.subtitle && <p className="mt-0.5 text-xs text-muted-foreground">{resolved.subtitle}</p>}
+                            {resolved.subtitle && !isThread && <p className="mt-0.5 text-xs text-muted-foreground">{resolved.subtitle}</p>}
                         </div>
 
                         {/* Workbench-surface actions: @ answers "which object", these
                             buttons answer "what to do with it" — and route straight to
                             the RIGHT Alma surface (Terminal, Settings, editor, browser)
                             so the work continues inside Alma. */}
-                        <SurfaceActionRow resolved={resolved} />
+                        {!isThread && <SurfaceActionRow resolved={resolved} />}
 
-                        {resolved.summary && <p className="text-xs leading-relaxed text-muted-foreground">{resolved.summary}</p>}
+                        {/* `summary` and `body` are written for the model (counts,
+                            ISO stamps, evidence rules). A thread gets its own
+                            reading instead of that dump. */}
+                        {isThread && <MentionThreadView resolved={resolved} actions={<SurfaceActionRow resolved={resolved} />} />}
+
+                        {resolved.summary && !isThread && <p className="text-xs leading-relaxed text-muted-foreground">{resolved.summary}</p>}
 
                         {/* A functional object's tab is a lesson, not a label: what it
                             is, when it applies, how to ask for it in plain language,
@@ -231,9 +238,8 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
                             </div>
                         )}
 
-                        {resolved.body && (
+                        {resolved.body && !isThread && (
                             <div className="rounded-lg border border-border/60 bg-muted/20 p-3">
-                                <p className="mb-1 text-[10px] uppercase tracking-wide text-muted-foreground">{i18n.t('mentions.contentLabel')}</p>
                                 <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-foreground/90">
                                     {resolved.body}
                                 </pre>

@@ -168,6 +168,9 @@
         "configDescription": "Configure AI provider access information. All data is stored securely locally."
     },
     "chat": {
+        "workedFor": "Worked for {{duration}}",
+        "backgroundAgentsRunning_one": "{{count}} agent still running in the background · continues automatically when it finishes",
+        "backgroundAgentsRunning_other": "{{count}} agents still running in the background · continues automatically when they finish",
         "title": "Chat",
         "newChat": "New Chat",
         "editMode": "Edit",
@@ -1325,6 +1328,33 @@
             "signedInAs": "Signed in as {{email}}",
             "manualToken": "Paste a token manually",
             "betaNotice": "The mobile app and pairing flow are still being built; expect breaking changes."
+        },
+        "permissions": {
+            "title": "Permissions",
+            "heading": "System permissions",
+            "intro": "What Alma is allowed to see on this Mac. Each one can be changed any time in System Settings.",
+            "onboardingIntro": "Alma needs a couple of system permissions to do its best work. Grant them now, or later from Settings — your call.",
+            "local": "Everything stays on your machine. Alma only reads what it needs to answer your current question.",
+            "checking": "Checking permissions…",
+            "unknown": "Could not determine permission status.",
+            "noneRequired": "No permissions are needed on {{platform}}.",
+            "allSet": "All set.",
+            "grant": "Grant",
+            "pending": "Pending",
+            "continue": "Continue",
+            "back": "Back",
+            "toastTitle": "Permissions granted",
+            "toastDesc": "Alma can now read your focused window and capture screen context.",
+            "items": {
+                "accessibility": {
+                    "label": "Accessibility",
+                    "description": "Lets Alma read the focused window so QuickChat can answer questions about whatever you’re looking at."
+                },
+                "screen_recording": {
+                    "label": "Screen Recording",
+                    "description": "Lets Alma capture the active screen for visual context — needed for tools that look at images of the page or app."
+                }
+            }
         },
         "data": {
             "title": "Data",
@@ -3923,7 +3953,7 @@
             "noBacklinks": "No chat messages mention this yet",
             "open": "Open",
             "insert": "Mention",
-            "copy": "Copy reference",
+            "copy": "Copy",
             "thisThread": "this thread",
             "related": "Related"
         },
@@ -4146,10 +4176,15 @@
     "mentions": {
         "tab": "Mentions",
         "emptyHint": "Pick something with @ and it opens here — with its content, or how to use it.",
-        "contentLabel": "Content",
         "pin": "Keep this open",
         "unpin": "Stop keeping this open",
-        "pinHint": "Keeps the tab open. It does not attach the object to later messages."
+        "pinHint": "Keeps the tab open. It does not attach the object to later messages.",
+        "thread": {
+            "you": "You",
+            "assistant": "Alma",
+            "messages": "{{count}} messages",
+            "earlier": "{{count}} earlier messages not shown"
+        }
     },
     "projectSuggestion": {
         "createTitle": "Make these conversations a project?",

@@ -255,6 +255,10 @@ const threadProvider: ReferenceProvider = {
                 workspaceId: ws?.id ?? null,
                 workspacePath: ws?.path ?? null,
                 updatedAt: thread.updatedAt,
+                // The same two quotations the summary carries, as fields: the
+                // renderer shows them to a person without the model prose.
+                opening: first ? messageExcerpt(first, 200) : null,
+                latest: last ? messageExcerpt(last, 200) : null,
             },
             actions: [`alma thread messages ${thread.id}`, `alma ref resolve ${ref.uri} --full  # full transcript`],
             nav: { route: `/chat/${thread.id}`, threadId: thread.id },

@@ -168,6 +168,8 @@
         "configDescription": "AIプロバイダーアクセス情報を設定します。すべてのデータはローカルに安全に保存されます。"
     },
     "chat": {
+        "workedFor": "作業時間 {{duration}}",
+        "backgroundAgentsRunning": "バックグラウンドで {{count}} 個のエージェントが実行中 · 完了後に自動で続行",
         "title": "チャット",
         "newChat": "新しいチャット",
         "editMode": "編集",
@@ -1232,6 +1234,33 @@
             "signedInAs": "{{email}} としてサインイン済み",
             "manualToken": "トークンを手動で貼り付け",
             "betaNotice": "モバイルアプリとペアリングフローは開発中のため、互換性のない変更が入る可能性があります。"
+        },
+        "permissions": {
+            "title": "権限",
+            "heading": "システム権限",
+            "intro": "この Mac で Alma が見てよいもの。それぞれシステム設定からいつでも変更できます。",
+            "onboardingIntro": "Alma が本来の力を発揮するにはいくつかのシステム権限が必要です。今許可しても、あとで設定から許可しても構いません。",
+            "local": "すべてはこの Mac の中に留まります。Alma は今の質問に答えるのに必要なものだけを読みます。",
+            "checking": "権限を確認しています…",
+            "unknown": "権限の状態を取得できませんでした。",
+            "noneRequired": "{{platform}} では権限は必要ありません。",
+            "allSet": "すべて準備できました。",
+            "grant": "許可",
+            "pending": "未許可",
+            "continue": "続ける",
+            "back": "戻る",
+            "toastTitle": "権限が許可されました",
+            "toastDesc": "Alma は前面のウィンドウを読み、画面のコンテキストを取得できるようになりました。",
+            "items": {
+                "accessibility": {
+                    "label": "アクセシビリティ",
+                    "description": "前面のウィンドウを Alma が読めるようにし、QuickChat が見ているものについて答えられるようにします。"
+                },
+                "screen_recording": {
+                    "label": "画面収録",
+                    "description": "視覚的なコンテキストとして画面を取得できるようにします。ページやアプリの画像を見るツールに必要です。"
+                }
+            }
         },
         "data": {
             "title": "データ",
@@ -3784,7 +3813,7 @@
             "noBacklinks": "まだチャットメッセージでの言及はありません",
             "open": "開く",
             "insert": "メンション",
-            "copy": "参照をコピー",
+            "copy": "コピー",
             "thisThread": "このスレッド",
             "related": "関連"
         },
@@ -4007,10 +4036,15 @@
     "mentions": {
         "tab": "メンション",
         "emptyHint": "@ で対象を選ぶとここに開きます — 内容、または使い方が表示されます。",
-        "contentLabel": "内容",
         "pin": "開いたままにする",
         "unpin": "固定を解除",
-        "pinHint": "タブを開いたままにするだけです。以降のメッセージに対象を添付しません。"
+        "pinHint": "タブを開いたままにするだけです。以降のメッセージに対象を添付しません。",
+        "thread": {
+            "you": "あなた",
+            "assistant": "Alma",
+            "messages": "{{count}} 件のメッセージ",
+            "earlier": "前の {{count}} 件は表示していません"
+        }
     },
     "projectSuggestion": {
         "createTitle": "これらの会話をひとつのプロジェクトにしますか？",
