@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { parseInviteLink } from '@/lib/teamInvite';
 import { teamApiClient } from '@/services/teamApiClient';
 import { cn } from '@/lib/utils';
 
@@ -48,7 +49,7 @@ export function TeamLanding({
     };
     const join = () => run(() => teamApiClient.joinWithLink(link.trim(), name.trim(), email.trim()));
     const host = () => run(() => teamApiClient.enableHost({ name: name.trim() || undefined, email: email.trim() }));
-    const canJoin = /^https?:\/\/\S+#\S+$/.test(link.trim()) && !busy;
+    const canJoin = parseInviteLink(link) !== null && !busy;
 
     return (
         <div className="flex h-full items-center justify-center px-8">

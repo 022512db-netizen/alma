@@ -414,17 +414,19 @@ function InviteSection({ busy, run }: { busy: boolean; run: (fn: () => Promise<u
             </form>
             {invite && (
                 <div className="mt-3 space-y-1.5">
-                    {invite.link ? (
+                    {invite.link && (
                         <CopyLine value={invite.link} copied={copied === invite.link} onCopy={() => void copy(invite.link!)} label="Copy invite link" />
-                    ) : (
+                    )}
+                    {!invite.viaRelay && (
                         <div className="text-xs text-muted-foreground">
+                            {invite.link ? 'This link only works on your network. ' : 'No address to reach this machine at. '}
                             {invite.reason === 'relay_off'
-                                ? 'A link needs Reach from anywhere — turn it on above. On your LAN, the code below works.'
+                                ? 'For one that opens from anywhere, turn on Reach from anywhere above.'
                                 : invite.reason === 'sign_in'
-                                  ? 'A link needs the relay — sign in above. On your LAN, the code below works.'
+                                  ? 'For one that opens from anywhere, sign in above.'
                                   : invite.reason === 'error'
-                                    ? `The relay is not up${invite.relayError ? ` — ${invite.relayError}` : ''}. On your LAN, the code below works.`
-                                    : 'Connecting to the relay — try again in a moment. On your LAN, the code below works.'}
+                                    ? `The relay is not up${invite.relayError ? ` — ${invite.relayError}` : ''}.`
+                                    : 'Connecting to the relay — make another in a moment for one that opens from anywhere.'}
                         </div>
                     )}
                     <div className="flex items-center gap-1 text-xs text-muted-foreground">

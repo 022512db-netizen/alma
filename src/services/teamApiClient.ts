@@ -142,9 +142,16 @@ export interface TeamInvite {
     expiresAt: string;
     /** Relay URL first (works anywhere), then LAN addresses. */
     hostUrls: string[];
-    /** `<relayUrl>#<code>` — the one string to hand out; null until the host is reachable through the relay. */
+    /**
+     * `<hostUrl>#<code>[,<host>:<port>…]` — the one string to hand out. Leads
+     * through the relay when the host is reachable there, else to its first
+     * LAN address (works on that network only); null only when the host has
+     * no address at all.
+     */
     link: string | null;
-    /** Why `link` is null, when it is. */
+    /** Whether `link` goes through the relay, so it opens from anywhere. */
+    viaRelay: boolean;
+    /** Why `link` does not go through the relay, when it does not. */
     reason: TeamInviteReason | null;
     relayError: string | null;
 }

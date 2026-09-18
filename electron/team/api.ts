@@ -12,6 +12,7 @@ import type { Application, Request, Response } from 'express';
 import type { TeamCore, TeamSubmitFile } from './core';
 import type { TeamClient } from './client';
 import * as svc from './service';
+import { buildInviteLink, parseInviteLink } from '../../src/lib/teamInvite';
 
 export interface TeamHostSettings {
     enabled: boolean;
@@ -55,38 +56,8 @@ export interface TeamApiDeps {
     readGalleryFileAsDataUrl: (name: string) => Promise<string>;
 }
 
-/** Why an invite link could not be produced — each maps to one action in the UI. */
+/** Why the invite link does not go through the relay (so only works on the LAN) — each maps to one action in the UI. */
 export type TeamInviteReason = 'relay_off' | 'sign_in' | 'connecting' | 'error';
-
-/**
- * One string the organizer hands out: `<hostUrl>#<code>`. The code rides in
- * the fragment so it never reaches the relay if someone opens it in a browser.
- */
-/**
- * `https://relay…/c/<relay>#<code>` — or, since 0.4.55, `#<code>,<ip>:<port>…`:
- * the host's LAN addresses ride behind the code so a member on the same
- * network can still join when the relay is out of reach from their machine.
- */
-export function parseInviteLink(raw: string): { hostUrl: string; code: string; lan: string[] } | null {
-    const m = /^(https?:\/\/[^#\s]+)#([A-Za-z0-9_-]+)((?:,[A-Za-z0-9.-]+:\d{1,5})*)$/.exec(raw.trim());
-    if (!m) return null;
-    const lan = m[3]
-        .split(',')
-        .filter(Boolean)
-        .map(hp => `http://${hp}`);
-    return { hostUrl: m[1], code: m[2], lan };
-}
-
-/** At most this many LAN addresses go into a link — VPN and container interfaces would make it unreadable. */
-const LAN_HINTS_IN_LINK = 3;
-
-export function buildInviteLink(relayUrl: string, code: string, lanUrls: string[]): string {
-    const hints = lanUrls
-        .map(u => u.replace(/^https?:\/\//, ''))
-        .slice(0, LAN_HINTS_IN_LINK)
-        .join(',');
-    return `${relayUrl}#${code}${hints ? `,${hints}` : ''}`;
-}
 
 function fail(res: Response, err: unknown): void {
     const e = err as { message?: string; status?: number };
@@ -401,7 +372,9 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
                     : relay.state === 'error'
                       ? 'error'
                       : 'connecting';
-            res.json({ ...invite, hostUrls, link: relay.url ? buildInviteLink(relay.url, invite.code, lanUrls) : null, reason, relayError: relay.lastError });
+            // There is always one string to hand out: without the relay it
+            // leads to the first LAN address and only works on this network.
+            res.json({ ...invite, hostUrls, link: buildInviteLink(hostUrls, invite.code), viaRelay: !!relay.url, reason, relayError: relay.lastError });
         } catch (err) {
             fail(res, err);
         }

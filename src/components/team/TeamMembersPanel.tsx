@@ -125,7 +125,23 @@ function InviteBlock({ status }: { status: TeamStatus }) {
 
     return (
         <div className="shrink-0 border-t border-border/60 px-4 pb-4 pt-3 text-xs">
-            {blocker ? (
+            {invite?.link ? (
+                <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 text-foreground">
+                        <Check size={12} />
+                        {copied ? 'Invite link copied' : 'Invite link'}
+                    </div>
+                    <div className="truncate font-mono text-[11px] text-muted-foreground" title={invite.link}>
+                        {invite.link}
+                    </div>
+                    <div className="text-muted-foreground">
+                        {invite.viaRelay ? '' : 'Works on this network only · '}Single use · valid for 7 days ·{' '}
+                        <button type="button" onClick={createInvite} className="transition-colors hover:text-foreground">
+                            another
+                        </button>
+                    </div>
+                </div>
+            ) : blocker ? (
                 <div className="space-y-1.5 text-muted-foreground">
                     <div>{blocker.text}</div>
                     {blocker.action ? (
@@ -144,23 +160,22 @@ function InviteBlock({ status }: { status: TeamStatus }) {
                             waiting
                         </div>
                     )}
+                    {/* Two machines on one network need no relay at all. */}
+                    {status.host.lanAddresses.length > 0 && (
+                        <div>
+                            Same network?{' '}
+                            <button
+                                type="button"
+                                disabled={busy !== null}
+                                onClick={createInvite}
+                                className="inline-flex items-center gap-1.5 text-foreground transition-colors hover:text-foreground/70 disabled:opacity-60"
+                            >
+                                {busy === 'invite' && <Loader2 size={11} className="animate-spin" />}
+                                Copy a local link
+                            </button>
+                        </div>
+                    )}
                     {error && <div className="text-destructive">{error}</div>}
-                </div>
-            ) : invite?.link ? (
-                <div className="space-y-1">
-                    <div className="flex items-center gap-1.5 text-foreground">
-                        <Check size={12} />
-                        {copied ? 'Invite link copied' : 'Invite link'}
-                    </div>
-                    <div className="truncate font-mono text-[11px] text-muted-foreground" title={invite.link}>
-                        {invite.link}
-                    </div>
-                    <div className="text-muted-foreground">
-                        Single use · valid for 7 days ·{' '}
-                        <button type="button" onClick={createInvite} className="transition-colors hover:text-foreground">
-                            another
-                        </button>
-                    </div>
                 </div>
             ) : (
                 <div className="space-y-1">
