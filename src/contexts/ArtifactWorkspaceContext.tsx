@@ -332,6 +332,22 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         [workspaceId]
     );
 
+    // Put the preview back to "select a file". Nothing else ever cleared the
+    // selection short of switching threads, so a file opened from a reference
+    // or a card sat in the Files tab for good. Bumping the request ref makes a
+    // load still in flight for it land on nothing.
+    const closeFile = useCallback(() => {
+        currentFileRequestRef.current = null;
+        setSelectedFilePath(null);
+        setIsExternalFile(false);
+        setIsLoadingFileContent(false);
+        setSelectedFileContent(null);
+        setSelectedFileLanguage(null);
+        setSelectedFileSize(null);
+        setSelectedFileTooLarge(false);
+        setSelectedFileTruncated(false);
+    }, []);
+
     // Expand the Files tree to a workspace-relative directory (see contextDef).
     const [revealPathRequest, setRevealPathRequest] = useState<{ path: string; nonce: number } | null>(null);
     const revealPath = useCallback(
@@ -942,6 +958,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 explorerCollapsed,
                 setExplorerCollapsed,
                 selectFile,
+                closeFile,
                 revealPath,
                 revealPathRequest,
                 refreshFileTree,

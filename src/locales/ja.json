@@ -3534,6 +3534,7 @@
     },
     "artifactsUi": {
         "showExplorer": "エクスプローラーを表示",
+        "closeFile": "ファイルを閉じる",
         "explorer": "エクスプローラー",
         "noContent": "表示する内容がありません",
         "noFileSelected": "ファイル未選択",

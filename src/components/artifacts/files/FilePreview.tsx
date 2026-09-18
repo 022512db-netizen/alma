@@ -1,6 +1,6 @@
 import { memo, useMemo, useState, useEffect, useDeferredValue, useRef, useCallback, Suspense, lazy, type AnchorHTMLAttributes } from 'react';
 import i18n from '@/lib/i18n';
-import { Loader2, FileCode, PenLine, Quote, Code, Eye, PanelLeftOpen, FileWarning, Pencil, Save, ExternalLink as ExternalLinkIcon } from 'lucide-react';
+import { Loader2, FileCode, PenLine, Quote, Code, Eye, PanelLeftOpen, FileWarning, Pencil, Save, X, ExternalLink as ExternalLinkIcon } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -156,6 +156,7 @@ export const FilePreview = memo(function FilePreview({
         selectedFileTooLarge,
         selectedFileTruncated,
         loadSelectedFileAnyway,
+        closeFile,
         streamingFiles,
         workspacePath,
         workspaceId,
@@ -460,6 +461,19 @@ export const FilePreview = memo(function FilePreview({
                             {i18n.t('artifactsUi.edit')}
                         </button>
                     ))}
+                {/* The only way out of a preview. Switching tabs or closing the
+                    sidebar keeps the file (coming back to it is the point); a
+                    file that's being edited is left to Cancel / Save first. */}
+                {!isEditing && (
+                    <button
+                        type="button"
+                        onClick={closeFile}
+                        title={i18n.t('artifactsUi.closeFile')}
+                        className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                        <X className="size-3.5" />
+                    </button>
+                )}
             </div>
 
             {/* Truncated notice: only the leading slice of a large file was loaded. */}

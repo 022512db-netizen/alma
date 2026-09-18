@@ -3673,6 +3673,7 @@
     },
     "artifactsUi": {
         "showExplorer": "Show explorer",
+        "closeFile": "Close file",
         "explorer": "Explorer",
         "noContent": "No content to display",
         "noFileSelected": "No file selected",

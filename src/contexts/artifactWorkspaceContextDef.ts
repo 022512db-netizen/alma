@@ -64,6 +64,8 @@ export interface ArtifactWorkspaceContextValue {
     explorerCollapsed: boolean;
     setExplorerCollapsed: (collapsed: boolean) => void;
     selectFile: (path: string, options?: { maxBytes?: number }) => void;
+    /** Drop the selected file so the Files tab shows the empty preview again. */
+    closeFile: () => void;
     /**
      * Open the sidebar's Files tab with the explorer visible and the tree
      * expanded down to (and including) this WORKSPACE-RELATIVE directory.

@@ -3665,6 +3665,7 @@
     },
     "artifactsUi": {
         "showExplorer": "显示文件树",
+        "closeFile": "关闭文件",
         "explorer": "文件树",
         "noContent": "暂无内容",
         "noFileSelected": "未选择文件",
