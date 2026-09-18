@@ -123,7 +123,10 @@ export function TitleBar({
     }, [activeThreadId]);
 
     // Pill right-edge offset within this title bar (see the pill's own comment).
-    const crewPillOffset = isMac && !isWin98Theme ? 56 : 116;
+    // With the artifact dock open the floating rail is gone and the pane's
+    // right end is bare, so the pill sits at the ordinary 12px gutter — the
+    // 56px rail reserve there read as an unexplained hole (user screenshot).
+    const crewPillOffset = isMac && !isWin98Theme ? (dockOpen ? 12 : 56) : 116;
     // Symmetric side reserve keeps the text visually centered in the column
     // while guaranteeing its right edge stops short of the pill.
     const crewReserve = crewPillWidth > 0 ? crewPillWidth + crewPillOffset + 8 : 0;
@@ -308,7 +311,7 @@ export function TitleBar({
                         // right-14 (56px) would swallow that slot; 116px clears it by
                         // ~14px. On plain Windows/Linux the offset clears the pane's
                         // window controls (3 × w-9 ≈ 108px).
-                        isMac && !isWin98Theme ? 'right-14' : 'right-[116px]'
+                        isMac && !isWin98Theme ? (dockOpen ? 'right-3' : 'right-14') : 'right-[116px]'
                     )}
                     style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                     data-crew-pill
