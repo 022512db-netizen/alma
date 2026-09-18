@@ -3673,7 +3673,17 @@ export function Chat({
                     {artifactFocusMode && !focusComposerHidden && (
                         <button
                             type="button"
-                            onClick={() => setFocusComposerHidden(true)}
+                            onClick={() => {
+                                // A tuck is a tuck even mid-edit: the expanded
+                                // composer counts as "focused", and focus is the
+                                // one thing that overrides a tuck — so left
+                                // expanded, the stack never went down (user: the
+                                // handle did nothing while a turn was running).
+                                // The draft survives; the composer stays mounted.
+                                textAreaRef.current?.blur();
+                                setFocusComposerCollapsed(true);
+                                setFocusComposerHidden(true);
+                            }}
                             aria-label={t('activity.focus.hideComposer')}
                             className={cn(
                                 'absolute left-1/2 z-[-1] flex h-5 w-10 items-center justify-center rounded-full',
