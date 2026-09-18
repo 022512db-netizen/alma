@@ -68,6 +68,7 @@ import { appshotService, registerAppshotIpc, type AppshotState } from './service
 import { registerWindowCaptureIpc } from './services/windowCaptureService';
 import { prewarmShutterSound } from './services/appshotSound';
 import { startHeapWatcher } from './services/heapWatcher';
+import { armWindowRepaintGuard } from './services/windowRepaintGuard';
 import {
     EventLoopLagDetector,
     getResponsivenessDiagnosticTags,
@@ -514,7 +515,7 @@ function loadTrayIcon() {
 
 let win: BrowserWindow | null;
 let mainWebContentsId: number | null = null;
-const rendererHeartbeats = new Map<number, { lastSeenAt: number; lastLagReportAt: number }>();
+const rendererHeartbeats = new Map<number, { lastSeenAt: number; lastLagReportAt: number; visible: boolean }>();
 
 ipcMain.on('diagnostics:renderer-heartbeat', (event, payload: { lagMs?: unknown; visible?: unknown; focused?: unknown } | undefined) => {
     const now = Date.now();
@@ -529,6 +530,7 @@ ipcMain.on('diagnostics:renderer-heartbeat', (event, payload: { lagMs?: unknown;
     const state = {
         lastSeenAt: now,
         lastLagReportAt: previous?.lastLagReportAt ?? 0,
+        visible,
     };
     rendererHeartbeats.set(senderId, state);
 
@@ -1443,6 +1445,20 @@ async function createWindow() {
             const durationMs = unresponsiveAt > 0 ? Date.now() - unresponsiveAt : 0;
             console.warn(`[RendererWatchdog] Main window responsive again after ${durationMs}ms`);
             reportResponsivenessProblem('renderer-responsive-again', { durationMs });
+        });
+    }
+
+    // The transparent macOS window has a failure the watchdog above cannot
+    // see: the renderer is fine (or merely slow) but its composited frame is
+    // gone — after sleep/wake, a GPU process restart — and the user looks at
+    // a frosted-glass rectangle with nothing in it. Repaint on those events
+    // and probe the compositor for a blank frame (windowRepaintGuard.ts).
+    if (isMac) {
+        const target = targetMainWindow;
+        armWindowRepaintGuard(target, {
+            rendererAlive: () => Date.now() - (rendererHeartbeats.get(targetWebContentsId)?.lastSeenAt ?? 0) < 3_000,
+            rendererVisible: () => rendererHeartbeats.get(targetWebContentsId)?.visible === true,
+            report: reportResponsivenessProblem,
         });
     }
 
