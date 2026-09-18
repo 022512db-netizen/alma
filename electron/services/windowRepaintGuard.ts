@@ -243,9 +243,7 @@ export function armWindowRepaintGuard(win: BrowserWindow, deps: RepaintGuardDeps
             }
             return outcome;
         }
-        if (outcome !== 'skipped') {
-            log(`${tag} probe ${reason}: ${outcome} [${results.join(',')}] streak=${ladder.blankStreak} rendererAlive=${rendererAlive}`);
-        }
+        log(`${tag} probe ${reason}: ${outcome} [${results.join(',')}] streak=${ladder.blankStreak} rendererAlive=${rendererAlive}`);
         if (action) await applyAction(action, reason, results, rendererAlive);
         return outcome;
     };
