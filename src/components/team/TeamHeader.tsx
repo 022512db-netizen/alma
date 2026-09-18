@@ -41,7 +41,7 @@ export function TeamHeader({
 
     return (
         <div className="flex h-11 shrink-0 items-center gap-3 px-5 text-sm">
-            <span className="truncate font-medium">{channel ? `#${channel.name}` : '…'}</span>
+            <span className="truncate font-medium">{channel ? (channel.kind === 'thread' ? channel.name : `#${channel.name}`) : '…'}</span>
             {connection && (
                 <span className="flex items-center gap-1.5 text-muted-foreground">
                     <Loader2 size={11} className="animate-spin" />

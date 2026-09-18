@@ -2702,6 +2702,10 @@
         "contextMenu": {
             "rename": "Rename",
             "copyId": "Copy thread ID",
+            "shareWithTeam": "Share with team",
+            "stopSharingWithTeam": "Stop sharing with team",
+            "sharedWithTeam": "Shared with the team",
+            "stoppedSharingWithTeam": "No longer shared with the team",
             "favorite": "Add to Favorites",
             "unfavorite": "Remove from Favorites",
             "pinFavorite": "Add to Project Card",

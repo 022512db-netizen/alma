@@ -49,6 +49,7 @@ import {
     ContextMenuSubTrigger,
     ContextMenuSubContent,
 } from '@/components/ui/context-menu';
+import { ShareWithTeamMenuItem } from '@/components/team/ShareWithTeamMenuItem';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -377,6 +378,7 @@ const ThreadItem = React.memo(function ThreadItem({
                             <Copy size={14} />
                             {t('sidebar.contextMenu.copyId')}
                         </ContextMenuItem>
+                        <ShareWithTeamMenuItem thread={thread} />
                         <ContextMenuItem onClick={onFavoriteToggle} className="gap-2">
                             <Star size={14} className={thread.isFavorited ? 'text-amber-500/50 fill-amber-500/50' : ''} />
                             {thread.isFavorited ? t('sidebar.contextMenu.unfavorite') : t('sidebar.contextMenu.favorite')}

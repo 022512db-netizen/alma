@@ -2603,6 +2603,10 @@
         "contextMenu": {
             "rename": "名前を変更",
             "copyId": "スレッド ID をコピー",
+            "shareWithTeam": "チームと共有",
+            "stopSharingWithTeam": "チームとの共有を停止",
+            "sharedWithTeam": "チームと共有しました",
+            "stoppedSharingWithTeam": "チームとの共有を停止しました",
             "favorite": "お気に入りに追加",
             "unfavorite": "お気に入りから削除",
             "pinFavorite": "プロジェクトカードに追加",

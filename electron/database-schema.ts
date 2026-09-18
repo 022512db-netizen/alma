@@ -182,6 +182,8 @@ export interface ChatMessageMetadata {
     _stuckStateFixed?: number;
     /** Origin of the message; automation must not advance user participation time. */
     source?: string;
+    /** Set on user messages posted by a teammate (electron/team/core.ts); absent = the organizer. */
+    teamAuthor?: { memberId: string; name: string; avatar?: string | null };
     sentAtTimeZone?: string;
     reasoningDuration?: number;
     usage?: ChatMessageUsageMetadata;

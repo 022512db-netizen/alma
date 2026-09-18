@@ -11,7 +11,7 @@ import { authorOf, imagesOf, textOf } from './teamText';
  * channel at that message.
  */
 
-type Hit = TeamMessage & { channelName: string };
+type Hit = TeamMessage & { channelName: string; channelKind?: 'channel' | 'thread' };
 
 function whenOf(iso: string): string {
     const d = new Date(iso);
@@ -112,7 +112,7 @@ export function TeamSearchResults({
                                 <div className="min-w-0 flex-1 text-left">
                                     <div className="flex items-baseline gap-2 text-xs">
                                         <span className="font-medium text-foreground">{mine ? 'You' : authorOf(h)}</span>
-                                        <span className="text-muted-foreground">#{h.channelName}</span>
+                                        <span className="text-muted-foreground">{h.channelKind === 'thread' ? h.channelName : `#${h.channelName}`}</span>
                                         <span className="text-muted-foreground">{whenOf(h.timestamp)}</span>
                                     </div>
                                     <div className="mt-0.5 line-clamp-3 text-sm leading-6 text-muted-foreground">

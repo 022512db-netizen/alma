@@ -59,6 +59,8 @@ export interface TeamMe {
 export interface TeamChannel {
     threadId: string;
     name: string;
+    /** 'channel' = created for the team; 'thread' = one of the organizer's own threads, shared. */
+    kind: 'channel' | 'thread';
     createdAt: string;
     generating: boolean;
     messageCount: number;
@@ -189,8 +191,10 @@ class TeamAPIClient {
         return url;
     }
 
-    async search(query: string): Promise<Array<TeamMessage & { channelName: string }>> {
-        const r = await this.request<{ results: Array<TeamMessage & { channelName: string }> }>(`/api/team/search?q=${encodeURIComponent(query)}`);
+    async search(query: string): Promise<Array<TeamMessage & { channelName: string; channelKind?: 'channel' | 'thread' }>> {
+        const r = await this.request<{ results: Array<TeamMessage & { channelName: string; channelKind?: 'channel' | 'thread' }> }>(
+            `/api/team/search?q=${encodeURIComponent(query)}`
+        );
         return r.results;
     }
 
@@ -276,6 +280,16 @@ class TeamAPIClient {
 
     createChannel(name: string, workspaceId?: string): Promise<{ channel: TeamChannel }> {
         return this.request('/api/team/host/channels', { method: 'POST', body: JSON.stringify({ name, workspaceId }) });
+    }
+
+    /** Share one of my own threads with the team — history and all. Idempotent. */
+    shareThread(threadId: string): Promise<{ channel: TeamChannel }> {
+        return this.request('/api/team/host/channels/share', { method: 'POST', body: JSON.stringify({ threadId }) });
+    }
+
+    /** Take a shared thread back; members' posts stay in it. */
+    unshareThread(threadId: string): Promise<{ ok: true }> {
+        return this.request(`/api/team/host/channels/${encodeURIComponent(threadId)}`, { method: 'DELETE' });
     }
 }
 

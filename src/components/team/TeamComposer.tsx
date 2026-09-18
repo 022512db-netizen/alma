@@ -26,6 +26,7 @@ function mentionAtCaret(text: string, caret: number): { start: number; query: st
 }
 
 export interface TeamComposerProps {
+    /** Display name — '#general' for a channel, the bare title for a shared thread. */
     channelName: string | null;
     value: string;
     onChange: (next: string) => void;
@@ -278,7 +279,7 @@ export function TeamComposer({
                         }}
                         onSelect={e => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
                         onKeyDown={onKeyDown}
-                        placeholder={channelName ? (attachments.length > 0 ? 'Add a message, or just send' : `Message #${channelName}`) : ''}
+                        placeholder={channelName ? (attachments.length > 0 ? 'Add a message, or just send' : `Message ${channelName}`) : ''}
                         disabled={disabled}
                         className="field-sizing-content block max-h-[200px] w-full resize-none bg-transparent px-4 pb-1 pt-3 text-sm leading-6 outline-none placeholder:text-muted-foreground/60"
                     />

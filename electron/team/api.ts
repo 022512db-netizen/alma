@@ -450,4 +450,24 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
             fail(res, err);
         }
     });
+
+    // Share one of the organizer's own threads with the team / take it back.
+    app.post('/api/team/host/channels/share', (req, res) => {
+        try {
+            const { threadId } = (req.body ?? {}) as { threadId?: string };
+            if (typeof threadId !== 'string' || !threadId.trim()) throw Object.assign(new Error('threadId required'), { status: 400 });
+            res.json({ channel: core.shareThread(threadId.trim()) });
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    app.delete('/api/team/host/channels/:id', (req, res) => {
+        try {
+            core.unshareThread(req.params.id);
+            res.json({ ok: true });
+        } catch (err) {
+            fail(res, err);
+        }
+    });
 }

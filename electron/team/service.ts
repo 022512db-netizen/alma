@@ -10,7 +10,10 @@
  *                  the member listener can ever see. A thread not listed here
  *                  does not exist as far as members are concerned, which is
  *                  what keeps the organizer's private chats out of a team API
- *                  even if a route has a bug.
+ *                  even if a route has a bug. `kind` says how a row got here:
+ *                  a 'channel' was created for the team; a 'thread' is one of
+ *                  the organizer's own chats shared with it (and taken back
+ *                  by unregistering).
  *   team_membership the member-side record when THIS instance joined someone
  *                  else's host (single row).
  *   team_audit     append-only log of member actions.
@@ -36,9 +39,12 @@ export interface TeamMember {
     lastSeenAt: string | null;
 }
 
+export type TeamChannelKind = 'channel' | 'thread';
+
 export interface TeamChannel {
     threadId: string;
     name: string;
+    kind: TeamChannelKind;
     createdAt: string;
 }
 
@@ -120,6 +126,12 @@ export function ensureTeamTables(): void {
             created_at TEXT NOT NULL
         )
     `);
+    // Migration: shared threads (see TeamChannel.kind)
+    try {
+        s.exec(`ALTER TABLE team_channels ADD COLUMN kind TEXT NOT NULL DEFAULT 'channel'`);
+    } catch {
+        // column already there
+    }
     s.exec(`
         CREATE TABLE IF NOT EXISTS team_membership (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -293,20 +305,25 @@ export function revokeMember(id: string): TeamMember | null {
 
 // ---------------------------------------------------------------- channels
 
+interface ChannelRow {
+    thread_id: string;
+    name: string;
+    kind: string;
+    created_at: string;
+}
+
+function toChannel(r: ChannelRow): TeamChannel {
+    return { threadId: r.thread_id, name: r.name, kind: r.kind === 'thread' ? 'thread' : 'channel', createdAt: r.created_at };
+}
+
 export function listChannels(): TeamChannel[] {
-    const rows = db().prepare('SELECT thread_id, name, created_at FROM team_channels ORDER BY created_at ASC').all() as Array<{
-        thread_id: string;
-        name: string;
-        created_at: string;
-    }>;
-    return rows.map(r => ({ threadId: r.thread_id, name: r.name, createdAt: r.created_at }));
+    const rows = db().prepare('SELECT thread_id, name, kind, created_at FROM team_channels ORDER BY created_at ASC').all() as ChannelRow[];
+    return rows.map(toChannel);
 }
 
 export function getChannel(threadId: string): TeamChannel | null {
-    const r = db().prepare('SELECT thread_id, name, created_at FROM team_channels WHERE thread_id = ?').get(threadId) as
-        | { thread_id: string; name: string; created_at: string }
-        | undefined;
-    return r ? { threadId: r.thread_id, name: r.name, createdAt: r.created_at } : null;
+    const r = db().prepare('SELECT thread_id, name, kind, created_at FROM team_channels WHERE thread_id = ?').get(threadId) as ChannelRow | undefined;
+    return r ? toChannel(r) : null;
 }
 
 export function isTeamChannel(threadId: string): boolean {
@@ -314,9 +331,9 @@ export function isTeamChannel(threadId: string): boolean {
 }
 
 /** Register an existing thread as a team channel. Creating the thread is the caller's job. */
-export function registerChannel(threadId: string, name: string): TeamChannel {
-    db().prepare('INSERT OR REPLACE INTO team_channels (thread_id, name, created_at) VALUES (?, ?, ?)').run(threadId, name, now());
-    audit(ORGANIZER_ID, 'channel.create', { threadId, name });
+export function registerChannel(threadId: string, name: string, kind: TeamChannelKind = 'channel'): TeamChannel {
+    db().prepare('INSERT OR REPLACE INTO team_channels (thread_id, name, kind, created_at) VALUES (?, ?, ?, ?)').run(threadId, name, kind, now());
+    audit(ORGANIZER_ID, kind === 'thread' ? 'thread.share' : 'channel.create', { threadId, name });
     return getChannel(threadId)!;
 }
 
@@ -344,9 +361,9 @@ export function isTeamFile(name: string): boolean {
     return false;
 }
 
-export function unregisterChannel(threadId: string): void {
+export function unregisterChannel(threadId: string, kind: TeamChannelKind = 'channel'): void {
     db().prepare('DELETE FROM team_channels WHERE thread_id = ?').run(threadId);
-    audit(ORGANIZER_ID, 'channel.remove', { threadId });
+    audit(ORGANIZER_ID, kind === 'thread' ? 'thread.unshare' : 'channel.remove', { threadId });
 }
 
 // ---------------------------------------------------------------- membership (member side)

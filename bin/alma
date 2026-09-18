@@ -4136,7 +4136,7 @@ Environment:
         if (subcmd === 'channels') {
             const r = await api('GET', '/api/team/channels');
             if (wantsJson) return console.log(JSON.stringify(r, null, 2));
-            for (const c of r.channels) console.log(`${c.threadId}  #${c.name}  ${c.messageCount} msg${c.generating ? '  (generating)' : ''}`);
+            for (const c of r.channels) console.log(`${c.threadId}  ${c.kind === 'thread' ? '' : '#'}${c.name}  ${c.messageCount} msg${c.kind === 'thread' ? '  (shared thread)' : ''}${c.generating ? '  (generating)' : ''}`);
             return;
         }
 
@@ -4180,6 +4180,24 @@ Environment:
             userOnly('creating a channel');
             const r = await api('POST', '/api/team/host/channels', { name: args[3], workspaceId: flagValue('--workspace') });
             console.log(`✅ #${r.channel.name}  ${r.channel.threadId}`);
+            return;
+        }
+
+        // Share one of my own threads with the team (history included); the
+        // thread stays in my sidebar. `unshare` takes it back.
+        if (subcmd === 'share' || subcmd === 'unshare') {
+            if (!args[2]) {
+                console.error(`Usage: alma team ${subcmd} <threadId>`);
+                process.exit(1);
+            }
+            userOnly(subcmd === 'share' ? 'sharing a thread with the team' : 'unsharing a thread');
+            if (subcmd === 'share') {
+                const r = await api('POST', '/api/team/host/channels/share', { threadId: args[2] });
+                console.log(`✅ shared: ${r.channel.name}  ${r.channel.threadId}`);
+            } else {
+                await api('DELETE', `/api/team/host/channels/${encodeURIComponent(args[2])}`);
+                console.log('✅ no longer shared');
+            }
             return;
         }
 
@@ -4255,13 +4273,14 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma team <status|host|unhost|relay|invite|members|revoke|channels|channel create|policy|join|leave|messages|submit> [--json]');
+        console.error('Usage: alma team <status|host|unhost|relay|invite|members|revoke|channels|channel create|share|unshare|policy|join|leave|messages|submit> [--json]');
         console.error('  status                              host / member / none');
         console.error('  host [--port 23111] [--name me]     start hosting from this Alma');
         console.error('  relay <on|off|sign-in>              publish the host through relay.alma.now (no port forwarding)');
         console.error('  invite [--name who]                 one-shot invite link (relay URL first, then LAN)');
         console.error('  members | revoke <id>               who is in, kick someone out');
-        console.error('  channels | channel create <name>    shared threads');
+        console.error('  channels | channel create <name>    team channels');
+        console.error('  share <threadId> | unshare <threadId>   share one of my own threads with the team (stays in my sidebar)');
         console.error("  policy [set --mode … --topics … --rate-member N --rate-channel N]   when the team's Alma answers (organizer sets)");
         console.error('  join <invite-link> [--name me]      become a member (or: join <hostUrl> <code>)');
         console.error('  messages <threadId> [-n 50]         read a channel');

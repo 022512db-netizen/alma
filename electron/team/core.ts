@@ -4,7 +4,8 @@
  * and the broadcast hook in server.ts all talk to this.
  *
  * Boundaries it enforces:
- *   - Members can only see / write threads listed in team_channels.
+ *   - Members can only see / write threads listed in team_channels — channels
+ *     created for the team, and the organizer's own threads shared with it.
  *   - Every message a member submits is stored as a normal user message with
  *     `metadata.teamAuthor` — the author travels with the row, so the same
  *     message looks the same to every client (host UI, members, CLI).
@@ -174,12 +175,52 @@ export class TeamCore {
         return channel;
     }
 
+    /**
+     * Share one of the organizer's own threads with the team, history and
+     * all — the same registration a channel gets, so members read it, post
+     * to it and watch Alma work in it through the routes they already use.
+     * The thread stays the organizer's: it keeps its place in their sidebar,
+     * and `unshareThread` takes it back. Idempotent.
+     */
+    shareThread(threadId: string): svc.TeamChannel {
+        const existing = svc.getChannel(threadId);
+        if (existing) return existing;
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread) throw Object.assign(new Error('No such thread'), { status: 404 });
+        if (thread.metadata?.isCron) throw Object.assign(new Error('Cron threads cannot be shared'), { status: 400 });
+        // The flag is what the organizer's own UI reads (sidebar, chat header);
+        // team_channels stays the source of truth for the member listener.
+        const updated = databaseService.updateThread(threadId, { metadata: { teamShared: true } }, { skipUpdatedAt: true });
+        const channel = svc.registerChannel(threadId, thread.title, 'thread');
+        // The organizer's sidebar shows the shared mark straight away.
+        this.deps.broadcastLocal('thread_updated', updated ?? databaseService.getThreadById(threadId));
+        this.fanOut('team_channels_changed', { channels: this.channelsView() });
+        return channel;
+    }
+
+    /** Take a shared thread back. Members lose it at once; nothing of theirs is deleted — their posts stay in the thread. */
+    unshareThread(threadId: string): void {
+        const channel = svc.getChannel(threadId);
+        if (!channel) return;
+        if (channel.kind !== 'thread') throw Object.assign(new Error('Not a shared thread'), { status: 400 });
+        svc.unregisterChannel(threadId, 'thread');
+        const thread = databaseService.getThreadById(threadId);
+        if (thread) {
+            // updateThread merges metadata, so the flag is cleared, not dropped.
+            const updated = databaseService.updateThread(threadId, { metadata: { teamShared: false } }, { skipUpdatedAt: true });
+            this.deps.broadcastLocal('thread_updated', updated ?? databaseService.getThreadById(threadId));
+        }
+        this.fanOut('team_channels_changed', { channels: this.channelsView() });
+    }
+
     channelsView(): Array<svc.TeamChannel & { generating: boolean; messageCount: number; lastMessageAt: string | null }> {
         return svc.listChannels().map(c => {
             const thread = databaseService.getThreadById(c.threadId);
             const active = Array.isArray(thread?.metadata?.activePath) ? (thread!.metadata.activePath as string[]) : [];
             return {
                 ...c,
+                // A shared thread is named by its title, which the organizer may rename at any time.
+                name: c.kind === 'thread' && thread ? thread.title : c.name,
                 generating: this.deps.isGenerating(c.threadId),
                 messageCount: active.length,
                 lastMessageAt: thread?.updatedAt ?? null,
@@ -266,10 +307,10 @@ export class TeamCore {
      * the text parts, newest first. Team histories are small enough that a
      * scan is fine and keeps the results exactly consistent with the views.
      */
-    search(query: string, limit = 50): Array<TeamMessageView & { channelName: string }> {
+    search(query: string, limit = 50): Array<TeamMessageView & { channelName: string; channelKind: svc.TeamChannelKind }> {
         const q = query.trim().toLowerCase();
         if (!q) return [];
-        const out: Array<TeamMessageView & { channelName: string }> = [];
+        const out: Array<TeamMessageView & { channelName: string; channelKind: svc.TeamChannelKind }> = [];
         for (const channel of svc.listChannels()) {
             const thread = databaseService.getThreadWithMessages(channel.threadId);
             if (!thread) continue;
@@ -278,7 +319,11 @@ export class TeamCore {
                     .map(p => (p?.type === 'text' && typeof (p as { text?: unknown }).text === 'string' ? (p as { text: string }).text : ''))
                     .join('\n');
                 if (!text.toLowerCase().includes(q)) continue;
-                out.push({ ...this.toView(this.deps.enrich(m)), channelName: channel.name });
+                out.push({
+                    ...this.toView(this.deps.enrich(m)),
+                    channelName: channel.kind === 'thread' ? thread.title : channel.name,
+                    channelKind: channel.kind,
+                });
             }
         }
         out.sort((a, b) => (a.timestamp < b.timestamp ? 1 : a.timestamp > b.timestamp ? -1 : 0));
@@ -406,8 +451,17 @@ export class TeamCore {
      * organizer's private threads never reach the member listener.
      */
     onThreadEvent(type: string, data: unknown): void {
-        if (!FORWARDED_EVENTS.has(type)) return;
         const d = data as { threadId?: string; id?: string } | null;
+        // A shared thread the organizer deletes stops being a channel at the
+        // same moment — members see it go rather than a row that 404s.
+        if (type === 'thread_deleted') {
+            const channel = d?.id ? svc.getChannel(d.id) : null;
+            if (!channel) return;
+            svc.unregisterChannel(channel.threadId, channel.kind);
+            this.fanOut('team_channels_changed', { channels: this.channelsView() });
+            return;
+        }
+        if (!FORWARDED_EVENTS.has(type)) return;
         const threadId = d?.threadId ?? (type === 'thread_generating' || type === 'thread_updated' ? d?.id : undefined);
         if (!threadId || !svc.isTeamChannel(threadId)) return;
         let payload: unknown = data;
@@ -415,6 +469,10 @@ export class TeamCore {
             payload = this.toView(data as ChatMessage);
         }
         this.fanOut(type, payload);
+        // A shared thread is listed under its title — a rename has to reach the rail too.
+        if (type === 'thread_updated' && svc.getChannel(threadId)?.kind === 'thread') {
+            this.fanOut('team_channels_changed', { channels: this.channelsView() });
+        }
     }
 
     fanOut(type: string, data: unknown): void {

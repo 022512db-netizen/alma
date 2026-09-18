@@ -7,6 +7,7 @@ export { useTheme } from './useTheme';
 export { useZoomPan } from './useZoomPan';
 export { useModelUsage } from './useModelUsage';
 export { useThreads } from './useThreads';
+export { useTeamHosting } from './useTeamHosting';
 export { useHealth } from './useHealth';
 export { useModels } from './useModels';
 export { useProviderModels } from './useProviderModels';

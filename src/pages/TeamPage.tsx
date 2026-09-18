@@ -470,7 +470,7 @@ export function TeamPage() {
                     />
                 )}
                 <TeamComposer
-                    channelName={channel?.name ?? null}
+                    channelName={channel ? (channel.kind === 'thread' ? channel.name : `#${channel.name}`) : null}
                     value={draft}
                     onChange={next => {
                         setDraft(next);

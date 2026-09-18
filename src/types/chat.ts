@@ -162,7 +162,9 @@ export interface BroadcastMessage {
         | 'thread_brief_updated'
         | 'thread_brief_config_changed'
         | 'project_suggestion'
-        | 'project_suggestion_updated';
+        | 'project_suggestion_updated'
+        // Team hosting started/stopped (electron/team/core.ts) — mirrored on /ws/team
+        | 'team_status';
 
     data:
         | ChatThread
@@ -268,6 +270,8 @@ export interface ChatThreadMetadata {
     isCron?: boolean;
     // A team channel's thread (electron/team/core.ts) — lives on the Team page, not in the thread list
     teamChannel?: boolean;
+    // One of the organizer's own threads, shared with the team — stays in the sidebar
+    teamShared?: boolean;
     // Per-thread worktree choice made at new-chat time. Overrides the
     // workspace's autoWorktree setting; undefined means follow it.
     useWorktree?: boolean;

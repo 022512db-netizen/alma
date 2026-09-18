@@ -4,7 +4,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import { Copy, GitBranch, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, CheckSquare, X, Settings as SettingsIcon } from 'lucide-react';
+import { Copy, GitBranch, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, CheckSquare, X, Settings as SettingsIcon, Users } from 'lucide-react';
 import { copyThreadId } from '@/lib/copyThreadId';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
@@ -23,6 +23,7 @@ import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads'
 import { ThreadTitle } from './ThreadTitle';
 import { ThreadDeleteButton } from './ThreadDeleteButton';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
+import { ShareWithTeamMenuItem } from '@/components/team/ShareWithTeamMenuItem';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -798,6 +799,9 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                                                                     {!!thread.workspaceId && worktreeWorkspaceIds.has(thread.workspaceId) && (
                                                                         <GitBranch size={12} className="text-muted-foreground/60 flex-shrink-0" />
                                                                     )}
+                                                                    {!!thread.metadata?.teamShared && (
+                                                                        <Users size={12} className="text-muted-foreground/60 flex-shrink-0" />
+                                                                    )}
                                                                     <span className="truncate">
                                                                         {thread.title === 'New Chat' ? t('chat.newChat') : thread.title}
                                                                     </span>
@@ -856,6 +860,9 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                                                                             )}
                                                                             {!!thread.workspaceId && worktreeWorkspaceIds.has(thread.workspaceId) && (
                                                                                 <GitBranch size={12} className="text-muted-foreground/60 flex-shrink-0" />
+                                                                            )}
+                                                                            {!!thread.metadata?.teamShared && (
+                                                                                <Users size={12} className="text-muted-foreground/60 flex-shrink-0" />
                                                                             )}
                                                                             {editingThreadId === thread.id ? (
                                                                                 <input
@@ -957,6 +964,7 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                                                     <Copy size={14} />
                                                     {t('sidebar.contextMenu.copyId')}
                                                 </ContextMenuItem>
+                                                <ShareWithTeamMenuItem thread={thread} />
                                                 <ContextMenuItem onClick={() => handleFavoriteToggle(thread)} className="gap-2">
                                                     <Star size={14} className={thread.isFavorited ? 'text-amber-500/50 fill-amber-500/50' : ''} />
                                                     {thread.isFavorited ? t('sidebar.contextMenu.unfavorite') : t('sidebar.contextMenu.favorite')}

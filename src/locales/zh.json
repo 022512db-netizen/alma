@@ -2701,6 +2701,10 @@
         "contextMenu": {
             "rename": "重命名",
             "copyId": "复制会话 ID",
+            "shareWithTeam": "分享给团队",
+            "stopSharingWithTeam": "停止分享给团队",
+            "sharedWithTeam": "已分享给团队",
+            "stoppedSharingWithTeam": "已停止分享给团队",
             "favorite": "添加到收藏",
             "unfavorite": "取消收藏",
             "pinFavorite": "添加到项目卡片",

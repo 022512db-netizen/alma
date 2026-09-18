@@ -35,6 +35,7 @@ import {
     ContextMenuSubTrigger,
     ContextMenuTrigger,
 } from '@/components/ui/context-menu';
+import { ShareWithTeamMenuItem } from '@/components/team/ShareWithTeamMenuItem';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -2035,6 +2036,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                 <Copy size={14} />
                                                                 {t('sidebar.contextMenu.copyId')}
                                                             </ContextMenuItem>
+                                                            <ShareWithTeamMenuItem thread={thread} />
                                                             <ContextMenuItem onClick={() => handleFavoriteToggle(thread)} className="gap-2">
                                                                 <Star size={14} className={thread.isFavorited ? 'text-amber-500/50 fill-amber-500/50' : ''} />
                                                                 {thread.isFavorited ? t('sidebar.contextMenu.unfavorite') : t('sidebar.contextMenu.favorite')}
