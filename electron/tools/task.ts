@@ -51,10 +51,11 @@ Usage notes:
 - Always include a short description (3-5 words) summarizing what the agent will do
 - When delegating specialist-to-specialist work, prefer filling the handoff packet so the receiving agent gets a clear goal, constraints, and deliverable
 - handoff must be literal JSON. Never emit placeholder syntax like <parameter name="goal">...</parameter>, and never wrap arrays such as constraints in quotes
-- For user-facing specialist work, prefer foreground execution so the user can watch the agent's progress stream inline. Use run_in_background only when concurrency matters more than live visibility, or when the user explicitly wants background work.
-- Launch multiple agents concurrently whenever possible, to maximize performance; to do that, use a single message with multiple tool uses
+- For user-facing specialist work, prefer foreground execution so the user can watch the agent's progress stream inline. Foreground is NOT sequential: several foreground Task calls in one message run concurrently and your turn waits for all of them.
+- Launch multiple agents concurrently whenever possible, to maximize performance; to do that, use a single message with multiple tool uses (foreground). Parallelism alone is never a reason to use run_in_background.
 - When the agent is done, it will return a single message back to you. The result returned by the agent is not visible to the user. To show the user the result, you should send a text message back to the user with a concise summary of the result.
-- You can optionally run agents in the background using the run_in_background parameter. When an agent runs in the background, you will need to use TaskOutput to retrieve its results once it's done. You can continue to work while background agents run - When you need their results to continue you can use TaskOutput in blocking mode to pause and wait for their results.
+- Use run_in_background ONLY when (a) the user explicitly asked for background work, or (b) you have independent work of your own to do while the agent runs. A background agent keeps running after your reply ends, and the conversation is resumed automatically when it finishes — but the user sees your turn end with the work still unfinished. If you would just be waiting for the agent, do not end your turn: run it in the foreground instead, or call TaskOutput in blocking mode (block: true) to wait for its result. Never dispatch background agents and then reply "they are running" when you have nothing else to do.
+- When an agent runs in the background, you will need to use TaskOutput to retrieve its results once it's done. You can continue to work while background agents run - When you need their results to continue you can use TaskOutput in blocking mode to pause and wait for their results.
 - Agents can be resumed using the \`resume\` parameter by passing the agent ID from a previous invocation. When resumed, the agent continues with its full previous context preserved. When NOT resuming, each invocation starts fresh and you should provide a detailed task description with all necessary context.
 - When the agent is done, it will return a single message back to you along with its agent ID. You can use this ID to resume the agent later if needed for follow-up work.
 - Provide clear, detailed prompts so the agent can work autonomously and return exactly the information you need.
@@ -411,7 +412,9 @@ export const taskTool = tool({
                 error: started ? undefined : 'Failed to start background agent - no model available',
                 createdAt: task.createdAt,
                 updatedAt: task.updatedAt,
-                message: started ? 'Agent started in background. Use TaskOutput to check results.' : 'Failed to start background agent.',
+                message: started
+                    ? 'Agent started in background. If you have nothing else to do meanwhile, wait for it with TaskOutput (block: true) instead of ending your turn; the conversation resumes automatically when it finishes.'
+                    : 'Failed to start background agent.',
             };
         }
 

@@ -9,6 +9,7 @@ import { ConversationTimeline } from '@/components/ConversationTimeline';
 import { setVisibleMessageId, useVisibleMessageId } from '@/lib/visibleMessageStore';
 import { markPendingReplacement, clearPendingReplacement } from '@/lib/threadStateLedger';
 import { isTurnCompletionTransition } from '@/lib/threadEventGates';
+import { parseTaskIdFromSubagentMessageId } from '@/lib/subagentMessageUtils';
 import { referencedMessageTarget } from '@/lib/references/messageNavigation';
 import { ACTIVITY_TOGGLE_SETTLE_MS, VirtualizedMessageList, VirtualizedMessageListHandle } from '@/components/VirtualizedMessageList';
 import { apiClient, chatApiClient } from '@/services';
@@ -1859,8 +1860,15 @@ export function Chat({
                 // bypassed for the rest of the turn, and only reloading the page put
                 // it right. Heal in one direction only: never turn loading OFF here,
                 // or a delta racing an optimistic send would fight the send.
-                const deltaData = message.data as { threadId?: string };
+                // Subagent tool output (Bash streaming from a run_in_background
+                // agent) is also broadcast as `message_delta` on the thread, keyed
+                // by the `subagent-<taskId>-<ts>` message id. That is not proof of
+                // a parent turn: background agents keep streaming after the turn
+                // ended, and healing on their deltas re-marks the finished reply as
+                // streaming (footer gone, hover toolbar gone) until they complete.
+                const deltaData = message.data as { threadId?: string; messageId?: string };
                 if (deltaData.threadId !== threadId) return;
+                if (parseTaskIdFromSubagentMessageId(deltaData.messageId)) return;
                 if (!localIsLoadingRef.current) {
                     console.warn('[Chat] delta arrived for a thread we thought was idle — resyncing loading state');
                     handleIsLoadingChange(true);

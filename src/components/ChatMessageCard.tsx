@@ -3461,10 +3461,23 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         console.warn(`[ChatMessageCard] Render took ${renderDuration.toFixed(0)}ms for message ${message.id}`);
     }
 
+    // Agents this turn dispatched with run_in_background that are still going
+    // (`subagentMessages` is already this message's own slice). The turn itself
+    // has ended, but the work has not: BGResume picks the thread back up when
+    // they finish, so the footer must not read as "done".
+    const runningBackgroundAgents = (() => {
+        if (isUser || messageIsStreaming || !subagentMessages) return 0;
+        let count = 0;
+        for (const subagent of subagentMessages.values()) {
+            if (subagent.isStreaming) count++;
+        }
+        return count;
+    })();
+
     // Total wall-clock for the run ("Worked for 1m 34s") — assistant turns that
     // actually did agent work. Sits on the action-toolbar row, always visible.
     const workedForLabel = (() => {
-        if (isUser || messageIsStreaming) return null;
+        if (isUser || messageIsStreaming || runningBackgroundAgents > 0) return null;
         const parts = message.message.parts;
         if (!Array.isArray(parts) || !parts.some(p => isToolUIPart(p) || isDynamicToolPart(p))) return null;
         const usage = message.metadata.usage;
@@ -3543,11 +3556,18 @@ export const ChatMessageCard = memo(function ChatMessageCard({
 
             {/* Toolbar row below the bubble: always-visible run duration + hover-revealed actions */}
             <div className={`mt-3 px-2 flex ${isUser ? 'items-end justify-end' : 'items-center gap-3'}`}>
-                {workedForLabel && (
-                    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                        <Activity className="size-3.5" />
-                        Worked for {workedForLabel}
+                {runningBackgroundAgents > 0 ? (
+                    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" data-testid="background-agents-running">
+                        <Loader2 className="size-3.5 animate-spin" />
+                        {t('chat.backgroundAgentsRunning', { count: runningBackgroundAgents })}
                     </span>
+                ) : (
+                    workedForLabel && (
+                        <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                            <Activity className="size-3.5" />
+                            {t('chat.workedFor', { duration: workedForLabel })}
+                        </span>
+                    )
                 )}
                 <div
                     className={cn(
