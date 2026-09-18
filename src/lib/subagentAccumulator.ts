@@ -5,6 +5,7 @@
 
 import type { UIMessage } from 'ai';
 import type { MessageDelta, SubagentMessage, SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamContext, UIPart } from '@/types/streaming';
+import { appendStreamTail } from './deltaAccumulator';
 
 interface SubagentAccumulatorState {
     taskId: string;
@@ -135,6 +136,15 @@ class SubagentAccumulatorClass {
 
         let hasChanges = false;
         for (const delta of sorted) {
+            // Live Bash stdout/stderr and Bash part-state updates ride the Bash
+            // stream's own counter, not the transcript's — never gate or advance
+            // on them. They address a part by toolCallId, not by index.
+            if (delta.type === 'tool_output_streaming' || (delta.type === 'part_update' && delta.partIndex === -1 && delta.toolCallId)) {
+                this.applyDelta(acc.message, delta);
+                hasChanges = true;
+                continue;
+            }
+
             // Skip if already applied
             if (delta.seq <= acc.lastSeq) {
                 continue;
@@ -252,6 +262,31 @@ class SubagentAccumulatorClass {
         this.notifyChange(context.taskId);
     }
 
+    /**
+     * Register an in-flight subagent the renderer never saw start (thread
+     * entered or reloaded while a background agent was already running).
+     * The server's live snapshot is the transcript AND the seq base, so later
+     * deltas apply directly instead of parking for hydration. An entry that
+     * already exists — started here, or already completed — is left alone.
+     */
+    seedLive(snapshot: LiveSubagentSnapshot): void {
+        const { context } = snapshot;
+        if (this.accumulators.has(context.taskId)) return;
+        this.accumulators.set(context.taskId, {
+            taskId: context.taskId,
+            threadId: context.threadId,
+            message: this.cloneMessage({ ...snapshot.message, id: context.subagentMessageId }),
+            parentMessageId: context.parentMessageId,
+            parentToolCallId: context.parentToolCallId,
+            subagentMessageId: context.subagentMessageId,
+            lastSeq: snapshot.lastSeq,
+            pendingDeltas: [],
+            isStreaming: true,
+            hydrating: false,
+        });
+        this.notifyChange(context.taskId);
+    }
+
     /** Whether a tracked subagent is still waiting for its live snapshot. */
     isHydrating(taskId: string): boolean {
         return this.accumulators.get(taskId)?.hydrating ?? false;
@@ -344,6 +379,9 @@ class SubagentAccumulatorClass {
             if ('output' in part && part.output && typeof part.output === 'object') {
                 cloned.output = Array.isArray(part.output) ? [...part.output] : { ...part.output };
             }
+            if ('streamingOutput' in part && part.streamingOutput && typeof part.streamingOutput === 'object') {
+                cloned.streamingOutput = { ...(part.streamingOutput as object) };
+            }
             return cloned as UIPart;
         });
 
@@ -411,6 +449,31 @@ class SubagentAccumulatorClass {
                     part.state = delta.state;
                     if (delta.errorText) {
                         part.errorText = delta.errorText;
+                    }
+                }
+                break;
+            }
+
+            case 'tool_output_streaming': {
+                // Rolling tail of live stdout/stderr on the Bash part, resolved by
+                // toolCallId (the server sends partIndex -1). Mirrors the parent
+                // accumulator; the final output replaces it on tool_output_set.
+                let partIndex = delta.partIndex;
+                if (partIndex === -1 && delta.toolCallId) {
+                    partIndex = parts.findIndex(
+                        (p: UIPart) => p && typeof p === 'object' && 'toolCallId' in p && (p as { toolCallId: string }).toolCallId === delta.toolCallId
+                    );
+                }
+                const part = partIndex === -1 ? undefined : (parts[partIndex] as { type: string; streamingOutput?: { stdout: string; stderr: string } });
+                if (part && part.type?.startsWith('tool-')) {
+                    if (!part.streamingOutput) {
+                        part.streamingOutput = { stdout: '', stderr: '' };
+                    }
+                    if (delta.stream.stdout) {
+                        part.streamingOutput.stdout = appendStreamTail(part.streamingOutput.stdout, delta.stream.stdout);
+                    }
+                    if (delta.stream.stderr) {
+                        part.streamingOutput.stderr = appendStreamTail(part.streamingOutput.stderr, delta.stream.stderr);
                     }
                 }
                 break;

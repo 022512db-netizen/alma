@@ -207,3 +207,85 @@ describe('subagentAccumulator hydration (deltas arriving without a base)', () =>
         subagentAccumulator.cleanup(taskId);
     });
 });
+
+describe('subagentAccumulator late join (seeding from live snapshots) and Bash output streaming', () => {
+    function bashOutput(seq: number, stdout: string): MessageDelta {
+        return {
+            type: 'tool_output_streaming',
+            messageId: 'm',
+            threadId: THREAD,
+            seq,
+            partIndex: -1,
+            toolCallId: 'bash-1',
+            stream: { stdout },
+        };
+    }
+
+    test('seedLive publishes an in-flight agent as streaming at the snapshot seq, once', () => {
+        const taskId = `t-${Math.random()}`;
+        const onChange = vi.fn();
+        subagentAccumulator.setOnChange(onChange);
+        const snapshot: LiveSubagentSnapshot = { context: ctx(taskId), lastSeq: 7, message: baseMessage('server-id') };
+
+        subagentAccumulator.seedLive(snapshot);
+        subagentAccumulator.seedLive(snapshot);
+
+        const live = subagentAccumulator.getSubagent(taskId)!;
+        expect(live.isStreaming).toBe(true);
+        expect(live.message.id).toBe(`subagent-${taskId}-1000`);
+        expect(subagentAccumulator.getStreamingSubagentsByThread(THREAD).map(s => s.taskId)).toContain(taskId);
+        expect(onChange).toHaveBeenCalledTimes(1);
+
+        // Deltas at or below the snapshot seq are already in the snapshot; later ones apply.
+        subagentAccumulator.applyDeltas({ context: ctx(taskId), deltas: [textAppend(7, 0, 'STALE'), textAppend(8, 0, 'now')] });
+        expect((subagentAccumulator.getSubagent(taskId)!.message.parts[0] as { text: string }).text).toBe('Auditing now');
+
+        subagentAccumulator.setOnChange(undefined);
+        subagentAccumulator.cleanup(taskId);
+    });
+
+    test('seedLive never clobbers a transcript that is already live', () => {
+        const taskId = `t-${Math.random()}`;
+        subagentAccumulator.initMessage({ context: ctx(taskId), message: baseMessage('x') });
+        subagentAccumulator.applyDeltas({ context: ctx(taskId), deltas: [textAppend(1, 0, 'files')] });
+
+        subagentAccumulator.seedLive({ context: ctx(taskId), lastSeq: 0, message: baseMessage('older') });
+
+        expect((subagentAccumulator.getSubagent(taskId)!.message.parts[0] as { text: string }).text).toBe('Auditing files');
+        subagentAccumulator.cleanup(taskId);
+    });
+
+    test('Bash output streaming attaches to the tool part by toolCallId and ignores the seq gate', () => {
+        const taskId = `t-${Math.random()}`;
+        subagentAccumulator.seedLive({ context: ctx(taskId), lastSeq: 40, message: baseMessage('x') });
+
+        // The bash stream has its own counter (it started at 1 in the parent
+        // turn), so it must not be dropped as "already seen" nor advance lastSeq.
+        subagentAccumulator.applyDeltas({ context: ctx(taskId), deltas: [bashOutput(1, 'step1\n'), bashOutput(2, 'step2\n')] });
+
+        const part = subagentAccumulator.getSubagent(taskId)!.message.parts[1] as { state?: string; streamingOutput?: { stdout: string; stderr: string } };
+        expect(part.streamingOutput).toEqual({ stdout: 'step1\nstep2\n', stderr: '' });
+
+        // Bash part-state updates ride the same out-of-band counter.
+        subagentAccumulator.applyDeltas({
+            context: ctx(taskId),
+            deltas: [
+                {
+                    type: 'part_update',
+                    messageId: 'm',
+                    threadId: THREAD,
+                    seq: 3,
+                    partIndex: -1,
+                    toolCallId: 'bash-1',
+                    updates: { state: 'approval-requested' },
+                },
+            ],
+        });
+        expect((subagentAccumulator.getSubagent(taskId)!.message.parts[1] as { state?: string }).state).toBe('approval-requested');
+
+        subagentAccumulator.applyDeltas({ context: ctx(taskId), deltas: [textAppend(41, 0, 'next')] });
+        expect((subagentAccumulator.getSubagent(taskId)!.message.parts[0] as { text: string }).text).toBe('Auditing next');
+
+        subagentAccumulator.cleanup(taskId);
+    });
+});

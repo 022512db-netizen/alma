@@ -27,6 +27,25 @@ export interface BashStreamingContext {
 const threadContextMap = new Map<string, BashStreamingContext>();
 
 /**
+ * Streaming route for Bash calls made by a subagent. A subagent's transcript is
+ * addressed by its own message id and has its own lifetime — a background agent
+ * keeps running after the turn that dispatched it ends and its thread context
+ * is cleared — so it must not borrow the parent generation's context. The
+ * server registers this once; the subagent id in the hooks context is the
+ * whole routing key.
+ */
+export interface SubagentBashStreamingContext {
+    broadcastBashStream: (subagentMessageId: string, toolCallId: string, partIndex: number, chunk: { stdout?: string; stderr?: string }) => void;
+    broadcastBashPartUpdate: (subagentMessageId: string, toolCallId: string, partIndex: number, updates: Record<string, unknown>) => void;
+}
+
+let subagentContext: SubagentBashStreamingContext | null = null;
+
+export function setSubagentBashStreamingContext(context: SubagentBashStreamingContext | null): void {
+    subagentContext = context;
+}
+
+/**
  * Set the bash streaming context for a thread (called by server before streamText)
  */
 export function setBashStreamingContextForThread(threadId: string, context: BashStreamingContext): void {
@@ -70,6 +89,18 @@ export interface BashStreamingInfo {
 export function getBashStreamingInfo(): BashStreamingInfo | null {
     // Prefer AsyncLocalStorage-based context for proper isolation during concurrent requests
     const hooksContext = toolHooksContext.getContext();
+
+    if (hooksContext?.sessionId?.startsWith('subagent:') && hooksContext.messageId && hooksContext.threadId && subagentContext) {
+        const { threadId, messageId } = hooksContext;
+        const route = subagentContext;
+        return {
+            threadId,
+            messageId,
+            onStream: (toolCallId, partIndex, chunk) => route.broadcastBashStream(messageId, toolCallId, partIndex, chunk),
+            onPartUpdate: (toolCallId, partIndex, updates) => route.broadcastBashPartUpdate(messageId, toolCallId, partIndex, updates),
+        };
+    }
+
     let threadId = hooksContext?.threadId ?? getCurrentThreadId();
 
     if (!threadId) {

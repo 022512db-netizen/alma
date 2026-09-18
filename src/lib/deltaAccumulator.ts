@@ -21,7 +21,7 @@ interface AccumulatorState {
 // renderer heap by tens of MB and contributed to a renderer OOM crash
 // (Sentry ALMA-3A8).
 const MAX_STREAMING_OUTPUT_TAIL = 100_000;
-const appendStreamTail = (base: string, chunk: string): string => {
+export const appendStreamTail = (base: string, chunk: string): string => {
     const joined = base + chunk;
     return joined.length > MAX_STREAMING_OUTPUT_TAIL ? joined.slice(joined.length - MAX_STREAMING_OUTPUT_TAIL) : joined;
 };

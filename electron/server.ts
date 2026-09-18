@@ -130,7 +130,12 @@ import { setCreateThreadBroadcastCallback } from './tools/createThread';
 import { setDeleteThreadBroadcastCallback } from './tools/deleteThread';
 import { setCurrentModelContext, clearCurrentModelContext } from './tools/modelRegistry';
 import { setSubagentContextForThread, clearSubagentContextForThread, type SubagentRuntimeContext } from './tools/subagentContext';
-import { setBashStreamingContextForThread, clearBashStreamingContextForThread, type BashStreamingContext } from './tools/bashStreamingContext';
+import {
+    setBashStreamingContextForThread,
+    clearBashStreamingContextForThread,
+    setSubagentBashStreamingContext,
+    type BashStreamingContext,
+} from './tools/bashStreamingContext';
 import { killAllForegroundProcesses } from './tools/shellManager';
 import type {
     SubagentStreamPayload,
@@ -2585,12 +2590,20 @@ export class APIServer {
         }
     >();
 
-    /** Drop leftover subagent accumulators for a thread whose generation ended. */
+    /**
+     * Drop leftover subagent accumulators for a thread whose generation ended.
+     * A background agent outlives the turn that dispatched it: its accumulator
+     * stays, because it is the live transcript a late-joining renderer seeds
+     * from (getLiveSubagentSnapshots) and the target its Bash output streams
+     * to. Purging it mid-run made the next delta rebuild the transcript from
+     * empty parts — and persist that stub over the real row until completion.
+     */
     private purgeSubagentAccumulators(threadId: string): void {
         for (const [key, acc] of this.subagentAccumulators) {
-            if (acc.threadId === threadId) {
-                this.subagentAccumulators.delete(key);
-            }
+            if (acc.threadId !== threadId) continue;
+            const task = getTaskRecord(acc.taskId);
+            if (task?.runInBackground && task.status === 'running') continue;
+            this.subagentAccumulators.delete(key);
         }
     }
     private messageBridge: MessageBridge | null = null;
@@ -2844,6 +2857,39 @@ export class APIServer {
         // Surface remote host connect/disconnect transitions to the renderer live.
         remoteHostService.onHostStatusChange((hostId, status) => {
             this.broadcastThreadSync('remote_host_status', { hostId, status });
+        });
+        // A subagent's Bash streams to the subagent's own card, on the subagent's
+        // own lifetime (a background agent outlives the turn that dispatched it).
+        // The sequence counter is a separate stream from the subagent's transcript
+        // deltas; the renderer applies these by toolCallId and ignores their seq.
+        let subagentBashSeq = 0;
+        setSubagentBashStreamingContext({
+            broadcastBashStream: (subagentMessageId, toolCallId, partIndex, chunk) => {
+                const acc = this.subagentAccumulators.get(subagentMessageId);
+                if (!acc) return;
+                this.broadcastSubagentBashDelta(subagentMessageId, {
+                    type: 'tool_output_streaming',
+                    messageId: subagentMessageId,
+                    threadId: acc.threadId,
+                    seq: ++subagentBashSeq,
+                    partIndex,
+                    toolCallId,
+                    stream: chunk,
+                });
+            },
+            broadcastBashPartUpdate: (subagentMessageId, toolCallId, partIndex, updates) => {
+                const acc = this.subagentAccumulators.get(subagentMessageId);
+                if (!acc) return;
+                this.broadcastSubagentBashDelta(subagentMessageId, {
+                    type: 'part_update',
+                    messageId: subagentMessageId,
+                    threadId: acc.threadId,
+                    seq: ++subagentBashSeq,
+                    partIndex,
+                    toolCallId,
+                    updates,
+                });
+            },
         });
         this.setupMiddleware();
         this.setupRoutes();
@@ -12702,6 +12748,30 @@ export class APIServer {
      * is that base. Tool outputs are capped the same way the broadcast copies
      * are (renderer memory, see handleSubagentStreamEvent).
      */
+    /**
+     * Deliver a Bash stream/part update that is addressed to a subagent message
+     * to that subagent's card. The subagent's own accumulator is the routing
+     * identity; without one (agent already finished, or never streamed) there is
+     * nothing to attach a live preview to and the tool result carries the final
+     * output. Never a thread `message_delta`: a subagent transcript is not a
+     * message on the thread, and the renderer read those as proof of a running
+     * parent turn.
+     */
+    private broadcastSubagentBashDelta(subagentMessageId: string, delta: MessageDelta): void {
+        const acc = this.subagentAccumulators.get(subagentMessageId);
+        if (!acc) return;
+        this.broadcastThreadSync('subagent_message_delta', {
+            context: {
+                taskId: acc.taskId,
+                threadId: acc.threadId,
+                parentMessageId: acc.parentMessageId,
+                parentToolCallId: acc.parentToolCallId,
+                subagentMessageId,
+            },
+            deltas: [delta],
+        });
+    }
+
     private getLiveSubagentSnapshots(req: express.Request, res: express.Response) {
         try {
             const { threadId } = req.params;
@@ -21190,6 +21260,27 @@ Never:
                     // Set up bash streaming context for real-time command output
                     let bashDeltaSeq = 0;
                     const bashApprovalDecisionsByToolCallId = new Map<string, Record<string, unknown>>();
+                    // A subagent's Bash runs with the subagent's message id in its hooks
+                    // context, so its stream arrives here addressed to a `subagent-…`
+                    // message. That is not a message on the thread: deliver it to the
+                    // subagent's card as `subagent_message_delta` (its accumulators own
+                    // that transcript), never as a thread `message_delta` — the renderer
+                    // read those as proof of a running parent turn and re-marked a
+                    // finished reply as streaming while a background agent kept going.
+                    const broadcastBashDelta = (targetMessageId: string, delta: MessageDelta) => {
+                        // Subagent Bash normally takes the dedicated route registered in
+                        // the constructor; this is the belt for a hooks context that lost
+                        // its session id.
+                        if (this.parseTaskIdFromSubagentMessageId(targetMessageId)) {
+                            this.broadcastSubagentBashDelta(targetMessageId, delta);
+                            return;
+                        }
+                        this.broadcastThreadSync('message_delta', {
+                            messageId: targetMessageId,
+                            threadId,
+                            deltas: [delta],
+                        });
+                    };
                     const bashStreamingContext: BashStreamingContext = {
                         threadId,
                         messageId: messageStorageId,
@@ -21209,11 +21300,7 @@ Never:
                                 stream: chunk,
                             };
 
-                            this.broadcastThreadSync('message_delta', {
-                                messageId: targetMessageId,
-                                threadId,
-                                deltas: [delta],
-                            });
+                            broadcastBashDelta(targetMessageId, delta);
                         },
                         broadcastBashPartUpdate: (targetMessageId: string, toolCallId: string, partIndex: number, updates: Record<string, unknown>) => {
                             // Reset parent's inactivity timer — interactive approval still means active flow
@@ -21256,11 +21343,7 @@ Never:
                                 updates,
                             };
 
-                            this.broadcastThreadSync('message_delta', {
-                                messageId: targetMessageId,
-                                threadId,
-                                deltas: [delta],
-                            });
+                            broadcastBashDelta(targetMessageId, delta);
                         },
                     };
                     setBashStreamingContextForThread(threadId, bashStreamingContext);

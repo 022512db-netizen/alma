@@ -19,7 +19,7 @@ import {
 } from '@/lib/threadStateLedger';
 import { filterSubagentsByParentMessage, isInActivePath, shouldApplyStreamingMessageUpdate } from '@/lib/threadEventGates';
 import { shouldSyncThreadModelSelection } from '@/lib/threadModelSelection';
-import { subagentAccumulator } from '@/lib/subagentAccumulator';
+import { subagentAccumulator, type LiveSubagentSnapshot } from '@/lib/subagentAccumulator';
 import posthog from 'posthog-js';
 import { AnalyticsEvents } from '@/hooks/useAnalytics';
 import { ptcLiveCalls } from '@/lib/ptcLiveCalls';
@@ -885,7 +885,24 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
         const loadSubagentMessages = async () => {
             try {
-                const messages = await chatApiClient.getSubagentMessages(threadId);
+                // The DB rows carry no liveness: a background agent that is
+                // still running (run_in_background outlives the turn) has a
+                // persisted row like any finished one. The server's in-flight
+                // accumulators say which are still going; seeding those into
+                // the renderer accumulator keeps them streaming (footer, live
+                // deltas, completion) for a reload or late entry too.
+                const [messages, liveSnapshots] = await Promise.all([
+                    chatApiClient.getSubagentMessages(threadId),
+                    chatApiClient.getLiveSubagentSnapshots(threadId).catch(error => {
+                        console.warn('[ChatLayout] Live subagent snapshots unavailable:', error);
+                        return [] as LiveSubagentSnapshot[];
+                    }),
+                ]);
+                if (threadIdRef.current !== threadId) return;
+                for (const snapshot of liveSnapshots) {
+                    if (!snapshot.context.parentToolCallId) continue;
+                    subagentAccumulator.seedLive(snapshot);
+                }
                 if (messages.length === 0) return;
 
                 // Convert persisted messages to SubagentMessage format
@@ -894,14 +911,18 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     const parentToolCallId = msg.parentToolCallId;
                     if (!parentToolCallId) continue;
                     const taskId = msg.metadata?.subagentTaskId || parseTaskIdFromSubagentMessageId(msg.message.id) || msg.id;
+                    const live = subagentAccumulator.getSubagent(taskId);
 
-                    subagentMap.set(taskId, {
+                    subagentMap.set(
                         taskId,
-                        message: msg.message,
-                        isStreaming: false,
-                        parentMessageId: msg.metadata?.subagentParentMessageId || '',
-                        parentToolCallId,
-                    });
+                        live ?? {
+                            taskId,
+                            message: msg.message,
+                            isStreaming: false,
+                            parentMessageId: msg.metadata?.subagentParentMessageId || '',
+                            parentToolCallId,
+                        }
+                    );
                 }
 
                 if (subagentMap.size > 0) {

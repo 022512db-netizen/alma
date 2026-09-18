@@ -271,6 +271,8 @@ type SubagentToolPart = {
     input?: Record<string, unknown>;
     output?: unknown;
     errorText?: string;
+    /** Rolling tail of live Bash stdout/stderr while the tool runs (subagentAccumulator). */
+    streamingOutput?: { stdout: string; stderr: string };
 };
 
 // Normalize a subagent tool part for the shared ActivitySegment: map ACP tool
@@ -301,7 +303,14 @@ const SubagentToolDetail = memo(function SubagentToolDetail({ part }: { part: Su
         // Collapsible + ToolOpenContext the inner renderers expect.
         <Tool defaultOpen>
             {isBashTool ? (
-                <BashToolContent input={part.input} output={part.output} errorText={part.errorText} isStreaming={isRunning} bare />
+                <BashToolContent
+                    input={part.input}
+                    output={part.output}
+                    errorText={part.errorText}
+                    streamingOutput={isRunning ? part.streamingOutput : undefined}
+                    isStreaming={isRunning}
+                    bare
+                />
             ) : (
                 <ToolContent>
                     <ToolInput input={part.input} output={part.output} toolName={toolName} bareDiff />
