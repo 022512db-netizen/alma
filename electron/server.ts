@@ -22257,6 +22257,7 @@ Never:
                     // Add auto-selected skills if any (save if effectiveSkillIds has values, regardless of selection mode)
                     if (effectiveSkillIds && effectiveSkillIds.length > 0) {
                         postGenMetadata.autoSelectedSkills = effectiveSkillIds;
+                        postGenMetadata.autoSelectedSkillNames = effectiveSkillIds.map(id => skillsManager.getSkillById(id)?.name ?? id);
                         console.log('[Skills] Saving autoSelectedSkills to metadata:', effectiveSkillIds);
                     }
 

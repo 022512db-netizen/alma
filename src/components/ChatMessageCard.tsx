@@ -98,6 +98,7 @@ import remarkBreaks from 'remark-breaks';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
+import { resolveSkillNames } from '@/lib/skillNames';
 import { useI18n, usePendingToolApprovalsByThread, useResolvedToolApprovalsByThread, useSkills } from '@/hooks';
 import type { PendingToolApproval, ResolvedToolApproval } from '@/hooks/usePendingToolApprovals';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
@@ -2257,6 +2258,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                                 duration={message.metadata.reasoningDuration}
                                                 autoSelectedTools={showToolsMemories ? autoSelectedTools : undefined}
                                                 autoSelectedSkills={showToolsMemories ? autoSelectedSkills : undefined}
+                                                autoSelectedSkillNames={showToolsMemories ? message.metadata.autoSelectedSkillNames : undefined}
                                                 memories={showToolsMemories ? displayMemories : undefined}
                                             >
                                                 <ReasoningTrigger />
@@ -3025,8 +3027,8 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     const contextTools = autoSelectedTools?.length ? autoSelectedTools : message.metadata?.autoSelectedTools || [];
     const contextSkills = useMemo(() => {
         const ids = autoSelectedSkills?.length ? autoSelectedSkills : message.metadata?.autoSelectedSkills || [];
-        return ids.map(id => enabledSkills.find(s => s.id === id)?.name || id);
-    }, [autoSelectedSkills, message.metadata?.autoSelectedSkills, enabledSkills]);
+        return resolveSkillNames(ids, enabledSkills, message.metadata?.autoSelectedSkills, message.metadata?.autoSelectedSkillNames);
+    }, [autoSelectedSkills, message.metadata?.autoSelectedSkills, message.metadata?.autoSelectedSkillNames, enabledSkills]);
     const hasContext = !isUser && (contextMemories.length > 0 || contextTools.length > 0 || contextSkills.length > 0);
     const contextCounts = [
         contextMemories.length > 0 && t('chat.memory.retrievedCount', { count: contextMemories.length }),

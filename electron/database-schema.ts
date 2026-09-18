@@ -226,6 +226,11 @@ export interface ChatMessageMetadata {
     autoSelectedTools?: string[];
     // Auto-selected skills (when using auto skill selection mode)
     autoSelectedSkills?: string[];
+    // Names for autoSelectedSkills, index-aligned. Skill ids hash the skill's
+    // absolute path, so the same bundled skill has a different id in the
+    // packaged app and in `pnpm dev`, and a renamed/removed skill has none;
+    // the name is what history should show.
+    autoSelectedSkillNames?: string[];
     // Skills selected via slash command picker (shown as inline badges)
     slashSelectedSkills?: Array<{ id: string; name: string }>;
     // Number of memories retrieved for context

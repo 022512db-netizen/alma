@@ -10,6 +10,7 @@ import { createContext, memo, useContext, useEffect, useMemo, useRef, useState }
 import { useSettings } from '@/hooks/useSettings';
 import { useTranslation } from 'react-i18next';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
+import { resolveSkillNames } from '@/lib/skillNames';
 import { useSkills } from '@/hooks';
 import { Response } from './response';
 
@@ -25,6 +26,8 @@ type ReasoningContextValue = {
     duration: number;
     autoSelectedTools?: string[];
     autoSelectedSkills?: string[];
+    /** Persisted alongside message.metadata.autoSelectedSkills, index-aligned to those ids. */
+    autoSelectedSkillNames?: string[];
     memories?: MemoryInfo[];
 };
 
@@ -46,6 +49,7 @@ export type ReasoningProps = ComponentProps<typeof Collapsible> & {
     duration?: number;
     autoSelectedTools?: string[];
     autoSelectedSkills?: string[];
+    autoSelectedSkillNames?: string[];
     memories?: MemoryInfo[];
 };
 
@@ -61,6 +65,7 @@ export const Reasoning = memo(
         duration: durationProp,
         autoSelectedTools,
         autoSelectedSkills,
+        autoSelectedSkillNames,
         memories,
         children,
         ...props
@@ -125,8 +130,8 @@ export const Reasoning = memo(
         // streams; an inline value object forced React to walk the whole
         // reasoning subtree for context consumers on each of those renders.
         const contextValue = useMemo(
-            () => ({ isStreaming, isOpen, setIsOpen, duration, autoSelectedTools, autoSelectedSkills, memories }),
-            [isStreaming, isOpen, setIsOpen, duration, autoSelectedTools, autoSelectedSkills, memories]
+            () => ({ isStreaming, isOpen, setIsOpen, duration, autoSelectedTools, autoSelectedSkills, autoSelectedSkillNames, memories }),
+            [isStreaming, isOpen, setIsOpen, duration, autoSelectedTools, autoSelectedSkills, autoSelectedSkillNames, memories]
         );
 
         return (
@@ -144,7 +149,7 @@ export type ReasoningTriggerProps = ComponentProps<typeof CollapsibleTrigger> & 
 };
 
 export const ReasoningTrigger = memo(({ className, children, ...props }: ReasoningTriggerProps) => {
-    const { isStreaming, isOpen, duration, autoSelectedTools, autoSelectedSkills, memories } = useReasoning();
+    const { isStreaming, isOpen, duration, autoSelectedTools, autoSelectedSkills, autoSelectedSkillNames: persistedSkillNames, memories } = useReasoning();
     const { t } = useTranslation();
     const { collapsed: sidebarCollapsed, width: sidebarWidth } = useSidebarContext();
     const { enabledSkills } = useSkills();
@@ -154,11 +159,7 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
     const showMemories = Boolean(memories && memories.length > 0);
 
     // Resolve skill IDs to names
-    const autoSelectedSkillNames =
-        autoSelectedSkills?.map(id => {
-            const skill = enabledSkills.find(s => s.id === id);
-            return skill?.name || id;
-        }) || [];
+    const autoSelectedSkillNames = resolveSkillNames(autoSelectedSkills || [], enabledSkills, autoSelectedSkills, persistedSkillNames);
 
     return (
         <CollapsibleTrigger
