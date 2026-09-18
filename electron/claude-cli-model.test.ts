@@ -1,4 +1,7 @@
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LanguageModelV3StreamPart } from '@ai-sdk/provider';
@@ -80,7 +83,11 @@ async function collect(stream: ReadableStream<LanguageModelV3StreamPart>) {
 describe('claude-cli-model usage', () => {
     beforeEach(() => {
         spawnMock.mockReset();
-        process.env.PATH = `/usr/local/bin:${process.env.PATH ?? ''}`;
+        // The model refuses to start without a `claude` on PATH; the spawn is
+        // mocked, so any file with that name will do (CI has no Claude Code).
+        const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-fake-claude-'));
+        fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+        process.env.PATH = `${bin}${path.delimiter}${process.env.PATH ?? ''}`;
     });
 
     it('reports the LAST API call of the run as the finish usage, not the run-cumulative result usage', async () => {
