@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { PinIcon, XIcon, Loader2Icon } from 'lucide-react';
 import { useI18n } from '@/hooks';
+import { cn } from '@/lib/utils';
 import { referencesApiClient } from '@/services/referencesApiClient';
 import { workspaceApiClient, type PinnedReference } from '@/services/workspaceApiClient';
 import type { ReferenceCandidate } from '@/lib/references/core';
@@ -32,6 +33,11 @@ export function WorkspacePinsDialog({
     const [query, setQuery] = useState('');
     const [results, setResults] = useState<ReferenceCandidate[]>([]);
     const [error, setError] = useState<string | null>(null);
+    // Keyboard row in the result list. The list is the `@` picker's search
+    // over the same index, so it has to drive like one: arrows move, Enter
+    // pins, Escape clears. Without this the mouse was the only way to pick.
+    const [activeIndex, setActiveIndex] = useState(0);
+    const listRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         if (!open || !workspaceId) return;
@@ -49,7 +55,8 @@ export function WorkspacePinsDialog({
     // Debounced object search across all kinds.
     useEffect(() => {
         if (!open) return;
-        const q = query.trim();
+        // A leading `@` is how the composer spells the same search; accept it.
+        const q = query.trim().replace(/^@/, '');
         if (!q) {
             setResults([]);
             return;
@@ -86,6 +93,38 @@ export function WorkspacePinsDialog({
         persist([...pins, { uri: candidate.uri, label: candidate.title || candidate.uri }]);
         setQuery('');
         setResults([]);
+    };
+
+    const visibleResults = useMemo(() => results.filter(r => !pins.some(p => p.uri === r.uri)), [results, pins]);
+    useEffect(() => {
+        setActiveIndex(0);
+    }, [visibleResults]);
+    useEffect(() => {
+        listRef.current?.querySelector(`[data-index="${activeIndex}"]`)?.scrollIntoView({ block: 'nearest' });
+    }, [activeIndex]);
+
+    const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+        // IME-safe: the arrows/Enter that drive a composition are not ours.
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        const n = visibleResults.length;
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (n) setActiveIndex(prev => (prev + 1) % n);
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (n) setActiveIndex(prev => (prev - 1 + n) % n);
+        } else if (e.key === 'Enter') {
+            if (!n) return;
+            e.preventDefault();
+            const candidate = visibleResults[activeIndex];
+            if (candidate) addPin(candidate);
+        } else if (e.key === 'Escape' && (query || n)) {
+            // First Escape clears the search; a second one closes the dialog.
+            e.preventDefault();
+            e.stopPropagation();
+            setQuery('');
+            setResults([]);
+        }
     };
 
     return (
@@ -133,28 +172,45 @@ export function WorkspacePinsDialog({
                             <Input
                                 value={query}
                                 onChange={e => setQuery(e.target.value)}
+                                onKeyDown={handleSearchKeyDown}
                                 placeholder={t('workspace.pins.searchPlaceholder')}
                                 spellCheck={false}
                                 className="h-9"
+                                role="combobox"
+                                aria-expanded={visibleResults.length > 0}
+                                aria-controls="workspace-pins-results"
+                                aria-activedescendant={visibleResults.length > 0 ? `workspace-pins-option-${activeIndex}` : undefined}
                             />
-                            {results.length > 0 && (
-                                <div className="max-h-56 space-y-0.5 overflow-y-auto rounded-md border p-1">
-                                    {results
-                                        .filter(r => !pins.some(p => p.uri === r.uri))
-                                        .map(candidate => (
-                                            <button
-                                                key={candidate.uri}
-                                                type="button"
-                                                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left transition-colors hover:bg-muted"
-                                                onClick={() => addPin(candidate)}
-                                            >
-                                                <ReferenceKindIcon kind={candidate.kind} className="shrink-0 text-muted-foreground" />
-                                                <span className="flex-1 truncate text-left text-sm">{candidate.title}</span>
-                                                {candidate.subtitle && (
-                                                    <span className="max-w-40 truncate text-xs text-muted-foreground">{candidate.subtitle}</span>
-                                                )}
-                                            </button>
-                                        ))}
+                            {visibleResults.length > 0 && (
+                                <div
+                                    ref={listRef}
+                                    id="workspace-pins-results"
+                                    role="listbox"
+                                    className="max-h-56 space-y-0.5 overflow-y-auto rounded-md border p-1"
+                                >
+                                    {visibleResults.map((candidate, index) => (
+                                        <button
+                                            key={candidate.uri}
+                                            id={`workspace-pins-option-${index}`}
+                                            data-index={index}
+                                            role="option"
+                                            aria-selected={index === activeIndex}
+                                            type="button"
+                                            tabIndex={-1}
+                                            className={cn(
+                                                'flex w-full items-center gap-2 rounded px-2 py-1.5 text-left transition-colors hover:bg-muted',
+                                                index === activeIndex && 'bg-muted'
+                                            )}
+                                            onMouseEnter={() => setActiveIndex(index)}
+                                            onClick={() => addPin(candidate)}
+                                        >
+                                            <ReferenceKindIcon kind={candidate.kind} className="shrink-0 text-muted-foreground" />
+                                            <span className="flex-1 truncate text-left text-sm">{candidate.title}</span>
+                                            {candidate.subtitle && (
+                                                <span className="max-w-40 truncate text-xs text-muted-foreground">{candidate.subtitle}</span>
+                                            )}
+                                        </button>
+                                    ))}
                                 </div>
                             )}
                             {isSaving && <p className="text-xs text-muted-foreground">{t('workspace.pins.saving')}</p>}
