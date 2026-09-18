@@ -4234,6 +4234,7 @@ Environment:
                 const who = m.role === 'assistant' ? 'Alma' : (m.metadata && m.metadata.teamAuthor && m.metadata.teamAuthor.name) || m.role;
                 const slot = (m.metadata && m.metadata.slotId) || m.id;
                 console.log(`[${m.timestamp}] ${who} (${slot})${m.metadata && m.metadata.replyToSlotId ? ` ↩ ${m.metadata.replyToSlotId}` : ''}`);
+                if (m.metadata && m.metadata.quote) console.log(String(m.metadata.quote).replace(/^/gm, '  > '));
                 const t = textOf(m);
                 if (t) console.log(t.replace(/^/gm, '  '));
             }
@@ -4245,10 +4246,10 @@ Environment:
             const id = args[2];
             const text = args
                 .slice(3)
-                .filter((a, i, arr) => !['--reply', '--ask', '--draft'].includes(a) && arr[i - 1] !== '--reply')
+                .filter((a, i, arr) => !['--reply', '--quote', '--ask', '--draft'].includes(a) && !['--reply', '--quote'].includes(arr[i - 1]))
                 .join(' ');
             if (!id || !text) {
-                console.error('Usage: alma team submit <threadId> <text…> [--reply <slotId>] [--ask] [--draft]');
+                console.error('Usage: alma team submit <threadId> <text…> [--reply <slotId> [--quote <passage>]] [--ask] [--draft]');
                 process.exit(1);
             }
             if (isDraft) {
@@ -4266,6 +4267,7 @@ Environment:
             const r = await api('POST', `/api/team/channels/${encodeURIComponent(id)}/submit`, {
                 text,
                 replyToSlotId: flagValue('--reply') || null,
+                quote: flagValue('--quote') || null,
                 askTeamAlma: args.includes('--ask'),
             });
             const why = { silent: "team Alma is silent for members (organizer's policy)", rate_member: 'your hourly limit for team Alma is reached', rate_channel: "this channel's hourly limit for team Alma is reached" }[r.reason];
@@ -4284,7 +4286,7 @@ Environment:
         console.error("  policy [set --mode … --topics … --rate-member N --rate-channel N]   when the team's Alma answers (organizer sets)");
         console.error('  join <invite-link> [--name me]      become a member (or: join <hostUrl> <code>)');
         console.error('  messages <threadId> [-n 50]         read a channel');
-        console.error('  submit <threadId> <text> [--reply <slotId>] [--ask]   post (@alma or --ask to get an answer)');
+        console.error('  submit <threadId> <text> [--reply <slotId> [--quote <passage>]] [--ask]   post (@alma or --ask to get an answer)');
         console.error('  submit … --draft                    stage it in the Team page composer for the person to post');
         process.exit(1);
     }

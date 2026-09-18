@@ -267,9 +267,10 @@ export class TeamHostListener {
 
         app.post('/api/team/channels/:id/submit', auth, async (req: MemberRequest, res) => {
             try {
-                const { text, replyToSlotId, askTeamAlma, files } = (req.body ?? {}) as {
+                const { text, replyToSlotId, quote, askTeamAlma, files } = (req.body ?? {}) as {
                     text?: string;
                     replyToSlotId?: string;
+                    quote?: string | null;
                     askTeamAlma?: boolean;
                     files?: TeamSubmitFile[];
                 };
@@ -281,7 +282,7 @@ export class TeamHostListener {
                 const result = await this.core.submit(
                     req.params.id,
                     { memberId: req.member!.id, name: req.member!.name, avatar: req.member!.avatar },
-                    { text: text ?? '', replyToSlotId: replyToSlotId ?? null, askTeamAlma: askTeamAlma === true, files }
+                    { text: text ?? '', replyToSlotId: replyToSlotId ?? null, quote: quote ?? null, askTeamAlma: askTeamAlma === true, files }
                 );
                 res.json(result);
             } catch (err) {

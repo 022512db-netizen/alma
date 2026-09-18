@@ -3504,9 +3504,14 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         >
             {isUser && message.metadata?.teamAuthor && (
                 // A teammate's post in a shared thread: say who, above their bubble.
-                <div className="mb-1 flex items-center justify-end gap-1.5 px-2 text-xs text-muted-foreground">
-                    <PersonAvatar name={message.metadata.teamAuthor.name} avatar={message.metadata.teamAuthor.avatar} size={16} />
-                    <span className="truncate">{message.metadata.teamAuthor.name}</span>
+                <div className="mb-1 flex flex-col items-end gap-1 px-2 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-1.5">
+                        <PersonAvatar name={message.metadata.teamAuthor.name} avatar={message.metadata.teamAuthor.avatar} size={16} />
+                        <span className="truncate">{message.metadata.teamAuthor.name}</span>
+                    </div>
+                    {message.metadata.quote && (
+                        <div className="line-clamp-3 max-w-[80%] whitespace-pre-wrap border-l-2 border-border pl-2 text-left">{message.metadata.quote}</div>
+                    )}
                 </div>
             )}
             <ChatMessageContent

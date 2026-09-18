@@ -157,6 +157,12 @@ export function TeamPage() {
     // Composer
     const [draft, setDraft] = useState('');
     const [replyTo, setReplyTo] = useState<TeamMessage | null>(null);
+    // The passage a reply points at (selected in the message list); it only
+    // exists alongside a reply target and goes when the target does.
+    const [replyQuote, setReplyQuote] = useState<string | null>(null);
+    useEffect(() => {
+        if (!replyTo) setReplyQuote(null);
+    }, [replyTo]);
     const [sending, setSending] = useState(false);
     const [sendError, setSendError] = useState<string | null>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -359,6 +365,7 @@ export function TeamPage() {
                 text,
                 files,
                 replyToSlotId: replyTo ? (replyTo.metadata.slotId ?? replyTo.id) : null,
+                quote: replyTo ? replyQuote : null,
                 askTeamAlma: ask && !almaSilenced,
             });
             setQuiet(
@@ -463,8 +470,9 @@ export function TeamPage() {
                         highlightSlot={highlightSlot}
                         onHighlighted={() => setHighlightSlot(null)}
                         avatars={avatars}
-                        onReply={m => {
+                        onReply={(m, quote) => {
                             setReplyTo(m);
+                            setReplyQuote(quote ?? null);
                             textareaRef.current?.focus();
                         }}
                     />
@@ -481,6 +489,7 @@ export function TeamPage() {
                     sending={sending}
                     disabled={!channelId}
                     replyTo={replyTo}
+                    replyQuote={replyQuote}
                     onCancelReply={() => setReplyTo(null)}
                     proposed={proposed !== null}
                     onDiscardProposed={discardProposed}

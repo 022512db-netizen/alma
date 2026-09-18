@@ -30371,11 +30371,15 @@ ${result.logs}
                     if (model && !model.includes(':')) model = this.resolveUnprefixedModel(model) || model;
                     if (!model) throw new Error('No model configured for the team channel');
                     const author = metadata.teamAuthor as { name?: string } | undefined;
+                    const quote = typeof metadata.quote === 'string' ? metadata.quote : '';
                     const ephemeralContext = [
                         '<team_channel>',
                         "You are this team's shared Alma in a team channel hosted on the organizer's machine.",
                         'Several people post here; each message names its author. Answer the message that addressed you (@alma).',
                         `The current message is from: ${author?.name ?? 'a member'}.`,
+                        // A quoted reply points at one passage of an earlier
+                        // message — say which, or "this" in their text is a guess.
+                        ...(quote ? [`They are replying to this passage of an earlier message in the channel:\n"""\n${quote}\n"""`] : []),
                         '</team_channel>',
                     ].join('\n');
                     await this.generateChatResponse(threadId, model, message, { source: 'team', userMessageMetadata: metadata, ephemeralContext });

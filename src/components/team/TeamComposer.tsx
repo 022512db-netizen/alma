@@ -34,6 +34,8 @@ export interface TeamComposerProps {
     sending: boolean;
     disabled: boolean;
     replyTo: TeamMessage | null;
+    /** The passage of `replyTo` the person selected, when the reply points at one. */
+    replyQuote: string | null;
     onCancelReply: () => void;
     /** Text proposed by this machine's Alma (`alma team submit --draft`). */
     proposed: boolean;
@@ -60,6 +62,7 @@ export function TeamComposer({
     sending,
     disabled,
     replyTo,
+    replyQuote,
     onCancelReply,
     proposed,
     onDiscardProposed,
@@ -216,7 +219,7 @@ export function TeamComposer({
                                     <span className="shrink-0">
                                         Replying to <span className="text-foreground">{authorOf(replyTo)}</span>
                                     </span>
-                                    <span className="min-w-0 flex-1 truncate text-left">{textOf(replyTo).slice(0, 120)}</span>
+                                    <span className="min-w-0 flex-1 truncate text-left">{(replyQuote ?? textOf(replyTo)).slice(0, 120)}</span>
                                     <button
                                         type="button"
                                         aria-label="Cancel reply"

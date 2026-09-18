@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CornerUpLeft } from 'lucide-react';
 import { Response } from '@/components/ai-elements/response';
 import { LoadingOrb } from '@/components/ui/loading-orb';
@@ -71,7 +71,8 @@ export interface TeamMessagesProps {
     loading: boolean;
     error: string | null;
     empty: ReactNode;
-    onReply: (m: TeamMessage) => void;
+    /** Reply to a message; with `quote`, to one passage of it the person selected. */
+    onReply: (m: TeamMessage, quote?: string) => void;
     /** A slot to scroll to and flash once the list has it (arriving from search). */
     highlightSlot?: string | null;
     onHighlighted?: () => void;
@@ -119,8 +120,30 @@ export function TeamMessages({ messages, generating, myId, loading, error, empty
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [highlightSlot, loading, messages]);
 
+    const selection = useRowSelection(listRef, bySlot);
+
     return (
         <div ref={listRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-6">
+            {selection && (
+                <div
+                    role="toolbar"
+                    onMouseDown={e => e.preventDefault()}
+                    style={{ position: 'fixed', top: selection.top, left: selection.left, transform: 'translateX(-50%)', zIndex: 60 }}
+                    className="rounded-md border border-border bg-popover text-xs font-medium text-popover-foreground shadow-md"
+                >
+                    <button
+                        type="button"
+                        onClick={() => {
+                            window.getSelection()?.removeAllRanges();
+                            onReply(selection.message, selection.text);
+                        }}
+                        className="flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors hover:bg-muted"
+                    >
+                        <CornerUpLeft size={12} />
+                        Reply to this
+                    </button>
+                </div>
+            )}
             {loading && messages.length === 0 && <div className="flex h-full items-center justify-center text-xs text-muted-foreground">Loading…</div>}
             {error && <div className="py-6 text-xs text-destructive">{error}</div>}
             {!loading && !error && messages.length === 0 && !pendingAnswer && <div className="flex h-full items-center justify-center">{empty}</div>}
@@ -180,13 +203,21 @@ export function TeamMessages({ messages, generating, myId, loading, error, empty
                                         </div>
                                     )}
                                     {replied && (
+                                        // A quoted reply shows the passage it points at; a plain one, the start of the message.
                                         <button
                                             type="button"
                                             onClick={() => jumpTo(replied.metadata.slotId ?? replied.id)}
-                                            className="mb-1 mt-0.5 flex max-w-full items-baseline gap-1.5 truncate border-l-2 border-border pl-2 text-left text-xs text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
+                                            className={cn(
+                                                'mb-1 mt-0.5 flex max-w-full items-baseline gap-1.5 border-l-2 border-border pl-2 text-left text-xs text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground',
+                                                m.metadata.quote ? 'overflow-hidden' : 'truncate'
+                                            )}
                                         >
                                             <span className="shrink-0 font-medium">{authorOf(replied)}</span>
-                                            <span className="truncate">{textOf(replied).slice(0, 160)}</span>
+                                            {m.metadata.quote ? (
+                                                <span className="line-clamp-3 whitespace-pre-wrap">{m.metadata.quote}</span>
+                                            ) : (
+                                                <span className="truncate">{textOf(replied).slice(0, 160)}</span>
+                                            )}
                                         </button>
                                     )}
                                     {isAlma ? (
@@ -258,6 +289,76 @@ function MessageImages({ message }: { message: TeamMessage }) {
             })}
         </div>
     );
+}
+
+const MIN_QUOTE_CHARS = 3;
+const MAX_QUOTE_CHARS = 2000;
+
+function rowSlotOf(node: Node | null): string | null {
+    let el: HTMLElement | null = node instanceof HTMLElement ? node : (node?.parentElement ?? null);
+    while (el) {
+        const slot = el.getAttribute('data-slot-id');
+        if (slot) return slot;
+        el = el.parentElement;
+    }
+    return null;
+}
+
+/**
+ * A text selection inside one message row — the anchor for a quoted reply.
+ * Same gesture the private chat uses for @snippet: select, and a small
+ * affordance appears above the selection. Anything spanning rows, or made
+ * inside the composer, is not an anchor.
+ */
+function useRowSelection(listRef: React.RefObject<HTMLDivElement>, bySlot: Map<string, TeamMessage>) {
+    const [state, setState] = useState<{ message: TeamMessage; text: string; left: number; top: number } | null>(null);
+    useEffect(() => {
+        let raf = 0;
+        const evaluate = () => {
+            const sel = window.getSelection();
+            const list = listRef.current;
+            if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !list) return setState(null);
+            const range = sel.getRangeAt(0);
+            if (!list.contains(range.commonAncestorContainer)) return setState(null);
+            const text = sel.toString().trim();
+            if (text.length < MIN_QUOTE_CHARS || text.length > MAX_QUOTE_CHARS) return setState(null);
+            const start = rowSlotOf(range.startContainer);
+            if (!start || start !== rowSlotOf(range.endContainer)) return setState(null);
+            const message = bySlot.get(start);
+            const rect = range.getBoundingClientRect();
+            if (!message || (rect.width === 0 && rect.height === 0)) return setState(null);
+            setState({
+                message,
+                text,
+                left: Math.min(Math.max(60, rect.left + rect.width / 2), window.innerWidth - 60),
+                top: Math.max(8, rect.top - 36),
+            });
+        };
+        const onMouseUp = () => {
+            cancelAnimationFrame(raf);
+            raf = requestAnimationFrame(() => setTimeout(evaluate, 0));
+        };
+        const onKeyUp = (e: KeyboardEvent) => {
+            if (e.shiftKey || e.key === 'Shift') onMouseUp();
+        };
+        const onSelectionChange = () => {
+            const sel = window.getSelection();
+            if (!sel || sel.isCollapsed) setState(null);
+        };
+        const onScroll = () => setState(null);
+        document.addEventListener('mouseup', onMouseUp);
+        document.addEventListener('keyup', onKeyUp);
+        document.addEventListener('selectionchange', onSelectionChange);
+        window.addEventListener('scroll', onScroll, true);
+        return () => {
+            cancelAnimationFrame(raf);
+            document.removeEventListener('mouseup', onMouseUp);
+            document.removeEventListener('keyup', onKeyUp);
+            document.removeEventListener('selectionchange', onSelectionChange);
+            window.removeEventListener('scroll', onScroll, true);
+        };
+    }, [listRef, bySlot]);
+    return state;
 }
 
 /** Revealed on hover — sits right after the name and time, not at the row's edge. */

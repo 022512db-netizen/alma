@@ -85,6 +85,8 @@ export interface TeamMessage {
         slotId?: string;
         depth?: number;
         replyToSlotId?: string;
+        /** The passage of the replied-to message this reply points at. */
+        quote?: string;
         source?: string;
         [key: string]: unknown;
     };
@@ -210,7 +212,7 @@ class TeamAPIClient {
 
     submit(
         threadId: string,
-        input: { text: string; replyToSlotId?: string | null; askTeamAlma?: boolean; files?: TeamSubmitFile[] }
+        input: { text: string; replyToSlotId?: string | null; quote?: string | null; askTeamAlma?: boolean; files?: TeamSubmitFile[] }
     ): Promise<{ asked: boolean; steered: boolean; reason: TeamSubmitReason }> {
         return this.request(`/api/team/channels/${encodeURIComponent(threadId)}/submit`, { method: 'POST', body: JSON.stringify(input) }, 60_000);
     }

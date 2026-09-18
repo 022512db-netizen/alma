@@ -184,6 +184,8 @@ export interface ChatMessageMetadata {
     source?: string;
     /** Set on user messages posted by a teammate (electron/team/core.ts); absent = the organizer. */
     teamAuthor?: { memberId: string; name: string; avatar?: string | null };
+    /** Team reply: the passage of an earlier message this one points at. */
+    quote?: string;
     sentAtTimeZone?: string;
     reasoningDuration?: number;
     usage?: ChatMessageUsageMetadata;

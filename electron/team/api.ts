@@ -173,9 +173,10 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
 
     app.post('/api/team/channels/:id/submit', async (req, res) => {
         try {
-            const { text, replyToSlotId, askTeamAlma, files } = (req.body ?? {}) as {
+            const { text, replyToSlotId, quote, askTeamAlma, files } = (req.body ?? {}) as {
                 text?: string;
                 replyToSlotId?: string | null;
+                quote?: string | null;
                 askTeamAlma?: boolean;
                 files?: TeamSubmitFile[];
             };
@@ -183,7 +184,7 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
                 const result = await core.submit(
                     req.params.id,
                     { memberId: svc.ORGANIZER_ID, name: core.hostName(), avatar: deps.readHostSettings().avatar },
-                    { text: text ?? '', replyToSlotId: replyToSlotId ?? null, askTeamAlma: askTeamAlma === true, files }
+                    { text: text ?? '', replyToSlotId: replyToSlotId ?? null, quote: quote ?? null, askTeamAlma: askTeamAlma === true, files }
                 );
                 return res.json(result);
             }
@@ -201,6 +202,7 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
                 await client.request('POST', `/api/team/channels/${encodeURIComponent(req.params.id)}/submit`, {
                     text,
                     replyToSlotId,
+                    quote,
                     askTeamAlma,
                     files: inline,
                 })

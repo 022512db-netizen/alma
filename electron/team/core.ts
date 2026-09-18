@@ -85,6 +85,9 @@ export interface TeamCoreDeps {
 }
 
 /** Thread-sync event types that members are allowed to observe. */
+/** Longest passage a reply may quote — a selection, not a repost. */
+const MAX_TEAM_QUOTE_CHARS = 2000;
+
 const FORWARDED_EVENTS = new Set(['message_added', 'message_updated', 'message_deleted', 'thread_generating', 'thread_updated', 'generation_error']);
 
 export class TeamCore {
@@ -341,13 +344,18 @@ export class TeamCore {
     async submit(
         threadId: string,
         author: svc.TeamAuthor,
-        input: { text: string; replyToSlotId?: string | null; askTeamAlma?: boolean; files?: TeamSubmitFile[] }
+        input: { text: string; replyToSlotId?: string | null; quote?: string | null; askTeamAlma?: boolean; files?: TeamSubmitFile[] }
     ): Promise<{ asked: boolean; steered: boolean; reason: svc.TeamAlmaVerdict['reason'] }> {
         this.assertChannel(threadId);
         const text = (input.text ?? '').trim();
         const files = this.checkFiles(input.files);
         if (!text && files.length === 0) throw Object.assign(new Error('Empty submission'), { status: 400 });
         if (text.length > 20_000) throw Object.assign(new Error('Submission too long'), { status: 413 });
+        // A quote is the passage the reply points at — only meaningful with a
+        // reply target, and never longer than something a person selected.
+        const quote = typeof input.quote === 'string' ? input.quote.trim() : '';
+        if (quote && !input.replyToSlotId) throw Object.assign(new Error('A quote needs a reply target'), { status: 400 });
+        if (quote.length > MAX_TEAM_QUOTE_CHARS) throw Object.assign(new Error('Quote too long'), { status: 413 });
 
         const metadata: Record<string, unknown> = {
             source: 'team',
@@ -355,6 +363,7 @@ export class TeamCore {
             submittedAt: new Date().toISOString(),
         };
         if (input.replyToSlotId) metadata.replyToSlotId = input.replyToSlotId;
+        if (quote) metadata.quote = quote;
 
         const verdict = svc.decideTeamAlma({ text, askTeamAlma: input.askTeamAlma === true, author, threadId });
         svc.audit(author.memberId, 'channel.submit', { threadId, chars: text.length, files: files.length, ask: verdict.answer, reason: verdict.reason });
