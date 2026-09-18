@@ -477,14 +477,13 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
                         </TooltipContent>
                     </Tooltip>
                 </div>
-                {/* Browser-style ← → over the content pane. ml-6 clears the
-                    sidebar card's right edge (card margin plus the inset the
-                    compose button keeps from that edge) so the back button's
-                    hover disc never straddles the card corner, and the pair
-                    reads as the pane's own control, not a fourth sidebar
-                    action; the phone nav bar has its own back. */}
+                {/* Browser-style ← → over the content pane. ml-4 puts the
+                    back button a few px past the sidebar card's right edge
+                    so its hover disc never straddles the card corner, and
+                    the pair reads as the pane's own control, not a fourth
+                    sidebar action; the phone nav bar has its own back. */}
                 {!isIOS && (
-                    <div className="pointer-events-auto ml-6" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                    <div className="pointer-events-auto ml-4" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                         <HistoryNavButtons threads={threads} shortcuts={{ back: settings?.keybindings?.goBack, forward: settings?.keybindings?.goForward }} />
                     </div>
                 )}
