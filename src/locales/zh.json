@@ -187,6 +187,8 @@
         "aiAvatarLabel": "A",
         "aiThinking": "思考中...",
         "followBottom": "跟随底部",
+        "returnToThread": "返回“{{title}}”",
+        "returnToPreviousThread": "返回上一个对话",
         "autoCompact": {
             "compacting": "正在压缩上下文...",
             "compacted": "已压缩 {{count}} 条消息",

@@ -187,6 +187,8 @@
         "aiAvatarLabel": "A",
         "aiThinking": "考え中...",
         "followBottom": "下に向かう",
+        "returnToThread": "「{{title}}」に戻る",
+        "returnToPreviousThread": "前のスレッドに戻る",
         "autoCompact": {
             "compacting": "コンテキストを圧縮中...",
             "compacted": "{{count}}件のメッセージを圧縮",

@@ -93,6 +93,7 @@ import { CreateBundleDialog } from '@/components/crystal/CreateBundleDialog';
 import { RecipeReadyBanner } from '@/components/references/RecipeReadyBanner';
 import { ProjectSuggestionBanner } from '@/components/projects/ProjectSuggestionBanner';
 import { useOpenReference } from '@/components/references/useOpenReference';
+import { ThreadReturnPill } from '@/components/references/ThreadReturnPill';
 import { useACPCommands } from '@/hooks';
 import { PluginStatusBarInline } from '@/components/PluginStatusBar';
 import { settingsSyncClient } from '@/lib/settingsSync';
@@ -3093,6 +3094,8 @@ export function Chat({
 
     return (
         <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative">
+            {/* Way back after a reference jump landed here from another thread. */}
+            <ThreadReturnPill currentThreadId={threadId} />
             {isThreadContentVisible && (currentThread.messages.length > 0 || currentThread.isGenerating) && (
                 // Top breath above the first message (pt-3 + pb-2 = 20px). The Crew pill used to
                 // live here, but as a top-right badge it unavoidably either covered the (right-

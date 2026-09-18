@@ -187,6 +187,8 @@
         "aiAvatarLabel": "A",
         "aiThinking": "Thinking...",
         "followBottom": "Follow bottom",
+        "returnToThread": "Back to “{{title}}”",
+        "returnToPreviousThread": "Back to previous thread",
         "autoCompact": {
             "compacting": "Compacting context...",
             "compacted": "{{count}} messages compacted",
