@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { NavigationType } from 'react-router-dom';
-import { EMPTY_LEDGER, backEntry, forwardEntry, recordNavigation, threadIdOfPath, type HistoryEntry, type HistoryLedger } from './navigationHistory';
+import {
+    EMPTY_LEDGER,
+    backEntry,
+    forwardEntry,
+    installSamePagePushGuard,
+    recordNavigation,
+    threadIdOfPath,
+    type HistoryEntry,
+    type HistoryLedger,
+} from './navigationHistory';
 
 const e = (key: string, path = `/chat/${key}`) => ({ key, path });
 // Router-made navigations: the browser length follows the ledger.
@@ -86,6 +95,15 @@ describe('recordNavigation', () => {
         expect(l.index).toBe(1);
     });
 
+    it('keeps a push of the current path in place (the guard made it a replace)', () => {
+        let l = start(e('default', '/'));
+        l = push(l, e('a'));
+        l = recordNavigation(l, NavigationType.Push, e('a-again', '/chat/a'), l.length);
+        expect(l.entries.map(x => x.key)).toEqual(['default', 'a-again']);
+        expect(l.index).toBe(1);
+        expect(backEntry(l)).toEqual(e('default', '/'));
+    });
+
     it('ignores a repeated arrival of the current key', () => {
         let l = start(e('default', '/'));
         l = push(l, e('a'));
@@ -99,5 +117,31 @@ describe('threadIdOfPath', () => {
         expect(threadIdOfPath('/chat/a%20b?x=1')).toBe('a b');
         expect(threadIdOfPath('/')).toBeNull();
         expect(threadIdOfPath('/team')).toBeNull();
+    });
+});
+
+describe('installSamePagePushGuard', () => {
+    const fakeWindow = (href: string) => {
+        const calls: string[] = [];
+        const history = {
+            state: { idx: 3 } as unknown,
+            pushState(state: unknown, _u: string, url?: string | URL | null) {
+                calls.push(`push ${String(url)} idx=${(state as { idx: number }).idx}`);
+            },
+            replaceState(state: unknown, _u: string, url?: string | URL | null) {
+                calls.push(`replace ${String(url)} idx=${(state as { idx: number }).idx}`);
+            },
+        };
+        return { win: { history, location: { href } } as unknown as Window, calls };
+    };
+
+    it('turns a push of the current page into a replace at the current index', () => {
+        const { win, calls } = fakeWindow('file:///app/index.html#/chat/a');
+        const uninstall = installSamePagePushGuard(win);
+        win.history.pushState({ key: 'k1', idx: 4 }, '', '#/chat/a');
+        win.history.pushState({ key: 'k2', idx: 4 }, '', '#/chat/b');
+        uninstall();
+        win.history.pushState({ key: 'k3', idx: 5 }, '', '#/chat/a');
+        expect(calls).toEqual(['replace #/chat/a idx=3', 'push #/chat/b idx=4', 'push #/chat/a idx=5']);
     });
 });

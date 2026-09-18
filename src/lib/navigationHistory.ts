@@ -53,18 +53,48 @@ export function recordNavigation(ledger: HistoryLedger, type: NavigationType, en
     const current = entries[index];
     // Effects run twice under StrictMode; the same arrival must not double up.
     if (current && same(current, entry)) return ledger;
+    // The page the window is already on: installSamePagePushGuard turned
+    // the browser's push into a replace, so the ledger does the same.
+    const replace = type === NavigationType.Replace || (type === NavigationType.Push && current?.path === entry.path);
     if (type === NavigationType.Pop && current && historyLength === ledger.length) {
         const at = nearestMatch(entries, index, entry);
         if (at >= 0) return { entries, index: at, length: historyLength };
         // Nothing like it on the ledger: a hand-set hash. The browser pushed
         // it, so do we.
     }
-    if (type === NavigationType.Replace && current) {
+    if (replace && current) {
         const next = entries.slice();
         next[index] = entry;
         return { entries: next, index, length: historyLength };
     }
     return { entries: [...entries.slice(0, index + 1), entry], index: index + 1, length: historyLength };
+}
+
+/**
+ * Pushing the location the window is already at — a "Go to thread" button
+ * clicked twice, the current thread picked again in a sidebar — would give
+ * the browser a second entry for the same page, and ← would then have to be
+ * pressed once per click to get anywhere. One page, one entry: the router
+ * pushes through history.pushState, so that is where such a push becomes a
+ * replace. Returns the uninstaller.
+ */
+export function installSamePagePushGuard(win: Window = window): () => void {
+    const h = win.history;
+    const pushState = h.pushState;
+    h.pushState = function (state: unknown, unused: string, url?: string | URL | null) {
+        if (url != null && new URL(String(url), win.location.href).href === win.location.href) {
+            // The router stamped this state with its next index; keep it at
+            // the current one, as no entry is being added.
+            const idx: unknown = (h.state as { idx?: unknown } | null)?.idx;
+            const next = state && typeof state === 'object' && typeof idx === 'number' ? { ...state, idx } : state;
+            h.replaceState(next, unused, url);
+            return;
+        }
+        pushState.call(h, state, unused, url);
+    };
+    return () => {
+        h.pushState = pushState;
+    };
 }
 
 export function backEntry(ledger: HistoryLedger): HistoryEntry | null {

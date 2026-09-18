@@ -4,7 +4,15 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useI18n } from '@/hooks';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { backEntry, forwardEntry, navigationHistory, threadIdOfPath, useNavigationHistory, type HistoryEntry } from '@/lib/navigationHistory';
+import {
+    backEntry,
+    forwardEntry,
+    installSamePagePushGuard,
+    navigationHistory,
+    threadIdOfPath,
+    useNavigationHistory,
+    type HistoryEntry,
+} from '@/lib/navigationHistory';
 import type { ChatThread } from '@/lib/newChatThreads';
 import { cn } from '@/lib/utils';
 
@@ -17,6 +25,8 @@ export function NavigationHistoryRecorder() {
     const location = useLocation();
     const type = useNavigationType();
     const navigate = useNavigate();
+
+    useEffect(() => installSamePagePushGuard(), []);
 
     useEffect(() => {
         navigationHistory.record(type, { key: location.key, path: location.pathname + location.search + location.hash }, window.history.length);
