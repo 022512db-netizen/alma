@@ -3130,12 +3130,20 @@
         "defaultModel": "默认模型",
         "defaultEffort": "默认推理强度",
         "preferredSkills": "常用 Skill",
-        "boundaryEditor": "边界——仅允许以下项（逗号分隔；留空=不限制）",
+        "boundaryEditor": "边界——仅允许以下项（留空=不限制）",
         "boundaryEditorHint": "能力白名单，对本项目及其 Subagent 生效。不是文件沙箱——shell 仍可离开目录。",
         "skillsLabel": "Skill",
         "templateName": "名称",
         "templateCondition": "完成条件（如：测试退出码 0 且 lint 干净）",
-        "addTemplate": "添加模板"
+        "addTemplate": "添加模板",
+        "picker": {
+            "search": "搜索…",
+            "empty": "没有匹配项",
+            "addCustom": "添加“{{value}}”",
+            "pickAgents": "选择常驻协作者…",
+            "pickSkills": "选择常用 Skill…",
+            "unrestricted": "不限制"
+        }
     },
     "workspace": {
         "title": "项目",

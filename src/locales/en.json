@@ -3131,12 +3131,20 @@
         "defaultModel": "Default model",
         "defaultEffort": "Default reasoning effort",
         "preferredSkills": "Preferred skills",
-        "boundaryEditor": "Boundary — ONLY these are allowed (comma-separated; empty = unrestricted)",
+        "boundaryEditor": "Boundary — ONLY these are allowed (empty = unrestricted)",
         "boundaryEditorHint": "Capability allow-list, enforced for this project and its subagents. Not a filesystem sandbox — shells can still leave the folder.",
         "skillsLabel": "skills",
         "templateName": "Name",
         "templateCondition": "Completion condition (e.g. tests exit 0 and lint clean)",
-        "addTemplate": "Add template"
+        "addTemplate": "Add template",
+        "picker": {
+            "search": "Search…",
+            "empty": "No matches",
+            "addCustom": "Add “{{value}}”",
+            "pickAgents": "Pick collaborators…",
+            "pickSkills": "Pick skills…",
+            "unrestricted": "unrestricted"
+        }
     },
     "workspace": {
         "title": "Projects",

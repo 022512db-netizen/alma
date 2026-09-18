@@ -7,8 +7,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { useI18n, useModels } from '@/hooks';
-import { workspaceApiClient, type ProjectCard, type ProjectConfig, type ProjectResumePointer, type Workspace } from '@/services';
+import { useI18n, useMCPServers, useModels, useSettings, useSkills } from '@/hooks';
+import { chatApiClient, workspaceApiClient, type ProjectCard, type ProjectConfig, type ProjectResumePointer, type Workspace } from '@/services';
+import { normalizeManagedAgentsSettings } from '@/lib/managedAgents';
+import { mcpServerToolPrefix } from '@/lib/mcpToolNaming';
+import { ConfigListPicker, type ConfigListOption } from './ConfigListPicker';
 import { ReferencePicker } from '@/components/references/ReferencePicker';
 import type { ReferenceCandidate } from '@/lib/references/core';
 import type { ChatThread } from '@/lib/newChatThreads';
@@ -58,15 +61,51 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
     const [cfgSaving, setCfgSaving] = useState(false);
     const [cfgModel, setCfgModel] = useState('');
     const [cfgEffort, setCfgEffort] = useState('');
-    const [cfgAgents, setCfgAgents] = useState('');
-    const [cfgSkills, setCfgSkills] = useState('');
-    const [cfgRTools, setCfgRTools] = useState('');
-    const [cfgRMcp, setCfgRMcp] = useState('');
-    const [cfgRModels, setCfgRModels] = useState('');
-    const [cfgRAgents, setCfgRAgents] = useState('');
-    const [cfgRSkills, setCfgRSkills] = useState('');
+    const [cfgAgents, setCfgAgents] = useState<string[]>([]);
+    const [cfgSkills, setCfgSkills] = useState<string[]>([]);
+    const [cfgRTools, setCfgRTools] = useState<string[]>([]);
+    const [cfgRMcp, setCfgRMcp] = useState<string[]>([]);
+    const [cfgRModels, setCfgRModels] = useState<string[]>([]);
+    const [cfgRAgents, setCfgRAgents] = useState<string[]>([]);
+    const [cfgRSkills, setCfgRSkills] = useState<string[]>([]);
     const [cfgTemplates, setCfgTemplates] = useState<Array<{ name: string; condition: string }>>([]);
     const { models } = useModels();
+
+    // Candidates for the run-config pickers. Each list stores exactly what
+    // electron/projectCard.ts matches against, so the user picks a name and
+    // the boundary actually bites: managed agent profile ids, skill names,
+    // built-in tool names, the MCP server's tool-key prefix, provider:model.
+    const { settings } = useSettings();
+    const { skills } = useSkills(cfgEditing ? workspace?.path : undefined);
+    const { mcpServers } = useMCPServers();
+    const { data: toolCatalog } = useSWR(cfgEditing ? 'project-config-tool-catalog' : null, () => chatApiClient.getToolCatalog(), {
+        revalidateOnFocus: false,
+        dedupingInterval: 60_000,
+    });
+    const agentOptions = useMemo<ConfigListOption[]>(
+        () => normalizeManagedAgentsSettings(settings?.agents).profiles.map(p => ({ value: p.id, label: p.name, hint: p.id !== p.name ? p.id : undefined })),
+        [settings?.agents]
+    );
+    const skillOptions = useMemo<ConfigListOption[]>(() => {
+        const seen = new Set<string>();
+        const out: ConfigListOption[] = [];
+        for (const sk of skills) {
+            const key = sk.name.toLowerCase();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push({ value: sk.name, hint: sk.source });
+        }
+        return out;
+    }, [skills]);
+    const toolOptions = useMemo<ConfigListOption[]>(
+        () =>
+            (toolCatalog?.tools ?? [])
+                .filter(tool => !tool.name.includes('__'))
+                .map(tool => ({ value: tool.name, hint: tool.description.split(/[.\n]/)[0].slice(0, 60) })),
+        [toolCatalog]
+    );
+    const mcpOptions = useMemo<ConfigListOption[]>(() => mcpServers.map(sv => ({ value: mcpServerToolPrefix(sv.id), label: sv.name })), [mcpServers]);
+    const modelOptions = useMemo<ConfigListOption[]>(() => (models ?? []).map(m => ({ value: `${m.providerId}:${m.id}` })), [models]);
 
     useEffect(() => {
         if (!open) return;
@@ -81,24 +120,20 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
         const c = data?.config;
         setCfgModel(c?.defaultModel ?? '');
         setCfgEffort(c?.defaultReasoningEffort ?? '');
-        setCfgAgents((c?.preferredAgents ?? []).join(', '));
-        setCfgSkills((c?.preferredSkills ?? []).join(', '));
-        setCfgRTools((c?.restricted?.tools ?? []).join(', '));
-        setCfgRMcp((c?.restricted?.mcpServers ?? []).join(', '));
-        setCfgRModels((c?.restricted?.models ?? []).join(', '));
-        setCfgRAgents((c?.restricted?.agents ?? []).join(', '));
-        setCfgRSkills((c?.restricted?.skills ?? []).join(', '));
+        setCfgAgents(c?.preferredAgents ?? []);
+        setCfgSkills(c?.preferredSkills ?? []);
+        setCfgRTools(c?.restricted?.tools ?? []);
+        setCfgRMcp(c?.restricted?.mcpServers ?? []);
+        setCfgRModels(c?.restricted?.models ?? []);
+        setCfgRAgents(c?.restricted?.agents ?? []);
+        setCfgRSkills(c?.restricted?.skills ?? []);
         setCfgTemplates(c?.completionTemplates ?? []);
         setCfgEditing(true);
     }, [data?.config]);
 
     const handleCfgSave = useCallback(async () => {
         if (!wsId) return;
-        const list = (v: string) =>
-            v
-                .split(/[,，]/)
-                .map(x => x.trim())
-                .filter(Boolean);
+        const list = (v: string[]) => Array.from(new Set(v.map(x => x.trim()).filter(Boolean)));
         setCfgSaving(true);
         try {
             await workspaceApiClient.saveProjectConfig(wsId, {
@@ -481,51 +516,56 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                         </select>
                                     </label>
                                 </div>
-                                <label className="block space-y-1">
+                                <div className="space-y-1">
                                     <span className="text-muted-foreground">{t('projectCard.residents')}</span>
-                                    <Input
+                                    <ConfigListPicker
                                         value={cfgAgents}
-                                        onChange={e => setCfgAgents(e.target.value)}
-                                        placeholder="researcher, evaluator"
-                                        className="h-7 text-xs"
+                                        onChange={setCfgAgents}
+                                        options={agentOptions}
+                                        placeholder={t('projectCard.picker.pickAgents')}
                                     />
-                                </label>
-                                <label className="block space-y-1">
+                                </div>
+                                <div className="space-y-1">
                                     <span className="text-muted-foreground">{t('projectCard.preferredSkills')}</span>
-                                    <Input
+                                    <ConfigListPicker
                                         value={cfgSkills}
-                                        onChange={e => setCfgSkills(e.target.value)}
-                                        placeholder="browser, image-gen"
-                                        className="h-7 text-xs"
+                                        onChange={setCfgSkills}
+                                        options={skillOptions}
+                                        placeholder={t('projectCard.picker.pickSkills')}
                                     />
-                                </label>
+                                </div>
                                 <div className="space-y-1">
                                     <span className="text-muted-foreground">{t('projectCard.boundaryEditor')}</span>
                                     <div className="grid grid-cols-2 gap-2">
-                                        <Input
+                                        <ConfigListPicker
                                             value={cfgRTools}
-                                            onChange={e => setCfgRTools(e.target.value)}
-                                            placeholder={`${t('projectCard.tools')}: Read, Grep, Bash`}
-                                            className="h-7 text-xs"
+                                            onChange={setCfgRTools}
+                                            options={toolOptions}
+                                            placeholder={`${t('projectCard.tools')}: ${t('projectCard.picker.unrestricted')}`}
                                         />
-                                        <Input value={cfgRMcp} onChange={e => setCfgRMcp(e.target.value)} placeholder="MCP: github" className="h-7 text-xs" />
-                                        <Input
+                                        <ConfigListPicker
+                                            value={cfgRMcp}
+                                            onChange={setCfgRMcp}
+                                            options={mcpOptions}
+                                            placeholder={`MCP: ${t('projectCard.picker.unrestricted')}`}
+                                        />
+                                        <ConfigListPicker
                                             value={cfgRModels}
-                                            onChange={e => setCfgRModels(e.target.value)}
-                                            placeholder={`${t('projectCard.models')}: provider:model`}
-                                            className="h-7 text-xs"
+                                            onChange={setCfgRModels}
+                                            options={modelOptions}
+                                            placeholder={`${t('projectCard.models')}: ${t('projectCard.picker.unrestricted')}`}
                                         />
-                                        <Input
+                                        <ConfigListPicker
                                             value={cfgRAgents}
-                                            onChange={e => setCfgRAgents(e.target.value)}
-                                            placeholder={`${t('projectCard.agents')}: researcher`}
-                                            className="h-7 text-xs"
+                                            onChange={setCfgRAgents}
+                                            options={agentOptions}
+                                            placeholder={`${t('projectCard.agents')}: ${t('projectCard.picker.unrestricted')}`}
                                         />
-                                        <Input
+                                        <ConfigListPicker
                                             value={cfgRSkills}
-                                            onChange={e => setCfgRSkills(e.target.value)}
-                                            placeholder={`${t('projectCard.skillsLabel')}: browser`}
-                                            className="h-7 text-xs"
+                                            onChange={setCfgRSkills}
+                                            options={skillOptions}
+                                            placeholder={`${t('projectCard.skillsLabel')}: ${t('projectCard.picker.unrestricted')}`}
                                         />
                                     </div>
                                     <p className="text-muted-foreground">{t('projectCard.boundaryEditorHint')}</p>

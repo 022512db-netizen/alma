@@ -91,7 +91,10 @@ export function DialogContent({ className, children }: DialogContentProps) {
 
     React.useEffect(() => {
         const handleEscape = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
+            // A layer above the dialog (Radix popover/select, cmdk) that
+            // consumed this Escape marks it default-prevented; closing the
+            // dialog underneath it would swallow the whole form.
+            if (e.key === 'Escape' && !e.defaultPrevented) {
                 onOpenChange(false);
             }
         };

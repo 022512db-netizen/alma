@@ -473,6 +473,15 @@ export class ChatAPIClient {
         return this.request(`/api/agents/tasks/${taskId}`);
     }
 
+    /**
+     * Every tool the model could be handed right now (built-ins, plugins, MCP
+     * as `server__tool`), without a thread's project boundary applied — the
+     * catalog a project's allow-list is picked from.
+     */
+    async getToolCatalog(): Promise<{ tools: Array<{ name: string; description: string }> }> {
+        return this.request<{ tools: Array<{ name: string; description: string }> }>('/api/tools/list');
+    }
+
     async getThreadFileWrites(threadId: string): Promise<{ fileWrites: ThreadFileChange[] }> {
         return this.request<{ fileWrites: ThreadFileChange[] }>(`/api/threads/${threadId}/file-writes`);
     }
