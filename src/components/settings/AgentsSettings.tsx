@@ -302,29 +302,28 @@ export function AgentsSettings({ settings, onUpdate, onNavigateToProviders }: Ag
                                                 : 'border-border bg-background hover:border-foreground/15 hover:bg-muted/40'
                                         )}
                                     >
-                                        <div className="flex items-start gap-3">
-                                            <div className="mt-0.5 size-3 rounded-full shrink-0" style={{ backgroundColor: profile.color }} />
-                                            <div className="min-w-0 flex-1">
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    <span className="text-sm font-medium">{profile.name}</span>
-                                                    <Badge variant="outline" className="rounded-full text-[10px] uppercase tracking-[0.16em]">
-                                                        {getCategoryLabel(profile.category)}
+                                        {/* The dot sits in the title row so it centres on the name
+                                            whatever the badges make that row's height; the lines
+                                            below indent past it (dot 12px + gap 12px = pl-6). */}
+                                        <div className="flex items-center gap-3">
+                                            <div className="size-3 shrink-0 rounded-full" style={{ backgroundColor: profile.color }} />
+                                            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                                                <span className="text-sm font-medium">{profile.name}</span>
+                                                <Badge variant="outline" className="rounded-full text-[10px] uppercase tracking-[0.16em]">
+                                                    {getCategoryLabel(profile.category)}
+                                                </Badge>
+                                                {!profile.enabled && (
+                                                    <Badge variant="secondary" className="rounded-full text-[10px] uppercase tracking-[0.16em]">
+                                                        {t('settings.agents.disabledPill', 'Paused')}
                                                     </Badge>
-                                                    {!profile.enabled && (
-                                                        <Badge variant="secondary" className="rounded-full text-[10px] uppercase tracking-[0.16em]">
-                                                            {t('settings.agents.disabledPill', 'Paused')}
-                                                        </Badge>
-                                                    )}
-                                                </div>
-                                                <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">{profile.summary}</p>
-                                                <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                                                    <span>{modeMeta.label}</span>
-                                                    <span className="text-muted-foreground/50">/</span>
-                                                    <span>
-                                                        {profile.builtIn ? t('settings.agents.builtIn', 'Built-in') : t('settings.agents.custom', 'Custom')}
-                                                    </span>
-                                                </div>
+                                                )}
                                             </div>
+                                        </div>
+                                        <p className="mt-1 line-clamp-2 pl-6 text-xs leading-5 text-muted-foreground">{profile.summary}</p>
+                                        <div className="mt-2 flex flex-wrap items-center gap-2 pl-6 text-[11px] text-muted-foreground">
+                                            <span>{modeMeta.label}</span>
+                                            <span className="text-muted-foreground/50">/</span>
+                                            <span>{profile.builtIn ? t('settings.agents.builtIn', 'Built-in') : t('settings.agents.custom', 'Custom')}</span>
                                         </div>
                                     </button>
                                 );
@@ -379,14 +378,14 @@ export function AgentsSettings({ settings, onUpdate, onNavigateToProviders }: Ag
 
                                 <div className="grid gap-6 px-6 py-6 2xl:grid-cols-[minmax(0,1fr)_280px]">
                                     <div className="space-y-6">
-                                        <div className="grid gap-4 md:grid-cols-2">
-                                            <div className="space-y-2">
-                                                <label className="text-sm font-medium">{t('settings.agents.name', 'Name')}</label>
+                                        <div className="grid gap-6 md:grid-cols-2">
+                                            <div>
+                                                <label className="mb-3 block text-sm font-medium">{t('settings.agents.name', 'Name')}</label>
                                                 <Input value={selectedProfile.name} onChange={event => updateSelectedProfile('name', event.target.value)} />
                                             </div>
 
-                                            <div className="space-y-2">
-                                                <label className="text-sm font-medium">{t('settings.agents.executionMode', 'Execution mode')}</label>
+                                            <div>
+                                                <label className="mb-3 block text-sm font-medium">{t('settings.agents.executionMode', 'Execution mode')}</label>
                                                 <Select
                                                     value={selectedProfile.executionMode}
                                                     onValueChange={value => updateSelectedProfile('executionMode', value as ManagedAgentExecutionMode)}
@@ -402,15 +401,15 @@ export function AgentsSettings({ settings, onUpdate, onNavigateToProviders }: Ag
                                                         ))}
                                                     </SelectContent>
                                                 </Select>
-                                                <p className="text-xs text-muted-foreground">
+                                                <p className="mt-2 text-xs leading-5 text-muted-foreground">
                                                     {MANAGED_AGENT_EXECUTION_MODE_META[selectedProfile.executionMode].description}
                                                 </p>
                                             </div>
                                         </div>
 
-                                        <div className="grid gap-4 md:grid-cols-2">
-                                            <div className="space-y-2">
-                                                <label className="text-sm font-medium">{t('settings.agents.status', 'Availability')}</label>
+                                        <div className="grid gap-6 md:grid-cols-2">
+                                            <div>
+                                                <label className="mb-3 block text-sm font-medium">{t('settings.agents.status', 'Availability')}</label>
                                                 <label className="flex items-center justify-between rounded-2xl border bg-muted/25 px-4 py-3">
                                                     <div>
                                                         <div className="text-sm font-medium">
@@ -430,8 +429,10 @@ export function AgentsSettings({ settings, onUpdate, onNavigateToProviders }: Ag
                                                 </label>
                                             </div>
 
-                                            <div className="space-y-2">
-                                                <label className="block text-sm font-medium">{t('settings.agents.preferredModel', 'Preferred model')}</label>
+                                            <div>
+                                                <label className="mb-3 block text-sm font-medium">
+                                                    {t('settings.agents.preferredModel', 'Preferred model')}
+                                                </label>
                                                 <AgentModelSelector
                                                     value={selectedProfile.model}
                                                     placeholder={t('settings.agents.preferredModelPlaceholder', 'Inherit parent conversation model')}
@@ -446,7 +447,7 @@ export function AgentsSettings({ settings, onUpdate, onNavigateToProviders }: Ag
                                                     reasoningEffort={selectedProfile.reasoningEffort}
                                                     onReasoningEffortChange={value => updateSelectedProfile('reasoningEffort', value)}
                                                 />
-                                                <p className="text-xs text-muted-foreground">
+                                                <p className="mt-2 text-xs leading-5 text-muted-foreground">
                                                     {selectedProfile.model
                                                         ? t(
                                                               'settings.agents.preferredModelEffortDesc',
@@ -457,33 +458,33 @@ export function AgentsSettings({ settings, onUpdate, onNavigateToProviders }: Ag
                                             </div>
                                         </div>
 
-                                        <div className="space-y-2">
-                                            <label className="text-sm font-medium">{t('settings.agents.summary', 'Mission summary')}</label>
+                                        <div>
+                                            <label className="mb-3 block text-sm font-medium">{t('settings.agents.summary', 'Mission summary')}</label>
                                             <Textarea
                                                 value={selectedProfile.summary}
                                                 onChange={event => updateSelectedProfile('summary', event.target.value)}
                                                 className="min-h-24"
                                             />
-                                            <p className="text-xs text-muted-foreground">
+                                            <p className="mt-2 text-xs leading-5 text-muted-foreground">
                                                 {t('settings.agents.summaryDesc', 'One sharp sentence describing what this agent owns.')}
                                             </p>
                                         </div>
 
-                                        <div className="grid gap-4 lg:grid-cols-2">
-                                            <div className="space-y-2">
-                                                <label className="text-sm font-medium">{t('settings.agents.focusAreas', 'Focus areas')}</label>
+                                        <div className="grid gap-6 lg:grid-cols-2">
+                                            <div>
+                                                <label className="mb-3 block text-sm font-medium">{t('settings.agents.focusAreas', 'Focus areas')}</label>
                                                 <Textarea
                                                     value={formatAgentLines(selectedProfile.focus)}
                                                     onChange={event => updateSelectedProfile('focus', parseAgentLines(event.target.value))}
                                                     className="min-h-32"
                                                 />
-                                                <p className="text-xs text-muted-foreground">
+                                                <p className="mt-2 text-xs leading-5 text-muted-foreground">
                                                     {t('settings.agents.focusAreasDesc', 'One line per specialty so Alma can route work more confidently.')}
                                                 </p>
                                             </div>
 
-                                            <div className="space-y-3">
-                                                <label className="text-sm font-medium">{t('settings.agents.delegatesTo', 'Can delegate to')}</label>
+                                            <div>
+                                                <label className="mb-3 block text-sm font-medium">{t('settings.agents.delegatesTo', 'Can delegate to')}</label>
                                                 <div className="flex flex-wrap gap-2">
                                                     {orchestration.profiles
                                                         .filter(profile => profile.id !== selectedProfile.id)
@@ -503,7 +504,7 @@ export function AgentsSettings({ settings, onUpdate, onNavigateToProviders }: Ag
                                                             </button>
                                                         ))}
                                                 </div>
-                                                <p className="text-xs text-muted-foreground">
+                                                <p className="mt-2 text-xs leading-5 text-muted-foreground">
                                                     {t(
                                                         'settings.agents.delegatesToDesc',
                                                         'These links become explicit handoff suggestions in the specialist prompt.'
@@ -512,14 +513,14 @@ export function AgentsSettings({ settings, onUpdate, onNavigateToProviders }: Ag
                                             </div>
                                         </div>
 
-                                        <div className="space-y-2">
-                                            <label className="text-sm font-medium">{t('settings.agents.prompt', 'Specialist prompt')}</label>
+                                        <div>
+                                            <label className="mb-3 block text-sm font-medium">{t('settings.agents.prompt', 'Specialist prompt')}</label>
                                             <Textarea
                                                 value={selectedProfile.prompt}
                                                 onChange={event => updateSelectedProfile('prompt', event.target.value)}
                                                 className="min-h-40"
                                             />
-                                            <p className="text-xs text-muted-foreground">
+                                            <p className="mt-2 text-xs leading-5 text-muted-foreground">
                                                 {t(
                                                     'settings.agents.promptDesc',
                                                     'This brief is injected when the profile is invoked through Task agent_id routing.'
@@ -566,11 +567,13 @@ export function AgentsSettings({ settings, onUpdate, onNavigateToProviders }: Ag
                                                         return (
                                                             <div
                                                                 key={targetId}
-                                                                className="flex items-center justify-between rounded-2xl border bg-background px-3 py-2 text-sm"
+                                                                className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-2xl border bg-background px-3 py-2 text-sm"
                                                             >
-                                                                <span>{selectedProfile.name}</span>
+                                                                <span className="truncate">{selectedProfile.name}</span>
+                                                                {/* Fixed middle column: the arrow stays on one vertical line
+                                                                    across rows however long the two names are. */}
                                                                 <ArrowRight className="size-4 text-muted-foreground" />
-                                                                <span>{target?.name || targetId}</span>
+                                                                <span className="truncate text-right">{target?.name || targetId}</span>
                                                             </div>
                                                         );
                                                     })
