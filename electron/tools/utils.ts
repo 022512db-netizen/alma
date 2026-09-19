@@ -108,6 +108,20 @@ export function ensureInsideWorkspace(resolved: string) {
     }
 }
 
+/**
+ * Git Bash prints Windows drives as `/d/Programs/...`, and a model that just
+ * ran `pwd`/`find` there hands that spelling straight to Read/Edit/Glob. On
+ * win32 `path.resolve('/d/x')` silently becomes `<current drive>:\d\x`, so
+ * the tool answered "File does not exist." for a file that was right there.
+ * Accept the MSYS spelling as what it means: `D:\Programs\...`.
+ */
+export function msysPathToWindows(targetPath: string, platform: NodeJS.Platform = process.platform): string {
+    if (platform !== 'win32') return targetPath;
+    const match = targetPath.match(/^\/([a-zA-Z])(?:\/(.*))?$/);
+    if (!match) return targetPath;
+    return `${match[1].toUpperCase()}:\\${(match[2] ?? '').replace(/\//g, '\\')}`;
+}
+
 // Expand ~ to home directory
 function expandTilde(targetPath: string): string {
     if (targetPath.startsWith('~/') || targetPath === '~') {
@@ -135,7 +149,7 @@ export function resolveWorkspacePath(targetPath: string): string {
     }
 
     // Expand ~ to home directory
-    const expandedPath = expandTilde(targetPath);
+    const expandedPath = msysPathToWindows(expandTilde(targetPath));
 
     // Allow absolute paths without workspace restriction
     // This enables the AI to access files anywhere on the system (e.g., ~/.zshrc)

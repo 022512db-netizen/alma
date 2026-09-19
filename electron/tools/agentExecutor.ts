@@ -34,6 +34,7 @@ import { agentTracingService } from '../services/agentTracingService';
 import { acpSessionManager, type ACPSessionConfig } from '../acp-session-manager';
 import { resolveAcpSpawn } from '../acp-utils';
 import { resolveSpawnableCommand } from '../windows-spawn-utils';
+import { getShellInfo, isPwsh } from '../shellDetector';
 import { copilotService } from '../copilot-service';
 import { spawn } from 'child_process';
 import * as path from 'path';
@@ -582,6 +583,37 @@ export function getToolsForSubagent(subagentType: SubagentType): Record<string, 
  */
 export function getSystemPromptForSubagent(subagentType: SubagentType): string {
     return SUBAGENT_SYSTEM_PROMPTS[subagentType] || SUBAGENT_SYSTEM_PROMPTS['general-purpose'];
+}
+
+/**
+ * Where the subagent is standing, and on what. The parent's system prompt
+ * says all of this; the subagent's said none of it, so a Windows subagent
+ * opened with `pwd` under Git Bash, got `/d/Programs/...`, and its first
+ * Read of that spelling failed with "File does not exist." (Margma). Name
+ * the directory in the native spelling and, on Windows, both spellings the
+ * shell will show it.
+ */
+function buildSubagentEnvironmentNote(task: TaskRecord): string {
+    const cwd = task.workspacePath || getWorkspaceRoot();
+    const remote = (task.workspacePath ? resolveHostIdForPath(task.workspacePath) : getWorkspaceHostId()) !== null;
+    const lines = [`Working directory: ${cwd}`];
+    if (remote) {
+        lines.push('This directory lives on a remote host; Bash and the file tools run there. Prefer relative paths inside it.');
+    } else if (process.platform === 'win32') {
+        const sh = getShellInfo();
+        if (sh.type === 'bash') {
+            lines.push(
+                `Platform: Windows. Bash runs through Git Bash (${sh.path}); use POSIX syntax there. Git Bash prints drives as /c/Users/... — file tools (Read/Edit/Write/Glob/Grep) accept that spelling as well as C:\\Users\\...; relative paths resolve against the working directory.`
+            );
+        } else {
+            lines.push(
+                `Platform: Windows. Bash runs through ${isPwsh(sh.path) ? 'PowerShell 7' : 'Windows PowerShell 5.1'} (${sh.path}); use PowerShell syntax there.`
+            );
+        }
+    } else {
+        lines.push(`Platform: ${process.platform === 'darwin' ? 'macOS' : 'Linux'}.`);
+    }
+    return `\n\n<environment>\n${lines.join('\n')}\n</environment>`;
 }
 
 function buildExternalTaskPrompt(task: TaskRecord): string {
@@ -1756,7 +1788,7 @@ export async function executeAgent(
 
         // Get tools and system prompt for this subagent type
         const tools = getToolsForSubagent(task.subagentType);
-        let systemPrompt = getSystemPromptForSubagent(task.subagentType);
+        let systemPrompt = getSystemPromptForSubagent(task.subagentType) + buildSubagentEnvironmentNote(task);
 
         const managedAgentPrompt = getManagedAgentSystemPrompt(task.agentProfileId);
         if (managedAgentPrompt) {
