@@ -2,6 +2,10 @@ export type ManagedAgentExecutionMode = 'general-purpose' | 'statusline-setup' |
 
 export type ManagedAgentCategory = 'design' | 'product' | 'engineering' | 'research' | 'operations' | 'custom';
 
+/** Mirrors ReasoningEffort in electron/database-schema.ts (kept local: this file is shared by both processes). */
+export type ManagedAgentReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
+const MANAGED_AGENT_REASONING_EFFORTS: readonly ManagedAgentReasoningEffort[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+
 export interface ManagedAgentProfile {
     id: string;
     name: string;
@@ -15,6 +19,12 @@ export interface ManagedAgentProfile {
     delegatesTo: string[];
     prompt: string;
     model?: string;
+    /**
+     * Reasoning effort for `model`. Unset = the provider's default (the subagent
+     * used to always run there, so a profile pinned to a different model had no
+     * way to pick its thinking level).
+     */
+    reasoningEffort?: ManagedAgentReasoningEffort;
 }
 
 export interface AgentOrchestrationSettings {
@@ -268,7 +278,14 @@ function normalizeProfile(profile: Partial<ManagedAgentProfile>, fallbackIndex: 
             defaultProfile?.prompt || 'Act as a focused specialist and collaborate with the rest of the crew when the task spans multiple disciplines.'
         ),
         model: normalizeOptionalString(profile.model) ?? defaultProfile?.model,
+        reasoningEffort: normalizeReasoningEffort(profile.reasoningEffort) ?? defaultProfile?.reasoningEffort,
     };
+}
+
+function normalizeReasoningEffort(value: unknown): ManagedAgentReasoningEffort | undefined {
+    return typeof value === 'string' && (MANAGED_AGENT_REASONING_EFFORTS as readonly string[]).includes(value)
+        ? (value as ManagedAgentReasoningEffort)
+        : undefined;
 }
 
 function sortProfiles(profiles: ManagedAgentProfile[]): ManagedAgentProfile[] {

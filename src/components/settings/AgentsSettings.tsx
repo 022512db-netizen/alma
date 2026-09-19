@@ -435,10 +435,24 @@ export function AgentsSettings({ settings, onUpdate, onNavigateToProviders }: Ag
                                                 <AgentModelSelector
                                                     value={selectedProfile.model}
                                                     placeholder={t('settings.agents.preferredModelPlaceholder', 'Inherit parent conversation model')}
-                                                    onChange={value => updateSelectedProfile('model', value)}
+                                                    onChange={value => {
+                                                        // The effort belongs to the model it was picked for.
+                                                        updateProfile(selectedProfile.id, profile => ({
+                                                            ...profile,
+                                                            model: value,
+                                                            reasoningEffort: value === profile.model ? profile.reasoningEffort : undefined,
+                                                        }));
+                                                    }}
+                                                    reasoningEffort={selectedProfile.reasoningEffort}
+                                                    onReasoningEffortChange={value => updateSelectedProfile('reasoningEffort', value)}
                                                 />
                                                 <p className="text-xs text-muted-foreground">
-                                                    {t('settings.agents.preferredModelDesc', 'Leave empty to inherit the parent conversation model.')}
+                                                    {selectedProfile.model
+                                                        ? t(
+                                                              'settings.agents.preferredModelEffortDesc',
+                                                              'Reasoning models also take a thinking level here; leave it on the provider default to keep the current behavior.'
+                                                          )
+                                                        : t('settings.agents.preferredModelDesc', 'Leave empty to inherit the parent conversation model.')}
                                                 </p>
                                             </div>
                                         </div>

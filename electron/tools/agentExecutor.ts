@@ -62,6 +62,8 @@ import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt } from './man
 import { parseModelString } from '../model-utils';
 import { pluginHooks } from '../plugins/hooks';
 import { getAIModelByProviderId, getStatelessResponsesProviderOptions } from '../ai-model';
+import { getReasoningProviderOptions, mergeProviderOptions } from '../reasoning-provider-options';
+import type { JSONObject } from '@ai-sdk/provider';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from '../stateless-responses';
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from '../resolve-model-capabilities';
 import { effectiveContextWindow } from '../contextLimits';
@@ -1840,6 +1842,14 @@ export async function executeAgent(
         });
         const statelessResponsesOptions = await getStatelessResponsesProviderOptions(executionModelString);
         const statelessResponseProviderKeys = getStatelessResponseProviderKeys((statelessResponsesOptions ?? {}) as Record<string, unknown>);
+        // The profile's reasoning effort applies to the profile's own model. It
+        // used to be dropped here entirely, so a subagent pinned to a reasoning
+        // model always ran at the provider default.
+        const reasoningOptions = preferredModel ? await getReasoningProviderOptions(executionModelString, task.reasoningEffort) : undefined;
+        if (reasoningOptions) {
+            appendTaskMessage(task.id, 'system', `Reasoning effort: ${task.reasoningEffort}`);
+        }
+        const subagentProviderOptions = mergeProviderOptions(statelessResponsesOptions as Record<string, JSONObject> | undefined, reasoningOptions);
 
         /**
          * Mirror each tool call into the task's JSONL log as it reaches a
@@ -1927,7 +1937,7 @@ export async function executeAgent(
         // Execute the agent using streamText.
         const result = streamText({
             model: executionModel,
-            ...(statelessResponsesOptions ? { providerOptions: statelessResponsesOptions } : {}),
+            ...(subagentProviderOptions ? { providerOptions: subagentProviderOptions } : {}),
             instructions: systemPrompt,
             messages: [
                 {

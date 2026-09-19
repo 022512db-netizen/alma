@@ -91,6 +91,7 @@ async function executeHarnessAgent(
         parentThreadId: config.threadId,
         parentMessageId: config.rootMessageId,
         missionId: config.missionId,
+        reasoningEffort: managedAgent?.reasoningEffort,
     });
 
     // Register the run with harness metadata

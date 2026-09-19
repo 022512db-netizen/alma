@@ -242,6 +242,7 @@ import { deriveThreadTitleFallback } from './thread-title';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
 import { DEEPSEEK_REASONING_LEVELS, buildDeepSeekProviderOptions, createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
+import { getOpenAICompatibleOptionsKey } from './reasoning-provider-options';
 import { withUniversalMultimodalInput } from './multimodal-input';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from './stateless-responses';
 import {
@@ -20280,6 +20281,21 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     }
                 }
 
+                // Custom (user-added) providers go through the same SDK, created
+                // with `name: provider.name` (see ai-model.ts), so the `openai` key
+                // set above is never read for them: key the effort by the name
+                // @ai-sdk/openai-compatible derives (first dot-segment, trimmed).
+                if (isCustomOpenAIProvider && provider) {
+                    const customOptionsKey = getOpenAICompatibleOptionsKey(provider.name);
+                    const compatibleReasoningEffort = getOpenAIReasoningEffort(effectiveReasoningEffort);
+                    if (customOptionsKey && compatibleReasoningEffort) {
+                        providerOptions[customOptionsKey] = {
+                            ...(providerOptions[customOptionsKey] || {}),
+                            reasoningEffort: compatibleReasoningEffort,
+                        };
+                    }
+                }
+
                 // OpenCode Go's OpenAI-compatible SDK is registered under the
                 // `opencode-go` options key, its Responses-only families
                 // (muse-spark/grok/gpt) go through @ai-sdk/openai and read the
@@ -25920,6 +25936,7 @@ Never:
                 agentProfileId: originalTask.agentProfileId,
                 agentProfileName: originalTask.agentProfileName,
                 agentExecutionMode: originalTask.agentExecutionMode,
+                reasoningEffort: originalTask.reasoningEffort,
                 parentThreadId: resumeThreadId,
                 parentMessageId: resumeParentMessageId,
                 parentToolCallId: resumeParentToolCallId,

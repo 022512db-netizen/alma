@@ -2,22 +2,43 @@ import { useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { SafePromptInputModelCombobox, type ModelOption } from '@/components/ai-elements/prompt-input';
 import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { type ProviderType } from '@/components/ui/provider-logo';
 import { useI18n, useProviders } from '@/hooks';
 import { extractModelId } from '@/lib/utils';
 import { apiClient, type ModelWithCapabilities } from '@/services';
 import { isProviderReady } from '@/lib/provider-constants';
+import type { ManagedAgentReasoningEffort } from '@/lib/managedAgents';
 
 interface AgentModelSelectorProps {
     value?: string;
     onChange: (value: string | undefined) => void;
     placeholder?: string;
+    /**
+     * When both are given, a reasoning-effort select follows the model combobox
+     * for models that support reasoning. Unset effort = the provider's default.
+     */
+    reasoningEffort?: ManagedAgentReasoningEffort;
+    onReasoningEffortChange?: (value: ManagedAgentReasoningEffort | undefined) => void;
 }
 
 const INHERITED_MODEL_VALUE = '__agent_inherit_parent_model__';
+const PROVIDER_DEFAULT_EFFORT_VALUE = '__agent_provider_default_effort__';
+const EFFORT_ORDER: ManagedAgentReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const DEFAULT_EFFORTS: ManagedAgentReasoningEffort[] = ['low', 'medium', 'high', 'xhigh'];
+// Effort names are intentionally not localized, matching the composer picker.
+const EFFORT_LABEL: Record<ManagedAgentReasoningEffort, string> = {
+    off: 'Off',
+    low: 'Low',
+    medium: 'Medium',
+    high: 'High',
+    xhigh: 'Extra High',
+    max: 'Max',
+    ultra: 'Ultra',
+};
 const SETTINGS_COMBOBOX_CLASSNAME = 'w-full justify-between h-10 rounded-md border border-input bg-transparent !px-3 text-sm hover:!bg-transparent';
 
-export function AgentModelSelector({ value, onChange, placeholder }: AgentModelSelectorProps) {
+export function AgentModelSelector({ value, onChange, placeholder, reasoningEffort, onReasoningEffortChange }: AgentModelSelectorProps) {
     const { t } = useI18n();
     const { providers, isLoading: isProvidersLoading } = useProviders();
 
@@ -118,6 +139,26 @@ export function AgentModelSelector({ value, onChange, placeholder }: AgentModelS
     const effectiveValue = normalizedValue || INHERITED_MODEL_VALUE;
     const isLoading = isProvidersLoading || isLoadingModels;
 
+    // The effort select only makes sense for a pinned model that can think; an
+    // inherited model runs at whatever the parent conversation chose.
+    const selectedOption = normalizedValue ? modelOptions.find(option => option.value === normalizedValue) : undefined;
+    const selectedCapabilities = selectedOption?.capabilities as { reasoning?: boolean; reasoningLevels?: unknown } | undefined;
+    const showEffort = Boolean(onReasoningEffortChange) && selectedCapabilities?.reasoning === true;
+    const availableEfforts = useMemo<ManagedAgentReasoningEffort[]>(() => {
+        const raw = selectedCapabilities?.reasoningLevels;
+        if (!Array.isArray(raw) || raw.length === 0) return DEFAULT_EFFORTS;
+        const set = new Set(raw as string[]);
+        const filtered = EFFORT_ORDER.filter(effort => set.has(effort));
+        return filtered.length ? filtered : DEFAULT_EFFORTS;
+    }, [selectedCapabilities]);
+    // A stored effort the current model doesn't offer still needs to be visible
+    // (and clearable) rather than silently rendering as "provider default".
+    const effortOptions = useMemo<ManagedAgentReasoningEffort[]>(() => {
+        const list: ManagedAgentReasoningEffort[] = ['off', ...availableEfforts];
+        if (reasoningEffort && !list.includes(reasoningEffort)) list.push(reasoningEffort);
+        return list;
+    }, [availableEfforts, reasoningEffort]);
+
     if (isLoading && modelOptions.length === 1) {
         return (
             <Button variant="outline" className="w-full justify-start font-normal" disabled>
@@ -127,7 +168,7 @@ export function AgentModelSelector({ value, onChange, placeholder }: AgentModelS
         );
     }
 
-    return (
+    const combobox = (
         <SafePromptInputModelCombobox
             value={effectiveValue}
             onValueChange={nextValue => onChange(nextValue === INHERITED_MODEL_VALUE ? undefined : nextValue)}
@@ -139,5 +180,33 @@ export function AgentModelSelector({ value, onChange, placeholder }: AgentModelS
             disabled={isLoading}
             className={SETTINGS_COMBOBOX_CLASSNAME}
         />
+    );
+
+    if (!showEffort) {
+        return combobox;
+    }
+
+    return (
+        <div className="space-y-2">
+            {combobox}
+            <Select
+                value={reasoningEffort ?? PROVIDER_DEFAULT_EFFORT_VALUE}
+                onValueChange={nextValue =>
+                    onReasoningEffortChange?.(nextValue === PROVIDER_DEFAULT_EFFORT_VALUE ? undefined : (nextValue as ManagedAgentReasoningEffort))
+                }
+            >
+                <SelectTrigger className="h-10 w-full" aria-label={t('settings.agents.reasoningEffort', 'Reasoning effort')}>
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={PROVIDER_DEFAULT_EFFORT_VALUE}>{t('settings.agents.reasoningEffortDefault', 'Provider default')}</SelectItem>
+                    {effortOptions.map(effort => (
+                        <SelectItem key={effort} value={effort}>
+                            {EFFORT_LABEL[effort]}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+        </div>
     );
 }

@@ -205,6 +205,9 @@ export const taskTool = tool({
                 parentThreadId: subagentInfo?.threadId,
                 parentMessageId: subagentInfo?.parentMessageId,
                 parentToolCallId,
+                // The profile's effort only means something for the profile's
+                // own model; an explicit `model` override runs at its default.
+                reasoningEffort: model ? undefined : managedAgent?.reasoningEffort,
             });
         }
 

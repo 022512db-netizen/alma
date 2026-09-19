@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+import {
+    buildReasoningProviderOptions,
+    getOpenAICompatibleOptionsKey,
+    mergeProviderOptions,
+    type ReasoningProviderContext,
+} from './reasoning-provider-options';
+
+const base: ReasoningProviderContext = {
+    providerId: 'p1',
+    modelId: 'm1',
+    providerType: null,
+    pluginSdkType: null,
+    customApiFormat: null,
+    customOptionsKey: null,
+    openCodeGoFormat: null,
+    modelSupportsReasoning: true,
+};
+
+describe('buildReasoningProviderOptions', () => {
+    it('sends nothing for a model without reasoning', () => {
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'openai', modelSupportsReasoning: false }, 'high')).toBeUndefined();
+    });
+
+    it('maps OpenAI-style providers to reasoningEffort and omits it when off', () => {
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'openai' }, 'xhigh')).toEqual({ openai: { reasoningEffort: 'xhigh' } });
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'openai' }, 'off')).toBeUndefined();
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'custom', customApiFormat: 'openai-chat' }, 'low')).toEqual({
+            openai: { reasoningEffort: 'low' },
+        });
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'custom', customApiFormat: 'anthropic' }, 'low')).toBeUndefined();
+    });
+
+    it('keys a custom provider under the name @ai-sdk/openai-compatible reads', () => {
+        expect(getOpenAICompatibleOptionsKey('My Proxy.v2')).toBe('My Proxy');
+        expect(getOpenAICompatibleOptionsKey('  ')).toBeNull();
+        expect(
+            buildReasoningProviderOptions({ ...base, providerType: 'custom', customApiFormat: 'openai-chat', customOptionsKey: 'MockLLM' }, 'xhigh')
+        ).toEqual({ openai: { reasoningEffort: 'xhigh' }, MockLLM: { reasoningEffort: 'xhigh' } });
+    });
+
+    it('mirrors the effort onto the copilot key', () => {
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'copilot' }, 'medium')).toEqual({
+            openai: { reasoningEffort: 'medium' },
+            copilot: { reasoningEffort: 'medium' },
+        });
+    });
+
+    it('maps Anthropic and Google to token budgets', () => {
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'anthropic' }, 'high')).toEqual({
+            anthropic: { thinking: { type: 'enabled', budgetTokens: 32768 } },
+        });
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'anthropic' }, 'off')).toBeUndefined();
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'google' }, 'low')).toEqual({
+            google: { thinkingConfig: { thinkingBudget: 4096, includeThoughts: true } },
+        });
+    });
+
+    it('only lets Google-SDK plugin Claude models think when their id says so', () => {
+        const plugin = { ...base, pluginSdkType: 'google' };
+        expect(buildReasoningProviderOptions({ ...plugin, modelId: 'claude-sonnet-4-5' }, 'medium')).toBeUndefined();
+        expect(buildReasoningProviderOptions({ ...plugin, modelId: 'claude-sonnet-4-5-thinking' }, 'medium')).toEqual({
+            google: { thinkingConfig: { thinkingBudget: 16384, includeThoughts: true } },
+        });
+    });
+
+    it('explicitly disables OpenRouter reasoning when off', () => {
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'openrouter' }, 'off')).toEqual({ openrouter: { reasoning: { exclude: true } } });
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'openrouter' }, 'max')).toEqual({
+            openrouter: { reasoning: { max_tokens: 196608 } },
+        });
+    });
+
+    it('routes DeepSeek through its own options object', () => {
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'deepseek' }, 'off')).toEqual({ deepseek: { thinking: { type: 'disabled' } } });
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'deepseek' }, 'high')).toEqual({
+            deepseek: { thinking: { type: 'enabled' }, reasoningEffort: 'high' },
+        });
+    });
+
+    it('uses the plugin-scoped key for openai-compatible plugins', () => {
+        expect(buildReasoningProviderOptions({ ...base, providerId: 'plugin:cursor-auth', pluginSdkType: 'openai-compatible' }, 'high')).toEqual({
+            'plugin-plugin:cursor-auth': { reasoningEffort: 'high' },
+        });
+        expect(buildReasoningProviderOptions({ ...base, providerId: 'plugin:cursor-auth', pluginSdkType: 'openai-compatible' }, 'off')).toBeUndefined();
+    });
+
+    it('follows OpenCode Go per-model transport', () => {
+        const go = { ...base, providerType: 'opencode-go' };
+        expect(buildReasoningProviderOptions({ ...go, openCodeGoFormat: 'openai-responses' }, 'low')).toEqual({ openai: { reasoningEffort: 'low' } });
+        expect(buildReasoningProviderOptions({ ...go, openCodeGoFormat: 'openai-chat' }, 'low')).toEqual({ 'opencode-go': { reasoningEffort: 'low' } });
+        expect(buildReasoningProviderOptions({ ...go, openCodeGoFormat: 'anthropic' }, 'low')).toEqual({
+            anthropic: { thinking: { type: 'enabled', budgetTokens: 4096 } },
+        });
+    });
+});
+
+describe('mergeProviderOptions', () => {
+    it('merges per-provider objects instead of replacing them', () => {
+        expect(mergeProviderOptions({ openai: { store: false, include: ['reasoning.encrypted_content'] } }, { openai: { reasoningEffort: 'high' } })).toEqual({
+            openai: { store: false, include: ['reasoning.encrypted_content'], reasoningEffort: 'high' },
+        });
+        expect(mergeProviderOptions(undefined, { openai: { reasoningEffort: 'high' } })).toEqual({ openai: { reasoningEffort: 'high' } });
+        expect(mergeProviderOptions({ openai: { store: false } }, undefined)).toEqual({ openai: { store: false } });
+    });
+});

@@ -1,0 +1,229 @@
+/**
+ * Reasoning-effort → providerOptions mapping for paths OUTSIDE the main chat
+ * turn (subagents today). The main turn assembles its providerOptions inline
+ * in server.ts together with image output, native context management and the
+ * user's per-model overrides; this module carries only the reasoning slice so
+ * a Task with its own model can honor its own effort instead of silently
+ * running at the provider default.
+ *
+ * Keep the per-provider shapes here in sync with the server.ts block
+ * ("Build provider options based on provider type"). The budgets and the
+ * effort strings are the same values the composer sends.
+ */
+
+import type { JSONObject } from '@ai-sdk/provider';
+import { buildDeepSeekProviderOptions } from './deepseek-language-model';
+import type { ReasoningEffort } from './database-schema';
+
+export const REASONING_EFFORT_VALUES: readonly ReasoningEffort[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+
+export function isReasoningEffort(value: unknown): value is ReasoningEffort {
+    return typeof value === 'string' && (REASONING_EFFORT_VALUES as readonly string[]).includes(value);
+}
+
+/** Thinking-token budget for budget-style providers (Anthropic, Google, OpenRouter). */
+export function getThinkingBudget(effort: string): number {
+    switch (effort) {
+        case 'low':
+            return 4096;
+        case 'medium':
+            return 16384;
+        case 'high':
+            return 32768;
+        case 'xhigh':
+            return 131072;
+        case 'max':
+            return 196608;
+        case 'ultra':
+            return 262144;
+        default:
+            return 0;
+    }
+}
+
+/** Effort string for OpenAI-style `reasoning_effort`; undefined means "don't send". */
+export function getOpenAIReasoningEffort(effort: string): string | undefined {
+    switch (effort) {
+        case 'low':
+        case 'medium':
+        case 'high':
+        case 'xhigh':
+        case 'max':
+        case 'ultra':
+            return effort;
+        default:
+            return undefined;
+    }
+}
+
+/**
+ * The providerOptions key @ai-sdk/openai-compatible derives from the `name`
+ * it was created with (`OpenAICompatibleChatLanguageModel.providerOptionsName`).
+ */
+export function getOpenAICompatibleOptionsKey(providerName: string | null | undefined): string | null {
+    const key = providerName?.split('.')[0].trim();
+    return key ? key : null;
+}
+
+export type ReasoningProviderContext = {
+    providerId: string;
+    modelId: string;
+    /** Database provider type ('openai', 'anthropic', 'deepseek', …) or null for plugin providers. */
+    providerType: string | null;
+    /** Plugin SDK type ('openai' | 'openai-compatible' | 'google' | 'anthropic' …) or null for DB providers. */
+    pluginSdkType: string | null;
+    /** For `custom` providers: 'openai-chat' | 'openai-responses' | 'anthropic' …; null otherwise. */
+    customApiFormat: string | null;
+    /**
+     * providerOptions key of a `custom` provider. @ai-sdk/openai-compatible is
+     * created with `name: provider.name` and only reads options under that
+     * name (first dot-segment, trimmed) — not under `openai`.
+     */
+    customOptionsKey: string | null;
+    /** OpenCode Go per-model transport; null for other providers. */
+    openCodeGoFormat: string | null;
+    modelSupportsReasoning: boolean;
+};
+
+/**
+ * Pure mapping: given the resolved provider context and an effort, return the
+ * providerOptions fragment(s) that make the model think at that level, or
+ * undefined when nothing needs to be sent (model has no reasoning, effort is
+ * `off` on a provider with no explicit disable, unknown provider).
+ */
+export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, effort: ReasoningEffort): Record<string, JSONObject> | undefined {
+    if (!ctx.modelSupportsReasoning) return undefined;
+    const enabled = effort !== 'off';
+    const options: Record<string, JSONObject> = {};
+    const isPlugin = ctx.pluginSdkType !== null;
+    const openaiEffort = getOpenAIReasoningEffort(effort);
+
+    if (ctx.providerType === 'google' || ctx.pluginSdkType === 'google') {
+        // Antigravity-style plugins on the Google SDK only think for Claude
+        // models whose id says so (see server.ts).
+        const lowerId = ctx.modelId.toLowerCase();
+        const isThinkingModel = ctx.pluginSdkType === 'google' && lowerId.includes('claude') ? lowerId.includes('thinking') : true;
+        if (isThinkingModel && enabled) {
+            options.google = { thinkingConfig: { thinkingBudget: getThinkingBudget(effort), includeThoughts: true } };
+        }
+    }
+
+    const dbAnthropic = ctx.providerType === 'anthropic' || ctx.providerType === 'kimi-coding-plan' || ctx.openCodeGoFormat === 'anthropic';
+    if (!isPlugin && dbAnthropic && enabled) {
+        options.anthropic = { thinking: { type: 'enabled', budgetTokens: getThinkingBudget(effort) } };
+    }
+
+    if (ctx.providerType === 'openrouter') {
+        options.openrouter = enabled ? { reasoning: { max_tokens: getThinkingBudget(effort) } } : { reasoning: { exclude: true } };
+    }
+
+    if (ctx.providerType === 'deepseek') {
+        const deepseek = buildDeepSeekProviderOptions(effort);
+        if (deepseek) options.deepseek = deepseek as unknown as JSONObject;
+    }
+
+    const isCustomOpenAI = ctx.providerType === 'custom' && (ctx.customApiFormat === 'openai-chat' || ctx.customApiFormat === 'openai-responses');
+    const isOpenAI = ctx.providerType === 'openai' || ctx.providerType === 'copilot' || ctx.pluginSdkType === 'openai' || isCustomOpenAI;
+    if (isOpenAI && openaiEffort) {
+        options.openai = { reasoningEffort: openaiEffort };
+        if (ctx.providerType === 'copilot') {
+            options.copilot = { reasoningEffort: openaiEffort };
+        }
+        if (isCustomOpenAI && ctx.customOptionsKey) {
+            options[ctx.customOptionsKey] = { reasoningEffort: openaiEffort };
+        }
+    }
+
+    if (isPlugin && ctx.pluginSdkType === 'openai-compatible' && openaiEffort) {
+        options[`plugin-${ctx.providerId}`] = { reasoningEffort: openaiEffort };
+    }
+
+    if (ctx.providerType === 'opencode-go' && openaiEffort) {
+        if (ctx.openCodeGoFormat === 'openai-responses') {
+            options.openai = { ...(options.openai || {}), reasoningEffort: openaiEffort };
+        } else if (ctx.openCodeGoFormat !== 'anthropic') {
+            options['opencode-go'] = { reasoningEffort: openaiEffort };
+        }
+    }
+
+    return Object.keys(options).length > 0 ? options : undefined;
+}
+
+/**
+ * Resolve the provider context for a `"providerId:modelId"` string. Returns
+ * null when the string can't be parsed or the provider is unknown.
+ */
+export async function resolveReasoningProviderContext(modelString: string | null | undefined): Promise<ReasoningProviderContext | null> {
+    const raw = modelString?.trim();
+    if (!raw) return null;
+    // Lazy: these pull in the database and Electron `app`; the pure mapping
+    // above must stay importable from unit tests.
+    const [{ parseModelString }, { providerRegistry }, { resolveModelCapabilities }, { getUnifiedProvider }, { getOpenCodeGoModelApiFormat }] =
+        await Promise.all([
+            import('./model-utils'),
+            import('./plugins/providerRegistry'),
+            import('./resolve-model-capabilities'),
+            import('./ai-model'),
+            import('./opencode-go-provider'),
+        ]);
+    const parsed = parseModelString(raw);
+    if (!parsed) return null;
+    const { providerId, modelId } = parsed;
+
+    const modelSupportsReasoning = (await resolveModelCapabilities(providerId, modelId)).reasoning === true;
+
+    if (providerRegistry.isPluginProvider(providerId)) {
+        return {
+            providerId,
+            modelId,
+            providerType: null,
+            pluginSdkType: providerRegistry.getSDKType(providerId) ?? null,
+            customApiFormat: null,
+            customOptionsKey: null,
+            openCodeGoFormat: null,
+            modelSupportsReasoning,
+        };
+    }
+
+    const provider = await getUnifiedProvider(providerId);
+    if (!provider) return null;
+    const db = provider.dbProvider;
+    return {
+        providerId,
+        modelId,
+        providerType: provider.type,
+        pluginSdkType: null,
+        customApiFormat: provider.type === 'custom' ? db?.apiFormat || (db?.isResponseAPI ? 'openai-responses' : 'openai-chat') : null,
+        customOptionsKey: provider.type === 'custom' ? getOpenAICompatibleOptionsKey(db?.name) : null,
+        openCodeGoFormat: provider.type === 'opencode-go' ? getOpenCodeGoModelApiFormat(modelId, db?.availableModels) : null,
+        modelSupportsReasoning,
+    };
+}
+
+/**
+ * One-call form for callers that hold a model string and an effort: resolve
+ * the provider, map the effort, return the providerOptions fragment.
+ */
+export async function getReasoningProviderOptions(
+    modelString: string | null | undefined,
+    effort: ReasoningEffort | null | undefined
+): Promise<Record<string, JSONObject> | undefined> {
+    if (!effort) return undefined;
+    const ctx = await resolveReasoningProviderContext(modelString);
+    if (!ctx) return undefined;
+    return buildReasoningProviderOptions(ctx, effort);
+}
+
+/** Deep-merge two providerOptions maps (one level: per-provider-key objects). */
+export function mergeProviderOptions(
+    base: Record<string, JSONObject> | undefined,
+    extra: Record<string, JSONObject> | undefined
+): Record<string, JSONObject> | undefined {
+    if (!base) return extra;
+    if (!extra) return base;
+    const merged: Record<string, JSONObject> = { ...base };
+    for (const [key, value] of Object.entries(extra)) {
+        merged[key] = { ...(merged[key] || {}), ...value };
+    }
+    return merged;
+}

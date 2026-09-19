@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { syncTaskResultToCrew, syncTaskStatusToCrew } from './agentCrewService';
 import { getWorkspaceRoot } from './utils';
+import type { ReasoningEffort } from '../database-schema';
 
 export type SubagentType = 'general-purpose' | 'statusline-setup' | 'Explore' | 'Plan' | 'alma-guide' | 'alma-operator' | 'coder';
 
@@ -121,6 +122,8 @@ export type TaskRecord = {
     runId?: string;
     handoffId?: string;
     model?: string;
+    /** Reasoning effort for `model` (from the managed agent profile); unset = provider default. */
+    reasoningEffort?: ReasoningEffort;
     resumeFrom?: string;
     runInBackground?: boolean;
     parentThreadId?: string;
@@ -216,6 +219,7 @@ export function createTask(
         parentMessageId?: string;
         parentToolCallId?: string;
         workspacePath?: string;
+        reasoningEffort?: ReasoningEffort;
     }
 ): TaskRecord {
     const now = new Date().toISOString();
@@ -231,6 +235,7 @@ export function createTask(
         runId: metadata?.runId,
         handoffId: metadata?.handoffId,
         model,
+        reasoningEffort: metadata?.reasoningEffort,
         resumeFrom,
         runInBackground,
         parentThreadId: metadata?.parentThreadId,
