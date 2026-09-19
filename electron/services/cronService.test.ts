@@ -288,6 +288,23 @@ describe('one-shot cron lifecycle', () => {
         await vi.advanceTimersByTimeAsync(0);
         expect(service.getJobRuns(job.id)[0].error).toBe('Generation completed without a text result');
     });
+    it('a one-shot more than 24.86 days out waits for its due time instead of firing on creation or re-enable', async () => {
+        // Node clamps timer delays above 2^31-1 ms to 1 ms; a 33-day reminder used to dispatch immediately.
+        const job = add('main', '2026-10-15T16:04:27Z');
+        await vi.advanceTimersByTimeAsync(3 * 60_000);
+        expect(mocks.send).not.toHaveBeenCalled();
+        expect(service.getJob(job.id)?.enabled).toBe(true);
+        service.toggleJob(job.id, false);
+        service.toggleJob(job.id, true);
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(mocks.send).not.toHaveBeenCalled();
+        // Hop across the 2^31 ms boundary, still short of the due time.
+        await vi.advanceTimersByTimeAsync(30 * 24 * 60 * 60 * 1000);
+        expect(mocks.send).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(3 * 24 * 60 * 60 * 1000);
+        expect(mocks.send).toHaveBeenCalledTimes(1);
+        expect(service.getJob(job.id)?.enabled).toBe(false);
+    });
     it('normalizes a relative one-shot to its original absolute due time', () => {
         const job = add('main', '3m');
         expect(job.schedule).toBe('2026-09-12T16:07:27.000Z');

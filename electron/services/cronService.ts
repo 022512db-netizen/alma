@@ -96,6 +96,31 @@ function parseInterval(interval: string): number {
     }
 }
 
+// Node clamps any timer delay above 2^31-1 ms (~24.86 days) to 1 ms, so a
+// one-shot 25+ days out fired the moment it was created. Arm in chunks and
+// re-derive the remaining delay from the absolute due time each hop, so long
+// waits neither overflow nor drift.
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+function setLongTimeout(dueAt: number, callback: () => void): { clear: () => void } {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const arm = () => {
+        const remaining = dueAt - Date.now();
+        if (remaining > MAX_TIMER_DELAY_MS) {
+            timer = setTimeout(arm, MAX_TIMER_DELAY_MS);
+            return;
+        }
+        timer = setTimeout(callback, Math.max(0, remaining));
+    };
+    arm();
+    return {
+        clear: () => {
+            if (timer) clearTimeout(timer);
+            timer = null;
+        },
+    };
+}
+
 function getLocalTimezone(): string | undefined {
     try {
         return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
@@ -123,7 +148,7 @@ function getDeliveryPlatform(payload?: CronJobPayload): DeliveryPlatform {
 }
 
 export class CronService {
-    private activeJobs = new Map<string, Cron | ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>>();
+    private activeJobs = new Map<string, Cron | { clear: () => void }>();
     private port: number;
     private ws: WebSocket | null = null;
     private wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -364,8 +389,7 @@ export class CronService {
             if (job instanceof Cron) {
                 job.stop();
             } else {
-                clearTimeout(job as ReturnType<typeof setTimeout>);
-                clearInterval(job as ReturnType<typeof setInterval>);
+                job.clear();
             }
         }
         this.activeJobs.clear();
@@ -644,22 +668,21 @@ export class CronService {
         try {
             switch (job.scheduleType) {
                 case 'at': {
-                    let delay: number;
+                    let dueAt: number;
                     // Normalize: schedule can be string or object { at: "..." }
                     const atStr =
                         typeof job.schedule === 'string' ? job.schedule : ((job.schedule as Record<string, unknown>)?.at as string) || String(job.schedule);
                     // Support relative time strings like "20m", "2h", "1d"
                     if (/^\d+(s|m|h|d)$/.test(atStr)) {
-                        delay = Date.parse(job.createdAt) + parseInterval(atStr) - Date.now();
+                        dueAt = Date.parse(job.createdAt) + parseInterval(atStr);
                     } else {
-                        const targetTime = new Date(atStr).getTime();
-                        if (isNaN(targetTime)) {
+                        dueAt = new Date(atStr).getTime();
+                        if (isNaN(dueAt)) {
                             console.error(`[CronService] Invalid schedule for at job "${job.name}": ${job.schedule}`);
                             return;
                         }
-                        delay = targetTime - Date.now();
                     }
-                    if (delay <= 0) {
+                    if (dueAt - Date.now() <= 0) {
                         // If already ran before, skip — don't re-execute stale one-shots
                         if (job.lastRunAt) {
                             console.log(`[CronService] One-shot job "${job.name}" already ran at ${job.lastRunAt}, auto-disabling`);
@@ -670,7 +693,7 @@ export class CronService {
                         void this.executeOneShot(job);
                         return;
                     }
-                    const timer = setTimeout(async () => {
+                    const timer = setLongTimeout(dueAt, async () => {
                         try {
                             await this.executeOneShot(job);
                         } catch (err) {
@@ -678,7 +701,7 @@ export class CronService {
                         }
                         // Consumed jobs remain disabled, with their run receipt.
                         // Dispatch is NOT completion: removing here aborts the LLM.
-                    }, delay);
+                    });
                     this.activeJobs.set(job.id, timer);
                     console.log(`[CronService] Scheduled one-shot "${job.name}" at ${job.schedule}`);
                     break;
@@ -693,7 +716,7 @@ export class CronService {
                     const intervalMs = parseInterval(everyStr);
                     observeIntervalPhase(this, job.id, everyStr, intervalMs);
                     let isRunning = false;
-                    const timer = setInterval(async () => {
+                    const interval = setInterval(async () => {
                         observeIntervalPhase(this, job.id, everyStr, intervalMs);
                         this.notifyStateChanged();
                         if (isRunning) {
@@ -709,7 +732,7 @@ export class CronService {
                             isRunning = false;
                         }
                     }, intervalMs);
-                    this.activeJobs.set(job.id, timer);
+                    this.activeJobs.set(job.id, { clear: () => clearInterval(interval) });
                     console.log(`[CronService] Scheduled interval "${job.name}" every ${job.schedule}`);
                     break;
                 }
@@ -752,8 +775,7 @@ export class CronService {
             if (existing instanceof Cron) {
                 existing.stop();
             } else {
-                clearTimeout(existing as ReturnType<typeof setTimeout>);
-                clearInterval(existing as ReturnType<typeof setInterval>);
+                existing.clear();
             }
             this.activeJobs.delete(id);
         }
