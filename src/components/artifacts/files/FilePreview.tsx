@@ -366,7 +366,7 @@ export const FilePreview = memo(function FilePreview({
                 )}
                 <span className="text-xs font-mono text-muted-foreground flex-1 truncate">{selectedFilePath}</span>
                 {isStreaming && (
-                    <span className="flex items-center gap-1 text-[10px] text-primary">
+                    <span className="flex shrink-0 items-center gap-1 whitespace-nowrap text-[10px] text-primary">
                         <PenLine className="size-3 animate-pulse" />
                         {i18n.t('artifactsUi.writing')}
                     </span>
@@ -381,7 +381,7 @@ export const FilePreview = memo(function FilePreview({
                 {isExternalFile && (
                     <Tooltip>
                         <TooltipTrigger asChild>
-                            <span className="flex shrink-0 items-center gap-1 rounded-full border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                            <span className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">
                                 <ExternalLinkIcon className="size-2.5" />
                                 {i18n.t('artifactsUi.externalFile')}
                             </span>
@@ -391,9 +391,12 @@ export const FilePreview = memo(function FilePreview({
                         </TooltipContent>
                     </Tooltip>
                 )}
-                {/* Markdown preview toggle */}
+                {/* Markdown preview toggle. The path is the only thing here
+                    that may give way: CJK labels break between any two
+                    characters, so a squeezed 预览 would stand up as two lines
+                    (Been, Windows) unless the controls refuse to shrink. */}
                 {isMarkdown && !isStreaming && (
-                    <div className="flex items-center border border-border rounded-md overflow-hidden">
+                    <div className="flex shrink-0 items-center whitespace-nowrap border border-border rounded-md overflow-hidden">
                         <button
                             type="button"
                             onClick={() => setShowMarkdownPreview(true)}
@@ -428,7 +431,7 @@ export const FilePreview = memo(function FilePreview({
                     !isExternalFile &&
                     workspaceId &&
                     (isEditing ? (
-                        <div className="flex items-center gap-1">
+                        <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
                             {saveError && <span className="max-w-[220px] truncate text-[11px] text-destructive">{saveError}</span>}
                             <button
                                 type="button"
@@ -454,7 +457,7 @@ export const FilePreview = memo(function FilePreview({
                         <button
                             type="button"
                             onClick={beginEdit}
-                            className="flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                            className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
                             title={i18n.t('artifactsUi.editFile')}
                         >
                             <Pencil className="size-3" />

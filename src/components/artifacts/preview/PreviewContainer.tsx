@@ -603,8 +603,19 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
 
     return (
         <div className="h-full flex flex-col bg-background">
-            {/* Tab strip */}
-            <div className="flex items-center gap-0.5 px-1.5 h-8 border-b border-border bg-muted/20 overflow-x-auto scrollbar-none">
+            {/* Tab strip. It scrolls sideways when the tabs outgrow it, but shows no
+                bar: overflow-x-auto makes overflow-y compute to auto as well, so a
+                visible horizontal bar would eat into h-8 and grow a vertical one too.
+                A plain wheel scrolls it sideways, since nothing else on a mouse can. */}
+            <div
+                className="flex items-center gap-0.5 px-1.5 h-8 border-b border-border bg-muted/20 overflow-x-auto overflow-y-hidden scrollbar-none"
+                onWheel={e => {
+                    if (e.deltaX !== 0 || e.deltaY === 0) return;
+                    const strip = e.currentTarget;
+                    if (strip.scrollWidth <= strip.clientWidth) return;
+                    strip.scrollLeft += e.deltaY;
+                }}
+            >
                 {tabs.map(tab => {
                     const isActive = tab.id === activeTabId;
                     return (

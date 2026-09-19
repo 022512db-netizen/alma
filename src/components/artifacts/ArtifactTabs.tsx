@@ -20,7 +20,7 @@ const typeIcons: Record<ArtifactType, typeof Code2> = {
 
 export function ArtifactTabs({ artifacts, activeId, onSelect, onClose }: ArtifactTabsProps) {
     return (
-        <div className="flex items-center gap-0.5 px-2 py-1 border-b border-border/50 overflow-x-auto scrollbar-hide">
+        <div className="flex items-center gap-0.5 px-2 py-1 border-b border-border/50 overflow-x-auto scrollbar-none">
             {artifacts.map(artifact => {
                 const Icon = typeIcons[artifact.type] || Code2;
                 const isActive = artifact.id === activeId;

@@ -720,6 +720,19 @@
 }
 
 @layer utilities {
+    /* A strip that scrolls sideways without ever showing a bar (browser tabs,
+       artifact tabs). The base ::-webkit-scrollbar styling makes every
+       scrollbar classic, so on Windows a strip with many tabs grew an 8px
+       horizontal bar inside its fixed height, which then overflowed vertically
+       and grew a second bar (Been's report). */
+    .scrollbar-none {
+        scrollbar-width: none;
+    }
+
+    .scrollbar-none::-webkit-scrollbar {
+        display: none;
+    }
+
     /* Font utilities that scale proportionally with the user-selected UI font size */
     .text-ui-2xs {
         font-size: calc(var(--ui-root-font-size, 13px) * 0.6666666667);
