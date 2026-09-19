@@ -40,6 +40,13 @@ export interface ArtifactWorkspaceContextValue {
     // Sidebar state
     isOpen: boolean;
     setIsOpen: (open: boolean) => void;
+    /**
+     * Threads the dock is pinned to. Switching threads closes the dock; a
+     * pinned thread comes back with it open. Persisted per app, not per
+     * workspace, so a project's threads no longer share one open dock.
+     */
+    pinnedThreadIds: string[];
+    setSidebarPinned: (threadId: string, pinned: boolean) => void;
     /** True if the user manually closed the sidebar in this thread session */
     userDismissedSidebar: boolean;
     width: number;

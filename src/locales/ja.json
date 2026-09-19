@@ -3564,6 +3564,8 @@
     },
     "artifactsUi": {
         "railPin": "ツールバーを固定",
+        "dockPin": "このチャットで開いたままにする",
+        "dockUnpin": "固定を解除",
         "railUnpin": "ツールバーを自動的に隠す",
         "railShow": "ツールバーを表示",
         "showExplorer": "エクスプローラーを表示",

@@ -27,13 +27,39 @@ type PendingInit = {
 };
 let globalPendingInit: PendingInit | null = null;
 
-// Per-workspace sidebar state persistence using localStorage
+// Per-workspace sidebar state persistence using localStorage. Only the tab is
+// remembered per workspace: whether the dock is OPEN belongs to a thread (see
+// the pinned threads below), so a project's threads stop sharing one open dock.
 type WorkspaceSidebarState = {
-    isOpen: boolean;
     activeTab: ArtifactSidebarTab;
 };
 
 const SIDEBAR_STATE_STORAGE_KEY = 'alma:workspace-sidebar-states';
+
+// Threads the person pinned the dock to. Switching threads always closes the
+// dock — each thread opens as a whole-page conversation — except a pinned
+// thread comes back with its dock open (Been: carrying an open dock from
+// thread to thread in a project felt like too big a move on a slow machine).
+const PINNED_THREADS_STORAGE_KEY = 'alma:artifact-sidebar-pinned-threads';
+const MAX_PINNED_THREADS = 500;
+
+function readPinnedThreads(): string[] {
+    try {
+        const stored = localStorage.getItem(PINNED_THREADS_STORAGE_KEY);
+        const parsed: unknown = stored ? JSON.parse(stored) : [];
+        return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+        return [];
+    }
+}
+
+function writePinnedThreads(ids: string[]): void {
+    try {
+        localStorage.setItem(PINNED_THREADS_STORAGE_KEY, JSON.stringify(ids.slice(-MAX_PINNED_THREADS)));
+    } catch {
+        // Ignore storage errors
+    }
+}
 
 // Byte cap requested when the user chooses "preview anyway" on a large file. The server
 // clamps this to its own hard cap, so this is just an upper-bound hint.
@@ -85,6 +111,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const [width, setWidthState] = useState<number>(settings?.ui?.artifactPanelWidth || ARTIFACT_PANEL_DEFAULTS.defaultWidth);
     const [isResizing, setIsResizing] = useState(false);
     const [activeTab, setActiveTabState] = useState<ArtifactSidebarTab>('files');
+    const [pinnedThreadIds, setPinnedThreadIds] = useState<string[]>(readPinnedThreads);
     const widthRef = useRef(width);
     const lastWidthChangeTime = useRef<number>(0);
 
@@ -162,33 +189,33 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         }
     }, [settings?.ui?.artifactPanelWidth, isResizing, width]);
 
-    const setIsOpen = useCallback(
-        (open: boolean) => {
-            setIsOpenState(open);
-            if (!open) {
-                setUserDismissedSidebar(true);
-                // Focus mode only means something while the dock is on screen.
-                // Left set after a close, it kept the composer floating over a
-                // chat with no preview behind it — the state outlived the thing
-                // it described.
-                setFocusModeState(false);
-            }
-            // Persist state for current workspace
-            if (workspaceId) {
-                const currentState = getSidebarState(workspaceId) || { isOpen: false, activeTab: 'files' as ArtifactSidebarTab };
-                saveSidebarState(workspaceId, { ...currentState, isOpen: open });
-            }
-        },
-        [workspaceId]
-    );
+    const setIsOpen = useCallback((open: boolean) => {
+        setIsOpenState(open);
+        if (!open) {
+            setUserDismissedSidebar(true);
+            // Focus mode only means something while the dock is on screen.
+            // Left set after a close, it kept the composer floating over a
+            // chat with no preview behind it — the state outlived the thing
+            // it described.
+            setFocusModeState(false);
+        }
+    }, []);
+
+    const setSidebarPinned = useCallback((threadId: string, pinned: boolean) => {
+        setPinnedThreadIds(prev => {
+            const without = prev.filter(id => id !== threadId);
+            const next = pinned ? [...without, threadId] : without;
+            writePinnedThreads(next);
+            return next;
+        });
+    }, []);
 
     const setActiveTab = useCallback(
         (tab: ArtifactSidebarTab) => {
             setActiveTabState(tab);
             // Persist state for current workspace
             if (workspaceId) {
-                const currentState = getSidebarState(workspaceId) || { isOpen: false, activeTab: 'files' as ArtifactSidebarTab };
-                saveSidebarState(workspaceId, { ...currentState, activeTab: tab });
+                saveSidebarState(workspaceId, { activeTab: tab });
             }
         },
         [workspaceId]
@@ -758,15 +785,19 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
 
                     wsRef.current = ws;
 
-                    // Restore saved sidebar state for this workspace if any. Never auto-open by default —
-                    // opening the sidebar is always a user action. Restore can only OPEN, never close:
-                    // the sidebar's self-serve bind path opens the shell first and binds after, so a
-                    // saved `isOpen: false` arriving here would slam shut a sidebar the user just
-                    // explicitly opened (the click must always win).
+                    // Restore the workspace's tab, and reopen the dock only for a thread the
+                    // person pinned it to. Never auto-open otherwise — opening the sidebar is
+                    // always a user action. Restore can only OPEN, never close: the sidebar's
+                    // self-serve bind path opens the shell first and binds after, so closing
+                    // here would slam shut a sidebar the user just explicitly opened (the
+                    // click must always win). The thread switch itself already closed the
+                    // dock (ChatLayout runs cleanup() before this init).
                     const savedState = getSidebarState(newWorkspaceId);
-                    if (savedState) {
-                        setIsOpenState(prev => prev || savedState.isOpen);
+                    if (savedState?.activeTab) {
                         setActiveTabState(savedState.activeTab);
+                    }
+                    if (newThreadId && readPinnedThreads().includes(newThreadId)) {
+                        setIsOpenState(true);
                     }
 
                     // Fetch initial file tree via HTTP as a backup
@@ -936,6 +967,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 threadId: currentThreadId,
                 isOpen,
                 setIsOpen,
+                pinnedThreadIds,
+                setSidebarPinned,
                 userDismissedSidebar,
                 width,
                 setWidth,

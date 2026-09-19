@@ -3695,6 +3695,8 @@
     },
     "artifactsUi": {
         "railPin": "固定工具栏",
+        "dockPin": "固定在这个对话里",
+        "dockUnpin": "取消固定",
         "railUnpin": "自动隐藏工具栏",
         "railShow": "显示工具栏",
         "showExplorer": "显示文件树",

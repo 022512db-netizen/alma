@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { windowChromeRightPadding } from '@/lib/windowChrome';
-import { browserTabsAtom, makeBlankTab } from '@/atoms/browserTabs';
+import { browserTabsAtom, openUrlInTabs } from '@/atoms/browserTabs';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -109,7 +109,12 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         setExplorerCollapsed,
         initWorkspace,
         isFocusMode,
+        pinnedThreadIds,
+        setSidebarPinned,
     } = useArtifactWorkspaceContext();
+    // The dock is pinned to the thread on screen (the URL's), not the one the
+    // context happens to be bound to.
+    const dockPinned = !!urlThreadId && pinnedThreadIds.includes(urlThreadId);
     const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts } = useArtifactPanelContext();
     const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
     const isWin98Theme = useIsWin98Theme();
@@ -133,11 +138,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
             // A background thread must not hijack the sidebar the user is viewing.
             if (pushedWs && workspaceId && pushedWs !== workspaceId) return;
             const key = workspaceId || '__none__';
-            setBrowserTabs(prev => {
-                const cur = prev[key] ?? { tabs: [], activeTabId: '' };
-                const tab = { ...makeBlankTab(), url, loading: true, origin: 'agent' as const };
-                return { ...prev, [key]: { tabs: [...cur.tabs, tab], activeTabId: tab.id } };
-            });
+            setBrowserTabs(prev => ({ ...prev, [key]: openUrlInTabs(prev[key], url, 'agent') }));
             setIsOpen(true);
             setActiveTab('preview');
         });
@@ -1096,6 +1097,29 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                 className="flex flex-shrink-0 items-center"
                                 style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                             />
+                            {/* Pinned to this thread: leaving and coming back finds the dock
+                                open. Unpinned (the default), every thread switch closes it. */}
+                            {urlThreadId && (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <button
+                                            data-testid="artifact-dock-pin"
+                                            aria-pressed={dockPinned}
+                                            className={cn(
+                                                'flex-shrink-0 p-1.5 rounded-md transition-colors',
+                                                dockPinned
+                                                    ? 'text-foreground bg-muted/50 hover:bg-muted'
+                                                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                                            )}
+                                            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                                            onClick={() => setSidebarPinned(urlThreadId, !dockPinned)}
+                                        >
+                                            {dockPinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+                                        </button>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="bottom">{i18n.t(dockPinned ? 'artifactsUi.dockUnpin' : 'artifactsUi.dockPin')}</TooltipContent>
+                                </Tooltip>
+                            )}
                             <button
                                 className="flex-shrink-0 p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
                                 style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
