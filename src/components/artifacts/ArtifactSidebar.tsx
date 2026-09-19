@@ -6,7 +6,22 @@ import { motion } from 'framer-motion';
 import { atom, useAtomValue, useSetAtom } from 'jotai';
 import { MentionInspector } from './MentionInspector';
 import { mentionPageVisibleAtom } from '@/atoms/references';
-import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff, Wrench, PanelLeftOpen, Loader2, AtSign, Ellipsis } from 'lucide-react';
+import {
+    X,
+    FolderTree,
+    Terminal,
+    Globe,
+    GripVertical,
+    GitCommitHorizontal,
+    FileDiff,
+    Wrench,
+    PanelLeftOpen,
+    Loader2,
+    AtSign,
+    Ellipsis,
+    Pin,
+    PinOff,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { windowChromeRightPadding } from '@/lib/windowChrome';
 import { browserTabsAtom, makeBlankTab } from '@/atoms/browserTabs';
@@ -50,6 +65,27 @@ const allTabs = [
 // One geometry for the real tab buttons and both measuring probes: the fold
 // count is only right if what is measured is what is drawn.
 const TAB_BUTTON_CLASS = 'relative flex items-center gap-1.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap';
+
+// The floating icon rail is pinned (always shown) unless the person unpins it; unpinned it
+// folds into a thin handle at the window edge and slides in on hover (tester request: a rail
+// that is always there is one more thing on screen). A chrome preference, so global rather
+// than per-workspace like the dock state above.
+const RAIL_PINNED_STORAGE_KEY = 'alma:artifact-rail-pinned';
+const readRailPinned = (): boolean => {
+    try {
+        return localStorage.getItem(RAIL_PINNED_STORAGE_KEY) !== 'false';
+    } catch {
+        return true;
+    }
+};
+const writeRailPinned = (pinned: boolean) => {
+    try {
+        localStorage.setItem(RAIL_PINNED_STORAGE_KEY, pinned ? 'true' : 'false');
+    } catch {
+        // Storage unavailable: the choice lasts for this window only.
+    }
+};
+const RAIL_PEEK_LINGER_MS = 350;
 
 const ANIMATION_DURATION = 300; // ms
 const CONTENT_RENDER_DELAY = 50; // ms - delay before rendering content to let animation start smoothly
@@ -485,7 +521,34 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // at z-40, and a wedged/interrupted exit let its icons ghost through the
     // open dock's tab bar (user screenshot: rail Files icon + badge showing
     // under the Browser tab). An unmounted element cannot ghost.
-    const railHidden = effectiveIsOpen || railSquished;
+    const [railPinned, setRailPinned] = useState(readRailPinned);
+    const [railPeek, setRailPeek] = useState(false);
+    const railPeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const peekRail = useCallback(() => {
+        if (railPeekTimerRef.current) clearTimeout(railPeekTimerRef.current);
+        railPeekTimerRef.current = null;
+        setRailPeek(true);
+    }, []);
+    // Linger a beat on leave so the pointer can cross from the edge handle onto the rail
+    // (and over the gaps between its buttons) without the rail folding mid-way.
+    const unpeekRail = useCallback(() => {
+        if (railPeekTimerRef.current) clearTimeout(railPeekTimerRef.current);
+        railPeekTimerRef.current = setTimeout(() => setRailPeek(false), RAIL_PEEK_LINGER_MS);
+    }, []);
+    useEffect(
+        () => () => {
+            if (railPeekTimerRef.current) clearTimeout(railPeekTimerRef.current);
+        },
+        []
+    );
+    const toggleRailPinned = useCallback(() => {
+        setRailPinned(prev => {
+            writeRailPinned(!prev);
+            return !prev;
+        });
+    }, []);
+    const railFolded = !railPinned && !railPeek;
+    const railHidden = effectiveIsOpen || railSquished || railFolded;
     const [railUnmounted, setRailUnmounted] = useState(railHidden);
     useEffect(() => {
         if (railHidden) {
@@ -717,12 +780,20 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                             opacity: 1,
                             x: 0,
                             filter: 'blur(0px)',
-                            transition: {
-                                duration: 0.78,
-                                ease: [0.22, 1, 0.36, 1],
-                                opacity: { duration: 0.36, ease: [0.16, 1, 0.3, 1] },
-                                filter: { duration: 0.52, ease: [0.16, 1, 0.3, 1] },
-                            },
+                            // Unpinned, the rail answers a hover: same vocabulary, quicker tempo.
+                            transition: railPinned
+                                ? {
+                                      duration: 0.78,
+                                      ease: [0.22, 1, 0.36, 1],
+                                      opacity: { duration: 0.36, ease: [0.16, 1, 0.3, 1] },
+                                      filter: { duration: 0.52, ease: [0.16, 1, 0.3, 1] },
+                                  }
+                                : {
+                                      duration: 0.3,
+                                      ease: [0.22, 1, 0.36, 1],
+                                      opacity: { duration: 0.16, ease: [0.16, 1, 0.3, 1] },
+                                      filter: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+                                  },
                         },
                     }}
                     className={cn(
@@ -738,9 +809,11 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                         // controls. `artifactPanelOccupiedWidth` is 0 when no panel is open, falling back
                         // to the usual 12px (right-3) gap; it tracks the panel live on open/close/resize.
                         right: panelRenderedWidth + 12,
-                        pointerEvents: effectiveIsOpen || railSquished ? 'none' : 'auto',
+                        pointerEvents: railHidden ? 'none' : 'auto',
                         willChange: 'transform, opacity, filter',
                     }}
+                    onMouseEnter={railPinned ? undefined : peekRail}
+                    onMouseLeave={railPinned ? undefined : unpeekRail}
                 >
                     {tabs.map(tab => {
                         const Icon = tab.icon;
@@ -781,7 +854,49 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                             </Tooltip>
                         );
                     })}
+                    <div className="my-0.5 h-px w-4 bg-border/70" aria-hidden />
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <button
+                                data-testid="artifact-rail-pin"
+                                aria-pressed={railPinned}
+                                className={cn(
+                                    'relative p-1.5 rounded-md transition-all duration-200 active:scale-95',
+                                    railPinned
+                                        ? 'text-muted-foreground/60 hover:text-foreground hover:bg-muted/70'
+                                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'
+                                )}
+                                onClick={toggleRailPinned}
+                            >
+                                {railPinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                            </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="left">{i18n.t(railPinned ? 'artifactsUi.railUnpin' : 'artifactsUi.railPin')}</TooltipContent>
+                    </Tooltip>
                 </motion.div>
+            )}
+
+            {/* Unpinned: the rail's only trace is this handle at the edge — hover (or click)
+                slides the rail in; it folds back once the pointer leaves. The hit area is
+                wider than the visible sliver so it is easy to reach with a flick to the edge. */}
+            {!railPinned && !effectiveIsOpen && !railSquished && (
+                <div
+                    data-testid="artifact-rail-handle"
+                    role="button"
+                    aria-label={i18n.t('artifactsUi.railShow')}
+                    className="fixed top-14 z-40 flex h-12 w-3 cursor-pointer items-center justify-end"
+                    style={{ right: panelRenderedWidth }}
+                    onMouseEnter={peekRail}
+                    onMouseLeave={unpeekRail}
+                    onClick={peekRail}
+                >
+                    <div
+                        className={cn(
+                            'h-7 w-[3px] rounded-l-full bg-muted-foreground/35 transition-opacity duration-200',
+                            railFolded ? 'opacity-100' : 'opacity-0'
+                        )}
+                    />
+                </div>
             )}
 
             {/* Main sidebar */}

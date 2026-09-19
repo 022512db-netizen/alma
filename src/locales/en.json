@@ -3702,6 +3702,9 @@
         "maybeLater": "Maybe later"
     },
     "artifactsUi": {
+        "railPin": "Keep toolbar open",
+        "railUnpin": "Auto-hide toolbar",
+        "railShow": "Show toolbar",
         "showExplorer": "Show explorer",
         "closeFile": "Close file",
         "explorer": "Explorer",

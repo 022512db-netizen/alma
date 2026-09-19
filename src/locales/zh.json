@@ -3693,6 +3693,9 @@
         "maybeLater": "稍后再说"
     },
     "artifactsUi": {
+        "railPin": "固定工具栏",
+        "railUnpin": "自动隐藏工具栏",
+        "railShow": "显示工具栏",
         "showExplorer": "显示文件树",
         "closeFile": "关闭文件",
         "explorer": "文件树",

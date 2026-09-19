@@ -3562,6 +3562,9 @@
         "maybeLater": "あとで"
     },
     "artifactsUi": {
+        "railPin": "ツールバーを固定",
+        "railUnpin": "ツールバーを自動的に隠す",
+        "railShow": "ツールバーを表示",
         "showExplorer": "エクスプローラーを表示",
         "closeFile": "ファイルを閉じる",
         "explorer": "エクスプローラー",
