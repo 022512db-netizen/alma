@@ -8,6 +8,7 @@ import { dateRangeId, naturalDateRange, parseDateRangeId } from '@/lib/reference
 import { groupTimeClues, shiftCalendarDate, timeClueCoversDay, timeClueExcerptParts } from '@/lib/references/timeCluePresentation';
 import { cn } from '@/lib/utils';
 import type { TimeClueResult } from '@/services/referencesApiClient';
+import { RangeCalendar } from './RangeCalendar';
 import { useOpenReference } from './useOpenReference';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -179,9 +180,8 @@ export function TimeCluesEntry() {
     const [markingSeen, setMarkingSeen] = useState(false);
     const [aboutOpen, setAboutOpen] = useState(false);
     const [customOpen, setCustomOpen] = useState(false);
-    const [dateError, setDateError] = useState(false);
-    const [draftStart, setDraftStart] = useState('');
-    const [draftEnd, setDraftEnd] = useState('');
+    const [month, setMonth] = useState(() => todayRange().startDate.slice(0, 7));
+    const [anchor, setAnchor] = useState<string | null>(null);
     const todayId = dateRangeId(today);
     const previousDay = useRef(todayId);
     const { data: daily } = useSWR(['time-clues', todayId], () => referencesApiClient.timeClues(todayId), options);
@@ -363,9 +363,8 @@ export function TimeCluesEntry() {
                                 aria-expanded={customOpen}
                                 aria-pressed={customRange}
                                 onClick={() => {
-                                    setDraftStart(range.startDate);
-                                    setDraftEnd(shiftCalendarDate(range.endDate, -1));
-                                    setDateError(false);
+                                    setMonth(range.startDate.slice(0, 7));
+                                    setAnchor(null);
                                     setCustomOpen(!customOpen);
                                 }}
                                 className={cn(
@@ -382,51 +381,35 @@ export function TimeCluesEntry() {
                                 />
                             </button>
                         </div>
+                        {/* The picker is the dialog's own month grid, not the
+                            browser's date field: first click anchors the range,
+                            second closes it and the list follows at once; the line
+                            under the grid names what the next click will do. */}
                         {customOpen && (
-                            <form
-                                className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-border py-3 text-xs text-muted-foreground"
-                                onSubmit={event => {
-                                    event.preventDefault();
-                                    const next =
-                                        draftStart && draftEnd ? parseDateRangeId(`${draftStart}..${shiftCalendarDate(draftEnd, 1)}~${range.timeZone}`) : null;
-                                    setDateError(!next);
-                                    if (next) {
-                                        selectRange(dateRangeId(next));
-                                        setCustomOpen(false);
-                                    }
-                                }}
-                            >
-                                <label className="inline-flex items-center gap-2">
-                                    {t('timeClues.start')}
-                                    <input
-                                        type="date"
-                                        required
-                                        value={draftStart}
-                                        onChange={event => setDraftStart(event.target.value)}
-                                        className="h-7 min-w-0 rounded-md border border-border bg-background px-2 text-foreground [color-scheme:light] dark:[color-scheme:dark]"
-                                    />
-                                </label>
-                                <label className="inline-flex items-center gap-2">
-                                    {t('timeClues.end')}
-                                    <input
-                                        type="date"
-                                        required
-                                        value={draftEnd}
-                                        onChange={event => setDraftEnd(event.target.value)}
-                                        className="h-7 min-w-0 rounded-md border border-border bg-background px-2 text-foreground [color-scheme:light] dark:[color-scheme:dark]"
-                                    />
-                                </label>
-                                {/* Same type size and height as the two date inputs it
-                                    sits beside; a density-managed Button renders taller
-                                    and in a bigger face than the fields (user report). */}
-                                <button
-                                    type="submit"
-                                    className="h-7 rounded-md border border-border bg-background px-3 font-medium text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-                                >
-                                    {t('timeClues.apply')}
-                                </button>
-                                {dateError && <p className="w-full text-destructive">{t('timeClues.invalidRange')}</p>}
-                            </form>
+                            <div className="border-b border-border py-3">
+                                <RangeCalendar
+                                    locale={locale}
+                                    today={today.startDate}
+                                    month={month}
+                                    start={range.startDate}
+                                    end={shiftCalendarDate(range.endDate, -1)}
+                                    anchor={anchor}
+                                    onMonth={setMonth}
+                                    onPick={date => {
+                                        if (!anchor) {
+                                            setAnchor(date);
+                                            return;
+                                        }
+                                        const [start, end] = date < anchor ? [date, anchor] : [anchor, date];
+                                        setAnchor(null);
+                                        selectRange(dateRangeId(parseDateRangeId(`${start}..${shiftCalendarDate(end, 1)}~${range.timeZone}`)!));
+                                    }}
+                                    labels={{ previousMonth: t('timeClues.previousMonth'), nextMonth: t('timeClues.nextMonth') }}
+                                />
+                                <p className="mt-2 pl-1 text-xs text-muted-foreground">
+                                    {anchor ? `${t('timeClues.start')} ${formatDate(anchor)} · ${t('timeClues.end')} …` : rangeLabel}
+                                </p>
+                            </div>
                         )}
                     </div>
                     <div className="min-h-32 overflow-y-auto px-6 py-4" aria-live="polite">
