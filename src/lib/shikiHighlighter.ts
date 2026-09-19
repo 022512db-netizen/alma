@@ -124,3 +124,38 @@ export async function highlightCode(code: string, lang: string, isDark: boolean)
         theme: themeToUse as BundledTheme,
     });
 }
+
+const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * Highlight code and return one HTML fragment per source line (no <pre>/<code>
+ * wrapper, no line wrapper). Views that lay lines out themselves — diffs,
+ * gutters — inline each fragment where the plain text used to go, so shiki
+ * colors the tokens while the view keeps owning the row.
+ */
+export async function highlightLines(code: string, lang: string, isDark: boolean): Promise<string[]> {
+    const theme = isDark ? currentDarkTheme : currentLightTheme;
+    const highlighter = await getHighlighter();
+
+    let langToUse = lang;
+    if (!highlighter.getLoadedLanguages().includes(lang as BundledLanguage)) {
+        try {
+            await highlighter.loadLanguage(lang as BundledLanguage);
+        } catch {
+            langToUse = 'plaintext';
+        }
+    }
+
+    let themeToUse = theme;
+    if (!highlighter.getLoadedThemes().includes(theme as BundledTheme)) {
+        themeToUse = theme.includes('light') ? 'one-light' : 'one-dark-pro';
+    }
+
+    const { tokens } = highlighter.codeToTokens(code, {
+        lang: langToUse as BundledLanguage,
+        theme: themeToUse as BundledTheme,
+    });
+    return tokens.map(line =>
+        line.map(token => (token.color ? `<span style="color:${token.color}">${escapeHtml(token.content)}</span>` : escapeHtml(token.content))).join('')
+    );
+}

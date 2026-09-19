@@ -7,7 +7,7 @@ import { ThreadFileChange, ThreadFileWriteChange, ThreadFileEditChange } from '@
 import { Button } from '@/components/ui/button';
 import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Loader2, FileText, RefreshCw, AlertCircle, FileCode, FilePen, ChevronRight, ChevronDown } from 'lucide-react';
-import { highlightCode } from '@/lib/shikiHighlighter';
+import { highlightCode, highlightLines } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks/useTheme';
 import { cn } from '@/lib/utils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -89,12 +89,63 @@ function isWriteChange(change: ThreadFileChange): change is ThreadFileWriteChang
     return change.type === 'write';
 }
 
+type DiffLineType = 'added' | 'removed' | 'unchanged';
+
+interface DiffHighlight {
+    old: string[];
+    new: string[];
+}
+
+// Syntax-color both sides of a diff once it is on screen. Each side is
+// highlighted as its own snippet (that is all the diff has), and the result
+// is looked up per line by `source`/`index` from computeLineDiff. Null until
+// shiki answers, or if it cannot — the diff then shows plain text, as before.
+function useDiffHighlight(oldStr: string, newStr: string, filePath: string, enabled: boolean): DiffHighlight | null {
+    const { effectiveTheme } = useTheme();
+    const isDark = effectiveTheme === 'dark';
+    const [highlight, setHighlight] = useState<DiffHighlight | null>(null);
+
+    useEffect(() => {
+        if (!enabled) return;
+        let cancelled = false;
+        setHighlight(null);
+        const language = getLanguageFromPath(filePath);
+        Promise.all([highlightLines(oldStr, language, isDark), highlightLines(newStr, language, isDark)])
+            .then(([oldLines, newLines]) => {
+                if (!cancelled) setHighlight({ old: oldLines, new: newLines });
+            })
+            .catch(() => {
+                if (!cancelled) setHighlight(null);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [enabled, oldStr, newStr, filePath, isDark]);
+
+    return enabled ? highlight : null;
+}
+
+function DiffLines({ lines, highlight }: { lines: ReturnType<typeof computeLineDiff>['lines']; highlight: DiffHighlight | null }) {
+    return (
+        <>
+            {lines.map((item, idx) => (
+                <DiffLine key={idx} line={item.line} type={item.type} html={highlight ? highlight[item.source][item.index] : undefined} />
+            ))}
+        </>
+    );
+}
+
 // Compute a unified line diff between two strings (shared by edit and rewrite views)
 function computeLineDiff(oldStr: string, newStr: string) {
     const changes = diffLines(oldStr, newStr);
     let addedLines = 0;
     let removedLines = 0;
-    const lines: Array<{ line: string; type: 'added' | 'removed' | 'unchanged' }> = [];
+    // `source` says which side a line came from and its line index there, so
+    // a highlighter that ran over the whole old/new text can hand back the
+    // colored version of exactly this line.
+    const lines: Array<{ line: string; type: DiffLineType; source: 'old' | 'new'; index: number }> = [];
+    let oldIndex = 0;
+    let newIndex = 0;
 
     for (const change of changes) {
         const changeLines = change.value.split('\n');
@@ -105,13 +156,14 @@ function computeLineDiff(oldStr: string, newStr: string) {
 
         for (const line of changeLines) {
             if (change.added) {
-                lines.push({ line, type: 'added' });
+                lines.push({ line, type: 'added', source: 'new', index: newIndex++ });
                 addedLines++;
             } else if (change.removed) {
-                lines.push({ line, type: 'removed' });
+                lines.push({ line, type: 'removed', source: 'old', index: oldIndex++ });
                 removedLines++;
             } else {
-                lines.push({ line, type: 'unchanged' });
+                lines.push({ line, type: 'unchanged', source: 'new', index: newIndex++ });
+                oldIndex++;
             }
         }
     }
@@ -135,6 +187,7 @@ const FileWriteItem = memo(function FileWriteItem({ fileChange, isExpanded, onTo
         () => (isRewrite ? computeLineDiff(fileChange.previousContent!, fileChange.content) : null),
         [isRewrite, fileChange.previousContent, fileChange.content]
     );
+    const highlight = useDiffHighlight(fileChange.previousContent ?? '', fileChange.content, fileChange.filePath, isRewrite && isExpanded);
 
     return (
         <div className="border-b border-border/50 last:border-b-0">
@@ -173,7 +226,7 @@ const FileWriteItem = memo(function FileWriteItem({ fileChange, isExpanded, onTo
                     <div className="border-t border-border/50 bg-background">
                         <div className="overflow-x-auto py-1">
                             {diffResult.lines.length > 0 ? (
-                                diffResult.lines.map((item, idx) => <DiffLine key={idx} line={item.line} type={item.type} />)
+                                <DiffLines lines={diffResult.lines} highlight={highlight} />
                             ) : (
                                 <div className="px-3 py-2 text-xs text-muted-foreground">({i18n.t('artifactsUi.noChanges')})</div>
                             )}
@@ -200,8 +253,10 @@ interface FileEditItemProps {
     onToggle: () => void;
 }
 
-// Render a single diff line
-function DiffLine({ line, type }: { line: string; type: 'added' | 'removed' | 'unchanged' }) {
+// Render a single diff line. With `html` (a shiki-colored fragment of the same
+// line) the tokens keep their own colors and only the row background says
+// added/removed; without it the whole line takes the change tint.
+function DiffLine({ line, type, html }: { line: string; type: DiffLineType; html?: string }) {
     const prefix = type === 'added' ? '+' : type === 'removed' ? '-' : ' ';
     const bgClass =
         type === 'added' ? 'bg-emerald-500/[0.04] dark:bg-emerald-500/[0.06]' : type === 'removed' ? 'bg-rose-500/[0.04] dark:bg-rose-500/[0.06]' : '';
@@ -221,7 +276,11 @@ function DiffLine({ line, type }: { line: string; type: 'added' | 'removed' | 'u
     return (
         <div className={cn('flex text-xs leading-relaxed', bgClass)}>
             <span className={cn('w-5 shrink-0 text-center select-none', prefixClass)}>{prefix}</span>
-            <span className={cn('flex-1 whitespace-pre-wrap break-all pr-3', textClass)}>{line || ' '}</span>
+            {html !== undefined ? (
+                <span className="flex-1 whitespace-pre-wrap break-all pr-3" dangerouslySetInnerHTML={{ __html: html || ' ' }} />
+            ) : (
+                <span className={cn('flex-1 whitespace-pre-wrap break-all pr-3', textClass)}>{line || ' '}</span>
+            )}
         </div>
     );
 }
@@ -229,6 +288,7 @@ function DiffLine({ line, type }: { line: string; type: 'added' | 'removed' | 'u
 const FileEditItem = memo(function FileEditItem({ fileChange, isExpanded, onToggle }: FileEditItemProps) {
     // Compute diff
     const diffResult = useMemo(() => computeLineDiff(fileChange.oldString, fileChange.newString), [fileChange.oldString, fileChange.newString]);
+    const highlight = useDiffHighlight(fileChange.oldString, fileChange.newString, fileChange.filePath, isExpanded);
 
     const lineDiff = diffResult.addedLines - diffResult.removedLines;
 
@@ -268,7 +328,7 @@ const FileEditItem = memo(function FileEditItem({ fileChange, isExpanded, onTogg
                 <div className="border-t border-border/50 bg-background">
                     <div className="overflow-x-auto py-1">
                         {diffResult.lines.length > 0 ? (
-                            diffResult.lines.map((item, idx) => <DiffLine key={idx} line={item.line} type={item.type} />)
+                            <DiffLines lines={diffResult.lines} highlight={highlight} />
                         ) : (
                             <div className="px-3 py-2 text-xs text-muted-foreground">({i18n.t('artifactsUi.noChanges')})</div>
                         )}
