@@ -461,6 +461,7 @@ export function TeamPage() {
                     />
                 ) : (
                     <TeamMessages
+                        channelId={channelId}
                         messages={messages}
                         generating={generating}
                         myId={myId}

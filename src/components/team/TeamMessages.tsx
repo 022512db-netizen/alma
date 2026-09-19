@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CornerUpLeft } from 'lucide-react';
 import { Response } from '@/components/ai-elements/response';
 import { LoadingOrb } from '@/components/ui/loading-orb';
@@ -64,7 +64,14 @@ function layout(messages: TeamMessage[]): Row[] {
     return rows;
 }
 
+// Where the reader left each channel: `'bottom'` while they were following
+// the tail, otherwise the offset they had scrolled up to. Module-level so it
+// survives leaving the Team page and coming back, like Slack.
+const positions = new Map<string, number | 'bottom'>();
+
 export interface TeamMessagesProps {
+    /** The channel the messages belong to (rows carry it as `threadId`). */
+    channelId: string | null;
     messages: TeamMessage[];
     generating: boolean;
     myId: string | null;
@@ -80,7 +87,19 @@ export interface TeamMessagesProps {
     avatars?: Record<string, string | null>;
 }
 
-export function TeamMessages({ messages, generating, myId, loading, error, empty, onReply, highlightSlot, onHighlighted, avatars }: TeamMessagesProps) {
+export function TeamMessages({
+    channelId,
+    messages,
+    generating,
+    myId,
+    loading,
+    error,
+    empty,
+    onReply,
+    highlightSlot,
+    onHighlighted,
+    avatars,
+}: TeamMessagesProps) {
     const rows = useMemo(() => layout(messages), [messages]);
     const bySlot = useMemo(() => {
         const map = new Map<string, TeamMessage>();
@@ -91,15 +110,52 @@ export function TeamMessages({ messages, generating, myId, loading, error, empty
     // Stay pinned to the bottom while new rows arrive, unless the reader scrolled up.
     const listRef = useRef<HTMLDivElement>(null);
     const pinnedRef = useRef(true);
+    // The channel whose rows have not been placed yet. The list is one
+    // instance across channel switches, so without this a channel opened
+    // after scrolling up in another one inherited that offset and showed its
+    // first posts (user report: "every thread back at turn one").
+    const placeRef = useRef<string | null>(null);
+    useEffect(() => {
+        placeRef.current = channelId;
+        pinnedRef.current = true;
+    }, [channelId]);
+    useLayoutEffect(() => {
+        const el = listRef.current;
+        if (!el) return;
+        // Rows of the channel being placed have arrived (the page swaps the
+        // array a render after the id changes, so check the rows themselves).
+        if (placeRef.current !== null && messages.length > 0 && messages[0].threadId === placeRef.current) {
+            const saved = positions.get(placeRef.current);
+            placeRef.current = null;
+            if (typeof saved === 'number') {
+                pinnedRef.current = false;
+                el.scrollTop = saved;
+                return;
+            }
+            pinnedRef.current = true;
+        }
+        if (pinnedRef.current) el.scrollTop = el.scrollHeight;
+    }, [messages, generating]);
+    // Content that grows after the rows are in (code highlighting, images,
+    // late fonts) would otherwise leave a pinned list stranded mid-way.
+    const contentRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
         const el = listRef.current;
-        if (!el || !pinnedRef.current) return;
-        el.scrollTop = el.scrollHeight;
-    }, [messages, generating]);
+        const content = contentRef.current;
+        if (!el || !content || typeof ResizeObserver === 'undefined') return;
+        const ro = new ResizeObserver(() => {
+            if (pinnedRef.current) el.scrollTop = el.scrollHeight;
+        });
+        ro.observe(content);
+        return () => ro.disconnect();
+    }, []);
     const onScroll = () => {
         const el = listRef.current;
         if (!el) return;
         pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+        // Only a placed channel records where the reader is; the clamp scroll
+        // that fires while rows are swapped out belongs to nobody.
+        if (channelId && placeRef.current === null) positions.set(channelId, pinnedRef.current ? 'bottom' : el.scrollTop);
     };
 
     const last = messages[messages.length - 1];
@@ -148,7 +204,7 @@ export function TeamMessages({ messages, generating, myId, loading, error, empty
             {error && <div className="py-6 text-xs text-destructive">{error}</div>}
             {!loading && !error && messages.length === 0 && !pendingAnswer && <div className="flex h-full items-center justify-center">{empty}</div>}
 
-            <div className="mx-auto max-w-3xl pb-4 pt-2">
+            <div ref={contentRef} className="mx-auto max-w-3xl pb-4 pt-2">
                 {rows.map(({ message: m, head, day }) => {
                     const isAlma = m.role === 'assistant';
                     const name = authorOf(m);
