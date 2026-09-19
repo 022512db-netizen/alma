@@ -6056,6 +6056,7 @@ export class APIServer {
 
         // People routes
         this.app.get('/api/people', this.getPeople.bind(this));
+        this.app.post('/api/people/from-team', this.createPersonFromTeamMember.bind(this));
         this.app.get('/api/people/:name', this.getPerson.bind(this));
         this.app.put('/api/people/:name', this.putPerson.bind(this));
         this.app.delete('/api/people/:name/avatar', this.deletePersonAvatar.bind(this));
@@ -24600,7 +24601,7 @@ Never:
         const manualPath = path.join(dir, `${name}.avatar.jpg`);
         if (fs.existsSync(manualPath)) return manualPath;
         // Platform-specific auto-cached avatars
-        for (const platform of ['discord', 'telegram', 'feishu']) {
+        for (const platform of ['discord', 'telegram', 'feishu', 'team']) {
             const platformPath = path.join(dir, `${name}.avatar.${platform}.jpg`);
             if (fs.existsSync(platformPath)) return platformPath;
         }
@@ -24664,6 +24665,60 @@ Never:
         }
     }
 
+    /**
+     * A team member becomes a local person record (tester request: "team
+     * members should turn into people on my machine quickly"). Works on the
+     * organizer's and on a member's machine alike — the member list is the
+     * same everywhere. The record is keyed by the member's display name; an
+     * existing record of that name is kept and only gains the team link, so
+     * notes are never clobbered. Their Gravatar (only the hash ever reaches
+     * this machine) is cached as the person's avatar when there is one.
+     */
+    private async createPersonFromTeamMember(req: express.Request, res: express.Response) {
+        try {
+            const { memberId, name: nameOverride } = (req.body ?? {}) as { memberId?: string; name?: string };
+            if (typeof memberId !== 'string' || !memberId) return res.status(400).json({ error: 'memberId required' });
+            let view: { organizer: { id: string; name: string; avatar: string | null }; members: Array<{ id: string; name: string; avatar: string | null }> };
+            let teamName: string | null;
+            if (this.teamCore?.isHosting) {
+                view = this.teamCore.membersView();
+                teamName = this.teamCore.hostName();
+            } else if (this.teamClient?.status().joined) {
+                view = await this.teamClient.request('GET', '/api/team/members');
+                teamName = this.teamClient.status().teamName;
+            } else {
+                return res.status(409).json({ error: 'Not in a team' });
+            }
+            const entry = memberId === view.organizer.id ? view.organizer : view.members.find(m => m.id === memberId);
+            if (!entry) return res.status(404).json({ error: 'No such member' });
+            // The name is the file name: keep it to one path segment.
+            const name = (typeof nameOverride === 'string' && nameOverride.trim() ? nameOverride : entry.name)
+                .replace(/[\\/:*?"<>|]/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+            if (!name || name === '.' || name === '..') return res.status(400).json({ error: 'The member has no usable name' });
+            const dir = this.getPeopleDir();
+            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+            const existing = this.readPersonFile(name);
+            const frontmatter: Record<string, string> = { ...(existing?.frontmatter ?? {}), team_member_id: entry.id };
+            if (teamName) frontmatter.team = teamName;
+            const content = existing?.content ?? (teamName ? `Member of the "${teamName}" team.\n` : 'Team member.\n');
+            fs.writeFileSync(path.join(dir, `${name}.md`), this.buildFrontmatter(frontmatter) + content, 'utf-8');
+            if (entry.avatar && /^[a-f0-9]{64}$/.test(entry.avatar) && !this.findPersonAvatarPath(name)) {
+                try {
+                    const r = await fetch(`https://gravatar.com/avatar/${entry.avatar}?s=256&d=404`, { signal: AbortSignal.timeout(8000) });
+                    if (r.ok) await fs.promises.writeFile(path.join(dir, `${name}.avatar.team.jpg`), Buffer.from(await r.arrayBuffer()));
+                } catch {
+                    // No avatar is fine; the record stands on its own.
+                }
+            }
+            res.json({ person: this.readPersonFile(name), created: !existing });
+        } catch (error) {
+            console.error('Error creating person from team member:', error);
+            res.status(500).json({ error: `Failed to create person: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
     private async deletePerson(req: express.Request, res: express.Response) {
         try {
             const { name } = req.params;
@@ -24671,7 +24726,7 @@ Never:
             const mdPath = path.join(dir, `${name}.md`);
             if (fs.existsSync(mdPath)) fs.unlinkSync(mdPath);
             // Clean up all avatar files (manual + platform-specific)
-            for (const suffix of ['avatar.jpg', 'avatar.discord.jpg', 'avatar.telegram.jpg', 'avatar.feishu.jpg']) {
+            for (const suffix of ['avatar.jpg', 'avatar.discord.jpg', 'avatar.telegram.jpg', 'avatar.feishu.jpg', 'avatar.team.jpg']) {
                 const p = path.join(dir, `${name}.${suffix}`);
                 if (fs.existsSync(p)) fs.unlinkSync(p);
             }
@@ -24717,7 +24772,7 @@ Never:
             const { name } = req.params;
             const dir = this.getPeopleDir();
             // Delete all avatar files (manual + platform-specific)
-            for (const suffix of ['avatar.jpg', 'avatar.discord.jpg', 'avatar.telegram.jpg', 'avatar.feishu.jpg']) {
+            for (const suffix of ['avatar.jpg', 'avatar.discord.jpg', 'avatar.telegram.jpg', 'avatar.feishu.jpg', 'avatar.team.jpg']) {
                 const p = path.join(dir, `${name}.${suffix}`);
                 if (fs.existsSync(p)) fs.unlinkSync(p);
             }

@@ -3,6 +3,7 @@ import { Check, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { teamApiClient, type TeamInvite, type TeamMembers, type TeamStatus } from '@/services/teamApiClient';
 import { PersonAvatar, PresenceDot } from './TeamAvatar';
+import { SavePersonButton } from './SavePersonButton';
 
 /**
  * 成员面板 — the right column: who is in this team, who is here now, and for
@@ -41,13 +42,15 @@ export function TeamMembersPanel({ status, members, onClose }: { status: TeamSta
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
                 {rows.map(r => (
-                    <div key={r.id} className="flex h-9 items-center gap-2.5 rounded-md px-2 text-sm">
+                    <div key={r.id} className="group flex h-9 items-center gap-2.5 rounded-md px-2 text-sm hover:bg-muted/40">
                         <PersonAvatar name={r.name} avatar={r.avatar} size={24} />
                         <span className="min-w-0 truncate text-left">{r.name}</span>
                         <PresenceDot online={r.online} />
                         <span className="truncate text-xs text-muted-foreground">
                             {r.organizer ? (r.me ? 'organizer · you' : 'organizer') : r.me ? 'you' : r.online ? '' : 'away'}
                         </span>
+                        <span className="flex-1" />
+                        {!r.me && <SavePersonButton memberId={r.id} name={r.name} />}
                     </div>
                 ))}
                 {!members && !isHost && (

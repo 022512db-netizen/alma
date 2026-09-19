@@ -17,6 +17,7 @@ import {
     type TeamStatus,
 } from '@/services/teamApiClient';
 import { PersonAvatar, PresenceDot } from '@/components/team/TeamAvatar';
+import { SavePersonButton } from '@/components/team/SavePersonButton';
 import { cn } from '@/lib/utils';
 
 interface TeamSettingsProps {
@@ -488,6 +489,7 @@ function MembersSection({
                     avatar={data?.organizer.avatar ?? (organizer ? status.host.avatar : null)}
                     online
                     note={organizer ? 'organizer · you' : 'organizer'}
+                    action={!organizer && data ? <SavePersonButton memberId={data.organizer.id} name={data.organizer.name} /> : null}
                 />
                 {members.map(m => (
                     <MemberRow
@@ -498,21 +500,24 @@ function MembersSection({
                         revoked={m.status === 'revoked'}
                         note={m.status === 'revoked' ? 'revoked' : !organizer && m.id === status.client.memberId ? 'you' : m.online ? 'online' : 'away'}
                         action={
-                            organizer && m.status === 'active' ? (
-                                <button
-                                    type="button"
-                                    disabled={busy}
-                                    className="text-xs text-destructive opacity-0 transition-opacity hover:underline focus-visible:opacity-100 group-hover:opacity-100"
-                                    onClick={() =>
-                                        run(async () => {
-                                            await teamApiClient.revokeMember(m.id);
-                                            await mutate();
-                                        })
-                                    }
-                                >
-                                    revoke
-                                </button>
-                            ) : null
+                            <>
+                                {!(!organizer && m.id === status.client.memberId) && <SavePersonButton memberId={m.id} name={m.name} />}
+                                {organizer && m.status === 'active' ? (
+                                    <button
+                                        type="button"
+                                        disabled={busy}
+                                        className="text-xs text-destructive opacity-0 transition-opacity hover:underline focus-visible:opacity-100 group-hover:opacity-100"
+                                        onClick={() =>
+                                            run(async () => {
+                                                await teamApiClient.revokeMember(m.id);
+                                                await mutate();
+                                            })
+                                        }
+                                    >
+                                        revoke
+                                    </button>
+                                ) : null}
+                            </>
                         }
                     />
                 ))}
@@ -542,7 +547,8 @@ function MemberRow({
             <span className={cn('min-w-0 truncate text-left', revoked && 'text-muted-foreground line-through')}>{name}</span>
             <PresenceDot online={online && !revoked} />
             <span className="text-xs text-muted-foreground">{note}</span>
-            {action}
+            <span className="flex-1" />
+            <span className="flex items-center gap-2">{action}</span>
         </div>
     );
 }
