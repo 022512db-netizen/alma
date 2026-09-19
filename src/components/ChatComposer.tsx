@@ -32,7 +32,7 @@ import { PromptsPicker, type BuiltInCommand, type PickerSelectResult } from '@/c
 import type { ACPAvailableCommand } from '@/types/acp';
 import { cn } from '@/lib/utils';
 import { useAtom, useSetAtom } from 'jotai';
-import { pendingReferenceInsertAtom } from '@/atoms/references';
+import { pendingComposerSendAtom, pendingReferenceInsertAtom } from '@/atoms/references';
 import { ReferencePicker } from '@/components/references/ReferencePicker';
 import { allocateTokenLabel, type ComposerReferenceToken, type ReferenceCandidate } from '@/lib/references/core';
 import { findReferenceTriggerRun, insertReferenceShorthand } from '@/lib/references/composer';
@@ -249,6 +249,8 @@ function ChatComposerInner({
     const [refSearchValue, setRefSearchValue] = useState('');
     const [pendingReferenceInsert, setPendingReferenceInsert] = useAtom(pendingReferenceInsertAtom);
     const consumedReferenceInsertRef = useRef<number | null>(null);
+    const [pendingComposerSend, setPendingComposerSend] = useAtom(pendingComposerSendAtom);
+    const consumedComposerSendRef = useRef<number | null>(null);
     // Latest values for callbacks that must stay referentially stable.
     const inputRef = useRef(input);
     inputRef.current = input;
@@ -451,6 +453,20 @@ function ChatComposerInner({
         if (!draft.trim() && slashPicker?.onSubmitContent) slashPicker.onSubmitContent(line);
         else onInputChange(`${draft.trimEnd()}${draft.trim() ? '\n' : ''}${line}`);
     }, [pendingReferenceInsert, referencePicker, insertReferenceToken, setPendingReferenceInsert, slashPicker, onInputChange]);
+
+    // A selection quick action hands over a whole message. Same rule as
+    // above: an empty draft sends it at once, a half-typed one gets it
+    // appended and the user presses Enter.
+    useEffect(() => {
+        if (!referencePicker || !pendingComposerSend) return;
+        if (consumedComposerSendRef.current === pendingComposerSend.nonce) return;
+        consumedComposerSendRef.current = pendingComposerSend.nonce;
+        setPendingComposerSend(null);
+        const draft = inputRef.current;
+        const text = pendingComposerSend.text;
+        if (!draft.trim() && slashPicker?.onSubmitContent) slashPicker.onSubmitContent(text);
+        else onInputChange(`${draft.trimEnd()}${draft.trim() ? '\n' : ''}${text}`);
+    }, [pendingComposerSend, referencePicker, setPendingComposerSend, slashPicker, onInputChange]);
 
     const handleSlashSelect = useCallback(
         (result: PickerSelectResult) => {

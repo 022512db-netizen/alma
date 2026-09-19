@@ -28,6 +28,26 @@ export function makeReferenceInsert(token: ComposerReferenceToken, options?: { s
 }
 
 /**
+ * A finished message handed to the active composer to send as the user's
+ * (the selection toolbar's quick actions: the prompt with the selected text
+ * quoted under it). Nothing is attached or persisted for it — a quick
+ * question should not leave a snippet object behind every time. Like the
+ * insert above, a non-empty draft is never sent over: the text then lands
+ * under the draft for the user to send.
+ */
+export interface PendingComposerSend {
+    text: string;
+    nonce: number;
+}
+
+export const pendingComposerSendAtom = atom<PendingComposerSend | null>(null);
+
+export function makeComposerSend(text: string): PendingComposerSend {
+    nonce += 1;
+    return { text, nonce };
+}
+
+/**
  * The `@` inspector: a rail page that exists only while the composer has
  * something to inspect.
  *

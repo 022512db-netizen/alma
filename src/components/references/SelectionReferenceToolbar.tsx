@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSetAtom } from 'jotai';
-import { AtSign, Loader2, Quote } from 'lucide-react';
+import { AtSign, Loader2, MessageSquareQuote, Quote } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useI18n, useSettings } from '@/hooks';
 import { referencesApiClient } from '@/services';
-import { makeReferenceInsert, pendingReferenceInsertAtom } from '@/atoms/references';
+import { makeComposerSend, makeReferenceInsert, pendingComposerSendAtom, pendingReferenceInsertAtom } from '@/atoms/references';
 import { sanitizeReferenceLabel } from '@/lib/references/core';
-import { normalizeSelectionActions } from '@/lib/references/selectionActions';
+import { normalizeSelectionActions, quickAskMessage } from '@/lib/references/selectionActions';
 
 interface SelectionState {
     text: string;
@@ -47,6 +47,7 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
     const [title, setTitle] = useState('');
     const [busy, setBusy] = useState(false);
     const setPendingInsert = useSetAtom(pendingReferenceInsertAtom);
+    const setPendingSend = useSetAtom(pendingComposerSendAtom);
     const buttonRef = useRef<HTMLButtonElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
 
@@ -140,27 +141,19 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
         }
     }, [pendingSelection, threadId, busy, title, setPendingInsert, t]);
 
-    // A custom action skips the naming dialog: the selection becomes an
-    // unnamed snippet and the composer sends `prompt @snippet` as the user's
-    // question (or, over a draft, appends it for them to send).
+    // A custom action is a one-off question: the prompt goes out with the
+    // selection quoted under it, and nothing is captured — a snippet object
+    // per quick ask would pile up in the reference store and the @ inspector
+    // for text the person only wanted explained (Discord report).
     const handleAction = useCallback(
-        async (prompt: string) => {
-            if (!state || !threadId || busy) return;
+        (prompt: string) => {
+            if (!state || !threadId) return;
             const selection = state;
             setState(null);
             window.getSelection()?.removeAllRanges();
-            setBusy(true);
-            try {
-                const created = await referencesApiClient.createSnippet({ threadId, messageId: selection.messageId, text: selection.text, title: null });
-                const label = sanitizeReferenceLabel(selection.text.split('\n')[0].slice(0, 40));
-                setPendingInsert(makeReferenceInsert({ label, uri: created.uri, kind: 'snippet' }, { submitPrompt: prompt }));
-            } catch (err) {
-                toast.error(err instanceof Error ? err.message : String(err));
-            } finally {
-                setBusy(false);
-            }
+            setPendingSend(makeComposerSend(quickAskMessage(prompt, selection.text)));
         },
-        [state, threadId, busy, setPendingInsert]
+        [state, threadId, setPendingSend]
     );
 
     const top = state ? Math.max(8, state.top - 36) : 0;
@@ -189,10 +182,10 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
                         <button
                             key={action.label}
                             type="button"
-                            onClick={() => void handleAction(action.prompt)}
+                            onClick={() => handleAction(action.prompt)}
                             className="flex items-center gap-1.5 px-2 py-1 transition-colors last:rounded-r-md hover:bg-muted"
                         >
-                            <AtSign size={12} />
+                            <MessageSquareQuote size={12} />
                             {action.label}
                         </button>
                     ))}

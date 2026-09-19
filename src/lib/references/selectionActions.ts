@@ -27,3 +27,16 @@ export function normalizeSelectionActions(raw: AppSettings['chat']['selectionAct
     }
     return out;
 }
+
+/**
+ * What a quick action sends: the prompt, then the selection as a blockquote
+ * — the whole question in one message, with nothing captured or attached.
+ */
+export function quickAskMessage(prompt: string, selection: string): string {
+    const quote = selection
+        .trim()
+        .split('\n')
+        .map(line => `> ${line}`)
+        .join('\n');
+    return `${prompt.trim()}\n\n${quote}`;
+}
