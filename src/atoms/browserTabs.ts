@@ -47,6 +47,23 @@ export function makeBlankTab(): BrowserTab {
     return { id: makeTabId(), url: '', title: '', canGoBack: false, canGoForward: false, loading: false };
 }
 
+/**
+ * Open a URL in a workspace's tab set: the blank "New tab" (the active one
+ * first, else any) takes it, otherwise a tab is appended. The blank tab is
+ * the seed every browser panel starts with; opening links beside it forever
+ * left it empty (Been), when it was the obvious place for the first page.
+ */
+export function openUrlInTabs(state: WorkspaceBrowserState | undefined, url: string, origin: BrowserTab['origin']): WorkspaceBrowserState {
+    const cur = state ?? { tabs: [], activeTabId: '' };
+    const active = cur.tabs.find(t => t.id === cur.activeTabId);
+    const blank = active && !active.url ? active : cur.tabs.find(t => !t.url);
+    if (blank) {
+        return { tabs: cur.tabs.map(t => (t.id === blank.id ? { ...t, url, loading: true, origin } : t)), activeTabId: blank.id };
+    }
+    const tab: BrowserTab = { ...makeBlankTab(), url, loading: true, origin };
+    return { tabs: [...cur.tabs, tab], activeTabId: tab.id };
+}
+
 /** A short, human label for a tab: its title, else the URL hostname, else "New tab". */
 export function tabLabel(tab: BrowserTab): string {
     if (tab.title.trim()) return tab.title.trim();

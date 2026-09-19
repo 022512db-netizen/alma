@@ -1,7 +1,7 @@
 import { useCallback, useContext } from 'react';
 import { useSetAtom } from 'jotai';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
-import { browserTabsAtom, makeBlankTab } from '@/atoms/browserTabs';
+import { browserTabsAtom, openUrlInTabs } from '@/atoms/browserTabs';
 import { useSettings } from '@/hooks';
 
 /**
@@ -30,11 +30,7 @@ export function useOpenHttpLink() {
                 return;
             }
             const key = artifact.workspaceId || '__none__';
-            setBrowserTabs(prev => {
-                const cur = prev[key] ?? { tabs: [], activeTabId: '' };
-                const tab = { ...makeBlankTab(), url, loading: true, origin: 'user' as const };
-                return { ...prev, [key]: { tabs: [...cur.tabs, tab], activeTabId: tab.id } };
-            });
+            setBrowserTabs(prev => ({ ...prev, [key]: openUrlInTabs(prev[key], url, 'user') }));
             artifact.setIsOpen(true);
             artifact.setActiveTab('preview');
         },
