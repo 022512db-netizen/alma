@@ -1,8 +1,8 @@
 import { memo, useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import { Sidebar } from '@/components/Sidebar';
 import { GTDSidebar } from '@/components/GTDSidebar';
 import { ProjectSidebar } from '@/components/ProjectSidebar';
+import { PhoneDrawerShell } from '@/components/phone/PhoneDrawerShell';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { useReveal } from '@/contexts/useRevealContext';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
@@ -52,51 +52,11 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
     const sidebarMode = settings?.ui?.sidebarMode ?? 'simple';
     const SidebarComponent = sidebarMode === 'gtd' ? GTDSidebar : sidebarMode === 'project' ? ProjectSidebar : Sidebar;
 
-    const drawerWidth = IS_PHONE ? Math.min(320, Math.round((typeof window !== 'undefined' ? window.innerWidth : 375) * 0.85)) : width;
-
     if (IS_PHONE) {
-        // Portal to <body> so the drawer + backdrop escape any transformed
-        // ancestor (which would otherwise scope `position: fixed`) and sit
-        // above all app content.
-        return createPortal(
-            <>
-                {/* Backdrop — tap to dismiss, like any native drawer */}
-                <div
-                    className={cn(
-                        'fixed inset-0 z-[200] bg-black/40 transition-opacity duration-300',
-                        collapsed ? 'pointer-events-none opacity-0' : 'opacity-100'
-                    )}
-                    onClick={toggleCollapsed}
-                />
-                <div
-                    data-ios-drawer
-                    className="fixed left-0 top-0 z-[201] h-full overflow-hidden bg-background dark:bg-sidebar"
-                    style={{
-                        paddingTop: 'env(safe-area-inset-top)',
-                        width: drawerWidth,
-                        // The Sidebar card carries its own margins so it's a hair
-                        // wider than this container; overflow-hidden clips it and
-                        // the extra px keeps any sub-pixel seam off-screen.
-                        transform: collapsed ? 'translateX(calc(-100% - 4px))' : 'translateX(0)',
-                        transition: 'transform 340ms cubic-bezier(0.32, 0.72, 0, 1)',
-                        willChange: 'transform',
-                        pointerEvents: collapsed ? 'none' : 'auto',
-                        boxShadow: collapsed ? 'none' : '4px 0 28px rgba(0,0,0,0.28)',
-                    }}
-                >
-                    <SidebarComponent
-                        collapsed={false}
-                        onToggle={toggleCollapsed}
-                        width={drawerWidth}
-                        onWidthChange={setWidth}
-                        onResizingChange={setIsResizing}
-                        minWidth={drawerWidth}
-                        maxWidth={drawerWidth}
-                    />
-                </div>
-            </>,
-            document.body
-        );
+        // Phone: a native-style overlay drawer (backdrop + slide + swipe
+        // gestures) hosting the dedicated PhoneDrawer — never the desktop
+        // Sidebar card, which is a workspace surface, not a nav drawer.
+        return <PhoneDrawerShell open={!collapsed} onToggle={toggleCollapsed} />;
     }
 
     return (

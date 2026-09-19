@@ -119,6 +119,10 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
     const isWin98Theme = useIsWin98Theme();
     const { platform } = usePlatformContext();
+    // Phone: the artifact dock is a desktop workspace surface (files / git /
+    // terminal / browser). Its floating rail would sit over the message
+    // column at thumb height; the phone opens artifacts inline instead.
+    const isPhone = platform === 'ios';
     // The `@` page is not a fixture: it exists only while the composer has
     // something attached, and leaves with it. A permanent tab would claim there
     // is always something to inspect.
@@ -754,7 +758,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                 Plays only on first mount (Main → Chat); Chat-to-Chat
                 keeps ChatLayout mounted so no animation re-runs on
                 thread switch. */}
-            {!railUnmounted && (
+            {!railUnmounted && !isPhone && (
                 <motion.div
                     ref={floatingBarRef}
                     initial="hidden"
@@ -880,7 +884,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
             {/* Unpinned: the rail's only trace is this handle at the edge — hover (or click)
                 slides the rail in; it folds back once the pointer leaves. The hit area is
                 wider than the visible sliver so it is easy to reach with a flick to the edge. */}
-            {!railPinned && !effectiveIsOpen && !railSquished && (
+            {!railPinned && !effectiveIsOpen && !railSquished && !isPhone && (
                 <div
                     data-testid="artifact-rail-handle"
                     role="button"

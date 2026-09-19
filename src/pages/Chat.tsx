@@ -3079,13 +3079,10 @@ export function Chat({
     }
 
     if (!currentThread) {
-        return (
-            <div className="flex items-center justify-center h-full">
-                <div className="text-center text-gray-500">
-                    <p>{t('common.loading')}</p>
-                </div>
-            </div>
-        );
+        // The thread arrives within a frame or two of navigation; painting a
+        // "Loading…" label for that window reads as a flash, not feedback.
+        // Hold a blank pane (same background) so the transition is calm.
+        return <div className="h-full bg-background" aria-busy="true" />;
     }
 
     const isThreadContentVisible = messagesVisible && threadContentReady && threadContentReadyThreadId === threadId;

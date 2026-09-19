@@ -1,38 +1,54 @@
+// iOS-only Settings tab: where this phone's Alma gets its backend.
+//
+//   local  — everything lives on the phone (IndexedDB + Preferences); AI
+//            providers are called directly. No Mac needed, works offline.
+//   remote — the phone drives the Alma running on the user's Mac, over the
+//            relay (end-to-end encrypted pairing link) or a LAN address.
+//
+// Styled as native grouped lists so it reads like the rest of iOS Settings,
+// not like a form lifted off the desktop.
+
 import { useEffect, useState } from 'react';
-import i18n from '@/lib/i18n';
-import { Loader2, Plug2, CheckCircle2, AlertTriangle, Smartphone, Laptop, QrCode, Wifi } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Smartphone, Laptop, Check, ClipboardPaste, Loader2, RefreshCw } from 'lucide-react';
+import { useI18n } from '@/hooks';
+import { usePhoneConnection, requestPhoneReconnect } from '@/lib/phoneConnection';
 import { cn } from '@/lib/utils';
 
-type TestStatus = 'idle' | 'testing' | 'ok' | 'error';
 type Mode = 'local' | 'remote';
+type Translate = (key: string, fallback?: string, opts?: Record<string, unknown>) => string;
 
 interface IOSConnectionSettingsProps {
     settings?: unknown;
     onUpdate?: (updates: unknown) => void;
 }
 
-/**
- * iOS-only Settings tab. Lets the user pick a backend mode:
- *
- *   - **Local** (default): Alma stores threads/providers/settings in the
- *     device's IndexedDB + Capacitor Preferences and calls AI provider APIs
- *     directly. No backend needed. Works offline.
- *   - **Connected**: Alma points at a running desktop alma backend, which
- *     unlocks server-only features (Terminal, Computer Use, MCP stdio,
- *     git, etc.). Requires the user to set a base URL.
- */
+function SectionLabel({ children }: { children: React.ReactNode }) {
+    return <div className="mb-2 px-4 text-[13px] font-medium uppercase tracking-wide text-muted-foreground">{children}</div>;
+}
+
+function Group({ children, className }: { children: React.ReactNode; className?: string }) {
+    return <div className={cn('overflow-hidden rounded-2xl bg-muted/40', className)}>{children}</div>;
+}
+
+function hostOf(url: string): string {
+    try {
+        return new URL(url).host;
+    } catch {
+        return url;
+    }
+}
+
 export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
+    const { t: rawT } = useI18n();
+    const t = rawT as unknown as Translate;
+    const conn = usePhoneConnection();
+
     const [mode, setModeState] = useState<Mode>('local');
-    const [url, setUrl] = useState('');
-    const [savedUrl, setSavedUrl] = useState('');
     const [loading, setLoading] = useState(true);
-    const [saving, setSaving] = useState(false);
     const [savingMode, setSavingMode] = useState(false);
-    const [modeError, setModeError] = useState<string | null>(null);
-    const [status, setStatus] = useState<TestStatus>('idle');
-    const [statusMessage, setStatusMessage] = useState<string | null>(null);
+    const [link, setLink] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
         let cancelled = false;
@@ -42,11 +58,9 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
                 setLoading(false);
                 return;
             }
-            const [savedMode, savedURL] = await Promise.all([cfg.getBackendMode(), cfg.getApiBaseURL()]);
+            const savedMode = await cfg.getBackendMode();
             if (cancelled) return;
             setModeState(savedMode);
-            setUrl(savedURL ?? '');
-            setSavedUrl(savedURL ?? '');
             setLoading(false);
         })();
         return () => {
@@ -54,175 +68,235 @@ export function IOSConnectionSettings(_props: IOSConnectionSettingsProps) {
         };
     }, []);
 
-    const dirty = url.trim() !== savedUrl;
-
     const handleModeChange = async (next: Mode) => {
         if (next === mode) return;
         setSavingMode(true);
-        setModeError(null);
+        setError(null);
         try {
             const cfg = window.almaIOSConfig;
-            if (!cfg) throw new Error(i18n.t('settings.iosConnection.bridgeUnavailable'));
+            if (!cfg) throw new Error(t('settings.iosConnection.bridgeUnavailable'));
             await cfg.setBackendMode(next);
             setModeState(next);
+            window.haptics?.tick?.('weak');
         } catch (err) {
             // Never let a failed native call become a silent dead tap — surface it.
-            setModeError(err instanceof Error ? err.message : String(err));
+            setError(err instanceof Error ? err.message : String(err));
         } finally {
             setSavingMode(false);
         }
     };
 
-    const handleSave = async () => {
-        const next = url.trim();
-        if (!next) return;
-        setSaving(true);
+    const handlePaste = async () => {
         try {
-            await window.almaIOSConfig?.setApiBaseURL(next);
-            setSavedUrl(next);
-            window.dispatchEvent(new CustomEvent('alma:ios:api-url-changed', { detail: next }));
-        } finally {
-            setSaving(false);
+            const text = await navigator.clipboard.readText();
+            if (text) setLink(text.trim());
+        } catch {
+            /* clipboard denied — the field is still typeable */
         }
     };
 
-    const handleTest = async () => {
-        const target = url.trim();
-        if (!target) return;
-        setStatus('testing');
-        setStatusMessage(null);
+    const handleConnect = async () => {
+        const raw = link.trim();
+        if (!raw || busy) return;
+        const cfg = window.almaIOSConfig;
+        if (!cfg) {
+            setError(t('settings.iosConnection.bridgeUnavailable'));
+            return;
+        }
+        setBusy(true);
+        setError(null);
         try {
-            const res = await fetch(`${target.replace(/\/+$/, '')}/api/health`, {
-                method: 'GET',
-                headers: { Accept: 'application/json' },
-            });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            setStatus('ok');
-            setStatusMessage(i18n.t('settings.iosConnection.backendReachable'));
-        } catch (err) {
-            setStatus('error');
-            setStatusMessage(err instanceof Error ? err.message : String(err));
+            if (cfg.isPairingLink?.(raw)) {
+                // Persists + reloads on success; nothing to do after.
+                const result = await cfg.applyPairingLink(raw);
+                if (result === 'invalid') setError(t('settings.iosConnection.invalidLink'));
+                return;
+            }
+            if (!/^https?:\/\//i.test(raw)) {
+                setError(t('settings.iosConnection.invalidLink'));
+                return;
+            }
+            // A direct/LAN address: prove it answers before committing to it.
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 8000);
+            try {
+                const res = await fetch(`${raw.replace(/\/+$/, '')}/api/health`, {
+                    signal: ctrl.signal,
+                    headers: { Accept: 'application/json' },
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            } catch {
+                setError(t('settings.iosConnection.unreachable', undefined, { host: hostOf(raw) }));
+                return;
+            } finally {
+                clearTimeout(timer);
+            }
+            // Same code path as a scanned link so a stale relay pairing is cleared too.
+            await cfg.applyPairingLink(`alma://connect?u=${encodeURIComponent(raw)}`);
+        } finally {
+            setBusy(false);
         }
     };
+
+    const statusLabel =
+        conn.status === 'online'
+            ? t('phone.drawer.connectedToMac')
+            : conn.status === 'connecting'
+              ? t('phone.drawer.connecting')
+              : conn.status === 'error'
+                ? t('phone.drawer.cantReach')
+                : t('phone.drawer.offline');
+    const dotClass =
+        conn.status === 'online'
+            ? 'bg-emerald-500'
+            : conn.status === 'connecting'
+              ? 'bg-amber-400'
+              : conn.status === 'error'
+                ? 'bg-red-500'
+                : 'bg-muted-foreground/40';
+    const canReconnect = Boolean(conn.peer) && conn.status !== 'online' && conn.status !== 'connecting';
 
     return (
-        <div className="flex flex-col gap-6 py-6">
-            <div className="flex items-center gap-3">
-                <div className="rounded-md border border-border bg-muted/50 p-2">
-                    <Plug2 className="h-5 w-5" />
-                </div>
-                <div>
-                    <h2 className="text-base font-semibold">{i18n.t('settings.iosConnection.backendTitle')}</h2>
-                    <p className="text-sm text-muted-foreground">{i18n.t('settings.iosConnection.backendDesc')}</p>
-                </div>
-            </div>
-
-            <fieldset disabled={loading || savingMode} className="flex flex-col gap-2">
-                <button
-                    type="button"
-                    onClick={() => handleModeChange('local')}
-                    className={cn(
-                        'flex items-start gap-3 rounded-lg border p-4 text-left transition-colors',
-                        mode === 'local' ? 'border-primary bg-primary/5' : 'border-border bg-card hover:bg-muted/40'
-                    )}
-                >
-                    <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
-                    <div className="flex-1">
-                        <div className="text-sm font-medium">{i18n.t('settings.iosConnection.localTitle')}</div>
-                        <div className="mt-1 text-xs text-muted-foreground">{i18n.t('settings.iosConnection.localDesc')}</div>
-                    </div>
-                    {mode === 'local' && <CheckCircle2 className="h-5 w-5 shrink-0 text-primary" />}
-                </button>
-                <button
-                    type="button"
-                    onClick={() => handleModeChange('remote')}
-                    className={cn(
-                        'flex items-start gap-3 rounded-lg border p-4 text-left transition-colors',
-                        mode === 'remote' ? 'border-primary bg-primary/5' : 'border-border bg-card hover:bg-muted/40'
-                    )}
-                >
-                    <Laptop className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
-                    <div className="flex-1">
-                        <div className="text-sm font-medium">{i18n.t('settings.iosConnection.remoteTitle')}</div>
-                        <div className="mt-1 text-xs text-muted-foreground">{i18n.t('settings.iosConnection.remoteDesc')}</div>
-                    </div>
-                    {mode === 'remote' && <CheckCircle2 className="h-5 w-5 shrink-0 text-primary" />}
-                </button>
-            </fieldset>
-
-            {modeError ? (
-                <div className="flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{modeError}</span>
-                </div>
-            ) : null}
+        <div className="flex flex-col gap-7 pb-4 pt-1">
+            <section>
+                <SectionLabel>{t('settings.iosConnection.backendTitle')}</SectionLabel>
+                <Group>
+                    <fieldset disabled={loading || savingMode} className="contents">
+                        {(
+                            [
+                                { id: 'local', Icon: Smartphone, title: 'localTitle', desc: 'localDesc' },
+                                { id: 'remote', Icon: Laptop, title: 'remoteTitle', desc: 'remoteDesc' },
+                            ] as const
+                        ).map(({ id, Icon, title, desc }, i) => (
+                            <button
+                                key={id}
+                                type="button"
+                                onClick={() => handleModeChange(id)}
+                                className={cn('flex w-full items-start gap-3 px-4 py-3.5 text-left active:bg-muted', i !== 0 && 'border-t border-border/50')}
+                            >
+                                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground">
+                                    <Icon size={20} />
+                                </span>
+                                <span className="flex flex-1 flex-col text-left">
+                                    <span className="text-[15px] font-medium leading-6">{t(`settings.iosConnection.${title}`)}</span>
+                                    <span className="text-[13px] leading-5 text-muted-foreground">{t(`settings.iosConnection.${desc}`)}</span>
+                                </span>
+                                <span className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center text-primary">
+                                    {mode === id ? <Check size={18} strokeWidth={2.5} /> : null}
+                                </span>
+                            </button>
+                        ))}
+                    </fieldset>
+                </Group>
+            </section>
 
             {mode === 'remote' && (
-                <div className="flex flex-col gap-4">
-                    {/* Primary path: relay pairing via QR */}
-                    <div className="flex flex-col gap-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
-                        <div className="flex items-center gap-2">
-                            <QrCode className="h-5 w-5 text-primary" />
-                            <h3 className="text-sm font-semibold">{i18n.t('settings.iosConnection.pairOverRelay')}</h3>
-                        </div>
-                        <ol className="ml-1 flex flex-col gap-1.5 text-xs text-muted-foreground">
-                            <li>
-                                {i18n.t('settings.iosConnection.step1Prefix')}
-                                <span className="font-medium text-foreground">{i18n.t('settings.iosConnection.step1Path')}</span>
-                                {i18n.t('settings.iosConnection.step1Suffix')}
-                            </li>
-                            <li>{i18n.t('settings.iosConnection.step2')}</li>
-                        </ol>
-                        <p className="text-xs text-muted-foreground">
-                            {i18n.t('settings.iosConnection.pasteRelayHint')} <code className="rounded bg-muted px-1">https://relay…/c/…</code>.
-                        </p>
-                        <Input
-                            id="ios-api-url"
-                            placeholder="https://relay.example.com/c/…"
-                            value={url}
-                            onChange={e => setUrl(e.target.value)}
-                            disabled={loading || saving}
-                            spellCheck={false}
-                            autoComplete="off"
-                            autoCapitalize="off"
-                            autoCorrect="off"
-                            className="font-mono text-xs"
-                        />
-                        <div className="flex flex-wrap items-center gap-2">
-                            <Button onClick={handleTest} disabled={!url.trim() || status === 'testing'} variant="outline" size="sm">
-                                {status === 'testing' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                                {i18n.t('settings.iosConnection.testConnection')}
-                            </Button>
-                            <Button onClick={handleSave} disabled={!dirty || saving || !url.trim()} size="sm">
-                                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                                {i18n.t('common.save')}
-                            </Button>
-                        </div>
-                    </div>
+                <>
+                    <section>
+                        <SectionLabel>{t('settings.iosConnection.statusTitle')}</SectionLabel>
+                        <Group>
+                            <button
+                                type="button"
+                                disabled={!canReconnect}
+                                onClick={() => {
+                                    window.haptics?.tick?.('weak');
+                                    requestPhoneReconnect();
+                                }}
+                                className="flex w-full items-center gap-3 px-4 py-3.5 text-left active:bg-muted disabled:active:bg-transparent"
+                            >
+                                <span className="relative flex h-7 w-7 shrink-0 items-center justify-center">
+                                    <span className={cn('h-2.5 w-2.5 rounded-full', dotClass)} />
+                                    {conn.status === 'connecting' && <span className="absolute h-2.5 w-2.5 animate-ping rounded-full bg-amber-400/60" />}
+                                </span>
+                                <span className="flex flex-1 flex-col text-left">
+                                    <span className="text-[15px] font-medium leading-6">{statusLabel}</span>
+                                    <span className="truncate text-[13px] leading-5 text-muted-foreground">
+                                        {conn.peer
+                                            ? conn.kind === 'relay'
+                                                ? `${conn.peer} · ${t('phone.drawer.viaRelay')}`
+                                                : conn.peer
+                                            : t('phone.drawer.noPeer')}
+                                    </span>
+                                </span>
+                                {canReconnect ? (
+                                    <span className="flex items-center gap-1 text-[15px] text-primary">
+                                        <RefreshCw size={15} />
+                                        {t('settings.iosConnection.reconnect')}
+                                    </span>
+                                ) : conn.status === 'connecting' ? (
+                                    <Loader2 size={16} className="animate-spin text-muted-foreground" />
+                                ) : null}
+                            </button>
+                        </Group>
+                        {conn.error && conn.status === 'error' ? <p className="mt-2 px-4 text-[13px] leading-5 text-muted-foreground">{conn.error}</p> : null}
+                    </section>
 
-                    {/* Secondary path: same-LAN direct URL */}
-                    <div className="flex items-start gap-2 rounded-lg border border-border p-3">
-                        <Wifi className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                        <p className="text-xs text-muted-foreground">
-                            {i18n.t('settings.iosConnection.lanHintPrefix')} <code className="rounded bg-muted px-1">http://192.168.1.20:23001</code>{' '}
-                            {i18n.t('settings.iosConnection.lanHintSuffix')}
-                        </p>
-                    </div>
-
-                    {statusMessage ? (
-                        <div
-                            className={cn(
-                                'flex items-start gap-2 rounded-md border p-3 text-sm',
-                                status === 'ok' && 'border-green-500/50 bg-green-500/10 text-green-700 dark:text-green-300',
-                                status === 'error' && 'border-destructive/50 bg-destructive/10 text-destructive'
-                            )}
-                        >
-                            {status === 'ok' ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />}
-                            <span>{statusMessage}</span>
-                        </div>
-                    ) : null}
-                </div>
+                    <section>
+                        <SectionLabel>{t('settings.iosConnection.pairTitle')}</SectionLabel>
+                        <Group>
+                            <ol className="flex flex-col">
+                                {(['step1', 'step2'] as const).map((k, i) => (
+                                    <li key={k} className={cn('flex items-start gap-3 px-4 py-3.5', i !== 0 && 'border-t border-border/50')}>
+                                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/12 text-[13px] font-semibold text-primary">
+                                            {i + 1}
+                                        </span>
+                                        <span className="text-[15px] leading-6">{t(`settings.iosConnection.${k}`)}</span>
+                                    </li>
+                                ))}
+                            </ol>
+                            <div className="flex flex-col gap-3 border-t border-border/50 px-4 py-3.5">
+                                <div className="text-[13px] text-muted-foreground">{t('settings.iosConnection.pasteLabel')}</div>
+                                <div className="flex items-center gap-2 rounded-xl bg-background px-3 ring-1 ring-border/60 focus-within:ring-primary/60">
+                                    <input
+                                        id="ios-api-url"
+                                        value={link}
+                                        onChange={e => {
+                                            setLink(e.target.value);
+                                            if (error) setError(null);
+                                        }}
+                                        onKeyDown={e => {
+                                            if (e.key === 'Enter') void handleConnect();
+                                        }}
+                                        placeholder={t('settings.iosConnection.pastePlaceholder')}
+                                        disabled={busy}
+                                        spellCheck={false}
+                                        autoComplete="off"
+                                        autoCapitalize="off"
+                                        autoCorrect="off"
+                                        inputMode="url"
+                                        enterKeyHint="go"
+                                        className="h-11 min-w-0 flex-1 bg-transparent font-mono text-[15px] outline-none placeholder:text-muted-foreground/60"
+                                    />
+                                    {!link && (
+                                        <button
+                                            type="button"
+                                            onClick={() => void handlePaste()}
+                                            className="flex items-center gap-1 text-[15px] text-primary"
+                                            aria-label={t('settings.iosConnection.paste')}
+                                        >
+                                            <ClipboardPaste size={16} />
+                                            {t('settings.iosConnection.paste')}
+                                        </button>
+                                    )}
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => void handleConnect()}
+                                    disabled={!link.trim() || busy}
+                                    className="flex h-11 items-center justify-center gap-2 rounded-xl bg-primary text-[15px] font-semibold text-primary-foreground disabled:opacity-40"
+                                >
+                                    {busy ? <Loader2 size={16} className="animate-spin" /> : null}
+                                    {busy ? t('settings.iosConnection.connecting') : t('settings.iosConnection.connect')}
+                                </button>
+                                {error ? <p className="text-[13px] leading-5 text-destructive">{error}</p> : null}
+                            </div>
+                        </Group>
+                        <p className="mt-2 px-4 text-[13px] leading-5 text-muted-foreground">{t('settings.iosConnection.lanHint')}</p>
+                    </section>
+                </>
             )}
+
+            {mode === 'local' && error ? <p className="px-4 text-[13px] leading-5 text-destructive">{error}</p> : null}
         </div>
     );
 }

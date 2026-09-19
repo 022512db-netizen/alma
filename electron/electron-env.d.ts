@@ -268,6 +268,10 @@ interface Window {
         setApiBaseURL: (url: string | null) => Promise<void>;
         getBackendMode: () => Promise<'local' | 'remote'>;
         setBackendMode: (mode: 'local' | 'remote') => Promise<void>;
+        /** True when `link` is an alma://connect pairing link (what the Mac's QR encodes). */
+        isPairingLink: (link: string) => boolean;
+        /** Persist a pairing link, switch to remote mode and reload. */
+        applyPairingLink: (link: string) => Promise<'applied' | 'cancelled' | 'invalid'>;
     };
     /** iOS-only: Camera / Photo Library access via Capacitor. */
     almaCamera?: {

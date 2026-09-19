@@ -493,7 +493,7 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
             <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
 
             {/* Tool model reminder - only show in Chat pages */}
-            {chatThreadInfo && !toolModelReminderDismissed && (
+            {chatThreadInfo && !toolModelReminderDismissed && !isIOS && (
                 <ToolModelReminder
                     onConfigure={() => {
                         if (window.settingsWindow) {
