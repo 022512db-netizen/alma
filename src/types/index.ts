@@ -122,6 +122,12 @@ export interface AppSettings {
         };
         timeout: number;
         retryAttempts: number;
+        // First-byte timeout for LLM generation requests (ms); 0 = none
+        llmTimeout?: number;
+        // Stream idle timeout for LLM generation (ms); 0 = automatic tiers
+        streamIdleTimeout?: number;
+        // Log one line per HTTP attempt to <userData>/network-requests.log
+        requestLog?: boolean;
         userAgent?: string;
         preferIpv4?: boolean;
         // PEM CA bundle path for corporate TLS-intercepting proxies (Zscaler etc.)

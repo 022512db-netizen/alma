@@ -14,6 +14,12 @@ interface NetworkSettingsProps {
     onUpdate: (updates: Partial<AppSettings>) => void;
 }
 
+/** Input shows whole seconds; the setting is stored in ms. Empty or garbage reads as 0 (off/auto). */
+const secondsToMs = (raw: string): number => {
+    const secs = parseInt(raw, 10);
+    return Number.isFinite(secs) && secs > 0 ? secs * 1000 : 0;
+};
+
 export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
     const { t } = useI18n();
     const [testingProxy, setTestingProxy] = useState(false);
@@ -230,6 +236,51 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
                             placeholder={t('settings.network.caCertPathPlaceholder')}
                         />
                         <p className="text-xs text-muted-foreground mt-1">{t('settings.network.caCertPathDesc')}</p>
+                    </div>
+                </div>
+            </Card>
+
+            {/* LLM generation timeouts — separate from the general request timeout
+                because a reasoning model behind a buffering gateway legitimately
+                takes minutes to say its first byte. Seconds in the UI, ms in storage. */}
+            <Card id="settings-network-llm" className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.network.llmTimeouts')}</h3>
+                <div className="space-y-4">
+                    <div>
+                        <label className="block text-sm font-medium mb-2">{t('settings.network.llmTimeout')}</label>
+                        <Input
+                            type="number"
+                            min="0"
+                            max="3600"
+                            step="10"
+                            value={Math.round((settings.network.llmTimeout ?? 300000) / 1000)}
+                            onChange={e => handleNetworkUpdate('llmTimeout', secondsToMs(e.target.value))}
+                        />
+                        <p className="text-xs text-muted-foreground mt-1">{t('settings.network.llmTimeoutDesc')}</p>
+                    </div>
+
+                    <div>
+                        <label className="block text-sm font-medium mb-2">{t('settings.network.streamIdleTimeout')}</label>
+                        <Input
+                            type="number"
+                            min="0"
+                            max="3600"
+                            step="10"
+                            value={Math.round((settings.network.streamIdleTimeout ?? 0) / 1000)}
+                            onChange={e => handleNetworkUpdate('streamIdleTimeout', secondsToMs(e.target.value))}
+                        />
+                        <p className="text-xs text-muted-foreground mt-1">{t('settings.network.streamIdleTimeoutDesc')}</p>
+                    </div>
+
+                    <div className="flex items-start gap-3">
+                        <Checkbox
+                            checked={settings.network.requestLog ?? false}
+                            onCheckedChange={checked => handleNetworkUpdate('requestLog', checked === true)}
+                        />
+                        <div className="flex-1 text-left">
+                            <span className="text-sm font-medium">{t('settings.network.requestLog')}</span>
+                            <p className="text-xs text-muted-foreground">{t('settings.network.requestLogDesc')}</p>
+                        </div>
                     </div>
                 </div>
             </Card>

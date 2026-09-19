@@ -47,11 +47,39 @@ export interface NetworkSettings {
     proxy: ProxySettings;
     timeout: number;
     retryAttempts: number;
+    /**
+     * Header (first-byte) timeout for LLM generation requests, in ms. Separate
+     * from `timeout` because a reasoning model behind a buffering gateway can
+     * legitimately take minutes before the first byte, while every other
+     * request Alma makes should still fail fast. 0 disables the timer.
+     */
+    llmTimeout: number;
+    /**
+     * Stream idle timeout for LLM generation, in ms: how long the turn may go
+     * without a chunk before the stream is declared dead. 0 = automatic tiers
+     * (60s text / 240s reasoning / 180s image generation / 300s cron).
+     */
+    streamIdleTimeout: number;
+    /** Append one line per HTTP attempt to <userData>/network-requests.log. */
+    requestLog: boolean;
     userAgent?: string;
     preferIpv4?: boolean;
     /** Path to a PEM CA bundle for corporate TLS-intercepting proxies (Zscaler etc.). */
     caCertPath?: string;
 }
+
+/** Five minutes: the header timeout opencode/codex users are used to for reasoning models. */
+export const DEFAULT_LLM_TIMEOUT_MS = 300_000;
+/** Upper bound for the LLM timers; beyond an hour a hang is not "still thinking". */
+const MAX_LLM_TIMER_MS = 3_600_000;
+
+/** 0 stays 0 (off/auto); anything else is clamped into [10s, 1h]. NaN falls back. */
+const normalizeLlmTimer = (value: unknown, fallback: number): number => {
+    const n = typeof value === 'number' ? value : Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    if (n <= 0) return 0;
+    return clamp(n, 10_000, MAX_LLM_TIMER_MS);
+};
 
 const defaultNetworkSettings: NetworkSettings = {
     proxy: {
@@ -62,6 +90,9 @@ const defaultNetworkSettings: NetworkSettings = {
     },
     timeout: 30_000,
     retryAttempts: 3,
+    llmTimeout: DEFAULT_LLM_TIMEOUT_MS,
+    streamIdleTimeout: 0,
+    requestLog: false,
     userAgent: undefined,
     preferIpv4: false,
     caCertPath: undefined,
@@ -147,6 +178,9 @@ function normalizeNetworkSettings(raw: unknown): NetworkSettings {
         proxy: normalizeProxySettings((source as Record<string, unknown>).proxy),
         timeout: clamp(typeof source.timeout === 'number' ? source.timeout : Number(source.timeout), 5_000, 120_000) || defaultNetworkSettings.timeout,
         retryAttempts: clamp(typeof source.retryAttempts === 'number' ? source.retryAttempts : Number(source.retryAttempts), 0, 10) || 0,
+        llmTimeout: normalizeLlmTimer(source.llmTimeout, defaultNetworkSettings.llmTimeout),
+        streamIdleTimeout: normalizeLlmTimer(source.streamIdleTimeout, defaultNetworkSettings.streamIdleTimeout),
+        requestLog: (source as Record<string, unknown>).requestLog === true,
         userAgent: typeof source.userAgent === 'string' && source.userAgent.trim().length > 0 ? source.userAgent.trim() : undefined,
         preferIpv4: typeof source.preferIpv4 === 'boolean' ? source.preferIpv4 : defaultNetworkSettings.preferIpv4,
         caCertPath:
@@ -422,10 +456,18 @@ function createAbortController(signal: AbortSignal | null | undefined, timeoutMs
     const controller = new AbortController();
     let timedOut = false;
     let abortedExternally = false;
-    const timeoutId = setTimeout(() => {
-        timedOut = true;
-        controller.abort(new Error('Request timeout'));
-    }, timeoutMs);
+    // The timer covers the wait for RESPONSE HEADERS only — it is cleared as soon
+    // as fetch resolves, so a long streaming body is never cut by it. Say so in
+    // the error: "Request timeout" alone left users guessing which layer fired.
+    const timeoutId =
+        timeoutMs > 0
+            ? setTimeout(() => {
+                  timedOut = true;
+                  controller.abort(
+                      new Error(`Request timeout: no response headers within ${Math.round(timeoutMs / 1000)}s (adjustable in Settings → Network)`)
+                  );
+              }, timeoutMs)
+            : null;
 
     const onAbort = () => {
         abortedExternally = true;
@@ -447,7 +489,7 @@ function createAbortController(signal: AbortSignal | null | undefined, timeoutMs
         timedOut: () => timedOut,
         abortedExternally: () => abortedExternally,
         cleanup: () => {
-            clearTimeout(timeoutId);
+            if (timeoutId) clearTimeout(timeoutId);
             if (signal) {
                 signal.removeEventListener('abort', onAbort);
             }
@@ -514,6 +556,56 @@ function takeFetchHintHeaders(headers: Headers, init: FetchOverrides): FetchOver
     return overrides;
 }
 
+/** "POST api.example.com/v1/chat/completions" — host and path only, never the query string. */
+function describeRequest(input: RequestInfo | URL, method: string | undefined): string {
+    try {
+        const url = typeof input === 'string' ? new URL(input) : input instanceof URL ? input : new URL((input as Request).url);
+        return `${(method ?? 'GET').toUpperCase()} ${url.host}${url.pathname}`;
+    } catch {
+        return `${(method ?? 'GET').toUpperCase()} <unparseable url>`;
+    }
+}
+
+const REQUEST_LOG_FILE = 'network-requests.log';
+const REQUEST_LOG_MAX_BYTES = 5 * 1024 * 1024;
+let requestLogPath: string | null = null;
+
+/** Where the request log lives; null before the app is ready. */
+export function getRequestLogPath(): string | null {
+    if (requestLogPath) return requestLogPath;
+    try {
+        const dir = app?.getPath?.('userData');
+        if (!dir) return null;
+        requestLogPath = path.join(dir, REQUEST_LOG_FILE);
+        return requestLogPath;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * The request-lifecycle log a user turns on to see which layer failed: one
+ * line per attempt with the timeout in force, the time to headers, and the
+ * outcome. Rotates once (.1) at 5MB so it can be left on.
+ */
+function logRequest(line: string): void {
+    const stamped = `${new Date().toISOString()} ${line}`;
+    console.log(`[net] ${line}`);
+    emitSSEDebug(stamped, 'api');
+    const file = getRequestLogPath();
+    if (!file) return;
+    try {
+        try {
+            if (fs.statSync(file).size > REQUEST_LOG_MAX_BYTES) fs.renameSync(file, `${file}.1`);
+        } catch {
+            /* no file yet */
+        }
+        fs.appendFileSync(file, `${stamped}\n`);
+    } catch (error) {
+        console.warn('[net] request log write failed:', error instanceof Error ? error.message : String(error));
+    }
+}
+
 export const networkFetch: typeof fetch = async (input, init = {}) => {
     if (input instanceof Request) {
         console.warn('networkFetch received a Request object; falling back to native fetch without overrides.');
@@ -535,13 +627,22 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
     const retryOverride = overrides.almaRetryAttempts;
     const retries = clamp(typeof retryOverride === 'number' ? retryOverride : settings.retryAttempts, 0, 10);
     const timeoutOverride = overrides.almaTimeoutMs;
-    const timeoutMs = clamp(typeof timeoutOverride === 'number' ? timeoutOverride : settings.timeout, 1_000, 300_000);
+    // A caller's own timeout may be 0 (no header timer — the caller has its own
+    // stream watchdog) or up to an hour; the global default keeps its old range.
+    const timeoutMs =
+        typeof timeoutOverride === 'number'
+            ? timeoutOverride <= 0
+                ? 0
+                : clamp(timeoutOverride, 1_000, MAX_LLM_TIMER_MS)
+            : clamp(settings.timeout, 1_000, 300_000);
+    const log = settings.requestLog ? describeRequest(input, init.method) : null;
 
     let attempt = 0;
     let lastError: unknown;
 
     while (attempt <= retries) {
         const abortController = createAbortController(init.signal, timeoutMs);
+        const startedAt = Date.now();
         try {
             const response = await baseFetch(input, {
                 ...init,
@@ -549,6 +650,10 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
                 dispatcher,
                 signal: abortController.signal,
             } as InternalRequestInit);
+            if (log)
+                logRequest(
+                    `${log} attempt ${attempt + 1}/${retries + 1} timeout=${timeoutMs}ms -> HTTP ${response.status} headers in ${Date.now() - startedAt}ms`
+                );
 
             if (!shouldRetryResponse(response) || attempt === retries) {
                 return response;
@@ -559,6 +664,16 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
         } catch (error) {
             lastError = error;
             const abortTriggered = isAbortError(error);
+            if (log) {
+                const why = abortController.timedOut()
+                    ? 'header timeout'
+                    : abortController.abortedExternally()
+                      ? 'aborted by caller'
+                      : error instanceof Error
+                        ? error.message
+                        : String(error);
+                logRequest(`${log} attempt ${attempt + 1}/${retries + 1} timeout=${timeoutMs}ms -> FAILED after ${Date.now() - startedAt}ms: ${why}`);
+            }
             if (abortController.abortedExternally() || (abortTriggered && !abortController.timedOut())) {
                 throw error;
             }

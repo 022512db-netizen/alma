@@ -108,6 +108,9 @@ const defaultSettings: AppSettings = {
         },
         timeout: 30000,
         retryAttempts: 3,
+        llmTimeout: 300000,
+        streamIdleTimeout: 0,
+        requestLog: false,
         preferIpv4: false,
     },
     data: {

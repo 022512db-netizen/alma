@@ -196,7 +196,9 @@ import {
     emitSSEDebug,
     setOnFunctionCallDone,
     addSSEActivityListener,
+    getNetworkSettings,
 } from './network';
+import { ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER } from './network-hints';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 import { parseStoredSettings } from './services/storedSettings';
@@ -577,8 +579,12 @@ async function* withInactivityTimeout<T>(
         }
     };
 
+    // What the watchdog was armed with when it fired, for the error it throws.
+    const lastArmed = { ms: timeoutMs, reason: '' };
     const startTimer = (ms: number, reason: string) => {
         clearTimer();
+        lastArmed.ms = ms;
+        lastArmed.reason = reason;
         timer = setTimeout(() => {
             timedOut = true;
             if (options?.abortReasonRef) {
@@ -685,8 +691,54 @@ async function* withInactivityTimeout<T>(
     }
 
     if (timedOut) {
-        throw new Error('STREAM_INACTIVITY_TIMEOUT');
+        throw new StreamInactivityTimeoutError(lastArmed.ms, lastArmed.reason, inToolExecution);
     }
+}
+
+/**
+ * The watchdog's error. Its `message` stays the bare sentinel because several
+ * sites compare it with `===`; the threshold that fired travels in fields so
+ * the user-facing error can say "no data for 60s" instead of "timed out".
+ */
+class StreamInactivityTimeoutError extends Error {
+    constructor(
+        public readonly thresholdMs: number,
+        public readonly reason: string,
+        public readonly duringTool: boolean
+    ) {
+        super('STREAM_INACTIVITY_TIMEOUT');
+        this.name = 'StreamInactivityTimeoutError';
+    }
+}
+
+/**
+ * Per-request hints for the LLM call, carried as headers the network layer
+ * strips before the bytes leave the process (see network-hints.ts).
+ *
+ * Why the LLM call is special-cased: `networkFetch` applies the global
+ * `network.timeout` (30s default) to the wait for response headers and then
+ * retries up to `retryAttempts` times. Against a reasoning model behind a
+ * buffering gateway that is four ~30s attempts before the first token is
+ * given up on, reported as an opaque "Request timeout" — and then the AI SDK
+ * retried the whole thing twice more. The generation gets its own header
+ * timeout (`network.llmTimeout`, 5 min default, 0 = none) and no transport
+ * retry: the AI SDK and the generation loop already retry, and stacking a
+ * third layer only multiplied the wait.
+ */
+function llmRequestHints(): Record<string, string> {
+    return {
+        [ALMA_TIMEOUT_HEADER]: String(getNetworkSettings().llmTimeout),
+        [ALMA_RETRY_ATTEMPTS_HEADER]: '0',
+    };
+}
+
+/** "no data from the provider for 60s" — what to tell the user when a turn dies of silence. */
+function describeStreamTimeout(error: unknown): string {
+    if (error instanceof StreamInactivityTimeoutError) {
+        const secs = Math.round(error.thresholdMs / 1000);
+        return error.duringTool ? `a tool produced no output for ${secs}s` : `the provider sent no data for ${secs}s`;
+    }
+    return 'the provider stopped sending data';
 }
 
 /**
@@ -11142,6 +11194,7 @@ export class APIServer {
                     const result = streamText({
                         model: aiModel,
                         messages: convertedMessages,
+                        headers: llmRequestHints(),
                         allowSystemInMessages: true,
                         tools: selectedTools,
                         repairToolCall,
@@ -21109,6 +21162,7 @@ Never:
                         model: aiModel,
                         instructions: systemWithCache,
                         messages: currentModelMessages,
+                        headers: llmRequestHints(),
                         // Defensive: v7 throws InvalidPromptError if any history
                         // entry carries role:'system' (legacy threads can) — that
                         // must degrade gracefully, not kill the whole turn.
@@ -21470,13 +21524,27 @@ Never:
                     // legitimate turns ("inactivity_timeout, 0 steps/0 tokens at 60-150s",
                     // or an abort mid-turn after dozens of tool calls when one step's
                     // thinking ran long). 4x for them.
-                    const streamTimeout = isCronJob
+                    const autoStreamTimeout = isCronJob
                         ? STREAM_INACTIVITY_TIMEOUT_MS * 5
                         : isImageGenModel
                           ? STREAM_INACTIVITY_TIMEOUT_MS * 3
                           : modelSupportsReasoning
                             ? STREAM_INACTIVITY_TIMEOUT_MS * 4
                             : STREAM_INACTIVITY_TIMEOUT_MS; // 300s cron, 180s image gen, 240s reasoning, 60s text
+                    // Settings → Network → "Stream idle timeout" overrides the
+                    // tiers when set (0 = auto). The tiers guess from the model
+                    // id; a user on a slow self-hosted or gateway'd model knows
+                    // better, and before this knob existed their only way out
+                    // of "Stream timed out" was to give up. A cron/image tier
+                    // longer than the user's value still wins — they asked for
+                    // patience, not for less of it.
+                    const userIdleTimeout = getNetworkSettings().streamIdleTimeout;
+                    const streamTimeout =
+                        userIdleTimeout > 0
+                            ? isCronJob || isImageGenModel
+                                ? Math.max(userIdleTimeout, autoStreamTimeout)
+                                : userIdleTimeout
+                            : autoStreamTimeout;
                     // Tool execution timeout: if a tool produces no output for this duration, abort.
                     // Cron jobs get a longer tool timeout since they may run heavy tasks.
                     const toolTimeout = isCronJob ? TOOL_EXECUTION_TIMEOUT_MS * 2 : TOOL_EXECUTION_TIMEOUT_MS;
@@ -21490,7 +21558,8 @@ Never:
                         externalResetRef: inactivityTimerResetRef,
                         toolTimeoutMs: toolTimeout,
                         abortReasonRef: streamAbortReasonRef,
-                        chattyTransportTimeoutMs: isCronJob ? STREAM_INACTIVITY_TIMEOUT_MS * 2 : STREAM_INACTIVITY_TIMEOUT_MS,
+                        // An explicit user idle timeout is exact: no shortcut to a shorter one.
+                        chattyTransportTimeoutMs: userIdleTimeout > 0 ? undefined : isCronJob ? STREAM_INACTIVITY_TIMEOUT_MS * 2 : STREAM_INACTIVITY_TIMEOUT_MS,
                         // The SSE keepalive feed is global: every listener hears
                         // every turn's bytes. So `sawTransportActivity` alone
                         // cannot tell our provider's chatter from a concurrent
@@ -22841,7 +22910,10 @@ Never:
 
                 // Fix stuck tool states before any re-throws so tools don't show "Pending" forever.
                 // stopGeneration() handles user-initiated stops, but timeouts/errors are not covered.
-                const stuckToolErrorText = error instanceof Error && error.message === 'STREAM_INACTIVITY_TIMEOUT' ? 'Stream timed out' : 'Generation failed';
+                const stuckToolErrorText =
+                    error instanceof Error && error.message === 'STREAM_INACTIVITY_TIMEOUT'
+                        ? `Stream timed out (${describeStreamTimeout(error)})`
+                        : 'Generation failed';
                 if (messageStorageId) {
                     this.fixMessageStuckToolStates(messageStorageId, stuckToolErrorText);
                 }
@@ -23077,7 +23149,7 @@ Never:
                                 threadId,
                                 model,
                                 error: isTimeout
-                                    ? 'Stream timed out after multiple retries. The AI provider may be experiencing issues. Please try again.'
+                                    ? `Stream timed out after ${GENERATION_RETRY_MAX} attempts: ${describeStreamTimeout(error)}. The AI provider may be slow or experiencing issues; the idle timeout is adjustable in Settings → Network.`
                                     : `Generation failed after ${GENERATION_RETRY_MAX} retries: ${error.message}`,
                                 source: opts?.source,
                                 cronRunId: opts?.userMessageMetadata?.cronRunId,
